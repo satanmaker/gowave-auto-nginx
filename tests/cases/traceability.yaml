@@ -1267,7 +1267,7 @@ requirements:
   - scenario: Invalid category and failed activation preserve service
     journeys:
     - id: AIO-SERVER-ROUTING-NEG
-      steps: [aio-server-routing-neg]
+      steps: [aio-server-routing-neg-bad-sha, aio-server-routing-neg-dat-preserved, aio-server-routing-neg-no-restart, aio-server-routing-neg-interruption]
       topologies: [aio]
     - id: MN-SERVER-ROUTING-NEG
       steps: [mn-server-routing-neg]
@@ -1276,31 +1276,31 @@ requirements:
   - scenario: Shared whitelist preserves selected Cascade and permissions
     journeys:
     - id: AIO-SERVER-ROUTING
-      steps: [aio-server-routing]
+      steps: [aio-server-routing-cli]
       topologies: [aio]
     - id: MN-SERVER-ROUTING
-      steps: [mn-server-routing]
+      steps: [mn-server-routing-cli]
       topologies: [multi-node]
     jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance, Panel-only Podman Acceptance]
   - scenario: Standard advertising block survives migration and overrides local exceptions
     journeys:
     - id: AIO-SERVER-ROUTING
-      steps: [aio-server-routing]
+      steps: [aio-server-routing-ads]
       topologies: [aio]
     jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
   - scenario: Refresh activates a distinct dataset without replacing Xray
     journeys:
     - id: AIO-SERVER-ROUTING
-      steps: [aio-server-routing]
+      steps: [aio-server-routing-timer, aio-server-routing-no-downgrade, aio-server-routing-manual]
       topologies: [aio]
     - id: AIO-SERVER-ROUTING-NEG
-      steps: [aio-server-routing-neg]
+      steps: [aio-server-routing-neg-bad-sha, aio-server-routing-neg-dat-preserved, aio-server-routing-neg-no-restart, aio-server-routing-neg-partial-reload]
       topologies: [aio]
     jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
   - scenario: The node timer performs the same verified refresh as the manual command
     journeys:
     - id: AIO-SERVER-ROUTING
-      steps: [aio-server-routing]
+      steps: [aio-server-routing-timer, aio-server-routing-manual]
       topologies: [aio]
     - id: MN-SERVER-ROUTING
       steps: [mn-server-routing]

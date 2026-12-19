@@ -936,6 +936,44 @@ def _routing_status_json(container_exec: Any, case_id: str, selector: str) -> Di
     return json.loads(res.stdout or "{}")
 
 
+def _live_routing_rules_script(expected_preset: str) -> str:
+    return _host_python_script(f"""
+import json
+from pathlib import Path
+from modules.geodata_refresh import DEFAULT_RUNTIME_DIR, read_node_internal_config
+PRESET = {expected_preset!r}
+live = read_node_internal_config(Path(DEFAULT_RUNTIME_DIR))
+rules = ((live.get("routing") or {{}}).get("rules") or [])
+domains = set()
+ips = set()
+for rule in rules:
+    if isinstance(rule, dict) and rule.get("outboundTag") == "DIRECT":
+        domains.update(str(item) for item in (rule.get("domain") or []))
+        ips.update(str(item) for item in (rule.get("ip") or []))
+expected = {{
+    "RU": ({{"geosite:category-ru"}}, {{"geoip:ru"}}),
+    "CN": ({{"geosite:cn"}}, {{"geoip:cn"}}),
+    "IR": ({{"geosite:category-ir"}}, {{"geoip:ir"}}),
+    "off": (set(), set()),
+}}[PRESET]
+forbidden = {{"geosite:category-ru", "geosite:cn", "geosite:category-ir",
+              "geoip:ru", "geoip:cn", "geoip:ir"}} - expected[0] - expected[1]
+print(json.dumps({{
+    "preset": PRESET,
+    "domains_present": sorted(expected[0] & domains),
+    "ips_present": sorted(expected[1] & ips),
+    "domains_ok": expected[0].issubset(domains),
+    "ips_ok": expected[1].issubset(ips),
+    "no_foreign_preset": not (forbidden & (domains | ips)),
+    "ads_block": any(
+        isinstance(rule, dict) and rule.get("outboundTag") == "BLOCK"
+        and "geosite:category-ads-all" in (rule.get("domain") or [])
+        for rule in rules
+    ),
+}}))
+""")
+
+
 def _discover_local_node_record(container_exec: Any, case_id: str) -> Tuple[str, str, str]:
     """Return ``(uuid, name, profile_uuid)`` for the local Node from ``state.json``."""
     res = container_exec(f"cat {shlex.quote(GOWAVE_STATE_FILE)}")
@@ -1254,6 +1292,12 @@ def case_aio_server_routing(product: Any) -> Dict[str, Any]:
         require(AIO_CASE_ID, ru_transfer.get("delivered") and ru_transfer.get("request_id_match") and ru_transfer.get("body_match"),
                 f"REALITY transfer failed while RU routing active: {ru_transfer}")
         evidence["ru_live_transfer_delivered"] = True
+        rules_ru = _host_json(product, AIO_CASE_ID, "verify live RU domain/IP routes",
+                              _live_routing_rules_script("RU"))
+        require(AIO_CASE_ID, rules_ru.get("domains_ok") and rules_ru.get("ips_ok")
+                and rules_ru.get("no_foreign_preset") and rules_ru.get("ads_block"),
+                f"live RU routing rules are incomplete: {rules_ru}")
+        evidence["cli_routes_ru"] = True
 
         # New user created via Panel API works immediately without profile recompile.
         web_probe = _host_json(
@@ -1295,6 +1339,25 @@ print(json.dumps({"create_status": st, "user_id": uid, "sub_status": sub_st, "su
                 f"new WebUI user subscription not served without recompile: {web_probe}")
         evidence["webui_new_user_without_recompile"] = True
 
+        cn_res = product.host_script(
+            f"bash {_repo_in_container()}/gowave-auto.sh routing set {shlex.quote(node_sel)} --preset CN --yes"
+        )
+        require(AIO_CASE_ID, cn_res.returncode == 0,
+                f"routing change to CN failed ({cn_res.returncode}): {(cn_res.stderr or cn_res.stdout or '')[-800:]}")
+        status_cn = _routing_status_json(lambda s: product.host_script(s), AIO_CASE_ID, node_sel)
+        require(AIO_CASE_ID, (status_cn.get("policy") or {}).get("preset") == "CN",
+                f"status did not report CN after change: {status_cn}")
+        rules_cn = _host_json(product, AIO_CASE_ID, "verify live CN domain/IP routes",
+                              _live_routing_rules_script("CN"))
+        require(AIO_CASE_ID, rules_cn.get("domains_ok") and rules_cn.get("ips_ok")
+                and rules_cn.get("no_foreign_preset") and rules_cn.get("ads_block"),
+                f"live CN routing rules are incomplete: {rules_cn}")
+        product.wait_tunnel_ready(AIO_CASE_ID)
+        cn_transfer = product.transfer_facts(AIO_CASE_ID, "REALITY", "xray")
+        require(AIO_CASE_ID, cn_transfer.get("delivered") and cn_transfer.get("request_id_match"),
+                f"REALITY transfer failed after change to CN: {cn_transfer}")
+        evidence["cli_change_cn"] = True
+
         dis_res = product.host_script(
             f"bash {_repo_in_container()}/gowave-auto.sh routing disable {shlex.quote(node_sel)} --yes"
         )
@@ -1302,6 +1365,10 @@ print(json.dumps({"create_status": st, "user_id": uid, "sub_status": sub_st, "su
                 f"routing disable failed ({dis_res.returncode}): {(dis_res.stderr or dis_res.stdout or '')[-800:]}")
         status_off = _routing_status_json(lambda s: product.host_script(s), AIO_CASE_ID, node_sel)
         require(AIO_CASE_ID, (status_off.get("policy") or {}).get("preset") == "off", f"status did not report off after disable: {status_off}")
+        rules_off = _host_json(product, AIO_CASE_ID, "verify live off routes",
+                               _live_routing_rules_script("off"))
+        require(AIO_CASE_ID, rules_off.get("no_foreign_preset") and rules_off.get("ads_block"),
+                f"live routes were not cleared to off: {rules_off}")
         evidence["cli_disable_off"] = True
 
         product.wait_tunnel_ready(AIO_CASE_ID)
@@ -1401,11 +1468,11 @@ print(json.dumps({"pid": pid, "starttime": st, "bin_sha256": file_sha256(Path(MA
             client_name = host.engine_client()
             stream_out: Dict[str, Any] = {}
             stream_script = _client_persistent_stream_script(
-                f"{host.plan.data_echo_ip}:18080", 170
+                f"{host.plan.data_echo_ip}:18080", 260
             )
 
             def _run_client_streams() -> None:
-                res = product.podman.exec_bash(client_name, stream_script, check=False, timeout=310)
+                res = product.podman.exec_bash(client_name, stream_script, check=False, timeout=420)
                 stream_out["returncode"] = res.returncode
                 stream_out["stdout"] = res.stdout or ""
                 stream_out["stderr"] = res.stderr or ""
@@ -1415,7 +1482,7 @@ print(json.dumps({"pid": pid, "starttime": st, "bin_sha256": file_sha256(Path(MA
             wait_stream_headstart(12.0)
 
             timer_res = _host_json(
-                product, AIO_CASE_ID, "run --mode timer hot reload and check idempotency/downgrade",
+                product, AIO_CASE_ID, "run timer and manual refresh with idempotency/downgrade checks",
                 _host_python_script(f"""
 import hashlib, http.server, json, os, socket, socketserver, subprocess, sys, threading, time
 from pathlib import Path
@@ -1423,6 +1490,10 @@ from modules.geodata_refresh import DEFAULT_ASSETS_DIR, file_sha256, read_core_i
 from tools.podman_e2e.server_routing import MANAGED_CORE_BIN, MANAGED_REFRESH_EXEC, build_test_geoip_dat, build_test_geosite_dat, test_dat_categories_for_subnet
 
 spec = test_dat_categories_for_subnet({host.plan.data_echo_ip!r}, {host.plan.data_subnet!r})
+gs_v1 = build_test_geosite_dat(spec["geosite_categories"])
+gi_v1 = build_test_geoip_dat(spec["geoip_categories"])
+gs_v1_sha = hashlib.sha256(gs_v1).hexdigest()
+gi_v1_sha = hashlib.sha256(gi_v1).hexdigest()
 gs_v2 = build_test_geosite_dat(spec["v2_geosite_categories"])
 gi_v2 = build_test_geoip_dat(spec["v2_geoip_categories"])
 gs_v2_sha = hashlib.sha256(gs_v2).hexdigest()
@@ -1434,9 +1505,14 @@ with socket.socket() as s:
 base = f"http://127.0.0.1:{{port}}"
 
 state = {{"release": "209901010002"}}
+RELEASES = {{
+    "209901010001": (gs_v1, gi_v1, gs_v1_sha, gi_v1_sha),
+    "209901010002": (gs_v2, gi_v2, gs_v2_sha, gi_v2_sha),
+}}
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         tag = state["release"]
+        gs, gi, gs_sha, gi_sha = RELEASES[tag]
         if self.path == "/releases/latest":
             doc = {{
                 "tag_name": tag,
@@ -1450,13 +1526,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             }}
             st, body = 200, json.dumps(doc).encode("utf-8")
         elif self.path == f"/{{tag}}/geosite.dat":
-            st, body = 200, gs_v2
+            st, body = 200, gs
         elif self.path == f"/{{tag}}/geoip.dat":
-            st, body = 200, gi_v2
+            st, body = 200, gi
         elif self.path == f"/{{tag}}/geosite.dat.sha256sum":
-            st, body = 200, f"{{gs_v2_sha}}  geosite.dat\\n".encode("utf-8")
+            st, body = 200, f"{{gs_sha}}  geosite.dat\\n".encode("utf-8")
         elif self.path == f"/{{tag}}/geoip.dat.sha256sum":
-            st, body = 200, f"{{gi_v2_sha}}  geoip.dat\\n".encode("utf-8")
+            st, body = 200, f"{{gi_sha}}  geoip.dat\\n".encode("utf-8")
         else:
             st, body = 404, b"not found"
         self.send_response(st)
@@ -1468,26 +1544,51 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 class Srv(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
+
+assets = Path(DEFAULT_ASSETS_DIR)
+def dat_state():
+    result = {{}}
+    for name in ("geosite.dat", "geoip.dat"):
+        path = assets / name
+        st = os.stat(path)
+        result[name] = (file_sha256(path), st.st_mtime_ns, st.st_ino)
+    return result
+
+def run_refresh(*extra):
+    return subprocess.run(
+        [sys.executable, MANAGED_REFRESH_EXEC, "refresh", *extra, "--api-base", base, "--download-base", base, "--json"],
+        capture_output=True, text=True, timeout=180,
+    )
+
+def parse_json(proc):
+    text = (proc.stdout or "").strip()
+    if text.startswith("{{"):
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            pass
+    return (proc.stderr or text)[-400:]
+
 srv = Srv(("127.0.0.1", port), Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 try:
     publish_ts = time.time()
-    p1 = subprocess.run(
-        [sys.executable, MANAGED_REFRESH_EXEC, "refresh", "--mode", "timer", "--api-base", base, "--download-base", base, "--json"],
-        capture_output=True, text=True, timeout=180,
-    )
+    p1 = run_refresh("--mode", "timer")
     reload_done_ts = time.time()
-    gs_stat_before = os.stat(Path(DEFAULT_ASSETS_DIR) / "geosite.dat")
-    p2 = subprocess.run(
-        [sys.executable, MANAGED_REFRESH_EXEC, "refresh", "--mode", "timer", "--api-base", base, "--download-base", base, "--json"],
-        capture_output=True, text=True, timeout=60,
-    )
-    gs_stat_after = os.stat(Path(DEFAULT_ASSETS_DIR) / "geosite.dat")
+    state_after_timer = dat_state()
+    p2 = run_refresh("--mode", "timer")
+    repeat_state = dat_state()
     state["release"] = "209901010001"
-    p3 = subprocess.run(
-        [sys.executable, MANAGED_REFRESH_EXEC, "refresh", "--mode", "timer", "--api-base", base, "--download-base", base, "--json"],
-        capture_output=True, text=True, timeout=60,
-    )
+    p3 = run_refresh("--mode", "timer")
+    downgrade_state = dat_state()
+    manual_publish_ts = time.time()
+    p4 = run_refresh()
+    manual_done_ts = time.time()
+    manual_state = dat_state()
+    core_after_manual = read_core_instance()
+    bin_after_manual = file_sha256(Path(MANAGED_CORE_BIN))
+    p5 = run_refresh()
+    manual_repeat_state = dat_state()
 finally:
     srv.shutdown()
     srv.server_close()
@@ -1496,25 +1597,41 @@ pid_after, st_after = read_core_instance()
 print(json.dumps({{
     "publish_ts": publish_ts,
     "reload_done_ts": reload_done_ts,
+    "manual_publish_ts": manual_publish_ts,
+    "manual_done_ts": manual_done_ts,
     "rc1": p1.returncode,
-    "out1": json.loads(p1.stdout or "{{}}") if p1.stdout.strip().startswith("{{") else p1.stderr[-400:],
+    "out1": parse_json(p1),
     "rc2": p2.returncode,
-    "out2": json.loads(p2.stdout or "{{}}") if p2.stdout.strip().startswith("{{") else p2.stderr[-400:],
-    "inode_mtime_unchanged": (gs_stat_before.st_ino, gs_stat_before.st_mtime_ns) == (gs_stat_after.st_ino, gs_stat_after.st_mtime_ns),
+    "out2": parse_json(p2),
     "rc3": p3.returncode,
-    "out3": json.loads(p3.stdout or "{{}}") if p3.stdout.strip().startswith("{{") else p3.stderr[-400:],
+    "out3": parse_json(p3),
+    "rc4": p4.returncode,
+    "out4": parse_json(p4),
+    "rc5": p5.returncode,
+    "out5": parse_json(p5),
+    "repeat_files_unchanged": state_after_timer == repeat_state,
+    "downgrade_files_unchanged": repeat_state == downgrade_state,
+    "manual_repeat_files_unchanged": manual_state == manual_repeat_state,
+    "inode_mtime_unchanged": state_after_timer == repeat_state,
     "pid_after": pid_after,
     "starttime_after": st_after,
     "bin_sha256_after": file_sha256(Path(MANAGED_CORE_BIN)),
-    "disk_gs_sha256": file_sha256(Path(DEFAULT_ASSETS_DIR) / "geosite.dat"),
-    "disk_gi_sha256": file_sha256(Path(DEFAULT_ASSETS_DIR) / "geoip.dat"),
+    "pid_after_manual": core_after_manual[0],
+    "starttime_after_manual": core_after_manual[1],
+    "bin_sha256_after_manual": bin_after_manual,
+    "disk_gs_sha256": state_after_timer["geosite.dat"][0],
+    "disk_gi_sha256": state_after_timer["geoip.dat"][0],
     "expected_gs_sha256": gs_v2_sha,
     "expected_gi_sha256": gi_v2_sha,
+    "manual_disk_gs_sha256": manual_state["geosite.dat"][0],
+    "manual_disk_gi_sha256": manual_state["geoip.dat"][0],
+    "expected_v1_gs_sha256": gs_v1_sha,
+    "expected_v1_gi_sha256": gi_v1_sha,
 }}))
 """),
-                timeout=210,
+                timeout=360,
             )
-            stream_thread.join(timeout=340)
+            stream_thread.join(timeout=420)
 
             require(AIO_CASE_ID, timer_res.get("rc1") == 0 and (timer_res.get("out1") or {}).get("status") == "updated",
                     f"timer hot-reload V2 failed: {timer_res}")
@@ -1528,25 +1645,45 @@ print(json.dumps({{
             evidence["hot_reload_zero_restart"] = True
 
             require(AIO_CASE_ID, timer_res.get("rc2") == 0 and (timer_res.get("out2") or {}).get("status") == "up-to-date"
+                    and timer_res.get("repeat_files_unchanged") is True
                     and timer_res.get("inode_mtime_unchanged") is True,
                     f"timer repeat rewrote unchanged geodata: {timer_res}")
-            require(AIO_CASE_ID, timer_res.get("rc3") == 0 and (timer_res.get("out3") or {}).get("status") == "skipped-downgrade",
-                    f"timer did not skip downgrade to older release: {timer_res}")
+            require(AIO_CASE_ID, timer_res.get("rc3") == 0 and (timer_res.get("out3") or {}).get("status") == "skipped-downgrade"
+                    and timer_res.get("downgrade_files_unchanged") is True,
+                    f"timer did not skip downgrade or changed .dat files: {timer_res}")
             evidence["timer_idempotent_no_downgrade"] = True
+            evidence["unchanged_dat_preserved"] = True
+
+            require(AIO_CASE_ID, timer_res.get("rc4") == 0 and (timer_res.get("out4") or {}).get("status") == "updated"
+                    and timer_res.get("manual_disk_gs_sha256") == timer_res.get("expected_v1_gs_sha256")
+                    and timer_res.get("manual_disk_gi_sha256") == timer_res.get("expected_v1_gi_sha256"),
+                    f"manual refresh did not apply the older release: {timer_res}")
+            require(AIO_CASE_ID, (timer_res.get("pid_after_manual"), timer_res.get("starttime_after_manual"))
+                    == (core_before.get("pid"), core_before.get("starttime"))
+                    and timer_res.get("bin_sha256_after_manual") == core_before.get("bin_sha256"),
+                    f"rw-core restarted during manual refresh: before={core_before}, after={timer_res}")
+            evidence["manual_refresh_updated"] = True
+            require(AIO_CASE_ID, timer_res.get("rc5") == 0 and (timer_res.get("out5") or {}).get("status") == "up-to-date"
+                    and timer_res.get("manual_repeat_files_unchanged") is True,
+                    f"manual repeat rewrote unchanged geodata: {timer_res}")
+            evidence["manual_refresh_idempotent"] = True
 
             require(AIO_CASE_ID, stream_out.get("returncode") == 0,
                     f"persistent stream probe failed ({stream_out.get('returncode')}): {(stream_out.get('stderr') or stream_out.get('stdout') or '')[-800:]}")
             streams = json.loads(stream_out.get("stdout") or "{}")
             pub_ts = float(timer_res["publish_ts"])
             done_ts = float(timer_res["reload_done_ts"])
+            manual_pub_ts = float(timer_res["manual_publish_ts"])
+            manual_done_ts = float(timer_res["manual_done_ts"])
             for kind in ("reality_tcp", "hysteria2_quic"):
                 st_info = streams.get(kind) or {}
                 require(AIO_CASE_ID, int(st_info.get("ok_count") or 0) >= 10
                         and int(st_info.get("fail_count") or 0) == 0
                         and int(st_info.get("reconnects") or 0) == 0,
                         f"{kind} persistent stream broke or reconnected across hot-reload: {st_info}")
-                require(AIO_CASE_ID, float(st_info.get("first_ok_ts") or 0) < pub_ts < done_ts < float(st_info.get("last_ok_ts") or 0),
-                        f"{kind} stream did not span geodata reload window [{pub_ts}, {done_ts}]: {st_info}")
+                require(AIO_CASE_ID, float(st_info.get("first_ok_ts") or 0) < pub_ts < done_ts
+                        < manual_pub_ts < manual_done_ts < float(st_info.get("last_ok_ts") or 0),
+                        f"{kind} stream did not span geodata reload windows [{pub_ts}, {done_ts}, {manual_pub_ts}, {manual_done_ts}]: {st_info}")
             evidence["hot_reload_tcp_quic_survived"] = True
         finally:
             _host_json(
@@ -1611,13 +1748,25 @@ def case_aio_server_routing_neg(product: Any) -> Dict[str, Any]:
 
     # 1. Negative geodata refresh: bad SHA256 must refuse BEFORE overwriting .dat or restarting rw-core.
     bad_sha_res = product.host_script(_host_python_script("""
-import http.server, json, socket, socketserver, subprocess, sys, threading
+import hashlib, http.server, json, os, socket, socketserver, subprocess, sys, threading
 from pathlib import Path
 from tools.podman_e2e.server_routing import MANAGED_ASSETS_DIR, MANAGED_CORE_BIN, MANAGED_NODE_BIN, MANAGED_REFRESH_EXEC, MANAGED_RUNTIME_DIR
 
+assets = Path(MANAGED_ASSETS_DIR)
+def dat_state():
+    out = {}
+    for name in ("geosite.dat", "geoip.dat"):
+        path = assets / name
+        st = os.stat(path)
+        out[name] = (hashlib.sha256(path.read_bytes()).hexdigest(), st.st_mtime_ns, st.st_ino)
+    return out
+
+state_before = dat_state()
+manifest_before = (assets / "geodata-manifest.json").read_bytes()
+core_bin_before = hashlib.sha256(Path(MANAGED_CORE_BIN).read_bytes()).hexdigest()
 pid_before = subprocess.run(["pgrep", "-x", "rw-core"], capture_output=True, text=True, timeout=10).stdout.strip()
-geo_bytes = (Path(MANAGED_ASSETS_DIR) / "geosite.dat").read_bytes()
-ip_bytes = (Path(MANAGED_ASSETS_DIR) / "geoip.dat").read_bytes()
+geo_bytes = (assets / "geosite.dat").read_bytes()
+ip_bytes = (assets / "geoip.dat").read_bytes()
 with socket.socket() as s:
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
@@ -1661,7 +1810,15 @@ finally:
     srv.shutdown()
     srv.server_close()
 pid_after = subprocess.run(["pgrep", "-x", "rw-core"], capture_output=True, text=True, timeout=10).stdout.strip()
-print(json.dumps({"rc": proc.returncode, "pid_before": pid_before, "pid_after": pid_after, "out": (proc.stdout or proc.stderr or "")[-400:]}))
+print(json.dumps({
+    "rc": proc.returncode,
+    "pid_before": pid_before,
+    "pid_after": pid_after,
+    "files_unchanged": state_before == dat_state(),
+    "manifest_unchanged": manifest_before == (assets / "geodata-manifest.json").read_bytes(),
+    "bin_sha_unchanged": core_bin_before == hashlib.sha256(Path(MANAGED_CORE_BIN).read_bytes()).hexdigest(),
+    "out": (proc.stdout or proc.stderr or "")[-400:],
+}))
 """), timeout=120)
     require(AIO_NEG_CASE_ID, bad_sha_res.returncode == 0,
             f"bad SHA host probe crashed: {(bad_sha_res.stderr or bad_sha_res.stdout or '')[-500:]}")
@@ -1672,13 +1829,32 @@ print(json.dumps({"rc": proc.returncode, "pid_before": pid_before, "pid_after": 
             f"bad SHA refresh did not report SHA verification error: {bad_sha}")
     require(AIO_NEG_CASE_ID, bad_sha.get("pid_before") == bad_sha.get("pid_after"),
             f"rw-core PID changed during refused bad-SHA refresh: {bad_sha}")
+    require(AIO_NEG_CASE_ID, bad_sha.get("files_unchanged") is True,
+            f"refused bad-SHA refresh changed .dat content or mtime: {bad_sha}")
+    require(AIO_NEG_CASE_ID, bad_sha.get("manifest_unchanged") is True
+            and bad_sha.get("bin_sha_unchanged") is True,
+            f"refused bad-SHA refresh changed manifest or core binary: {bad_sha}")
     evidence["bad_sha_refused"] = True
+    evidence["bad_sha_files_preserved"] = True
+    evidence["bad_sha_core_not_restarted"] = True
 
-    # 2. FAULT_AFTER_PATCH -> recover --boot-provision restores prior policy and cleans journal.
+    # 2. FAULT_AFTER_PATCH -> recover --boot-provision restores prior policy and consistent routes.
     try:
+        baseline_res = product.host_script(
+            f"bash {_repo_in_container()}/gowave-auto.sh routing set {shlex.quote(node_sel)} --preset RU --yes",
+            timeout=180,
+        )
+        require(AIO_NEG_CASE_ID, baseline_res.returncode == 0,
+                f"baseline routing set RU failed ({baseline_res.returncode}): {(baseline_res.stderr or baseline_res.stdout or '')[-800:]}")
+        baseline_rules = _host_json(product, AIO_NEG_CASE_ID, "verify baseline RU routes before interruption",
+                                    _live_routing_rules_script("RU"))
+        require(AIO_NEG_CASE_ID, baseline_rules.get("domains_ok") and baseline_rules.get("ips_ok")
+                and baseline_rules.get("no_foreign_preset"),
+                f"baseline RU routes are incomplete before interruption: {baseline_rules}")
+
         fault_res = product.host_script(
             f"GOWAVE_SERVER_ROUTING_FAULT_AFTER_PATCH=1 bash {_repo_in_container()}/gowave-auto.sh "
-            f"routing set {shlex.quote(node_sel)} --preset RU --yes",
+            f"routing set {shlex.quote(node_sel)} --preset CN --yes",
             timeout=120,
         )
         require(AIO_NEG_CASE_ID, fault_res.returncode != 0,
@@ -1697,9 +1873,19 @@ print(json.dumps({"rc": proc.returncode, "pid_before": pid_before, "pid_after": 
         require(AIO_NEG_CASE_ID, rec_res.returncode == 0,
                 f"recover --boot-provision failed ({rec_res.returncode}): {(rec_res.stderr or rec_res.stdout or '')[-800:]}")
         status_after = _routing_status_json(lambda s: product.host_script(s), AIO_NEG_CASE_ID, node_sel)
-        require(AIO_NEG_CASE_ID, (status_after.get("policy") or {}).get("preset") == orig_preset,
-                f"boot-provision did not restore preset {orig_preset!r}: {status_after}")
+        require(AIO_NEG_CASE_ID, (status_after.get("policy") or {}).get("preset") == "RU",
+                f"boot-provision did not restore baseline preset 'RU': {status_after}")
+        rules_after = _host_json(product, AIO_NEG_CASE_ID, "verify restored RU domain/IP routes",
+                                 _live_routing_rules_script("RU"))
+        require(AIO_NEG_CASE_ID, rules_after.get("domains_ok") and rules_after.get("ips_ok")
+                and rules_after.get("no_foreign_preset"),
+                f"boot-provision did not restore consistent domain/IP routes: {rules_after}")
+        product.wait_tunnel_ready(AIO_NEG_CASE_ID)
+        after_transfer = product.transfer_facts(AIO_NEG_CASE_ID, "REALITY", "xray")
+        require(AIO_NEG_CASE_ID, after_transfer.get("delivered") and after_transfer.get("request_id_match"),
+                f"REALITY transfer failed after interruption recovery: {after_transfer}")
         evidence["boot_provision_restored_policy"] = True
+        evidence["interruption_routes_restored"] = True
     finally:
         if orig_preset == "off":
             product.host_script(
@@ -1942,6 +2128,42 @@ def case_mn_server_routing(product: Any) -> Dict[str, Any]:
         require(MN_CASE_ID, ru_transfer.get("source_ip") == str(host.plan.data_node_ip),
                 f"remote node traffic left from {ru_transfer.get('source_ip')!r} instead of {host.plan.data_node_ip!r}")
         evidence["remote_ru_transfer_delivered"] = True
+        rules_ru_proc = product.podman.exec_bash(host.node_name, _live_routing_rules_script("RU"), check=False, timeout=60)
+        require(MN_CASE_ID, rules_ru_proc.returncode == 0,
+                f"remote RU rules probe failed: {(rules_ru_proc.stderr or rules_ru_proc.stdout or '')[-400:]}")
+        rules_ru = json.loads(rules_ru_proc.stdout or "{}")
+        require(MN_CASE_ID, rules_ru.get("domains_ok") and rules_ru.get("ips_ok")
+                and rules_ru.get("no_foreign_preset") and rules_ru.get("ads_block"),
+                f"remote Node RU routes are incomplete: {rules_ru}")
+        evidence["remote_routes_ru"] = True
+
+        cn_res = product.podman.exec_bash(
+            host.target_name,
+            f"bash {_repo_in_container()}/gowave-auto.sh routing set {shlex.quote(remote_sel)} "
+            f"--preset CN --ssh-user root --ssh-port 22 --ssh-key {shlex.quote(SSH_KEY_IN_TARGET)} --yes",
+            check=False,
+            timeout=180,
+        )
+        require(MN_CASE_ID, cn_res.returncode == 0,
+                f"remote routing change to CN failed ({cn_res.returncode}): {(cn_res.stderr or cn_res.stdout or '')[-800:]}")
+        status_cn = _routing_status_json(
+            lambda s: product.podman.exec_bash(host.target_name, s, check=False, timeout=60),
+            MN_CASE_ID, remote_sel,
+        )
+        require(MN_CASE_ID, (status_cn.get("policy") or {}).get("preset") == "CN",
+                f"remote status did not report CN after change: {status_cn}")
+        rules_cn_proc = product.podman.exec_bash(host.node_name, _live_routing_rules_script("CN"), check=False, timeout=60)
+        require(MN_CASE_ID, rules_cn_proc.returncode == 0,
+                f"remote CN rules probe failed: {(rules_cn_proc.stderr or rules_cn_proc.stdout or '')[-400:]}")
+        rules_cn = json.loads(rules_cn_proc.stdout or "{}")
+        require(MN_CASE_ID, rules_cn.get("domains_ok") and rules_cn.get("ips_ok")
+                and rules_cn.get("no_foreign_preset") and rules_cn.get("ads_block"),
+                f"remote Node CN routes are incomplete: {rules_cn}")
+        cn_transfer = _wait_node_transfer(product, MN_CASE_ID, inbound, client)
+        require(MN_CASE_ID, cn_transfer.get("delivered") and cn_transfer.get("request_id_match")
+                and cn_transfer.get("source_ip") == str(host.plan.data_node_ip),
+                f"remote node transfer failed after change to CN: {cn_transfer}")
+        evidence["remote_cli_change_cn"] = True
 
         dis_res = product.podman.exec_bash(
             host.target_name,
@@ -2054,6 +2276,14 @@ print(json.dumps({"node_add_phase2_compensation_ok": True}))
     )
     require(MN_NEG_CASE_ID, (status_after.get("policy") or {}).get("preset") == orig_preset,
             f"remote node preset drifted from {orig_preset!r} to {(status_after.get('policy') or {}).get('preset')!r}")
+    rules_neg_proc = product.podman.exec_bash(host.node_name, _live_routing_rules_script(orig_preset), check=False, timeout=60)
+    require(MN_NEG_CASE_ID, rules_neg_proc.returncode == 0,
+            f"remote negative rules probe failed: {(rules_neg_proc.stderr or rules_neg_proc.stdout or '')[-400:]}")
+    rules_neg = json.loads(rules_neg_proc.stdout or "{}")
+    require(MN_NEG_CASE_ID, rules_neg.get("domains_ok") and rules_neg.get("ips_ok")
+            and rules_neg.get("no_foreign_preset") and rules_neg.get("ads_block"),
+            f"remote Node routes drifted after refused change: {rules_neg}")
+    evidence["negative_routes_preserved"] = True
 
     node_geo_after = _check_host_geodata_and_timer(
         lambda s: product.podman.exec_bash(host.node_name, s, check=False, timeout=60),

@@ -5335,10 +5335,8 @@ sources:
   replacement: pending
 - path: tests/test_podman_server_routing.py
   baseline:
-    sha256: 3bf24cbfadacf30f0701b39916ca3e4a8c4fe27a0ffe02cad6002b5156139fcd
+    sha256: 201f50847975823a0037ae40e848bdcedb0f5aca2eb862ae589fb8680125bc28
     checks:
-    - TestPodmanServerRouting.test_aio_negative_case_passes_and_detects_missing_refusal
-    - TestPodmanServerRouting.test_aio_positive_case_passes_and_mutation_refuses_zero_rc
     - TestPodmanServerRouting.test_container_import_without_yaml_succeeds
     - TestPodmanServerRouting.test_dual_outbound_and_cascade_configs_preserve_security_and_alt_fallback
     - TestPodmanServerRouting.test_four_cases_registered_in_driver_registry_with_mutation_probes
@@ -5355,11 +5353,12 @@ sources:
     admin историей.
   decision: journey
   successor: 'Задачи 5.3; AIO-SERVER-ROUTING, AIO-SERVER-ROUTING-NEG, MN-SERVER-ROUTING, MN-SERVER-ROUTING-NEG. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_server_routing.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «CLI/core/geodata доставляют доменные/IP пути, включая rollback». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
+  evidence: 'Задача 5.3: удалены два mock-теста полного AIO positive/negative (test_aio_positive_case_passes_and_mutation_refuses_zero_rc,
+    test_aio_negative_case_passes_and_detects_missing_refusal) и их _dual_payload; заменены настоящими AIO-SERVER-ROUTING/AIO-SERVER-ROUTING-NEG
+    и MN-SERVER-ROUTING/NEG: podman-aio-20261220T001752-0191dade PASS, podman-multi-node-20261220T003737-da7b3376
+    PASS, дефектная сборка 88d7420 дала красный AIO-SERVER-ROUTING-NEG (podman-aio-20261220T004856-f70e895d, files_unchanged=false).
+    Оставшиеся helper-тесты (protobuf builders, subnet fixture, dual config, registry, script/convergence helpers)
+    ждут 7.1.'
   replacement: pending
 - path: tests/test_podman_signal_compensation.py
   baseline:
@@ -7943,7 +7942,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: b796aa962cf84481eca52e6eb5617e0c0782347d06ce220968d285e2c8878a6d
+    sha256: 7435f803b706fe01b92f101f3b95d1752cdd23ddeae75fa6b2a84c8d9891a753
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup
     registry полны. '
@@ -8704,7 +8703,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/server_routing.py
   baseline:
-    sha256: e714071697ec2af97aa5bb59107507527b3dc89e670af1df39c07c103e5b69f4
+    sha256: 7fcd8afc36574024a3ef7815d7d730bfe68a23fc47cee9a20501b67cc4572320
     checks:
     - test_dat_categories_for_subnet
   promise: 'Реализация tools/podman_e2e/server_routing.py: CLI/core/geodata доставляют доменные/IP пути, включая
@@ -8713,11 +8712,18 @@ sources:
     admin историей.
   decision: journey
   successor: 'Задачи 5.3; AIO-SERVER-ROUTING, AIO-SERVER-ROUTING-NEG, MN-SERVER-ROUTING, MN-SERVER-ROUTING-NEG. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/server_routing.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «CLI/core/geodata доставляют доменные/IP пути, включая rollback». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
+  evidence: 'Result v2 podman-aio-20261220T001752-0191dade (PASS, Debian 13; product 23bcd54, runtime sha256 ddd93ec4…,
+    harness 1b15844): AIO-INSTALL, AIO-SERVER-ROUTING (7 шагов: geodata/dual-outbound, RU/CN/off с живыми доменными
+    и IP-правилами, ads migration, timer hot-reload без перезапуска ядра, no-downgrade с неизменным содержимым и
+    mtime обоих .dat, ручное обновление с живыми TCP/QUIC без переподключений, mutation) и AIO-SERVER-ROUTING-NEG
+    (6 шагов: bad SHA до замены файлов, сохранение .dat/manifest/бинаря, отсутствие перезапуска, восстановление
+    RU доменных/IP маршрутов после прерывания CN, partial/ROLLBACK_PENDING recovery, mutation) — PASS. Result v2
+    podman-multi-node-20261220T003737-da7b3376 (PASS, Debian 13; product 23bcd54, runtime ddd93ec4…, harness 1b15844):
+    MN-INSTALL, NODE-04, MN-SERVER-ROUTING (3 шага: geodata/timer parity, set RU/change CN/off с живыми правилами
+    и transfer на удалённой ноде, mutation) и MN-SERVER-ROUTING-NEG (negative routes preserved) — PASS. Дефектная
+    сборка 88d7420 (проверка хеша после замены файлов, runtime sha256 5569321…): result v2 podman-aio-20261220T004856-f70e895d
+    — AIO-SERVER-ROUTING-NEG FAIL на bad_sha_files_preserved (files_unchanged=false), подтверждая красный исход
+    дефекта.'
   replacement: pending
 - path: tools/podman_e2e/signal_compensation.py
   baseline:
