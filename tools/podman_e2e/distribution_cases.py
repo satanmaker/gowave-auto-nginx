@@ -83,6 +83,34 @@ def case_runtime_refused(product):
     return evidence
 
 
+def deliver_candidate(host):
+    context = host.context
+    source = context.product_root.parent / 'runtime-delivery'
+    archives = list(source.glob('*.tar.gz'))
+    require(BOOTSTRAP_CASE_ID, len(archives) == 1, 'expected exactly one verified delivery archive')
+    archive = archives[0]
+    podman, target = host.podman, host.target_name
+    podman.exec(target, ['apt-get', 'update', '-qq'], timeout=180)
+    podman.exec(target, ['apt-get', 'install', '-y', '-qq', 'python3', 'curl',
+                         'ca-certificates', 'openssl', 'util-linux'], timeout=300)
+    podman.copy(str(archive), f'{target}:/run/{archive.name}', timeout=30)
+    checksum = archive.with_name(archive.name + '.sha256')
+    podman.copy(str(checksum), f'{target}:/run/{checksum.name}', timeout=30)
+    result = podman.exec(
+        target, ['python3', '/harness/tools/podman_e2e/distribution_bootstrap_probe.py',
+                 '--candidate', f'/run/{archive.name}'], check=False, timeout=130,
+    )
+    require(BOOTSTRAP_CASE_ID, result.returncode == 0, 'bootstrap did not deliver the runtime candidate')
+    facts = json.loads(result.stdout)
+    manifest = json.loads((context.product_root / 'distribution.json').read_text(encoding='utf-8'))
+    identity = context.environment['product']
+    digest = identity['runtime_archive_sha256']
+    expected = f"/opt/gowave-auto-nginx-dist/releases/{manifest['commit']}-{digest}/gowave-auto.sh"
+    require(BOOTSTRAP_CASE_ID, facts['archive_sha256'] == digest and facts['entrypoint'] == expected,
+            'delivered runtime differs from the verified candidate')
+    return facts
+
+
 def case_bootstrap(product):
     if product.context.environment.get('product') is None:
         raise CaseNotApplicable('source-tree run has no runtime bootstrap to measure')

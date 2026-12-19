@@ -12183,10 +12183,13 @@ def cases(
         for inbound, client in matrix.tuples(product.matrix, vision)
     ]
     product.declare_data_plane([case_id for case_id, _inbound, _client in data_plane])
-    from tools.podman_e2e import distribution_cases
+    from tools.podman_e2e import distribution_cases, fresh_install
     suite = [
         Case(INSTALL_CASE_ID, "aio", lambda context: product.install(),
              timeout_seconds=INSTALL_TIMEOUT_SECONDS),
+        Case(fresh_install.AIO_CASE_ID, "aio",
+             lambda context: fresh_install.install_aio(context, distribution, panel_version),
+             timeout_seconds=1800),
         Case(distribution_cases.CASE_ID, 'aio', lambda context: distribution_cases.case_runtime(product),
              timeout_seconds=distribution_cases.TIMEOUT_SECONDS),
         Case(distribution_cases.REFUSED_CASE_ID, 'aio', lambda context: distribution_cases.case_runtime_refused(product),

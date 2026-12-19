@@ -1414,6 +1414,12 @@ journeys_by_requirement:
     of safe HTTP logging and is mapped there, not here'
 - requirement: Independent All-in-One acceptance topology
   journeys:
+  - id: AIO-INSTALL-WIZARD
+    steps: [aio-install-wizard]
+    topologies: [aio]
+  reason: Fresh terminal installations exercise the verified bootstrap distribution and both Vision options separately from the positional CLI.
+- requirement: Independent All-in-One acceptance topology
+  journeys:
   - id: AIO-UNREACHABLE
     steps: [aio-unreachable]
     topologies: [aio]

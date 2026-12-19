@@ -229,6 +229,13 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "Trustworthy result and diagnostics",
     },
     {
+        "id": "AIO-INSTALL-WIZARD",
+        "requirement": "Independent All-in-One acceptance topology",
+        "assertion": "On independent clean hosts, the verified runtime is delivered by the bootstrap and installed through a real terminal with Vision off and on. The issued administrator credentials and unmodified default-user subscriptions work; every enabled client and transport reaches the receiver.",
+        "topology": ["aio"],
+        "promotion_target": "Independent All-in-One acceptance topology",
+    },
+    {
         "id": "DIST-BOOTSTRAP",
         "requirement": "Trustworthy result and diagnostics",
         "assertion": "The unmodified bootstrap uses real curl through a trusted isolated HTTPS fixture, preserves input, literal arguments and product exit status, reuses the same version, refuses corrupt archive bytes without changing current, and reenters the exact version offline after current changes.",

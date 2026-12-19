@@ -34,7 +34,7 @@ def prepare_support(source_root: Path, destination: Path):
         target.chmod(0o644)
 
 
-def prepare_product(archive: Path, destination: Path):
+def prepare_product(archive: Path, destination: Path, *, delivery: Path | None = None):
     import shutil
     import tempfile
     with tempfile.TemporaryDirectory(prefix='runtime-input-') as scratch:
@@ -55,6 +55,10 @@ def prepare_product(archive: Path, destination: Path):
                         snapshot.with_name(snapshot.name + '.sha256'))
         identity = archive_identity(snapshot)
         _extract(snapshot, destination)
+        if delivery is not None:
+            delivery.mkdir(mode=0o700)
+            for path in snapshot.parent.iterdir():
+                shutil.copyfile(path, delivery / path.name)
     return identity
 
 

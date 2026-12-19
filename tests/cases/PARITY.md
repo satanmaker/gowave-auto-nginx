@@ -241,6 +241,7 @@ be published.
 - **AIO-INSTALL** — promotion target: All-in-One Panel VPS Installation Verification
 - **DIST-RUNTIME** — promotion target: Trustworthy result and diagnostics
 - **DIST-RUNTIME-REFUSED** — promotion target: Trustworthy result and diagnostics
+- **AIO-INSTALL-WIZARD** — promotion target: Independent All-in-One acceptance topology
 - **DIST-BOOTSTRAP** — promotion target: Trustworthy result and diagnostics
 - **PO-UNREACHABLE** — promotion target: Independent Panel-only acceptance topology
 - **AIO-UNREACHABLE** — promotion target: Independent All-in-One acceptance topology

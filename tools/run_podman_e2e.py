@@ -891,7 +891,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         # the host checkout.
         from tools.podman_e2e.runtime_distribution import prepare_product, prepare_support
         try:
-            identity = prepare_product(args.runtime_archive.resolve(), context.secret_dir / "runtime-product")
+            identity = prepare_product(args.runtime_archive.resolve(), context.secret_dir / "runtime-product",
+                                       delivery=context.secret_dir / "runtime-delivery")
             prepare_support(Path(__file__).resolve().parent.parent, context.secret_dir / "runtime-harness")
         except (ValueError, OSError) as exc:
             context.run_cleanup()
