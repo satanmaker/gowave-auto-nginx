@@ -203,6 +203,25 @@ SHA-256, а также восстановление согласованных �
 `AIO-SERVER-ROUTING-NEG` упал на шаге `bad_sha_files_preserved`
 (`files_unchanged: false`), тогда как на исправном `23bcd54` шаг зелёный.
 
+Дефектные сборки 5.4 подтверждают чувствительность историй:
+
+- `64fbee0` без выдачи ожидаемой XHTTP-записи (runtime `9488580…`):
+  `podman-aio-20261220T010131-292f6c1c` — `AIO-INSTALL` PASS, `SUB-SERVED`
+  FAIL («base64 list carries 4 links, expected one per inbound (5)»); на
+  исправном `23bcd54` `SUB-SERVED` зелёный в
+  `podman-aio-20261219T201552-92cd9351`.
+- `45043fb` без запрета чужой метки (runtime `6cc5219…`):
+  `podman-panel-only-20261220T011126-beef9544` — `PO-CASCADE-FANOUT` FAIL
+  («foreign vlessRouteId 1099 bypassed block», выход с локального Entry);
+  на исправном `23bcd54` `PO-CASCADE-FANOUT` зелёный и получатель
+  подтверждает отсутствие событий для чужих и отозванных меток в
+  `podman-panel-only-20261219T231651-3e46e741`.
+- `fb9235c` без применения политики к профилю ноды (runtime `aef91f6…`):
+  `podman-aio-20261220T010655-466fe1cf` — `AIO-INSTALL` PASS,
+  `AIO-SERVER-ROUTING` FAIL («live RU routing rules are incomplete»,
+  `domains_ok: false`, `ips_ok: false`); на исправном `23bcd54`
+  `AIO-SERVER-ROUTING` зелёный в `podman-aio-20261220T001752-0191dade`.
+
 ## What a run builds
 
 - One host (All-in-One) or two hosts (Panel server and Node) booted as rootful
