@@ -135,7 +135,7 @@ def install(host: topology.MultiNodeTopology, *, invalid_user_id: bool = False,
         for prompt in wizard_prompts(host, fingerprint, password, composition=composition):
             try:
                 terminal.expect(prompt.pattern, timeout_seconds=prompt.timeout_seconds, name=prompt.name)
-                if prompt.name == "exit":
+                if prompt.name == "default-exit":
                     require(CASE_ID, "Warning: Local Entry node selected." in terminal.transcript(),
                             "Wizard did not warn about local Entry before asking for the Exit")
                     completed.append("local-entry-warning")

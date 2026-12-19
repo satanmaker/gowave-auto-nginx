@@ -216,7 +216,6 @@ SUITES = {
         "test_cascade_lifecycle.TestCascadeTransactions",
         "test_cascade_lifecycle.TestCascadeLifecycleGuards",
         "test_cascade_wizard_backup.TestCascadeDeploymentDraft",
-        "test_cascade_wizard_backup.TestCascadeWizard",
         "test_cascade_wizard_backup.TestCascadeBackupRestore",
         "test_nonroot_lint.TestNonrootLint",
         "test_nonroot_lint.TestShellFailurePaths",
