@@ -92,10 +92,11 @@ sources:
   decision: remove-internal
   successor: Задачи 7.2; удалить dispatch после переключения CI; timeout→PASS запрет перенести в v2 runner 2.4.
     Нужные static commands извлечь в 1.2; реестр SUITES и параллельные исполнители удалить по 7.2.
-  evidence: 'Задача 4.3/5.2: из реестра удалены ссылки на удалённые TestPartialSuccessCase, TestWizardFlowCase,
-    TestOnboardingOutcomes, TestSelectiveRetry, TestCascadeTrunkServiceIdentity, TestCascadeLabelsAndComposition;
-    python3 tests/run_ci.py --check-completeness — PASS (632 класса, 4798 тестов; integration 163, services 3, root
-    78, systemd 18). Реестр и остальные наборы ещё подлежат удалению по 7.2, поэтому замена pending.'
+  evidence: 'Задача 4.3/5.2/6.1: из реестра удалены ссылки на удалённые TestPartialSuccessCase, TestWizardFlowCase,
+    TestOnboardingOutcomes, TestSelectiveRetry, TestCascadeTrunkServiceIdentity, TestCascadeLabelsAndComposition,
+    TestDomainChangeRecords, TestRepeatedInstallContract; python3 tests/run_ci.py --check-completeness — PASS (630
+    классов, 4771 тест; integration 138, services 3, root 78, systemd 18). Реестр и остальные наборы ещё подлежат
+    удалению по 7.2, поэтому замена pending.'
   replacement: pending
 - path: tests/systemd/boot.sh
   baseline:
@@ -264,8 +265,10 @@ sources:
     test_panel_discovers_local_and_remote_nodes. Их обязанности подтверждены настоящими AIO-INSTALL, AIO-AUTH, AIO-CLIENT,
     SUB-SERVED, SUB-UA-ABSENT, SUB-UA-BLANK, SUB-COMPAT, SUB-EDGE, SUB-EDGE-BAD (result v2 podman-aio-20261219T201552-92cd9351,
     PASS, Debian 13; product 23bcd54, runtime sha256 ddd93ec4…, harness c026a09) и PO-INSTALL, PO-API, PO-SQUAD
-    (podman-panel-only-20261219T202639-9d292d93 PASS и podman-panel-only-20261219T130701-8e6c9d0b PASS). Оставшиеся
-    mock-server rollback/journal/idempotency/hybrid проверки ждут 6.1/7.1.'
+    (podman-panel-only-20261219T202639-9d292d93 PASS и podman-panel-only-20261219T130701-8e6c9d0b PASS). 6.1: удалены
+    TestRepeatedInstallContract и TestDomainChangeRecords; заменены AIO-IDEMPOTENT и AIO-DOMAIN-CHANGE/NEG (result
+    v2 podman-aio-20261220T014443-e08aa607 PASS). Оставшиеся mock-server rollback/journal/idempotency/hybrid проверки
+    ждут 6.1/7.1.'
   replacement: pending
 - path: tests/test_apt_updates.py
   baseline:
@@ -1822,11 +1825,9 @@ sources:
   decision: journey
   successor: 'Задачи 4.1, 6.1, 6.3; AIO-INSTALL, AIO-AUTH, AIO-IDEMPOTENT, AIO-DOMAIN-CHANGE, AIO-DOMAIN-CHANGE-NEG,
     TLS-01. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_panel_deployment.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Env/secret/base path, порты, TLS SNI и credential/domain snapshot сохраняются». Требуемый прогон
-    ещё не выполнен; существующий ID и этот перечень не evidence замены.'
+  evidence: 'Задача 6.1: удалены test_repeated_install_keeps_the_app_secret и test_repeat_install_keeps_the_dashboard_prefix;
+    сохранность /opt/gowave/.env и прав подтверждена AIO-IDEMPOTENT в result v2 podman-aio-20261220T014443-e08aa607
+    (PASS, Debian 13; product 23bcd54, runtime ddd93ec4…, harness 9ba5f7f). Остальные проверки панели ждут 6.3/7.1.'
   replacement: pending
 - path: tests/test_panel_env_atomic.py
   baseline:
@@ -7836,10 +7837,12 @@ sources:
     Исключения: detect_local_panel/cmd_node substitutes (~3519), PANEL-ASSET-VERIFICATION fake curl (~11957), FAIL-STEP
     extracted on_error/failing_step (~12100) заменить 6.3; sourced TLS verifier (~1393) оставить диагностикой, требовать
     consumer; TXN/OWN/HOOK delegates также имеют подмены. Реальные install/API/NGINX/cert/traffic/recovery сохранить.'
-  evidence: 'Задача 5.4: SUB-SERVED на исправном кандидате 23bcd54 — PASS в result v2 podman-aio-20261219T201552-92cd9351
-    (runtime ddd93ec4…, harness c026a09). Дефектная сборка 64fbee0 (без выдачи XHTTP-записи, runtime sha256 9488580…):
-    result v2 podman-aio-20261220T010131-292f6c1c — AIO-INSTALL PASS, SUB-SERVED FAIL («base64 list carries 4 links,
-    expected one per inbound (5)»). Остальные части aio.py остаются pending до 6.1–6.3/7.1.'
+  evidence: 'Result v2 podman-aio-20261220T014443-e08aa607 (PASS, 278 с, Debian 13; product 23bcd54, runtime sha256
+    ddd93ec4…, harness 9ba5f7f): AIO-INSTALL, AIO-IDEMPOTENT, AIO-CHANNEL-ROLLBACK, AIO-INTERRUPT, AIO-CHANNEL-DEV,
+    AIO-DOMAIN-CHANGE, AIO-DOMAIN-CHANGE-NEG — PASS. 6.1: AIO-IDEMPOTENT сравнивает байты всех представлений подписки,
+    идентичности/группы пользователей и дайджест /opt/gowave/.env; AIO-DOMAIN-CHANGE и NEG проверяют вход, сохранность/восстановление
+    идентичностей, групп, Host/profile/node без дублей и прежнюю подписку; AIO-CHANNEL-DEV/ROLLBACK/INTERRUPT проверяют
+    вход и байты представлений. Остальные части aio.py ждут 6.3/7.1.'
   replacement: pending
 - path: tools/podman_e2e/argv_probe.py
   baseline:
@@ -8529,11 +8532,9 @@ sources:
     продукта. Настоящий API/credential reader, не fake server.
   decision: journey
   successor: 'Задачи 4.1; AIO-AUTH, PO-API; приватная доставка credential. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/panel_surface.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Credentials и актуальный Panel API surface читаются с установленной стороны». Требуемый прогон
-    ещё не выполнен; существующий ID и этот перечень не evidence замены.'
+  evidence: 'Задача 6.1: surface() сообщает идентичности/права пользователей и счётчик/дайджест users; user_inventory
+    включает status и activeInternalSquads. Подтверждено result v2 podman-aio-20261220T014443-e08aa607 (PASS, Debian
+    13; product 23bcd54, runtime ddd93ec4…, harness 9ba5f7f).'
   replacement: pending
 - path: tools/podman_e2e/podman.py
   baseline:

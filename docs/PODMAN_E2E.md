@@ -222,6 +222,29 @@ SHA-256, а также восстановление согласованных �
   `domains_ok: false`, `ips_ok: false`); на исправном `23bcd54`
   `AIO-SERVER-ROUTING` зелёный в `podman-aio-20261220T001752-0191dade`.
 
+## Жизненный цикл и восстановление
+
+Связанные recovery-истории проверяют после каждого действия вход
+администратора, прежнюю подписку и права, идентичности и отсутствие дублей.
+`AIO-IDEMPOTENT` сравнивает байты всех представлений подписки, счётчики и
+дайджесты инвентаря, идентичности и группы пользователей и дайджест
+`/opt/gowave/.env`. `AIO-DOMAIN-CHANGE` после переименования подтверждает
+вход, сохранность идентичностей и групп, отсутствие дублей Host/profile/node
+и прежний набор записей подписки; `AIO-DOMAIN-CHANGE-NEG` подтверждает то же
+после отката вместе с побайтовым восстановлением подписки.
+`AIO-CHANNEL-DEV`, `AIO-CHANNEL-ROLLBACK` и `AIO-INTERRUPT` проверяют вход и
+байты представлений после поддерживаемой смены канала, отката неудавшегося
+обновления и восстановления после убитого оператора.
+
+На Debian 13 выборочный прогон `podman-aio-20261220T014443-e08aa607`
+на runtime `23bcd54` прошёл `AIO-INSTALL`, `AIO-IDEMPOTENT`,
+`AIO-CHANNEL-ROLLBACK`, `AIO-INTERRUPT`, `AIO-CHANNEL-DEV`,
+`AIO-DOMAIN-CHANGE` и `AIO-DOMAIN-CHANGE-NEG` за 278 секунд (product
+`23bcd54`, harness `9ba5f7f`): во всех случаях вход после действия 200,
+представления подписки и права сохранены, дублей нет. Удалены заменённые
+mock-проверки повторной установки и записей смены домена в
+`tests/test_api_client.py` и `tests/test_panel_deployment.py`.
+
 ## What a run builds
 
 - One host (All-in-One) or two hosts (Panel server and Node) booted as rootful
