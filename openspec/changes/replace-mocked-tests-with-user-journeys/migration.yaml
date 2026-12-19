@@ -2646,7 +2646,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_catalog.py
   baseline:
-    sha256: 55e0cf8824967ea2207803475c48be26186802dfaf4de6436598bd35daaf738c
+    sha256: ff7aee8fed4227cdfaccd247087641a31a331ae953cbf81e03847f661c0509b8
     checks:
     - TestDivergenceGuard.test_a_result_asserting_text_the_catalog_does_not_carry_is_refused
     - TestDivergenceGuard.test_a_result_recording_no_assertion_is_refused
@@ -3026,7 +3026,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_docs.py
   baseline:
-    sha256: 2ce85084b4099ce8a3a6ddd05338b772de0dbc62832af7cb6c671de2c2c6a6cf
+    sha256: af775f32e869feb42b8e2648fdfc922396103272c0a476e2004d73bd095ccaa1
     checks:
     - TestContourBoundary.test_the_design_scope_names_the_same_three_contours
     - TestContourBoundary.test_the_environment_table_counts_are_the_catalog_counts
@@ -9440,6 +9440,10 @@ sources:
   substitution: Изолированный источник раздаёт проверенный runtime; установщик, Панель и клиенты не подменяются.
   decision: journey
   successor: AIO-INSTALL-WIZARD (задача 4.1).
-  evidence: Ожидается результат Debian 13 с шагами диалога, входом и доставкой по каждому включённому подключению.
+  evidence: >-
+    Debian 13, podman-aio-20261219T124927-5035e6b1, runtime e5a8cf2, проверяющий код
+    5e734fd: вход в Панель 200 в обоих режимах, Xray и Mihomo выполнили 10 доставок без
+    Vision и 12 с Vision, обе установки прошли из доставленного архива. Отдельная история
+    Panel-only и проверка чувствительности новой истории ещё не выполнены.
   replacement: pending
 closed_sources: []
