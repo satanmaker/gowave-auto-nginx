@@ -1001,6 +1001,14 @@ requirements:
           - Suite Nonroot
 
 cases_by_requirement:
+  - requirement: Podman acceptance gate verifies M x N Cascade topologies across 5 transports
+    cases: [PO-CASCADE-DIRECT]
+    reason: >-
+      the requirement's scenarios state placements, transports, shared quota and
+      lifecycle, and no scenario states the fresh mandatory live probe when direct
+      Entry and direct Exit are selected together: this case runs the operator's
+      own cascade add with pinned Panel-side clients and verifies delivery of the
+      6 direct Entry, 6 direct Exit and 5 Cascade records before clean removal
   - requirement: Trustworthy result and diagnostics
     cases: [DIST-RUNTIME, DIST-RUNTIME-REFUSED, DIST-BOOTSTRAP]
     topologies: [aio, multi-node, panel-only]

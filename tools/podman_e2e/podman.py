@@ -449,6 +449,9 @@ class Podman:
     ) -> subprocess.CompletedProcess:
         return self.exec(name, ["bash", "-lc", script], check=check, input_text=input_text, timeout=timeout)
 
+    def copy(self, source: str, destination: str, timeout: int = DEFAULT_COMMAND_TIMEOUT) -> None:
+        self._run(["cp", source, destination], timeout=timeout)
+
     def wait_systemd(self, name: str, timeout_seconds: int = 90) -> str:
         observed = {"state": "unknown"}
 
