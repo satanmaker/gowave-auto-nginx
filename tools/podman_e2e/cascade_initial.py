@@ -19,11 +19,12 @@ LOCAL_NAME = "Local Entry"
 REMOTE_NAME = "Remote Exit"
 
 
-def prepare_ssh(host: topology.MultiNodeTopology) -> tuple[str, str]:
+def prepare_ssh(host: topology.MultiNodeTopology, *, container: str | None = None) -> tuple[str, str]:
+    container = container or host.node_name
     password = secrets.token_urlsafe(32)
     register_secret(password)
     host.podman.exec_bash(
-        host.node_name,
+        container,
         "set -Eeuo pipefail\n"
         "chpasswd\n"
         "printf '%s\\n' 'PermitRootLogin yes' 'PasswordAuthentication yes' "
@@ -34,7 +35,7 @@ def prepare_ssh(host: topology.MultiNodeTopology) -> tuple[str, str]:
         timeout=30,
     )
     fingerprint = host.podman.exec(
-        host.node_name,
+        container,
         ["ssh-keygen", "-lf", "/etc/ssh/ssh_host_ed25519_key.pub", "-E", "sha256"],
         timeout=15,
     ).stdout.split()[1]

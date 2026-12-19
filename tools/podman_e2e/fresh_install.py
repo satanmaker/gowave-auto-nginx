@@ -128,7 +128,10 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
         prompt('email', r"Email for Let's Encrypt notices \(not the Panel login\): ", host.admin_email),
         prompt('remote-count', r'How many remote nodes should be onboarded\? ', '1'),
         prompt('remote', r'Node 1 primary domain \([^\n]*\): ', host.node_domain),
-        prompt('remote-reality', r'Node 1 REALITY domain \(the REALITY SNI\): ', host.node_reality_domain),
+        prompt('duplicate-remote-reality', r'Node 1 REALITY domain \(the REALITY SNI\): ', host.reality_domain),
+        prompt('correct-remote-reality',
+               rf'{re.escape(host.reality_domain)} is already used by [^\n]+ in this plan\.\s*'
+               r'Node 1 REALITY domain \(the REALITY SNI\): ', host.node_reality_domain),
         prompt('remote-vision', rf'Enable VLESS TLS Vision for {re.escape(host.node_domain)}\? \[y/N\]: ', 'n'),
         prompt('remote-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
         prompt('shared-domain', r'Do all servers share one registered domain\? \[y/N\]: ', 'n'),
@@ -143,6 +146,10 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
     ]
     case_id = PANEL_ONLY_CASE_ID
     product.outcome, steps = _run_wizard(host, delivery['entrypoint'], prompts, case_id)
+    for question, count in (('Select deployment scheme', 1), ('Panel domain (', 1),
+                            ('Node 1 primary domain (', 1), ('Node 1 REALITY domain (', 2)):
+        require(case_id, product.outcome.stdout.count(question) == count,
+                f'correcting the duplicate domain changed the number of questions for {question}')
     versions = product.require_panel_version()
     surface = aio.panel_probe(product, case_id, 'surface')
     login = surface['login']['status']

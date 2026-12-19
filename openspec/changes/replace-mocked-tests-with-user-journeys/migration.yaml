@@ -9430,11 +9430,11 @@ sources:
   evidence: Состав подписки, подтверждения получателя и счётчик магистрали в result/v2.
   replacement: pending
   baseline:
-    sha256: 9f30f10bb2760c59cdb06ac417cffbb417d7c2ec1fb07c5bc9a1aae981460b29
+    sha256: 5e491f85103346061e7a7a325e36cf7ae6647d0033528b19eaba45df966f6f56
     checks: []
 - path: tools/podman_e2e/fresh_install.py
   baseline:
-    sha256: 0b0bde0af5ebd9806a2dfd9b1dede36938d60dc04aaaae19543c9527bb1cca52
+    sha256: 03768b5afff05ed8fa756f2b8d81fd11c0db014ae26409085c1a3c4a45d673f6
     checks: []
   promise: Чистая установка из доставленного комплекта, трафик штатного пользователя при обоих состояниях Vision и отсутствие локальной ноды в Panel-only.
   substitution: Изолированный источник раздаёт проверенный runtime; установщик, Панель и клиенты не подменяются.
