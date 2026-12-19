@@ -9436,10 +9436,10 @@ sources:
   baseline:
     sha256: 8dab9e8c89ec66dc5f2405bb987c0435744b62646a4140f9bfd74851dc92f153
     checks: []
-  promise: Чистая установка из доставленного комплекта и трафик штатного пользователя при обоих состояниях Vision.
+  promise: Чистая установка из доставленного комплекта, трафик штатного пользователя при обоих состояниях Vision и отсутствие локальной ноды в Panel-only.
   substitution: Изолированный источник раздаёт проверенный runtime; установщик, Панель и клиенты не подменяются.
   decision: journey
-  successor: AIO-INSTALL-WIZARD (задача 4.1).
+  successor: AIO-INSTALL-WIZARD и PO-INSTALL-WIZARD (задача 4.1).
   evidence: >-
     Debian 13, podman-aio-20261219T124927-5035e6b1, runtime e5a8cf2, проверяющий код
     5e734fd: вход в Панель 200 в обоих режимах, Xray и Mihomo выполнили 10 доставок без
@@ -9452,6 +9452,12 @@ sources:
     PO-INSTALL, PO-INSTALL-WIZARD, PO-HOST и PO-API — PASS. На том же чистом снимке
     podman-aio-20261219T131311-456448cf: AIO-INSTALL и AIO-INSTALL-WIZARD — PASS;
     вход в Панель 200 в обоих режимах, получатель подтвердил 10 доставок без Vision и
-    12 с Vision. Проверка чувствительности открыта.
-  replacement: pending
+    12 с Vision. Дополнительный PO-INSTALL-WIZARD, podman-panel-only-20261219T133357-099d2025,
+    runtime 23bcd54 и рабочее дерево с проверкой слушателей (затем 0842132): PASS,
+    HTTP 200, одна удалённая нода, нет слушателей плоскости трафика и UDP/443 на Панели.
+    Отрицательный контроль AIO, podman-aio-20261219T133550-52e0a39b, runtime 62b9488,
+    SHA-256 3f5a374f0c650044b923b7e645537a544e84a36e33d5c70e2c824351bd384002:
+    убрано назначение группы default-user, установка завершилась, но SUB-SERVED получил
+    отказ реального Xray загрузить выданную конфигурацию; AIO-INSTALL-WIZARD — FAIL.
+  replacement: proven
 closed_sources: []
