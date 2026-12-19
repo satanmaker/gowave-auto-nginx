@@ -7,8 +7,8 @@ counts:
   container: 117
   partial: 12
   live_only: 17
-  podman_first: 173
-  total: 319
+  podman_first: 174
+  total: 320
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -10714,6 +10714,37 @@ cases:
       evidence: []
   steps:
   - id: po-install
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: Independent Panel-only acceptance topology
+- id: PO-INSTALL-WIZARD
+  requirement: Independent Panel-only acceptance topology
+  live_scenario: null
+  assertion: On a clean Panel server and a clean Remote node, the verified runtime is delivered by the
+    bootstrap. The terminal installation logs in with the issued credentials, registers only the Remote
+    node and delivers default-user traffic through each enabled Xray and Mihomo tuple without installing
+    a local node.
+  assertion_sha256: e9a7482ace247bc636e7383fab7d98e671296df4b75cb1072413b77791ff730e
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - panel-only
+  gate: pr
+  driver_status: implemented
+  drivers:
+    panel-only:
+      driver: fresh_install:install_panel_only
+      evidence:
+      - delivery
+      - login_status
+      - node_count
+      - prompts
+      - transfers
+      - versions
+  steps:
+  - id: po-install-wizard
     depends_on: []
     matrix_tuples: []
   promotion_target: Independent Panel-only acceptance topology

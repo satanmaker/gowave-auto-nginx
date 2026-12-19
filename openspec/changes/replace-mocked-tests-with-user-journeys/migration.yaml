@@ -2646,7 +2646,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_catalog.py
   baseline:
-    sha256: ff7aee8fed4227cdfaccd247087641a31a331ae953cbf81e03847f661c0509b8
+    sha256: f7d573f58edf955cc3a45450aa4ef1d0c304331c67b183e766d3ce319b1fcef6
     checks:
     - TestDivergenceGuard.test_a_result_asserting_text_the_catalog_does_not_carry_is_refused
     - TestDivergenceGuard.test_a_result_recording_no_assertion_is_refused
@@ -3026,7 +3026,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_docs.py
   baseline:
-    sha256: af775f32e869feb42b8e2648fdfc922396103272c0a476e2004d73bd095ccaa1
+    sha256: 95d25b28848a182e6db61951912cd2f6e36e0257fe6dacf191d9248c2c4c0e18
     checks:
     - TestContourBoundary.test_the_design_scope_names_the_same_three_contours
     - TestContourBoundary.test_the_environment_table_counts_are_the_catalog_counts
@@ -4823,7 +4823,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_panel_only.py
   baseline:
-    sha256: 55b7f4c0091c3d8400ceed5079ba0332b44997e14cec43a0314996e4f20a8591
+    sha256: fca7271ee2ad10e7a1ccc72b31a75c406de89c85d56887d4e0179d521d56a513
     checks:
     - TestCredentialKeyCountScript.test_a_file_with_no_keys_reports_a_single_zero
     - TestCredentialKeyCountScript.test_a_file_with_two_keys_reports_two_lines_once
@@ -5800,7 +5800,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_topology.py
   baseline:
-    sha256: 7c09bce73861f6ddd1990d76cad09e003f31ab8fba66948ffee757128cdf87f6
+    sha256: 888970f3d4705813217f4c34a1d2c8b91d0d0cb2434952510098f5a0707e58bc
     checks:
     - TestLoopbackPortPublish.test_a_publish_conflict_is_recognised_and_a_real_cause_is_not
     - TestLoopbackPortPublish.test_a_readiness_failure_for_another_cause_is_not_retried
@@ -8002,7 +8002,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: cc75ed4bec4ee2cb7c98a960aa53d2040663391553769074755ec4260ccc7818
+    sha256: b697c00036b175f35e33828cb18b091225611ff8dd3c286ff85191e18da57bda
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup
     registry полны. '
@@ -8595,7 +8595,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/panel_only.py
   baseline:
-    sha256: 1838ffd064986ba2da3776fb94b3cbe57d0a82f8740eb962b8d4dbc32ecf2744
+    sha256: 00f93e3e6fe228f29a3e0b453e884641323b60fee0d596f6ea3ed56534d293c5
     checks: []
   promise: 'Реализация tools/podman_e2e/panel_only.py: Panel-only не создаёт local node и корректно связывает Host/API/группы. '
   substitution: В тесте StubHost/probes; драйвер реальный, отсутствие слова mock ещё не полный semantic audit.
@@ -9434,7 +9434,7 @@ sources:
     checks: []
 - path: tools/podman_e2e/fresh_install.py
   baseline:
-    sha256: d1a5d8218ede1cfdcc37b797a1934103c16266b80d1fef39794336b02c21688a
+    sha256: 4163d02effad48b504ee108590a7f5adc484b031994ca732b2df7c73a1e482b1
     checks: []
   promise: Чистая установка из доставленного комплекта и трафик штатного пользователя при обоих состояниях Vision.
   substitution: Изолированный источник раздаёт проверенный runtime; установщик, Панель и клиенты не подменяются.
@@ -9443,7 +9443,9 @@ sources:
   evidence: >-
     Debian 13, podman-aio-20261219T124927-5035e6b1, runtime e5a8cf2, проверяющий код
     5e734fd: вход в Панель 200 в обоих режимах, Xray и Mihomo выполнили 10 доставок без
-    Vision и 12 с Vision, обе установки прошли из доставленного архива. Отдельная история
-    Panel-only и проверка чувствительности новой истории ещё не выполнены.
+    Vision и 12 с Vision, обе установки прошли из доставленного архива.
+    podman-panel-only-20261219T130030-0e4ab29d, Debian 13, тот же runtime, изменённое
+    рабочее дерево проверяющего кода: вход 200, одна удалённая нода и 10 доставок от её
+    адреса, без локальной ноды. Нужен повтор из чистого снимка и проверка чувствительности.
   replacement: pending
 closed_sources: []

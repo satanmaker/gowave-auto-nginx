@@ -389,7 +389,7 @@ class TestPanelOnlySuite(unittest.TestCase):
         suite = panel_only.cases(FakePodman(self.context))
         self.assertEqual(
             [case.id for case in suite],
-            ["PO-INSTALL", "DIST-RUNTIME", "DIST-RUNTIME-REFUSED",
+            ["PO-INSTALL", "PO-INSTALL-WIZARD", "DIST-RUNTIME", "DIST-RUNTIME-REFUSED",
              "PO-HOST", "PO-UNREACHABLE", "PO-FIREWALL", "PO-API", "PO-SQUAD",
              "PO-SQUAD-REFUSED", "MN-ADD-NODE-REFUSED",
              "PO-CASCADE-PAIR", "PO-CASCADE-PAIR-NEG",

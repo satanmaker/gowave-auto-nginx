@@ -581,7 +581,7 @@ class TestJustifiedExclusions(unittest.TestCase):
         self.assertEqual(
             owned,
             {
-                "PO-INSTALL", "PO-HOST", "PO-FIREWALL", "PO-API", "PO-SQUAD",
+                "PO-INSTALL", "PO-INSTALL-WIZARD", "PO-HOST", "PO-FIREWALL", "PO-API", "PO-SQUAD",
                 "PO-SQUAD-REFUSED",
                 # The add-node menu's unreachable-address decision runs here.
                 "PO-UNREACHABLE",
@@ -725,7 +725,7 @@ class TestPodmanFirstPromotion(unittest.TestCase):
     def test_every_podman_first_case_names_an_owner_and_a_target_the_specs_state(self):
         vocabulary = self.vocabulary()
         self.assertEqual(len(self.extras), self.document["counts"]["podman_first"])
-        self.assertEqual(len(self.extras), 173)
+        self.assertEqual(len(self.extras), 174)
         for case in self.extras:
             self.assertEqual(case["runs_in"], ["podman"], case["id"])
             self.assertEqual(case["state"], "incubating", case["id"])

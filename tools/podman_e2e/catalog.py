@@ -889,6 +889,13 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "Independent Panel-only acceptance topology",
     },
     {
+        "id": "PO-INSTALL-WIZARD",
+        "requirement": "Independent Panel-only acceptance topology",
+        "assertion": "On a clean Panel server and a clean Remote node, the verified runtime is delivered by the bootstrap. The terminal installation logs in with the issued credentials, registers only the Remote node and delivers default-user traffic through each enabled Xray and Mihomo tuple without installing a local node.",
+        "topology": ["panel-only"],
+        "promotion_target": "Independent Panel-only acceptance topology",
+    },
+    {
         "id": "PO-HOST",
         "requirement": "Independent Panel-only acceptance topology",
         "assertion": (

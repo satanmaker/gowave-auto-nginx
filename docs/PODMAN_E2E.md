@@ -221,6 +221,25 @@ case rather than as a refusal; CI performs the same two assertions (`cgroup v2`,
 
 ## Invocation
 
+Чистые установки из проверенного комплекта можно воспроизвести отдельно:
+
+```bash
+sudo python3 -m tools.run_podman_e2e --topology aio --distribution debian-13 \
+  --runtime-archive "$archive" --only AIO-INSTALL-WIZARD
+sudo python3 -m tools.run_podman_e2e --topology panel-only --distribution debian-13 \
+  --runtime-archive "$archive" --only PO-INSTALL-WIZARD
+```
+
+`$archive` — архив `installer-dev-<commit>` с соседним `.sha256`. Стенд
+раздаёт проверенный архив и контрольную сумму по изолированному HTTPS;
+штатный `install.sh` проверяет их и печатает точный путь повторного входа.
+Мастер настройки запускается по этому пути в настоящем терминале, а не
+через `/repo`. AIO проходит с выключенным и включённым Vision на разных
+целях. Panel-only использует отдельную удалённую ноду и проверяет отсутствие
+локальной. После установки сценарии не назначают группы и не правят профили:
+Панель проверяется с выданными данными, а штатную подписку используют Xray
+и Mihomo. Позиционные `AIO-INSTALL` и `PO-INSTALL` остаются отдельными случаями.
+
 ```bash
 sudo python3 -m tools.run_podman_e2e --topology aio
 sudo python3 -m tools.run_podman_e2e --topology multi-node
@@ -253,7 +272,8 @@ above the declared budget, exit `2` before any container is created.
 
 `panel-only` drives the operator's own command — `gowave-auto.sh install
 --panel-only <panel> <cover> <email>`, with no fourth positional argument
-— and declares fifteen cases against it: the install (`PO-INSTALL`), runtime
+— and declares sixteen cases: the positional install (`PO-INSTALL`), the independent
+bootstrap and terminal install (`PO-INSTALL-WIZARD`), runtime
 distribution checks (`DIST-RUNTIME`, `DIST-RUNTIME-REFUSED`), the shape of the
 host it leaves (`PO-HOST`), unreachable Panel refusal (`PO-UNREACHABLE`),
 firewall state (`PO-FIREWALL`), the Panel's read surface and `state.json`
