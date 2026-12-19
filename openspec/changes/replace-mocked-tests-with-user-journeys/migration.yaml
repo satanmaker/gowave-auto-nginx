@@ -7910,7 +7910,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/aio.py
   baseline:
-    sha256: f929606f9ee1ade0675970778c9f0dda9eb0a5a1e0dc7324fb74dd4bac363d97
+    sha256: da1ac67f3bd83bbb1d533a5e60588a541ced8435e2e8ea2185e50eddda2a7936
     checks: []
   promise: 'Реализация tools/podman_e2e/aio.py: AIO устанавливает пакеты/Panel/Node, выдаёт auth/subscription и
     восстанавливает ошибки.  Исключения: Исключения: detect_local_panel/cmd_node substitutes (~3519), PANEL-ASSET-VERIFICATION
@@ -8002,7 +8002,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: c71d5e8b862913967634288a1e7a9da235ed63a1c43ab57e338322b962df34ca
+    sha256: cc75ed4bec4ee2cb7c98a960aa53d2040663391553769074755ec4260ccc7818
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup
     registry полны. '
@@ -8078,7 +8078,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/distribution_bootstrap_probe.py
   baseline:
-    sha256: 707e1cd0de7c74840526754bbc80168783e47d3193005b6548e89b378054acc3
+    sha256: f1f6fc7901e4a6ff2e01e3082b8bbdc1c3709444852e4fb66cc5bb63f939b752
     checks: []
   promise: 'Реализация tools/podman_e2e/distribution_bootstrap_probe.py: HTTPS/CONNECT и буквальная доставка argv/stdin/cache
     целостны.  Исключения: HTTPS/CONNECT сохранить; install payload read/printf/exit 23 и metadata/archive драйвера
@@ -8096,7 +8096,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/distribution_cases.py
   baseline:
-    sha256: ffe12d5e6a04ccfa28c39b81affd2f7df81e8d6ab1bc77e239a6d9f2fa87be7c
+    sha256: b817ccbbc6e949dfa9e32c9783de1dff3ae657214bdcf70a59c5cd41219779d2
     checks: []
   promise: 'Реализация tools/podman_e2e/distribution_cases.py: Runtime bytes в /repo не получают development fallback
     из /harness.  Исключения: case_bootstrap принимает delivery_codes [23,23], заменить реальным кандидатом. DIST-RUNTIME-REFUSED
@@ -8751,7 +8751,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/runtime_distribution.py
   baseline:
-    sha256: 8014434f34db043889a19fa16836781cf21943e13c8623927ee6cf11162da02f
+    sha256: afb434eec821aca679604d2077c27d4e8c59651ea45a54f5120283a728bba6fd
     checks: []
   promise: 'Реализация tools/podman_e2e/runtime_distribution.py: Runtime archive изолирован от source tree и /harness
     не даёт fallback. '
@@ -9432,4 +9432,14 @@ sources:
   baseline:
     sha256: 9f30f10bb2760c59cdb06ac417cffbb417d7c2ec1fb07c5bc9a1aae981460b29
     checks: []
+- path: tools/podman_e2e/fresh_install.py
+  baseline:
+    sha256: d1a5d8218ede1cfdcc37b797a1934103c16266b80d1fef39794336b02c21688a
+    checks: []
+  promise: Чистая установка из доставленного комплекта и трафик штатного пользователя при обоих состояниях Vision.
+  substitution: Изолированный источник раздаёт проверенный runtime; установщик, Панель и клиенты не подменяются.
+  decision: journey
+  successor: AIO-INSTALL-WIZARD (задача 4.1).
+  evidence: Ожидается результат Debian 13 с шагами диалога, входом и доставкой по каждому включённому подключению.
+  replacement: pending
 closed_sources: []

@@ -7,8 +7,8 @@ counts:
   container: 117
   partial: 12
   live_only: 17
-  podman_first: 172
-  total: 318
+  podman_first: 173
+  total: 319
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -7449,6 +7449,30 @@ cases:
     depends_on: []
     matrix_tuples: []
   promotion_target: Trustworthy result and diagnostics
+- id: AIO-INSTALL-WIZARD
+  requirement: Independent All-in-One acceptance topology
+  live_scenario: null
+  assertion: On independent clean hosts, the verified runtime is delivered by the bootstrap and installed
+    through a real terminal with Vision off and on. The issued administrator credentials and unmodified
+    default-user subscriptions work; every enabled client and transport reaches the receiver.
+  assertion_sha256: 6af0593518e53b821a4b2373f88423f2361504cb32df14c366d3451a2bca63be
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: fresh_install:install_aio
+      evidence: []
+  steps:
+  - id: aio-install-wizard
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: Independent All-in-One acceptance topology
 - id: DIST-BOOTSTRAP
   requirement: Trustworthy result and diagnostics
   live_scenario: null
