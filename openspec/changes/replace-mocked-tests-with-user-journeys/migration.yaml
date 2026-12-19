@@ -8374,7 +8374,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/multi_node.py
   baseline:
-    sha256: 5318f1026d2382fe170dddb6fe75bd841731f7349801feb1b04c700c75c2d052
+    sha256: cdad5ac41501571ed63bf0eec2763cd1c3ffce4defe21c197e7503b4bf00dcde
     checks: []
   promise: 'Реализация tools/podman_e2e/multi_node.py: SSH deployment, wizard partial success и selective retry
     сохраняют UUID/identity.  Исключения: resume переписывает machine-id; MN-ADD-NODE-REFUSED использует aio.add_node_refusal_script
