@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import ipaddress
 import json
+import os
 import re
 import uuid
 from pathlib import Path
@@ -308,6 +309,9 @@ def allocate_vless_route_id(
     raise CascadeRouteExhaustedError(f"No free vlessRouteId remains for Entry {entry_uuid}")
 
 
+TRUNK_SERVICE_SQUAD_PREFIX = "GoWave Cascade Trunk Squad ("
+
+
 def trunk_service_username(exit_node_uuid: str) -> str:
     clean = str(exit_node_uuid or "").strip()
     if len(clean) < 8:
@@ -319,11 +323,141 @@ def trunk_service_squad_name(exit_node_name: str) -> str:
     clean = str(exit_node_name or "").strip()
     if not clean:
         raise CascadeGraphError("Exit node name is required for Trunk squad name")
-    return f"GoWave Cascade Trunk Squad ({clean})"
+    return f"{TRUNK_SERVICE_SQUAD_PREFIX}{clean})"
+
+
+def is_trunk_service_squad_name(name: str) -> bool:
+    """True when a squad name carries the Trunk service template for some Exit."""
+    text = str(name or "").strip()
+    return (
+        text.startswith(TRUNK_SERVICE_SQUAD_PREFIX)
+        and text.endswith(")")
+        and len(text) > len(TRUNK_SERVICE_SQUAD_PREFIX) + 1
+    )
 
 
 def cascade_squad_name(cascade_id: str) -> str:
     return f"GoWave Cascade Squad ({cascade_id})"
+
+
+DIRECT_NODE_SQUAD_PREFIX = "Direct: "
+
+
+def direct_node_squad_name(node_name: str) -> str:
+    clean = str(node_name or "").strip()
+    if not clean:
+        raise CascadeGraphError("Node name is required for Direct access squad name")
+    return f"{DIRECT_NODE_SQUAD_PREFIX}{clean}"
+
+
+def is_direct_node_squad_name(name: str) -> bool:
+    text = str(name or "").strip()
+    return text.startswith(DIRECT_NODE_SQUAD_PREFIX) and len(text) > len(DIRECT_NODE_SQUAD_PREFIX)
+
+
+def cascade_plan_participant_keys(env=None) -> set[str]:
+    environ = os.environ if env is None else env
+    raw = str(environ.get("GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS") or "").strip()
+    return {part for part in raw.replace(",", " ").split() if part}
+
+
+def plan_node_is_cascade_participant(plan_key: str, env=None) -> bool:
+    key = str(plan_key or "").strip()
+    return bool(key) and key in cascade_plan_participant_keys(env)
+
+
+def user_squad_uuids(user: dict | None) -> list[str]:
+    if not isinstance(user, dict):
+        return []
+    groups = []
+    for item in user.get("activeInternalSquads") or []:
+        uid = item.get("uuid") if isinstance(item, dict) else item
+        if uid:
+            groups.append(str(uid))
+    return _dedup_preserve_order(groups)
+
+
+def default_user_uses_cascade_groups(default_user: dict | None, cascades: dict | None) -> bool:
+    groups = set(user_squad_uuids(default_user))
+    cascade_squads = {
+        str(cdata.get("client_squad_uuid"))
+        for cdata in (cascades or {}).values()
+        if isinstance(cdata, dict) and cdata.get("client_squad_uuid")
+    }
+    return bool(groups & cascade_squads)
+
+
+def find_internal_squad_by_name(client, squad_name: str) -> dict | None:
+    for squad in client.list_internal_squads():
+        if isinstance(squad, dict) and squad.get("name") == squad_name:
+            return squad
+    return None
+
+
+def grant_squad_to_user(client, username: str, squad_uuid: str, *, record_journal=None) -> bool:
+    """Add one squad to a user's memberships without dropping the others."""
+    user = client.get_user_by_username(username)
+    if not isinstance(user, dict):
+        return False
+    current = user_squad_uuids(user)
+    if str(squad_uuid) in current:
+        return False
+    user_key = user.get("uuid") or user.get("id")
+    if user_key is None:
+        raise GoWaveAPIError(f"The Panel returned user {username} without an identifier")
+    client._record_transaction_entity(
+        "user", user_key, "updated", {"activeInternalSquads": list(current)}
+    )
+    if record_journal is not None:
+        record_journal()
+    client.request("PATCH", f"/api/users/{user_key}", {
+        "activeInternalSquads": [*current, str(squad_uuid)],
+    })
+    return True
+
+
+def revoke_squad_from_user(client, username: str, squad_uuid: str, *, record_journal=None) -> bool:
+    """Remove one squad from a user's memberships, leaving every other group intact."""
+    user = client.get_user_by_username(username)
+    if not isinstance(user, dict):
+        return False
+    current = user_squad_uuids(user)
+    if str(squad_uuid) not in current:
+        return False
+    user_key = user.get("uuid") or user.get("id")
+    if user_key is None:
+        raise GoWaveAPIError(f"The Panel returned user {username} without an identifier")
+    client._record_transaction_entity(
+        "user", user_key, "updated", {"activeInternalSquads": list(current)}
+    )
+    if record_journal is not None:
+        record_journal()
+    client.request("PATCH", f"/api/users/{user_key}", {
+        "activeInternalSquads": [item for item in current if item != str(squad_uuid)],
+    })
+    return True
+
+
+def provision_node_direct_access(client, node_name: str, inbound_uuids, *, record_journal=None) -> str:
+    """Create/update `Direct: <node>` with the node's inbounds and grant it to default-user."""
+    squad_uuid = client.provision_internal_squad(direct_node_squad_name(node_name), list(inbound_uuids))
+    if record_journal is not None:
+        record_journal()
+    grant_squad_to_user(client, "default-user", squad_uuid, record_journal=record_journal)
+    return squad_uuid
+
+
+def remove_node_direct_access(client, node_name: str, *, record_journal=None) -> dict:
+    """Detach default-user from `Direct: <node>` and delete that squad."""
+    squad = find_internal_squad_by_name(client, direct_node_squad_name(node_name))
+    if squad is None:
+        return {"squad_uuid": None, "detached": False, "deleted": False}
+    squad_uuid = str(squad.get("uuid") or "")
+    detached = revoke_squad_from_user(client, "default-user", squad_uuid, record_journal=record_journal)
+    if record_journal is not None:
+        record_journal()
+    client.delete_internal_squad(squad_uuid)
+    return {"squad_uuid": squad_uuid, "detached": detached, "deleted": True}
 
 
 def provision_trunk_service_user(

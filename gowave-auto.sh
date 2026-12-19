@@ -1080,6 +1080,8 @@ PY
         GOWAVE_PANEL_LOGIN_URL="$panel_login_url" \
         GOWAVE_ROUTING_PRESET="${GOWAVE_PLAN_ROUTING_PRESET:-}" \
         GOWAVE_CASCADE_PLANNED="$(( ${GOWAVE_PLAN_CASCADE_COUNT:-0} > 0 ? 1 : 0 ))" \
+        GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS="$(_wizard_cascade_participant_keys)" \
+        GOWAVE_NODE_PLAN_KEY="local-node" \
         GOWAVE_SERVER_ROUTING_PRESET="${GOWAVE_SERVER_ROUTING_PRESET:-${GOWAVE_PLAN_SERVER_ROUTING_PRESET:-}}" \
         python3 - \
         "$SCRIPT_DIR" "$panel_domain" "$reality_domain" "$admin_user" \
@@ -1102,6 +1104,12 @@ admin_password = os.fdopen(3, "r", encoding="utf-8").read().rstrip("\n")
 
 sys.path.insert(0, script_dir)
 from modules.api_client import DEFAULT_GEODATA_CRON, GoWaveClient, atomic_write_state, confirmed_country, save_credentials
+from modules.cascade import (
+    direct_node_squad_name,
+    grant_squad_to_user,
+    plan_node_is_cascade_participant,
+)
+from modules.egress import measure_egress_ipv4
 from modules.recovery import write_journal_atomically
 
 journal = {
@@ -1171,9 +1179,12 @@ existing_cc = existing_state.get("congestionControl", "bbr")
 # erase a label the operator already confirmed.
 previous_local_country = ""
 previous_local_hosts = []
+previous_local_egress = str(existing_state.get("localEgressIp") or "")
 for known in existing_state.get("nodes") or []:
     if isinstance(known, dict) and known.get("name") == local_node_name:
         previous_local_country = str(known.get("country") or "")
+        if not previous_local_egress:
+            previous_local_egress = str(known.get("egressIp") or "")
         recorded_hosts = known.get("hostUuids")
         if isinstance(recorded_hosts, list):
             previous_local_hosts = [str(u) for u in recorded_hosts if u]
@@ -1181,6 +1192,8 @@ local_country = confirmed_country(
     os.environ.get("GOWAVE_LOCAL_COUNTRY"), previous_local_country
 )
 cascade_planned = os.environ.get("GOWAVE_CASCADE_PLANNED") == "1"
+local_plan_key = (os.environ.get("GOWAVE_NODE_PLAN_KEY") or "local-node").strip() or "local-node"
+local_is_cascade_participant = plan_node_is_cascade_participant(local_plan_key)
 
 if mode == "panel-only":
     # Nothing exists that an inbound could reference, so the install stops at
@@ -1280,16 +1293,28 @@ squad_uuid = client.provision_internal_squad("Default MVP Squad", inbound_uuids)
 journal["entities"] = client.transaction_entities
 write_journal_atomically(journal_path, journal)
 
+# A fresh plan with Cascades gives `default-user` access to every node outside
+# every planned Cascade through that node's own `Direct: <node-name>` group,
+# without enrolling it in the broad Default MVP Squad.
+direct_squad_uuid = None
+if cascade_planned and not local_is_cascade_participant:
+    direct_squad_uuid = client.provision_internal_squad(direct_node_squad_name(local_node_name), inbound_uuids)
+    journal["entities"] = client.transaction_entities
+    write_journal_atomically(journal_path, journal)
+
 host_uuids = client.provision_hosts(
     profile_uuid, inbounds, node_uuid, squad_uuid,
     panel_domain, reality_domain, node_name=local_node_name, vision_domain=vision_domain,
     known_host_uuids=previous_local_hosts, country=local_country,
+    extra_squad_uuids=[direct_squad_uuid] if direct_squad_uuid else None,
 )
 journal["entities"] = client.transaction_entities
 write_journal_atomically(journal_path, journal)
 
 short_uuid = client.provision_user("default-user", None if cascade_planned else squad_uuid)
 default_user = client.get_user_by_username("default-user") or {}
+if direct_squad_uuid:
+    grant_squad_to_user(client, "default-user", direct_squad_uuid)
 token_info = client.ensure_api_token(
     existing_token=stored_credentials(credentials_path).get("SCOPED_API_TOKEN", "")
 )
@@ -1321,6 +1346,23 @@ if host_uuids:
     # first, so a label that moved does not turn into a second set of Hosts.
     local_node_entry["hostUuids"] = list(host_uuids)
 
+# The address this server leaves from, observed once from the node itself. A
+# cloud 1:1 NAT or a loopback registration address makes the registered
+# address unusable as an expected Cascade egress, so the probe prefers this
+# measurement. A failed lookup is a warning: the node is installed anyway and
+# the probe resolves the side by another source.
+local_egress_ip = measure_egress_ipv4()
+if not local_egress_ip:
+    local_egress_ip = previous_local_egress
+    if not local_egress_ip:
+        print(
+            "Warning: could not determine the local node egress IPv4 address; "
+            "the Cascade probe will resolve it later.",
+            file=sys.stderr,
+        )
+if local_egress_ip:
+    local_node_entry["egressIp"] = local_egress_ip
+
 # Keep what an earlier step recorded (domain ownership, certificate lineages):
 # this write owns the provisioning fields, not the whole document. A fresh dict
 # here dropped `domainOwnership`, and the next install then read the host as a
@@ -1334,7 +1376,7 @@ if os.path.exists(state_path):
             state = recorded
     except (OSError, ValueError):
         state = {}
-state.update({
+state_update = {
     **routing_records,
     "schemaVersion": 2,
     "installationMode": "all-in-one",
@@ -1349,7 +1391,10 @@ state.update({
     "defaultUserId": default_user.get("id") if default_user.get("shortUuid") == short_uuid else None,
     "hysteria2": hysteria2_record,
     "nodes": [local_node_entry],
-})
+}
+if local_egress_ip:
+    state_update["localEgressIp"] = local_egress_ip
+state.update(state_update)
 atomic_write_state(state, state_path)
 
 journal["state"] = "PROVISION_COMMITTED"
@@ -1505,6 +1550,9 @@ install_finish() {
         wizard_routing_notice
         echo ""
         cmd_user_links default-user
+    fi
+    if (( ${GOWAVE_PLAN_CASCADE_COUNT:-0} > 0 )); then
+        printf '%s\n' "$(t cascade.reapply_reminder)"
     fi
     return 0
 }
@@ -1909,8 +1957,10 @@ cleanup_removed_node_server_routing() {
     local state_file="${1:-$STATE_FILE}"
     local target_ip="${2:-}"
     [[ -f "$state_file" && -n "$target_ip" && "$target_ip" != "127.0.0.1" ]] || return 0
+    GOWAVE_CREDENTIALS_FILE="${GOWAVE_CREDENTIALS_FILE:-${CREDENTIALS_FILE:-/root/gowave-credentials.txt}}" \
     PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$state_file" "$target_ip" <<'PY'
 import json
+import os
 import sys
 from modules.api_client import atomic_write_state
 
@@ -1920,11 +1970,16 @@ with open(state_path, encoding="utf-8") as handle:
 if not isinstance(state, dict):
     raise SystemExit(0)
 nodes = state.get("nodes") or []
-removed_uuids = {
-    str(n.get("uuid"))
-    for n in nodes
-    if isinstance(n, dict) and str(n.get("address") or "") == target_ip and n.get("uuid")
-}
+removed_nodes = [
+    n for n in nodes
+    if isinstance(n, dict) and str(n.get("address") or "") == target_ip
+]
+removed_uuids = {str(n.get("uuid")) for n in removed_nodes if n.get("uuid")}
+removed_names = [
+    str(n.get("name") or "").strip()
+    for n in removed_nodes
+    if str(n.get("name") or "").strip()
+]
 if not removed_uuids:
     raise SystemExit(0)
 remaining = [n for n in nodes if not (isinstance(n, dict) and str(n.get("address") or "") == target_ip)]
@@ -1940,6 +1995,45 @@ if isinstance(sr, dict):
         state.pop("serverRouting", None)
 if changed:
     atomic_write_state(state, state_path)
+
+if removed_names:
+    creds_path = os.environ.get("GOWAVE_CREDENTIALS_FILE") or "/root/gowave-credentials.txt"
+    try:
+        from modules.api_client import GoWaveClient, read_admin_credentials
+        from modules.cascade import (
+            direct_node_squad_name,
+            find_internal_squad_by_name,
+            remove_node_direct_access,
+        )
+        creds = read_admin_credentials(creds_path)
+        if creds.get("username") and creds.get("password"):
+            api = GoWaveClient("http://127.0.0.1:3000")
+            api.login(creds["username"], creds["password"])
+            for node_name in removed_names:
+                squad = find_internal_squad_by_name(api, direct_node_squad_name(node_name))
+                if squad is None:
+                    continue
+                previous_user = api.get_user_by_username("default-user")
+                try:
+                    remove_node_direct_access(api, node_name)
+                except Exception as exc:
+                    if isinstance(previous_user, dict):
+                        try:
+                            user_key = previous_user.get("uuid") or previous_user.get("id")
+                            groups = [
+                                item.get("uuid") if isinstance(item, dict) else item
+                                for item in (previous_user.get("activeInternalSquads") or [])
+                            ]
+                            if user_key is not None:
+                                api.request("PATCH", f"/api/users/{user_key}", {"activeInternalSquads": groups})
+                        except Exception:
+                            pass
+                    print(
+                        f"Warning: could not remove Direct access group for node {node_name}: {exc}",
+                        file=sys.stderr,
+                    )
+    except Exception as exc:
+        print(f"Warning: Direct access cleanup skipped: {exc}", file=sys.stderr)
 PY
 }
 
@@ -2431,6 +2525,9 @@ PY
                 GOWAVE_MIHOMO_X25519="${GOWAVE_MIHOMO_X25519:-}" \
                 GOWAVE_REALITY_FINGERPRINT="${GOWAVE_REALITY_FINGERPRINT:-}" \
                 GOWAVE_NODE_PRIMARY_CERT_DIR="$node_primary_cert_dir" \
+                GOWAVE_CASCADE_PLANNED="${GOWAVE_CASCADE_PLANNED:-0}" \
+                GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS="${GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS:-}" \
+                GOWAVE_NODE_PLAN_KEY="${GOWAVE_NODE_PLAN_KEY:-}" \
                 python3 - \
                 "$SCRIPT_DIR" "$name" "$ip" "$node_domain" "$reality_domain" \
                 "$node_port" "$admin_user" "$JOURNAL_FILE" "$STATE_FILE" "$vision_domain" 3<<< "$admin_pass" <<'PY' || register_rc=$?
@@ -2479,6 +2576,13 @@ if not admin_password:
 sys.path.insert(0, script_dir)
 from modules.api_client import (GoWaveClient, GoWaveNodeNameTaken, atomic_write_state,
                                 confirmed_country, record_node_in_state)
+from modules.cascade import (
+    default_user_uses_cascade_groups,
+    direct_node_squad_name,
+    grant_squad_to_user,
+    plan_node_is_cascade_participant,
+    user_squad_uuids,
+)
 from modules.recovery import write_journal_atomically
 
 state_data = json.loads(open(state_path, encoding="utf-8").read())
@@ -2589,7 +2693,24 @@ state_data["squadUuid"] = squad_uuid
 # a user that already holds a squad is left exactly as the operator set it.
 # A fresh plan with Cascades owns the default user's membership through the
 # selected cascade client groups instead of granting the broad MVP squad.
-if os.environ.get("GOWAVE_CASCADE_PLANNED") != "1":
+cascade_planned = os.environ.get("GOWAVE_CASCADE_PLANNED") == "1"
+plan_key = (os.environ.get("GOWAVE_NODE_PLAN_KEY") or "").strip()
+active_cascades = state_data.get("cascades") if isinstance(state_data.get("cascades"), dict) else {}
+default_user = client.get_user_by_username("default-user") or {}
+default_groups = set(user_squad_uuids(default_user))
+has_cascade_scope = cascade_planned or bool(active_cascades)
+use_direct_access = False
+if has_cascade_scope and squad_uuid not in default_groups:
+    if cascade_planned:
+        use_direct_access = not plan_node_is_cascade_participant(plan_key)
+    elif default_user_uses_cascade_groups(default_user, active_cascades):
+        use_direct_access = True
+direct_squad_uuid = None
+if use_direct_access:
+    direct_squad_uuid = client.provision_internal_squad(direct_node_squad_name(name), inbound_uuids)
+    journal["entities"] = client.transaction_entities
+    write_journal_atomically(journal_path, journal)
+elif not has_cascade_scope:
     client.attach_squad_to_user("default-user", squad_uuid)
     journal["entities"] = client.transaction_entities
     write_journal_atomically(journal_path, journal)
@@ -2599,9 +2720,14 @@ host_uuids = client.provision_hosts(
     vision_domain=vision_domain or None,
     known_host_uuids=previous_hosts,
     country=node_country,
+    extra_squad_uuids=[direct_squad_uuid] if direct_squad_uuid else None,
 )
 journal["entities"] = client.transaction_entities
 write_journal_atomically(journal_path, journal)
+if direct_squad_uuid:
+    grant_squad_to_user(client, "default-user", direct_squad_uuid)
+    journal["entities"] = client.transaction_entities
+    write_journal_atomically(journal_path, journal)
 
 node_entry = {
     "name": name,
@@ -2662,6 +2788,10 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
             if [[ -n "${node_progress_host:-}" ]]; then
                 interactive_deployment=1
             fi
+            local node_result_dir node_result_file
+            node_result_dir=$(mktemp -d "${TMPDIR:-/tmp}/gowave-node-result.XXXXXX") || return 1
+            track_temp_dir "$node_result_dir"
+            node_result_file="$node_result_dir/stdout.log"
             GOWAVE_NODE_INTERACTIVE_DEPLOYMENT="$interactive_deployment" \
                 ACME_TX_ID="$acme_tx_id" PANEL_IP="$panel_ip" PANEL_IPV6="$panel_ipv6" NODE_PORT="$node_port" SECRET_KEY="$secret_key" GOWAVE_NODE_VERSION="${GOWAVE_NODE_VERSION:-${GOWAVE_NODE_DEFAULT_VERSION:-latest}}" \
                 XRAY_SERVER_VERSION="${XRAY_SERVER_VERSION:-}" \
@@ -2675,8 +2805,12 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
                 GOWAVE_NODE_INSTALLER_SHA256="${GOWAVE_NODE_INSTALLER_SHA256-$GOWAVE_NODE_INSTALLER_PIN_SHA256}" \
                 VISION_DOMAIN="$vision_domain" \
                 GOWAVE_NODE_LEASE_TOKEN="${GOWAVE_NODE_LEASE_TOKEN:-}" \
+                GOWAVE_IP_ECHO_URLS="${GOWAVE_IP_ECHO_URLS:-}" \
+                GOWAVE_TLS_CA_FILE="${GOWAVE_TLS_CA_FILE:-}" \
+                GOWAVE_PROBE_CA_FILE="${GOWAVE_PROBE_CA_FILE:-}" \
                 SSH_KNOWN_HOSTS="$known_hosts" "$SCRIPT_DIR/gowave-node-auto.sh" remote_payload "$ip" "$ssh_port" "$node_domain" "$reality_domain" "$ssh_user" \
-                | ssh_bootstrap_node_progress "${node_progress_host:-}" || remote_rc=$?
+                | ssh_bootstrap_node_progress "${node_progress_host:-}" \
+                | tee "$node_result_file" || remote_rc=$?
             if (( remote_rc != 0 )); then
                 if (( interactive_deployment )) && (( remote_rc == 124 || remote_rc == 137 )); then
                     printf 'Node %s: SSH deployment exceeded the 60-minute budget; remote completion is unconfirmed.\n' "$name" >&2
@@ -2684,6 +2818,7 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
                 echo "Remote Node deployment failed; rolling back Node host configuration and Panel API entities." >&2
                 finalize_failed_node_add "$name" "$ip" "$ssh_port" \
                     "$node_domain" "$reality_domain" "$ssh_user" "$acme_tx_id" || true
+                release_temp_dir "$node_result_dir" || true
                 return 1
             fi
 
@@ -2691,8 +2826,67 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
                 echo "Remote Node Phase-2 standard profile activation failed; rolling back Node host configuration and Panel API entities." >&2
                 finalize_failed_node_add "$name" "$ip" "$ssh_port" \
                     "$node_domain" "$reality_domain" "$ssh_user" "$acme_tx_id" || true
+                release_temp_dir "$node_result_dir" || true
                 return 1
             fi
+
+            # The Node reports the IPv4 it leaves from after its deployment is
+            # verified. Recording it here, after both remote phases succeeded
+            # and before the commit journal, keeps a rolled-back registration
+            # from carrying an egress address the failed node never proved.
+            if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$SCRIPT_DIR" "$STATE_FILE" "$JOURNAL_FILE" "$node_result_file" "$name" <<'PY'
+import json
+import sys
+import time
+
+script_dir, state_path, journal_path, result_path, name = sys.argv[1:]
+sys.path.insert(0, script_dir)
+from modules.api_client import atomic_write_state
+from modules.egress import parse_node_result
+from modules.recovery import write_journal_atomically
+
+try:
+    with open(result_path, encoding="utf-8", errors="replace") as handle:
+        captured = handle.read()
+except OSError:
+    captured = ""
+egress_ip = parse_node_result(captured)
+if not egress_ip:
+    print(
+        f"Warning: Node {name} did not report a valid egress IPv4 marker; "
+        "state.json keeps egressIp unset.",
+        file=sys.stderr,
+    )
+    raise SystemExit(0)
+with open(state_path, encoding="utf-8") as handle:
+    state = json.load(handle)
+nodes = state.get("nodes")
+updated = False
+if isinstance(nodes, list):
+    for node in nodes:
+        if isinstance(node, dict) and node.get("name") == name and str(node.get("uuid") or ""):
+            node["egressIp"] = egress_ip
+            updated = True
+if not updated:
+    print(
+        f"Warning: Node {name} is absent from state.json; egress IPv4 was not recorded.",
+        file=sys.stderr,
+    )
+    raise SystemExit(0)
+atomic_write_state(state, state_path)
+try:
+    with open(journal_path, encoding="utf-8") as handle:
+        journal = json.load(handle)
+    journal["node_egress_ip"] = egress_ip
+    journal["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    write_journal_atomically(journal_path, journal)
+except Exception as exc:
+    print(f"Warning: could not journal Node {name} egress IPv4 ({type(exc).__name__}).", file=sys.stderr)
+PY
+            then
+                echo "Warning: could not record Node '$name' egress IPv4; continuing without it." >&2
+            fi
+            release_temp_dir "$node_result_dir" || true
 
             # 5. Commit transaction. If the durable commit record fails after
             # remote deployment succeeded, compensate both remote and API state.
@@ -3328,7 +3522,49 @@ cmd_cascade() {
     PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.cascade_cli "$@"
 }
 
+cascade_menu_targets_json() {
+    GOWAVE_STATE_FILE="$STATE_FILE" \
+    GOWAVE_CREDENTIALS_FILE="$CREDENTIALS_FILE" \
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" \
+        python3 -m modules.cascade_cli menu-targets
+}
+
+cascade_menu_print_nodes() {
+    [[ -r "$STATE_FILE" ]] || return 0
+    local rows="" idx=1 name address
+    rows=$(python3 - "$STATE_FILE" <<'PY'
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        state = json.load(handle)
+except (OSError, ValueError):
+    raise SystemExit(0)
+for node in state.get("nodes") or []:
+    if not isinstance(node, dict):
+        continue
+    name = str(node.get("name") or node.get("uuid") or "").strip()
+    address = str(node.get("address") or node.get("nodeDomain") or "").strip()
+    if name:
+        print(f"{name}\t{address}")
+PY
+) || return 0
+    [[ -n "$rows" ]] || return 0
+    printf '%s\n' "$(t menu.cascade.nodes_header)"
+    while IFS=$'\t' read -r name address; do
+        [[ -n "$name" ]] || continue
+        if [[ -n "$address" ]]; then
+            printf '  %d) %s (%s)\n' "$idx" "$name" "$address"
+        else
+            printf '  %d) %s\n' "$idx" "$name"
+        fi
+        ((idx++))
+    done <<< "$rows"
+}
+
 menu_cascade_action() {
+    printf '%s\n' "$(t cascade.reapply_reminder)"
     local c_action="" c_entry="" c_exit="" c_id="" c_comp=""
     read -r -p "$(t menu.prompt.cascade_action)" c_action
     case "$c_action" in
@@ -3337,29 +3573,100 @@ menu_cascade_action() {
             return $?
             ;;
         add)
+            cascade_menu_print_nodes
             read -r -p "$(t menu.prompt.cascade_entry)" c_entry
             read -r -p "$(t menu.prompt.cascade_exit)" c_exit
             read -r -p "$(t menu.prompt.cascade_id)" c_id
-            read -r -p "$(t menu.prompt.cascade_composition)" c_comp
-            c_comp="${c_comp:-cascade+direct-exit}"
-            local -a cas_args=(add --entry "$c_entry" --exit "$c_exit" --composition "$c_comp")
+            local -a cas_args=(add --entry "$c_entry" --exit "$c_exit")
             if [[ -n "$c_id" ]]; then
                 cas_args+=(--id "$c_id")
             fi
+            if ! cascade_prompt_connection_set "$c_entry" "$c_exit"; then
+                printf '%s\n' "$(t menu.cascade.cancelled)"
+                return 1
+            fi
+            c_comp="$CASCADE_PROMPT_COMPOSITION"
+            cas_args+=(--composition "$c_comp")
             if [[ "$c_comp" == "custom" ]]; then
-                if wizard_read_yes_no "$(t menu.prompt.cascade_direct_entry)" no; then
+                if [[ "$CASCADE_PROMPT_DIRECT_ENTRY" == "yes" ]]; then
                     cas_args+=(--direct-entry)
                 else
                     cas_args+=(--no-direct-entry)
                 fi
-                if wizard_read_yes_no "$(t menu.prompt.cascade_direct_exit)" yes; then
+                if [[ "$CASCADE_PROMPT_DIRECT_EXIT" == "yes" ]]; then
                     cas_args+=(--direct-exit)
                 else
                     cas_args+=(--no-direct-exit)
                 fi
             fi
-            cmd_cascade "${cas_args[@]}"
-            return $?
+            local targets_json="" default_user_id="" default_user_error=""
+            if ! targets_json=$(cascade_menu_targets_json); then
+                printf '%s\n' "$(t menu.cascade.targets_unavailable)" >&2
+                return 1
+            fi
+            IFS='|' read -r default_user_id default_user_error < <(
+                python3 -c 'import json, sys
+data = json.load(sys.stdin)
+print("%s|%s" % (data.get("defaultUserId") or "", data.get("defaultUserError") or ""))' <<< "$targets_json"
+            )
+            local recipient_label=""
+            if [[ -z "$default_user_id" ]]; then
+                printf '%s\n' "$(tf menu.cascade.recipient_default_unavailable "${default_user_error:-unknown error}")" >&2
+                return 1
+            fi
+            if wizard_read_yes_no "$(t menu.cascade.recipient_default_prompt)" yes; then
+                cas_args+=(--default-user-id "$default_user_id")
+                recipient_label=$(tf menu.cascade.recipient_default_label "$default_user_id")
+            else
+                local -a squad_uuids=() squad_names=()
+                while IFS=$'\t' read -r s_uuid s_name; do
+                    [[ -n "$s_uuid" ]] || continue
+                    case "$s_name" in
+                        "GoWave Cascade Trunk Squad ("*")") continue ;;
+                    esac
+                    squad_uuids+=("$s_uuid")
+                    squad_names+=("$s_name")
+                done < <(
+                    python3 -c 'import json, sys
+data = json.load(sys.stdin)
+for item in data.get("squads") or []:
+    print("%s\t%s" % (item.get("uuid", ""), item.get("name", "")))' <<< "$targets_json"
+                )
+                if (( ${#squad_uuids[@]} == 0 )); then
+                    printf '%s\n' "$(t menu.cascade.recipient_no_squads)"
+                    return 0
+                fi
+                printf '%s\n' "$(t menu.cascade.recipient_squads_header)"
+                local idx=1 s_name
+                for s_name in "${squad_names[@]}"; do
+                    printf '  %d) %s\n' "$idx" "$s_name"
+                    ((idx++))
+                done
+                local sq_choice=""
+                while true; do
+                    if ! sq_choice=$(_wizard_prompt_read "$(tf menu.cascade.recipient_squad_prompt "${#squad_uuids[@]}")"); then
+                        printf '%s\n' "$(t menu.cascade.cancelled)"
+                        return 0
+                    fi
+                    if [[ -z "$sq_choice" || "$sq_choice" == "0" ]]; then
+                        printf '%s\n' "$(t menu.cascade.cancelled)"
+                        return 0
+                    fi
+                    if [[ "$sq_choice" =~ ^[0-9]+$ ]] && (( sq_choice >= 1 && sq_choice <= ${#squad_uuids[@]} )); then
+                        cas_args+=(--squad "${squad_uuids[$((sq_choice - 1))]}")
+                        recipient_label=$(tf menu.cascade.recipient_squad_label "${squad_names[$((sq_choice - 1))]}")
+                        break
+                    fi
+                    printf '%s\n' "$(t wizard.cascade.invalid_choice)" >&2
+                done
+            fi
+            printf '%s\n' "$(tf menu.cascade.summary_applying "$c_entry" "$c_exit" "$c_comp" "$recipient_label")"
+            local add_rc=0
+            cmd_cascade "${cas_args[@]}" || add_rc=$?
+            if (( add_rc == 0 )); then
+                printf '%s\n' "$(t cascade.reapply_reminder)"
+            fi
+            return "$add_rc"
             ;;
         remove)
             read -r -p "$(t menu.prompt.cascade_id)" c_id

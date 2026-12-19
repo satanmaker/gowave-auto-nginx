@@ -2253,6 +2253,10 @@ remote_payload() {
         echo "Error: Host security helper is required for remote node hardening." >&2
         return 1
     fi
+    local egress_helper_b64=""
+    if [[ -f "$SCRIPT_DIR/modules/egress.py" ]]; then
+        egress_helper_b64=$(base64 -w 0 "$SCRIPT_DIR/modules/egress.py")
+    fi
 
     local preflight_module="$SCRIPT_DIR/modules/preflight.sh"
     if [[ ! -f "$preflight_module" ]]; then
@@ -2297,6 +2301,10 @@ remote_payload() {
         printf 'export XRAY_SERVER_VERSION=%q\n' "${XRAY_SERVER_VERSION:-}"
         printf 'export VERIFY_NODE_MTLS_B64=%q\n' "$verifier_b64"
         printf 'export SECURITY_HELPER_B64=%q\n' "$security_helper_b64"
+        printf 'export GOWAVE_EGRESS_HELPER_B64=%q\n' "$egress_helper_b64"
+        printf 'export GOWAVE_IP_ECHO_URLS=%q\n' "${GOWAVE_IP_ECHO_URLS:-}"
+        printf 'export GOWAVE_TLS_CA_FILE=%q\n' "${GOWAVE_TLS_CA_FILE:-}"
+        printf 'export GOWAVE_PROBE_CA_FILE=%q\n' "${GOWAVE_PROBE_CA_FILE:-}"
         printf 'export NODE_DOMAIN=%q\n' "$node_domain"
         printf 'export REALITY_DOMAIN=%q\n' "$reality_domain"
         printf 'export VISION_DOMAIN=%q\n' "${VISION_DOMAIN:-}"
@@ -6229,8 +6237,8 @@ compensate_remote_node() {
     fi
 
     # 8. Clean temporary files and unset secrets
-    unset _NODE_SECRET_KEY SECRET_KEY VERIFY_NODE_MTLS_B64 SECURITY_HELPER_B64 GOWAVE_ACME_TEST_CA_B64
-    rm -f /tmp/gowave-verify-node-mtls.py /tmp/gowave-managed-security.* /tmp/gowave-node-install-*.sh /run/gowave-acme-test-ca.pem || rollback_failed=1
+    unset _NODE_SECRET_KEY SECRET_KEY VERIFY_NODE_MTLS_B64 SECURITY_HELPER_B64 GOWAVE_EGRESS_HELPER_B64 GOWAVE_ACME_TEST_CA_B64
+    rm -f /tmp/gowave-verify-node-mtls.py /tmp/gowave-egress.py /tmp/gowave-managed-security.* /tmp/gowave-node-install-*.sh /run/gowave-acme-test-ca.pem || rollback_failed=1
 
     if [[ "$rollback_failed" -ne 0 ]]; then
         echo "[ROLLBACK] ERROR: compensating rollback incomplete; one or more cleanup operations failed." >&2
@@ -6262,8 +6270,8 @@ main() {
 
     _COMPENSATED=0
     cleanup_temp_and_secrets() {
-        unset _NODE_SECRET_KEY SECRET_KEY VERIFY_NODE_MTLS_B64 SECURITY_HELPER_B64 GOWAVE_ACME_TEST_CA_B64 2>/dev/null || true
-        rm -f /tmp/gowave-verify-node-mtls.py /tmp/gowave-managed-security.* /tmp/gowave-node-install-*.sh /run/gowave-acme-test-ca.pem 2>/dev/null || true
+        unset _NODE_SECRET_KEY SECRET_KEY VERIFY_NODE_MTLS_B64 SECURITY_HELPER_B64 GOWAVE_EGRESS_HELPER_B64 GOWAVE_ACME_TEST_CA_B64 2>/dev/null || true
+        rm -f /tmp/gowave-verify-node-mtls.py /tmp/gowave-egress.py /tmp/gowave-managed-security.* /tmp/gowave-node-install-*.sh /run/gowave-acme-test-ca.pem 2>/dev/null || true
     }
     compensate_once() {
         # One compensation per run. A signal, a failing step and the EXIT trap
@@ -6432,6 +6440,10 @@ main() {
     umask 077
     printf '%s' "$VERIFY_NODE_MTLS_B64" | base64 -d > /tmp/gowave-verify-node-mtls.py
     chmod 0700 /tmp/gowave-verify-node-mtls.py
+    if [[ -n "${GOWAVE_EGRESS_HELPER_B64:-}" ]]; then
+        printf '%s' "$GOWAVE_EGRESS_HELPER_B64" | base64 -d > /tmp/gowave-egress.py
+        chmod 0700 /tmp/gowave-egress.py
+    fi
     # Pass secret strictly scoped to upstream installer execution only.
     SECRET_KEY="$_NODE_SECRET_KEY" run_upstream_node_installer </dev/null
     unset SECRET_KEY
@@ -6459,12 +6471,24 @@ main() {
     # finalize rather than one to undo.
     mark_node_transaction_state installed "$_ACME_TX_ID" || return 1
 
+    # The controller records this address as the Node's expected Cascade egress.
+    # A failed lookup prints nothing: the node stays installed and the probe
+    # resolves its side from state.json or the registered address instead.
+    _NODE_EGRESS_RESULT=""
+    if [[ -f /tmp/gowave-egress.py ]]; then
+        _NODE_EGRESS_RESULT=$(python3 /tmp/gowave-egress.py node-result 2>/dev/null || true)
+        rm -f /tmp/gowave-egress.py
+    fi
+
     # Disable ERR compensation trap on verified success
     trap - ERR
     # Keep the ACME before-image until the controller durably commits NODE_ADD.
     # The controller calls remote_finalize only after that commit succeeds.
-    unset _NODE_SECRET_KEY VERIFY_NODE_MTLS_B64 SECURITY_HELPER_B64
+    unset _NODE_SECRET_KEY VERIFY_NODE_MTLS_B64 SECURITY_HELPER_B64 GOWAVE_EGRESS_HELPER_B64
     echo "GoWave Edge Node deployment complete (service, NGINX, TLS and mTLS health verified)."
+    if [[ -n "$_NODE_EGRESS_RESULT" ]]; then
+        printf '%s\n' "$_NODE_EGRESS_RESULT"
+    fi
 }
 main "$@" </dev/null
 REMOTE_EOF

@@ -486,7 +486,7 @@ behaviors:
       and clean last-link removal.
     topology: [panel-only]
     gate: pr
-    cases: [PO-CASCADE-PAIR, PO-CASCADE-DIRECT, PO-CASCADE-FANOUT]
+    cases: [PO-CASCADE-PAIR, PO-CASCADE-DIRECT, PO-CASCADE-FANOUT, PO-CASCADE-AUTO]
     error_paths: [PO-CASCADE-PAIR-NEG, PO-CASCADE-FANOUT-NEG]
 
   - name: Two-server Cascade placements propagate domain-change and refuse unsafe Panel restore preflight

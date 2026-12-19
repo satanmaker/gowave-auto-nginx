@@ -718,73 +718,90 @@ Cascade or changing its route label:
    still works. If verification fails, restore the recorded memberships, profiles and state from
    the snapshot; do not report the recovery as successful before the traffic check.
 
-### Mandatory fresh-Cascade probe
+### Automatic fresh-Cascade probe
 
-A fresh install that includes a Cascade passes `cascade add --default-user-id`: the wizard
-verifies the route with a real client before recording the Cascade as committed. The probe needs
-separately supplied, checksum-pinned client binaries and a controlled receiver; it never uses the
-server core or downloads anything at probe time.
+A fresh install that includes a Cascade and every `gowave-auto.sh cascade add` verify the route
+with a real client before recording the Cascade as committed. In the default automatic mode the
+probe needs no manually supplied binaries, receiver, or `GOWAVE_PROBE_*` variables.
 
-- Put executable `Xray 26.11.9` and `Mihomo 1.19.34` at `/opt/gowave-auto-nginx-probe/xray` and
-  `/opt/gowave-auto-nginx-probe/mihomo` (or set `GOWAVE_PROBE_XRAY_BIN` and
-  `GOWAVE_PROBE_MIHOMO_BIN`). Executable checksums `e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d`
-  (Xray) and `0a68807c7c93963bb66d07717fe0f3ac3945b422b525f8a1e19438d278d7ae11` (Mihomo) on
-  `x86_64`, and `c2d1e66a130556d32089adcf38202fcb6f9027e41fb456cc2cda9a5fabdc093a` (Xray) and
-  `022da41e03ce70641a2f50c485b4f69ade8f1c7aeeece2cf1ec45c614a029441` (Mihomo) on `aarch64`, plus
-  the reported versions are verified before any mutation.
-- Set `GOWAVE_PROBE_RECEIVER_HOST` to a non-loopback controlled receiver (not the entry dial name)
-  and `GOWAVE_PROBE_RECEIVER_TCP_PORT`/`GOWAVE_PROBE_RECEIVER_UDP_PORT` when they are not 443.
-  Its TCP endpoint answers `GET /gowave-probe/<nonce>` with JSON carrying the received `path` and
-  observed `source_ip`; its UDP endpoint echoes a marked payload as JSON carrying `marker` and
-  `source_ip` (the repository's `tests/fixtures/echo_server.py` implements this contract). The
-  receiver must be reachable from the Panel host and must allow both node egress addresses
-  (`--allow-source` for each address), otherwise the request is refused as `source-not-allowed`
-  before egress is compared.
-- Set `GOWAVE_PROBE_EXPECTED_EGRESS` to the exit node's observed egress address, or a JSON object
-  mapping node identifiers to their observed egress addresses. JSON keys are matched against the
-  Entry node by UUID, name, address or domain (`nodeDomain`/`panelDomain`) and against the Exit
-  node by UUID, name, address, domain or `exit_dial_address`. A scalar or exit-only JSON object
-  remains valid for any composition with `direct_entry == false` (`cascade-only`,
-  `cascade+direct-exit` and `custom` without direct Entry). When direct Entry is selected
-  (`direct_entry == true`), a missing Entry key, a scalar value or an empty/whitespace Entry
-  address makes the probe unavailable before any Panel mutation, and the message names the Entry
-  side; an empty/whitespace Exit address is likewise treated as missing. For a local Entry use its
-  name, UUID or domain as the key, not `127.0.0.1`; a loopback address is never accepted as an
-  expected egress. Example JSON with both sides:
-
-  ```json
-  {
-    "panel.example.com": "203.0.113.11",
-    "nl.example.com": "203.0.113.10"
-  }
-  ```
-
-  `GOWAVE_PROBE_PANEL_URL` overrides the `https://<panelDomain>` subscription base;
-  `GOWAVE_PROBE_CA_FILE` anchors a private CA.
-- Every request is bounded to 5 seconds, with at most two attempts and 180 seconds for the whole
-  check; while the node restarts its core after the profile push, transport-level failures and
-  a different observed egress address retry for up to a 45-second readiness window (path/marker
-  mismatches and negative-label deliveries are never retried). Direct Entry records are compared
-  with the Entry node's address; Cascade records and direct Exit records are compared with the
-  Exit node's address, for both TCP and HY2 UDP, and the mismatch message names the side and
-  expected address. Positive delivery must be accompanied by an increase in the Trunk service user's
-  `userTraffic.usedTrafficBytes` read from the Panel API; HY2 requires the marked UDP payload and
-  its reply, not only an opened QUIC session. Direct Host records, an unknown or foreign route
-  label and computed profiles are checked separately.
-- A wrong path, a record from the wrong side, an empty selected direct side or a delivered
-  negative label is a route failure; the negative check treats any delivered response, even from
-  a different `source_ip`, as a route failure, and only non-delivery proves blocking. A missing
-  client, unreachable receiver, malformed subscription, scalar/exit-only JSON with direct Entry
-  selected, empty/whitespace expected address or absent Trunk counter is a probe-unavailable
-  result. In both cases the wizard does not declare the Cascade working: a started
-  `cascade add` is compensated from its journal, and `cascade status` reports `unknown` rather
-  than `in-sync` when membership cannot be confirmed.
-- After fixing the environment for a saved plan, place the pinned clients, start the receiver
-  with both node addresses allowed, set `GOWAVE_PROBE_EXPECTED_EGRESS` to JSON naming both sides
-  when direct Entry is selected, and rerun the same `gowave-auto.sh install` or
+- `cascade add` requires an explicit recipient decision: exactly one of `--default-user-id <id>`,
+  `--squad <name|uuid>` or `--no-recipients`. A bare call exits with code 2 before touching the
+  Panel. `--squad` refuses a Trunk service squad (`GoWave Cascade Trunk Squad (<exit-name>)`) and
+  deterministically probes the active participant with a non-empty `shortUuid` and the lowest
+  numeric Panel id. `--no-recipients` (or a squad without such participants) skips the client
+  binary, recipient and traffic probe while still checking `/computed-config` convergence.
+- On installs with planned or active Cascades, `default-user` (when not in `Default MVP Squad`)
+  receives standalone nodes through per-node `Direct: <node-name>` groups instead of the broad
+  MVP squad. The group is added additively to the node's direct Host records next to
+  `Default MVP Squad`; `cascade add` removes `default-user` from `Direct:` groups of its Entry and
+  Exit nodes with a journal entry, `cascade remove` restores them when the last Cascade is gone,
+  and `node remove`/`node rollback` clean the removed node's `Direct:` group. Installations without
+  Cascades keep the single `Default MVP Squad` unchanged.
+- The interactive `cascade` menu lists registered nodes, uses the same numbered connection-set
+  choice as the setup wizard, offers `default-user` access with `[Y/n]` (default yes) and, on
+  refusal, a numbered list of client internal squads with Trunk service squads filtered out. It
+  prints the final recipient and a reminder to run `gowave-auto.sh cascade reapply` after manual
+  user or group edits in the Panel web UI; the installation summary prints the same reminder when
+  Cascades were planned.
+- The pinned `Xray 26.11.9` client is staged automatically into
+  `/opt/gowave-auto-nginx-probe/xray`. If the binary is absent or its SHA-256 differs, the probe
+  copies `/usr/local/bin/rw-core` or `/opt/gowave-node/rw-core` when the checksum matches, or
+  downloads the pinned release archive from GitHub or from the base URL in
+  `GOWAVE_PROBE_RELEASE_MIRROR`. Archive SHA-256, executable SHA-256 and `xray version` are verified
+  before an atomic `fsync` + rename install. `GOWAVE_PROBE_XRAY_BIN` overrides staging explicitly
+  in either mode. `Mihomo` is verified only when `GOWAVE_PROBE_MIHOMO_BIN` is explicitly set.
+- Network prerequisites: outbound HTTPS to GitHub release assets or `GOWAVE_PROBE_RELEASE_MIRROR`;
+  HTTPS to the public IP echo services in `GOWAVE_IP_ECHO_URLS` (defaults
+  `https://1.1.1.1/cdn-cgi/trace`, `https://api.ipify.org?format=json`,
+  `https://checkip.amazonaws.com`, `https://ifconfig.me/ip`); and UDP/443 to the STUN endpoints in
+  `GOWAVE_UDP_PROBE_ENDPOINTS` (defaults `stun.cloudflare.com:443`, `stun.nextcloud.com:443`,
+  `stun.sipgate.net:443`). `GOWAVE_TLS_CA_FILE` (or `GOWAVE_PROBE_CA_FILE`) adds a private CA to
+  the system roots for install-time egress measurement, archive download, subscription and echo
+  requests.
+- During installation the node measures its outbound IPv4 through `GOWAVE_IP_ECHO_URLS` (bounded to
+  3 s connect / 5 s request per service) and records `localEgressIp` for the local node or
+  `nodes[i].egressIp` for a remote node reported through the `GOWAVE_NODE_RESULT` marker. A failed
+  lookup warns and never aborts the node installation. The probe resolves the expected egress of a
+  side in this order: recorded `egressIp`/`localEgressIp` in `state.json`, a direct measurement for
+  the local node, then the public address of `address`/`nodeDomain` (Exit also accepts
+  `exit_dial_address`). Only a globally routable IPv4 is accepted; private, loopback, CGNAT and
+  documentation addresses are rejected, and a missing acceptable address makes the probe unavailable
+  before any Panel mutation, naming the side.
+- Automatic mode forces IPv4 through SOCKS5, pins the first HTTPS echo service that answers for a
+  record, and retries a mismatched observed address within a 45-second readiness window; budget
+  exhaustion is a probe-unavailable result. HY2 records must also answer a STUN Binding Request
+  over SOCKS5 `UDP ASSOCIATE` on UDP/443 with the expected `XOR-MAPPED-ADDRESS`; a TCP answer
+  without the marked UDP delivery when the STUN endpoint is available is a route failure, while an
+  unreachable UDP probe infrastructure is a probe-unavailable result. Positive delivery must be
+  accompanied by an increase in the Trunk service user's `userTraffic.usedTrafficBytes` read from
+  the Panel API; the negative label check treats any delivered response, even from a different
+  `source_ip`, as a route failure. Direct Host records, an unknown or foreign route label and
+  computed profiles are checked separately.
+- Explicit overrides remain available. Set both `GOWAVE_PROBE_RECEIVER_HOST` (a non-loopback
+  controlled receiver, not the entry dial name) and `GOWAVE_PROBE_EXPECTED_EGRESS`; setting only one
+  of them is refused before mutation. `GOWAVE_PROBE_RECEIVER_TCP_PORT`/`GOWAVE_PROBE_RECEIVER_UDP_PORT`
+  override the receiver ports (default 443). Its TCP endpoint answers `GET /gowave-probe/<nonce>`
+  with JSON carrying `path` and `source_ip`; its UDP endpoint echoes a marked payload as JSON with
+  `marker` and `source_ip` (`tests/fixtures/echo_server.py` implements this contract). The receiver
+  must be reachable from the Panel host and allow both node egress addresses. `GOWAVE_PROBE_EXPECTED_EGRESS`
+  accepts a scalar exit address or a JSON object mapping node identifiers to observed addresses;
+  keys match the Entry node by UUID, name, address or domain and the Exit node by UUID, name,
+  address, domain or `exit_dial_address`. A scalar or exit-only object is valid only when
+  `direct_entry == false`; with direct Entry a missing Entry key or empty value makes the probe
+  unavailable before any mutation and names the Entry side. For a local Entry use its name, UUID or
+  domain, not `127.0.0.1`. `GOWAVE_PROBE_PANEL_URL` overrides the subscription base
+  `https://<panelDomain>`.
+- Every request is bounded to 5 seconds with at most two attempts and 180 seconds for the whole
+  check; a wrong path, a record from the wrong side, an empty selected direct side or a delivered
+  negative label is a route failure, while a missing client, malformed subscription, incomplete
+  override pair, private fallback address, unreachable receiver or absent Trunk counter is a
+  probe-unavailable result. In both cases the wizard does not declare the Cascade working: a started
+  `cascade add` is compensated from its journal, and `cascade status` reports `unknown` rather than
+  `in-sync` when membership cannot be confirmed.
+- After fixing the environment for a saved plan, rerun the same `gowave-auto.sh install` or
   `gowave-auto.sh cascade add` command. Failed preflight leaves the Panel, profiles, Hosts and
-  `state.json` unchanged; existing nodes remain installed and retired route labels only shift
-  the next label.
+  `state.json` unchanged; existing nodes remain installed and retired route labels only shift the
+  next label.
 
 ### Panel releases versus channels
 

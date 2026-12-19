@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Contract tests for Cascade Setup Wizard, secret-free drafts, and Format v1 backup/restore (Tasks 6.1-6.3)."""
+import copy
 import hashlib
 import io
 import json
@@ -16,7 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 BACKUP_SH = REPO_ROOT / "assets" / "backup" / "gowave-backup.sh"
 
 sys.path.insert(0, str(REPO_ROOT))
-from modules import deployment_state as ds  # noqa: E402
+from modules import cascade_cli, deployment_state as ds  # noqa: E402
 from modules.cascade import compile_entry_cascade_profile  # noqa: E402
 from modules.cascade_backup import (  # noqa: E402
     CascadeBackupPreflightError,
@@ -640,6 +641,71 @@ class TestCascadeBackupRestore(unittest.TestCase):
                 [1001, 1005],
             )
 
+    def test_restore_preserves_egress_fields_and_accepts_legacy_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db_path = root / "gowave.db"
+            archived_state, _ = self._compatible_fixture(db_path)
+            legacy = json.loads(json.dumps(archived_state))
+            preflight_legacy = preflight_panel_cascade_restore(db_path, legacy, None)
+            self.assertTrue(preflight_legacy["checked"])
+            self.assertNotIn("localEgressIp", preflight_legacy["merged_state"])
+            self.assertNotIn("egressIp", preflight_legacy["merged_state"]["nodes"][0])
+
+            archived_state["localEgressIp"] = "198.51.100.77"
+            archived_state["nodes"][0]["egressIp"] = "198.51.100.77"
+            archived_state["nodes"][1]["egressIp"] = "203.0.114.20"
+            live_state = json.loads(json.dumps(archived_state))
+            live_state["cascadeRetiredRoutes"]["entry-uuid-11111111"] = [1001]
+            preflight = preflight_panel_cascade_restore(db_path, archived_state, live_state)
+            self.assertEqual(preflight["merged_state"]["localEgressIp"], "198.51.100.77")
+            self.assertEqual(preflight["merged_state"]["nodes"][0]["egressIp"], "198.51.100.77")
+            self.assertEqual(preflight["merged_state"]["nodes"][1]["egressIp"], "203.0.114.20")
+
+            db_bytes = db_path.read_bytes()
+            arc_state_bytes = json.dumps(archived_state).encode("utf-8")
+            arc = root / "egress-panel.tar.gz"
+            arc.write_bytes(_tar_bytes(
+                {
+                    "format_version": 1,
+                    "backup_type": "panel",
+                    "files": [
+                        {"path": "opt/gowave/gowave.db", "sha256": hashlib.sha256(db_bytes).hexdigest()},
+                        {"path": "var/lib/gowave-auto-nginx/state.json", "sha256": hashlib.sha256(arc_state_bytes).hexdigest()},
+                    ],
+                },
+                [
+                    ("opt/gowave/gowave.db", db_bytes),
+                    ("var/lib/gowave-auto-nginx/state.json", arc_state_bytes),
+                ],
+            ))
+            gowave_dir = root / "opt-gowave"
+            gowave_dir.mkdir(parents=True)
+            (gowave_dir / "gowave.db").write_bytes(db_bytes)
+            live_state_file = root / "state.json"
+            live_state_file.write_text(json.dumps(live_state), encoding="utf-8")
+            env = dict(os.environ, **{
+                "HOME": str(root),
+                "BACKUP_STORE": str(root / "store"),
+                "RECOVERY_STORE": str(root / "recovery"),
+                "JOURNAL_FILE": str(root / "recovery" / "journal.json"),
+                "GOWAVE_DIR": str(gowave_dir),
+                "NODE_DIR": str(root / "opt-node"),
+                "STATE_FILE": str(live_state_file),
+            })
+            cli_res = subprocess.run(
+                ["bash", str(BACKUP_SH), "restore", str(arc), "--type", "panel"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(cli_res.returncode, 0, cli_res.stderr)
+            restored = json.loads(live_state_file.read_text(encoding="utf-8"))
+            self.assertEqual(restored["localEgressIp"], "198.51.100.77")
+            self.assertEqual(restored["nodes"][0]["egressIp"], "198.51.100.77")
+            self.assertEqual(restored["nodes"][1]["egressIp"], "203.0.114.20")
+
     def test_missing_schema_pre_cascade_db_and_retired_route_revival_refused_before_stop(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -745,3 +811,242 @@ class TestCascadeBackupRestore(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCascadeMenuTargets(unittest.TestCase):
+    """Read-only menu helper and interactive menu recipient selection."""
+
+    def _fake_panel(self, users, squads):
+        class _Panel:
+            def list_internal_squads(self):
+                return copy.deepcopy(squads)
+
+            def list_users(self):
+                return copy.deepcopy(users)
+
+            def get_user_by_username(self, username):
+                for user in users:
+                    if user.get("username") == username:
+                        return copy.deepcopy(user)
+                return None
+
+        return _Panel()
+
+    def _menu_script(self, state_path: Path, targets_json: str) -> str:
+        return f"""
+set -Eeuo pipefail
+source "{REPO_ROOT}/gowave-auto.sh"
+GOWAVE_WIZARD_LANG=en
+STATE_FILE="{state_path}"
+cmd_cascade() {{ printf 'CASCADE_ARGS:%s\n' "$*"; }}
+cascade_menu_targets_json() {{ printf '%s' '{targets_json}'; }}
+menu_cascade_action
+"""
+
+    def test_cascade_plan_keys_and_direct_cleanup_wiring(self):
+        script = f"""
+source "{REPO_ROOT}/modules/wizard.sh"
+GOWAVE_PLAN_CASCADE_COUNT=2
+GOWAVE_PLAN_CASCADE_ENTRIES=("local-node" "node-2")
+GOWAVE_PLAN_CASCADE_EXITS=("node-1" "node-1")
+_wizard_cascade_participant_keys
+"""
+        res = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout, "local-node node-1 node-2")
+        wizard_src = (REPO_ROOT / "modules" / "wizard.sh").read_text(encoding="utf-8")
+        self.assertIn("GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS", wizard_src)
+        self.assertIn("GOWAVE_NODE_PLAN_KEY", wizard_src)
+        ssh_src = (REPO_ROOT / "modules" / "ssh_bootstrap.sh").read_text(encoding="utf-8")
+        self.assertIn("GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS", ssh_src)
+        self.assertIn("GOWAVE_NODE_PLAN_KEY", ssh_src)
+        auto_src = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
+        self.assertIn("remove_node_direct_access", auto_src)
+        self.assertIn("direct_node_squad_name", auto_src)
+
+    def test_install_summary_prints_reapply_reminder_when_cascades_planned(self):
+        source = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
+        start = source.index("install_finish() {")
+        body = source[start:source.index("\n}\n", start)]
+        self.assertIn("GOWAVE_PLAN_CASCADE_COUNT:-0", body)
+        self.assertIn("cascade.reapply_reminder", body)
+
+    def test_menu_targets_filters_trunk_squads_and_verifies_default_user(self):
+        users = [
+            {"id": 7, "username": "default-user", "status": "ACTIVE", "shortUuid": "s7"},
+            {"id": 8, "username": "other", "status": "ACTIVE", "shortUuid": "s8"},
+        ]
+        squads = [
+            {"uuid": "sq-mvp", "name": "Default MVP Squad", "inbounds": []},
+            {"uuid": "sq-trunk", "name": "GoWave Cascade Trunk Squad (nl-1)", "inbounds": []},
+            {"uuid": "sq-recorded", "name": "Recorded Trunk", "inbounds": []},
+            {"uuid": "sq-team", "name": "Team Squad", "inbounds": []},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            state_p = Path(tmp) / "state.json"
+            state_p.write_text(json.dumps({
+                "defaultUserId": 7,
+                "cascades": {"c1": {
+                    "id": "c1",
+                    "entry_node": {"uuid": "e1", "name": "ru", "profile_uuid": "p1"},
+                    "exit_node": {"uuid": "x1", "name": "nl", "profile_uuid": "p2"},
+                    "composition": "cascade-only",
+                    "direct_entry": False,
+                    "direct_exit": False,
+                    "vless_route_id": 1002,
+                    "trunk": {
+                        "service_user_uuid": "u1",
+                        "service_user_name": "svc",
+                        "service_squad_uuid": "sq-recorded",
+                        "exit_dial_address": "198.51.100.20",
+                        "exit_reality_inbound_tag": "inb",
+                        "exit_reality_inbound_uuid": "inb-uuid",
+                        "exit_reality_sni": "nl-r.example.com",
+                        "exit_reality_public_key": "pub",
+                        "exit_reality_short_id": "abcd",
+                    },
+                    "client_squad_uuid": "sq-cli",
+                    "managed_host_uuids": ["h1"],
+                }},
+            }), encoding="utf-8")
+            result = cascade_cli.execute_menu_targets(
+                state_path=state_p,
+                client_factory=lambda: self._fake_panel(users, squads),
+            )
+        self.assertEqual(result["defaultUserId"], 7)
+        self.assertIsNone(result["defaultUserError"])
+        self.assertEqual([item["name"] for item in result["squads"]], ["Default MVP Squad", "Team Squad"])
+
+    def test_menu_targets_uses_unique_active_default_user_without_recorded_id(self):
+        users = [
+            {"id": 9, "username": "default-user", "status": "ACTIVE", "shortUuid": "s9"},
+            {"id": 10, "username": "default-user", "status": "DISABLED", "shortUuid": "s10"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            state_p = Path(tmp) / "state.json"
+            state_p.write_text(json.dumps({"nodes": []}), encoding="utf-8")
+            result = cascade_cli.execute_menu_targets(
+                state_path=state_p,
+                client_factory=lambda: self._fake_panel(users, []),
+            )
+        self.assertEqual(result["defaultUserId"], 9)
+        self.assertIsNone(result["defaultUserError"])
+
+    def test_menu_targets_refuses_ambiguous_or_mismatched_default_user(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state_p = Path(tmp) / "state.json"
+            state_p.write_text(json.dumps({"nodes": []}), encoding="utf-8")
+            ambiguous = cascade_cli.execute_menu_targets(
+                state_path=state_p,
+                client_factory=lambda: self._fake_panel([
+                    {"id": 1, "username": "default-user", "status": "ACTIVE", "shortUuid": "a"},
+                    {"id": 2, "username": "default-user", "status": "ACTIVE", "shortUuid": "b"},
+                ], []),
+            )
+            self.assertIsNone(ambiguous["defaultUserId"])
+            self.assertIn("more than one active default-user", ambiguous["defaultUserError"])
+            state_p.write_text(json.dumps({"defaultUserId": 5}), encoding="utf-8")
+            mismatch = cascade_cli.execute_menu_targets(
+                state_path=state_p,
+                client_factory=lambda: self._fake_panel([
+                    {"id": 7, "username": "default-user", "status": "ACTIVE", "shortUuid": "s7"},
+                ], []),
+            )
+        self.assertIsNone(mismatch["defaultUserId"])
+        self.assertIn("does not match", mismatch["defaultUserError"])
+
+    def test_menu_cascade_add_grants_default_user_and_prints_reminder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state_p = Path(tmp) / "state.json"
+            state_p.write_text(json.dumps({
+                "defaultUserId": 7,
+                "nodes": [
+                    {"uuid": "u-1", "name": "ru-1", "address": "127.0.0.1"},
+                    {"uuid": "u-2", "name": "nl-1", "address": "198.51.100.20"},
+                ],
+            }), encoding="utf-8")
+            targets = json.dumps({
+                "defaultUserId": 7,
+                "defaultUserError": None,
+                "squads": [
+                    {"uuid": "sq-mvp", "name": "Default MVP Squad"},
+                    {"uuid": "sq-trunk", "name": "GoWave Cascade Trunk Squad (nl-1)"},
+                ],
+            })
+            script = self._menu_script(state_p, targets)
+            res = subprocess.run(
+                ["bash", "-c", script],
+                input="add\nru-1\nnl-1\n\n\n\n",
+                cwd=str(REPO_ROOT), capture_output=True, text=True, check=False,
+            )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("Registered nodes:", res.stdout)
+        self.assertIn("ru-1", res.stdout)
+        self.assertIn("Applying Cascade ru-1 -> nl-1 (composition=cascade+direct-exit, recipient=default-user (7))", res.stdout)
+        self.assertIn("CASCADE_ARGS:add --entry ru-1 --exit nl-1 --composition cascade+direct-exit --default-user-id 7", res.stdout)
+        self.assertGreaterEqual(res.stdout.count("gowave-auto.sh cascade reapply"), 2)
+
+    def test_menu_cascade_add_chooses_client_squad_and_hides_trunk_squad(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state_p = Path(tmp) / "state.json"
+            state_p.write_text(json.dumps({
+                "defaultUserId": 7,
+                "nodes": [{"uuid": "u-1", "name": "ru-1"}, {"uuid": "u-2", "name": "nl-1"}],
+            }), encoding="utf-8")
+            targets = json.dumps({
+                "defaultUserId": 7,
+                "defaultUserError": None,
+                "squads": [
+                    {"uuid": "sq-mvp", "name": "Default MVP Squad"},
+                    {"uuid": "sq-trunk", "name": "GoWave Cascade Trunk Squad (nl-1)"},
+                ],
+            })
+            script = self._menu_script(state_p, targets)
+            res = subprocess.run(
+                ["bash", "-c", script],
+                input="add\nru-1\nnl-1\nc1\n2\nn\n1\n",
+                cwd=str(REPO_ROOT), capture_output=True, text=True, check=False,
+            )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("Client internal squads:", res.stdout)
+        self.assertIn("Default MVP Squad", res.stdout)
+        self.assertNotIn("GoWave Cascade Trunk Squad", res.stdout)
+        self.assertIn(
+            "CASCADE_ARGS:add --entry ru-1 --exit nl-1 --id c1 --composition cascade-only --squad sq-mvp",
+            res.stdout,
+        )
+        self.assertNotIn("--default-user-id", res.stdout)
+
+    def test_menu_cascade_add_cancels_cleanly_and_refuses_ambiguous_default_user(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state_p = Path(tmp) / "state.json"
+            state_p.write_text(json.dumps({
+                "defaultUserId": 7,
+                "nodes": [{"uuid": "u-1", "name": "ru-1"}, {"uuid": "u-2", "name": "nl-1"}],
+            }), encoding="utf-8")
+            targets = json.dumps({
+                "defaultUserId": 7, "defaultUserError": None,
+                "squads": [{"uuid": "sq-mvp", "name": "Default MVP Squad"}],
+            })
+            res_cancel = subprocess.run(
+                ["bash", "-c", self._menu_script(state_p, targets)],
+                input="add\nru-1\nnl-1\n\n\nn\n0\n",
+                cwd=str(REPO_ROOT), capture_output=True, text=True, check=False,
+            )
+            ambiguous_targets = json.dumps({
+                "defaultUserId": None,
+                "defaultUserError": "Panel exposes more than one active default-user",
+                "squads": [{"uuid": "sq-mvp", "name": "Default MVP Squad"}],
+            })
+            res_ambig = subprocess.run(
+                ["bash", "-c", self._menu_script(state_p, ambiguous_targets)],
+                input="add\nru-1\nnl-1\n\n\n",
+                cwd=str(REPO_ROOT), capture_output=True, text=True, check=False,
+            )
+        self.assertEqual(res_cancel.returncode, 0, res_cancel.stderr)
+        self.assertIn("cancelled", res_cancel.stdout)
+        self.assertNotIn("CASCADE_ARGS:", res_cancel.stdout)
+        self.assertNotEqual(res_ambig.returncode, 0)
+        self.assertIn("Cannot activate the Cascade for default-user", res_ambig.stderr)
+        self.assertNotIn("CASCADE_ARGS:", res_ambig.stdout)
+        self.assertNotIn("Default MVP Squad", res_ambig.stdout)

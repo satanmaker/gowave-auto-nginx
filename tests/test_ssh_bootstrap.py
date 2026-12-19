@@ -1028,6 +1028,24 @@ class TestStageNotices(unittest.TestCase):
             self.assertNotIn(b"captured log", seen)
             self.assertEqual(output.read_text(encoding="utf-8"), "captured log\n")
 
+    def test_node_result_marker_passes_through_progress_unchanged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "capture"
+            seen, process = _run_on_pty(
+                SOURCE
+                + "_ssh_bootstrap_bind_terminal\n"
+                  "printf '%s\\n' 'GOWAVE-NODE-STAGE:verification'"
+                  " 'GOWAVE_NODE_RESULT {\"egressIp\":\"198.51.100.10\"}'"
+                  " | ssh_bootstrap_node_progress node.example.com > \"$CAPTURE\"\n"
+                  "echo RC=0\n",
+                [], self._stderr_sink(), env=self._env(CAPTURE=output),
+            )
+            self.assertEqual(process.returncode, 0, seen)
+            self.assertEqual(
+                output.read_text(encoding="utf-8"),
+                'GOWAVE_NODE_RESULT {"egressIp":"198.51.100.10"}\n',
+            )
+
     def test_a_silent_node_reports_the_last_known_stage_without_partial_output(self):
         with tempfile.TemporaryDirectory() as directory:
             notices = Path(directory) / "notices"

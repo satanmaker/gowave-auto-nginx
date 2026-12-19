@@ -420,8 +420,8 @@ class TestTraceabilityRules(unittest.TestCase):
             problems = trace.run_count_problems(directory)
         self.assertTrue(
             any(
-                "the panel-only suite declares 15 cases" in p
-                and "executed 14" in p
+                "the panel-only suite declares 16 cases" in p
+                and "executed 15" in p
                 and "PO-SQUAD-REFUSED did not run" in p
                 for p in problems
             ),

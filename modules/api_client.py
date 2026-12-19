@@ -2460,8 +2460,12 @@ class GoWaveClient:
 
         return squad_uuid
 
-    def provision_hosts(self, profile_uuid, inbounds_list, node_uuid, squad_uuid, panel_domain, reality_domain, node_name="local-node", vision_domain=None, known_host_uuids=None, country=""):
+    def provision_hosts(self, profile_uuid, inbounds_list, node_uuid, squad_uuid, panel_domain, reality_domain, node_name="local-node", vision_domain=None, known_host_uuids=None, country="", extra_squad_uuids=None):
         proto_map = host_projection(panel_domain, reality_domain, node_name, vision_domain, country)
+        host_squads = list(dict.fromkeys([
+            squad_uuid,
+            *(str(extra) for extra in (extra_squad_uuids or []) if extra),
+        ]))
 
         # Every Host the Panel holds is considered, because the remark is a label
         # and not an identity: it carries the country flag and the node name the
@@ -2506,7 +2510,7 @@ class GoWaveClient:
                 "securityLayer": cfg["securityLayer"],
                 "internalSquads": {
                     "mode": "ALLOW_ONLY",
-                    "squads": [squad_uuid],
+                    "squads": host_squads,
                 },
                 "isDisabled": False,
             }
