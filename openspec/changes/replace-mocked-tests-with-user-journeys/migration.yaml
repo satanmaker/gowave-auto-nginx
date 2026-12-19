@@ -9459,5 +9459,9 @@ sources:
     SHA-256 3f5a374f0c650044b923b7e645537a544e84a36e33d5c70e2c824351bd384002:
     убрано назначение группы default-user, установка завершилась, но SUB-SERVED получил
     отказ реального Xray загрузить выданную конфигурацию; AIO-INSTALL-WIZARD — FAIL.
+    podman-panel-only-20261219T134520-a1e4aa7b, Debian 13, runtime 23bcd54 и чистый стенд
+    7136ce7: PO-INSTALL-WIZARD — PASS, повторён только вопрос о дублирующемся домене,
+    затем штатные регистрация, доставка и отзыв временного SSH-доступа. Это часть 4.2,
+    не замена проверки частичного успеха и выборочного повтора MN-WIZARD-FLOW.
   replacement: proven
 closed_sources: []
