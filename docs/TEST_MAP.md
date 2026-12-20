@@ -1222,16 +1222,16 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestFingerprintConfirmation` | 8 | 92 | → `test_the_russian_catalog_names_the_same_two_steps`: Both languages explain what to compare and what to type. |
 | `TestHostKeyScan` | 3 | 271 | OpenSSH 9.x answers ssh-keyscan with a banner comment above the key line. |
 | `TestBootstrapPayloads` | 5 | 319 | — (no docstring; methods: `test_the_timer_is_installed_enabled_and_bounded_to_two_hours`, `test_the_key_entry_carries_its_expiry_and_marker`,… |
-| `TestMachineBindingOnboarding` | 6 | 1211 | The machine binding is written before the Panel hears about the Node. |
+| `TestMachineBindingOnboarding` | 6 | 1212 | The machine binding is written before the Panel hears about the Node. |
 | `TestPasswordHandling` | 5 | 381 | — (no docstring; methods: `test_a_0600_password_file_is_used_as_is`, `test_a_0644_password_file_is_refused`,… |
-| `TestTimerGate` | 1 | 653 | — (no docstring; methods: `test_a_failing_timer_aborts_before_any_key_is_authorised`) |
-| `TestStartAgentChecksItsOwnLoad` | 2 | 607 | A key that did not load fails the stage and names it. |
+| `TestTimerGate` | 1 | 654 | — (no docstring; methods: `test_a_failing_timer_aborts_before_any_key_is_authorised`) |
+| `TestStartAgentChecksItsOwnLoad` | 2 | 608 | A key that did not load fails the stage and names it. |
 | `TestStageBudgetsAreMeasured` | 6 | 487 | The transition judges the stage that ended before it records the next. |
 | `TestHeartbeatsDoNotExpire` | 1 | 566 | A long stage keeps its liveness line, and a new stage starts counting again. |
-| `TestOnboardingLifecycle` | 4 | 814 | — (no docstring; methods: `test_a_successful_registration_revokes_the_temporary_access`, `test_a_failed_registration_still_revokes_the_temporary_access`,… |
-| `TestOnboardingOrder` | 6 | 680 | The one order: address, probe, country, name, registration. |
+| `TestOnboardingLifecycle` | 4 | 815 | — (no docstring; methods: `test_a_successful_registration_revokes_the_temporary_access`, `test_a_failed_registration_still_revokes_the_temporary_access`,… |
+| `TestOnboardingOrder` | 6 | 681 | The one order: address, probe, country, name, registration. |
 | `TestPromptStreams` | 2 | 215 | Onboarding captures each node's stderr, so a prompt must own the terminal. |
-| `TestStageNotices` | 12 | 925 | A running step names its stage on the terminal, not only in the capture. |
+| `TestStageNotices` | 12 | 926 | A running step names its stage on the terminal, not only in the capture. |
 
 ### `tests/test_template_compat.py` — SUB-COMPAT attributes a four-family failure to the stage that caused it.
 

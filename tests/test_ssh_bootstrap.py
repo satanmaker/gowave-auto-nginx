@@ -592,12 +592,13 @@ class TestHeartbeatsDoNotExpire(unittest.TestCase):
 
     def test_a_stage_outlasting_the_budget_keeps_beating_and_a_switch_resets(self):
         with tempfile.TemporaryDirectory() as workdir:
-            finished, lines = self.run_progress(workdir, stage_after=0.9, tail=0.5)
+            finished, lines = self.run_progress(workdir, stage_after=2.0, tail=0.5)
         self.assertEqual(finished.returncode, 0, finished.stderr)
         before = [line for line in lines if line == "deployment"]
         after = [line for line in lines if line == "hardening"]
-        # 0.9s at 0.01s per read is ~90 beats in one stage: more than the 59 the
-        # old ceiling allowed, and the ceiling stopped the first stage at 59.
+        # 2.0s at 0.01s per read is ~200 beats in one stage: more than the 59 the
+        # old ceiling allowed, and the ceiling stopped the first stage at 59. The
+        # margin keeps a busy CI runner from undershooting the threshold.
         self.assertGreater(len(before), 59, f"only {len(before)} beats in the first stage")
         self.assertTrue(after, "the post-switch stage never beat")
         # A reset means the new stage counts from zero rather than inheriting the
