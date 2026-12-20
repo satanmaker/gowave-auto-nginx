@@ -598,7 +598,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/harness_audit.py
   baseline:
-    sha256: a6ab030094a67e0804b1c9aba2763df11a0a36b7e0324d17afe86ec049b05070
+    sha256: 3cdcc385f775d04c15a610a52d2b9c2e359a27282cb8a4b99c785d217c961263
     checks: []
   promise: 'Реальный аудит обвязки: blocked-потомок в result/v2, summary.json после Runner, live_status CLI на реальном /proc, --only/--reuse отказы CLI, бюджеты тяжёлых шагов, образные digest-ссылки и ensure_image inspect-before-pull, настоящий pre-push CLI на dirty temp-репозитории и запись override.'
   substitution: Старые unittest-классы result_v2/run_options/live_status/timeouts/image_cache/pre_push заменены этим реальным аудитом.
