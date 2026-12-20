@@ -25,8 +25,9 @@ host root, one inventoried binary is mutated and its mode changed, and the signa
 arrives while the run is between mutations. Four runs decide the sentence: TERM,
 HUP and INT against a restorable before-image, and TERM against one whose copy was
 altered after it was written, so the verification clause is decided in both
-directions. The service manager is stubbed, because a rollback that stopped
-``gowave-node.service`` would take down the host the suite installed.
+directions. Each run happens on a disposable host built from the run's own
+image, so the real ``systemctl`` finds no ``gowave-node.service`` to stop and
+no system command is substituted.
 """
 from __future__ import annotations
 
@@ -224,16 +225,6 @@ printf 'mutation' > "$work/next-$scenario"
 _DRIVER_HEAD = r"""set -u
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/bin"
-cat > "$work/bin/systemctl" <<'GOWAVE_PROBE_SYSTEMCTL'
-#!/bin/sh
-# The unit manager the case must not reach: the compensation's service step would
-# stop the product this run installed, so it answers "no such unit" and the step
-# is skipped while every other step is the real one.
-exit 0
-GOWAVE_PROBE_SYSTEMCTL
-chmod 0755 "$work/bin/systemctl"
-export PATH="$work/bin:$PATH"
 
 ca_pem=/run/gowave-acme-test-ca.pem
 ca_backup=""
@@ -528,26 +519,28 @@ def _evidence(values: Dict[str, str]) -> Dict[str, bool]:
     return evidence
 
 
-def case_panel_signal_is_compensated_once(product: Any, run: Any) -> Dict[str, Any]:
-    """TXN-01 on the AIO contour: the payload's traps, on the host they installed."""
-    host_script = getattr(product, "host_script", None)
-    if host_script is None:
-        raise CaseBlocked(
-            f"{CASE_ID}: this case needs the container the run installed, and this "
-            "product exposes no way to run a script on it"
+def _run_disposable(product: Any, case_id: str, label: str) -> Dict[str, str]:
+    """Run the shipped signal block on a clean host with real systemd and no product units."""
+    from tools.podman_e2e import environment_gate
+
+    with environment_gate._gate_host(product, case_id, label) as gate:
+        prepared = gate.ssh.run(
+            "DEBIAN_FRONTEND=noninteractive apt-get update -qq && "
+            "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3",
+            timeout=600,
         )
-    evidence = _evidence(_values(host_script(driver_script(), timeout=300)))
-    return evidence
+        require(case_id, prepared.returncode == 0,
+                f"the disposable host could not install python3: "
+                f"{(prepared.stderr or prepared.stdout or '')[-400:]}")
+        result = gate.ssh.run("bash -s", input_data=driver_script(), timeout=300)
+    return _values(result)
+
+
+def case_panel_signal_is_compensated_once(product: Any, run: Any) -> Dict[str, Any]:
+    """TXN-01 on the AIO contour: the payload's traps on a clean systemd host."""
+    return _evidence(_run_disposable(product, CASE_ID, "txn01"))
 
 
 def case_node_signal_is_compensated_once(product: Any, run: Any) -> Dict[str, Any]:
-    """TXN-01 on the multi-node contour: the same traps on the Node."""
-    host = getattr(product, "topology", None)
-    if host is None or not getattr(host, "node_name", ""):
-        raise CaseBlocked(
-            f"{CASE_ID}: this case needs the node container the run created, and no "
-            "topology with a node exists yet"
-        )
-    result = product.podman.exec_bash(host.node_name, driver_script(), check=False, timeout=300)
-    evidence = _evidence(_values(result))
-    return evidence
+    """TXN-01 on the multi-node contour: the same traps on another clean systemd host."""
+    return _evidence(_run_disposable(product, CASE_ID, "txn01-node"))

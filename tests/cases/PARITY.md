@@ -344,6 +344,10 @@ be published.
 - **FAIL-STEP** — promotion target: All-in-One Panel VPS Installation Verification
 - **PANEL-ASSET-VERIFICATION** — promotion target: All-in-One Panel VPS Installation Verification
 - **PINNED-INSTALLER-HOSTS** — promotion target: All-in-One Panel VPS Installation Verification
+- **CLEANUP-GUARD** — promotion target: All-in-One Panel VPS Installation Verification
+- **PANEL-ENV-ATOMIC** — promotion target: All-in-One Panel VPS Installation Verification
+- **HOSTS-BLOCK-QUOTE** — promotion target: All-in-One Panel VPS Installation Verification
+- **HOSTS-BLOCK-ROUNDTRIP** — promotion target: All-in-One Panel VPS Installation Verification
 - **VERIFIED-ARTIFACT-FETCH** — promotion target: All-in-One Panel VPS Installation Verification
 - **MN-PARTIAL-SUCCESS** — promotion target: Distributed Node VPS Deployment Verification
 - **MN-ADD-NODE-REFUSED** — promotion target: Distributed Node VPS Deployment Verification

@@ -7,8 +7,8 @@ counts:
   container: 117
   partial: 12
   live_only: 17
-  podman_first: 174
-  total: 320
+  podman_first: 178
+  total: 324
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -334,50 +334,10 @@ cases:
   drivers:
     aio:
       driver: firewall_image:case_panel_firewall_policy_is_preserved
-      evidence:
-      - capture_mutates_nothing
-      - existing_image_refused
-      - image_is_per_transaction
-      - image_keeps_ipv4_dump
-      - image_keeps_ipv6_dump
-      - image_keeps_rule_text
-      - image_keeps_ufw_config
-      - image_mode_is_private
-      - image_names_default_policies
-      - image_names_enabled_state
-      - inactive_baseline_captured
-      - missing_image_refused
-      - read_back_compares_the_rules
-      - restore_is_idempotent
-      - restore_returns_active_state
-      - restore_returns_default_policies
-      - restore_returns_foreign_rule
-      - restore_returns_inactive_state
-      - restore_returns_ufw_config
-      - unrestorable_baseline_refused
+      evidence: []
     multi-node:
       driver: firewall_image:case_node_firewall_policy_is_preserved
-      evidence:
-      - capture_mutates_nothing
-      - existing_image_refused
-      - image_is_per_transaction
-      - image_keeps_ipv4_dump
-      - image_keeps_ipv6_dump
-      - image_keeps_rule_text
-      - image_keeps_ufw_config
-      - image_mode_is_private
-      - image_names_default_policies
-      - image_names_enabled_state
-      - inactive_baseline_captured
-      - missing_image_refused
-      - read_back_compares_the_rules
-      - restore_is_idempotent
-      - restore_returns_active_state
-      - restore_returns_default_policies
-      - restore_returns_foreign_rule
-      - restore_returns_inactive_state
-      - restore_returns_ufw_config
-      - unrestorable_baseline_refused
+      evidence: []
   steps:
   - id: own-03
     depends_on: []
@@ -1701,6 +1661,12 @@ cases:
       - argv_observer_limit
       - argv_observer_probe_path
       - argv_observer_secret_found
+      - argv_observer_short_secret_base64_found
+      - argv_observer_short_secret_base64url_found
+      - argv_observer_short_secret_bytes
+      - argv_observer_short_secret_clean_absent
+      - argv_observer_short_secret_forms
+      - argv_observer_short_secret_raw_found
       - argv_observer_ssh_client
       - argv_observer_ssh_execs
       - argv_observer_strace_installed
@@ -1751,6 +1717,12 @@ cases:
       - argv_observer_limit
       - argv_observer_probe_path
       - argv_observer_secret_found
+      - argv_observer_short_secret_base64_found
+      - argv_observer_short_secret_base64url_found
+      - argv_observer_short_secret_bytes
+      - argv_observer_short_secret_clean_absent
+      - argv_observer_short_secret_forms
+      - argv_observer_short_secret_raw_found
       - argv_observer_ssh_client
       - argv_observer_ssh_execs
       - argv_observer_strace_installed
@@ -1805,6 +1777,12 @@ cases:
       - argv_observer_limit
       - argv_observer_probe_path
       - argv_observer_secret_found
+      - argv_observer_short_secret_base64_found
+      - argv_observer_short_secret_base64url_found
+      - argv_observer_short_secret_bytes
+      - argv_observer_short_secret_clean_absent
+      - argv_observer_short_secret_forms
+      - argv_observer_short_secret_raw_found
       - argv_observer_ssh_client
       - argv_observer_ssh_execs
       - argv_observer_strace_installed
@@ -2352,12 +2330,23 @@ cases:
       - mihomo_servers
       - mutation_outcome
       - mutation_probe
+      - probe_redaction_credentials_checked
+      - probe_redaction_hits
+      - probe_redaction_output_clean
+      - probe_redaction_unknown_field_masked
       - routing_clash_rule_providers
       - routing_mihomo_rule_providers
       - routing_preset
       - routing_singbox_rule_sets
       - routing_xray_rule_counts
       - secret_needles
+      - secret_scan_clean_hit
+      - secret_scan_cleanup_removed
+      - secret_scan_directory_mode
+      - secret_scan_env_mode
+      - secret_scan_short_hit
+      - short_password_forms_searched
+      - short_password_scanned
       - singbox_binary_version
       - singbox_check_exit
       - singbox_outbounds
@@ -2385,12 +2374,23 @@ cases:
       - mihomo_servers
       - mutation_outcome
       - mutation_probe
+      - probe_redaction_credentials_checked
+      - probe_redaction_hits
+      - probe_redaction_output_clean
+      - probe_redaction_unknown_field_masked
       - routing_clash_rule_providers
       - routing_mihomo_rule_providers
       - routing_preset
       - routing_singbox_rule_sets
       - routing_xray_rule_counts
       - secret_needles
+      - secret_scan_clean_hit
+      - secret_scan_cleanup_removed
+      - secret_scan_directory_mode
+      - secret_scan_env_mode
+      - secret_scan_short_hit
+      - short_password_forms_searched
+      - short_password_scanned
       - singbox_binary_version
       - singbox_check_exit
       - singbox_outbounds
@@ -2443,12 +2443,23 @@ cases:
       - mihomo_servers
       - mutation_outcome
       - mutation_probe
+      - probe_redaction_credentials_checked
+      - probe_redaction_hits
+      - probe_redaction_output_clean
+      - probe_redaction_unknown_field_masked
       - routing_clash_rule_providers
       - routing_mihomo_rule_providers
       - routing_preset
       - routing_singbox_rule_sets
       - routing_xray_rule_counts
       - secret_needles
+      - secret_scan_clean_hit
+      - secret_scan_cleanup_removed
+      - secret_scan_directory_mode
+      - secret_scan_env_mode
+      - secret_scan_short_hit
+      - short_password_forms_searched
+      - short_password_scanned
       - singbox_binary_version
       - singbox_check_exit
       - singbox_outbounds
@@ -2476,12 +2487,23 @@ cases:
       - mihomo_servers
       - mutation_outcome
       - mutation_probe
+      - probe_redaction_credentials_checked
+      - probe_redaction_hits
+      - probe_redaction_output_clean
+      - probe_redaction_unknown_field_masked
       - routing_clash_rule_providers
       - routing_mihomo_rule_providers
       - routing_preset
       - routing_singbox_rule_sets
       - routing_xray_rule_counts
       - secret_needles
+      - secret_scan_clean_hit
+      - secret_scan_cleanup_removed
+      - secret_scan_directory_mode
+      - secret_scan_env_mode
+      - secret_scan_short_hit
+      - short_password_forms_searched
+      - short_password_scanned
       - singbox_binary_version
       - singbox_check_exit
       - singbox_outbounds
@@ -2534,12 +2556,23 @@ cases:
       - mihomo_servers
       - mutation_outcome
       - mutation_probe
+      - probe_redaction_credentials_checked
+      - probe_redaction_hits
+      - probe_redaction_output_clean
+      - probe_redaction_unknown_field_masked
       - routing_clash_rule_providers
       - routing_mihomo_rule_providers
       - routing_preset
       - routing_singbox_rule_sets
       - routing_xray_rule_counts
       - secret_needles
+      - secret_scan_clean_hit
+      - secret_scan_cleanup_removed
+      - secret_scan_directory_mode
+      - secret_scan_env_mode
+      - secret_scan_short_hit
+      - short_password_forms_searched
+      - short_password_scanned
       - singbox_binary_version
       - singbox_check_exit
       - singbox_outbounds
@@ -2567,12 +2600,23 @@ cases:
       - mihomo_servers
       - mutation_outcome
       - mutation_probe
+      - probe_redaction_credentials_checked
+      - probe_redaction_hits
+      - probe_redaction_output_clean
+      - probe_redaction_unknown_field_masked
       - routing_clash_rule_providers
       - routing_mihomo_rule_providers
       - routing_preset
       - routing_singbox_rule_sets
       - routing_xray_rule_counts
       - secret_needles
+      - secret_scan_clean_hit
+      - secret_scan_cleanup_removed
+      - secret_scan_directory_mode
+      - secret_scan_env_mode
+      - secret_scan_short_hit
+      - short_password_forms_searched
+      - short_password_scanned
       - singbox_binary_version
       - singbox_check_exit
       - singbox_outbounds
@@ -4806,36 +4850,10 @@ cases:
   drivers:
     aio:
       driver: signal_compensation:case_panel_signal_is_compensated_once
-      evidence:
-      - compensation_restored_the_before_image
-      - compensation_restored_the_mode
-      - compensation_runs_exactly_once
-      - failed_restore_is_reported_incomplete
-      - hup_handler_runs_compensation
-      - int_handler_runs_compensation
-      - interruption_state_is_persisted
-      - journal_survives_every_signal
-      - no_mutation_after_the_signal
-      - restored_state_is_verified
-      - signal_exit_is_nonzero
-      - temp_files_are_cleaned
-      - term_handler_runs_compensation
+      evidence: []
     multi-node:
       driver: signal_compensation:case_node_signal_is_compensated_once
-      evidence:
-      - compensation_restored_the_before_image
-      - compensation_restored_the_mode
-      - compensation_runs_exactly_once
-      - failed_restore_is_reported_incomplete
-      - hup_handler_runs_compensation
-      - int_handler_runs_compensation
-      - interruption_state_is_persisted
-      - journal_survives_every_signal
-      - no_mutation_after_the_signal
-      - restored_state_is_verified
-      - signal_exit_is_nonzero
-      - temp_files_are_cleaned
-      - term_handler_runs_compensation
+      evidence: []
   steps:
   - id: txn-01
     depends_on: []
@@ -4873,8 +4891,12 @@ cases:
       - invalid_journal_names_validation
       - invalid_journal_refused
       - journal_mode
+      - journal_mode_after
       - journal_names_the_snapshot
+      - journal_unchanged_while_locked
       - journal_write_leaves_no_temp
+      - lock_contention_named
+      - lock_contention_refused
       - lock_precedes_validation
       - mid_switch_journal_validated
       - missing_snapshot_left_state
@@ -4887,7 +4909,16 @@ cases:
       - recovery_exit
       - recovery_names_the_state_it_found
       - recovery_takes_the_mutation_lock
+      - removed_created_frontend
+      - restored_creds
+      - restored_db
+      - restored_env
+      - restored_frontend
+      - restored_modes
+      - restored_server
+      - restored_state
       - rollback_delegate_called
+      - service_active
       - validation_refusal
     multi-node:
       driver: transaction_recovery:case_interrupted_mutation_leaves_a_validated_journal
@@ -4897,8 +4928,12 @@ cases:
       - invalid_journal_names_validation
       - invalid_journal_refused
       - journal_mode
+      - journal_mode_after
       - journal_names_the_snapshot
+      - journal_unchanged_while_locked
       - journal_write_leaves_no_temp
+      - lock_contention_named
+      - lock_contention_refused
       - lock_precedes_validation
       - mid_switch_journal_validated
       - missing_snapshot_left_state
@@ -4911,7 +4946,16 @@ cases:
       - recovery_exit
       - recovery_names_the_state_it_found
       - recovery_takes_the_mutation_lock
+      - removed_created_frontend
+      - restored_creds
+      - restored_db
+      - restored_env
+      - restored_frontend
+      - restored_modes
+      - restored_server
+      - restored_state
       - rollback_delegate_called
+      - service_active
       - validation_refusal
   steps:
   - id: txn-02
@@ -6945,8 +6989,24 @@ cases:
   - aio
   - multi-node
   gate: pre-push
-  driver_status: planned
-  drivers: {}
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: redaction_writer:case_planted_symlink
+      evidence:
+      - destination_absent
+      - link_left_alone
+      - link_target_untouched
+      - refusal_exit
+      - refusal_names_symlink
+    multi-node:
+      driver: redaction_writer:case_planted_symlink
+      evidence:
+      - destination_absent
+      - link_left_alone
+      - link_target_untouched
+      - refusal_exit
+      - refusal_names_symlink
   steps:
   - id: redwrite-01
     depends_on: []
@@ -6968,8 +7028,20 @@ cases:
   - aio
   - multi-node
   gate: pre-push
-  driver_status: planned
-  drivers: {}
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: redaction_writer:case_atomic_redacted_write
+      evidence:
+      - destination_mode
+      - redacted_text_written
+      - temporary_absent
+    multi-node:
+      driver: redaction_writer:case_atomic_redacted_write
+      evidence:
+      - destination_mode
+      - redacted_text_written
+      - temporary_absent
   steps:
   - id: redwrite-02
     depends_on: []
@@ -7639,6 +7711,17 @@ cases:
     aio:
       driver: aio:case_packages
       evidence:
+      - apt_foreign_origins_preserved
+      - apt_no_automatic_reboot
+      - apt_policy_effective
+      - apt_update_timers
+      - apt_wrong_link_left_no_change
+      - apt_wrong_link_refused
+      - fail2ban_active
+      - fail2ban_ssh_policy_untouched
+      - fail2ban_systemd_backend
+      - fail2ban_wrong_link_left_no_change
+      - fail2ban_wrong_link_refused
       - installed_packages
       - missing_packages
   steps:
@@ -7741,12 +7824,23 @@ cases:
       - mihomo_servers
       - mutation_outcome
       - mutation_probe
+      - probe_redaction_credentials_checked
+      - probe_redaction_hits
+      - probe_redaction_output_clean
+      - probe_redaction_unknown_field_masked
       - routing_clash_rule_providers
       - routing_mihomo_rule_providers
       - routing_preset
       - routing_singbox_rule_sets
       - routing_xray_rule_counts
       - secret_needles
+      - secret_scan_clean_hit
+      - secret_scan_cleanup_removed
+      - secret_scan_directory_mode
+      - secret_scan_env_mode
+      - secret_scan_short_hit
+      - short_password_forms_searched
+      - short_password_scanned
       - singbox_binary_version
       - singbox_check_exit
       - singbox_outbounds
@@ -7773,12 +7867,23 @@ cases:
       - mihomo_servers
       - mutation_outcome
       - mutation_probe
+      - probe_redaction_credentials_checked
+      - probe_redaction_hits
+      - probe_redaction_output_clean
+      - probe_redaction_unknown_field_masked
       - routing_clash_rule_providers
       - routing_mihomo_rule_providers
       - routing_preset
       - routing_singbox_rule_sets
       - routing_xray_rule_counts
       - secret_needles
+      - secret_scan_clean_hit
+      - secret_scan_cleanup_removed
+      - secret_scan_directory_mode
+      - secret_scan_env_mode
+      - secret_scan_short_hit
+      - short_password_forms_searched
+      - short_password_scanned
       - singbox_binary_version
       - singbox_check_exit
       - singbox_outbounds
@@ -9330,6 +9435,10 @@ cases:
       - chain_error_accepted
       - container_ca_file
       - fixture_ca_trusts_leaf
+      - fixture_cleanup_removed
+      - fixture_directory_mode
+      - fixture_failure_cleanup_removed
+      - fixture_key_modes_private
       - input_unchanged
       - non_chain_failure_refused
       - reality_untouched
@@ -9346,6 +9455,10 @@ cases:
       - chain_error_accepted
       - container_ca_file
       - fixture_ca_trusts_leaf
+      - fixture_cleanup_removed
+      - fixture_directory_mode
+      - fixture_failure_cleanup_removed
+      - fixture_key_modes_private
       - input_unchanged
       - non_chain_failure_refused
       - reality_untouched
@@ -10587,6 +10700,12 @@ cases:
       - argv_observer_limit
       - argv_observer_probe_path
       - argv_observer_secret_found
+      - argv_observer_short_secret_base64_found
+      - argv_observer_short_secret_base64url_found
+      - argv_observer_short_secret_bytes
+      - argv_observer_short_secret_clean_absent
+      - argv_observer_short_secret_forms
+      - argv_observer_short_secret_raw_found
       - argv_observer_ssh_client
       - argv_observer_ssh_execs
       - argv_observer_strace_installed
@@ -11217,6 +11336,154 @@ cases:
       - urls
   steps:
   - id: pinned-installer-hosts
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: All-in-One Panel VPS Installation Verification
+- id: CLEANUP-GUARD
+  requirement: Safe isolation and cleanup
+  live_scenario: null
+  assertion: The real cleanup CLI refuses a foreign target outside its owned root, a traversal spelling,
+    and a credentials link resolving outside /root before any prompt or deletion; a confirmation other
+    than YES aborts; YES on an owned override removes only that tree while foreign sentinels survive.
+  assertion_sha256: 2607bc314d289cbad65d98254fc8d121cfa8bc7724c7bd9e4f159ec165b9d4c3
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: cleanup_guard:case_cleanup_guard
+      evidence:
+      - abort_without_yes
+      - credential_foreign_link_refused
+      - credential_link_target_intact
+      - foreign_refused
+      - foreign_sibling_preserved
+      - foreign_tree_intact
+      - owned_override_removed
+      - traversal_refused
+      - traversal_tree_intact
+    multi-node:
+      driver: cleanup_guard:case_cleanup_guard
+      evidence:
+      - abort_without_yes
+      - credential_foreign_link_refused
+      - credential_link_target_intact
+      - foreign_refused
+      - foreign_sibling_preserved
+      - foreign_tree_intact
+      - owned_override_removed
+      - traversal_refused
+      - traversal_tree_intact
+  steps:
+  - id: cleanup-guard
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: All-in-One Panel VPS Installation Verification
+- id: PANEL-ENV-ATOMIC
+  requirement: Safe isolation and cleanup
+  live_scenario: null
+  assertion: A read-only bind mount makes the real generate_panel_env fail while the previous APP_SECRET
+    and PANEL_BASE_PATH stay byte-for-byte and mode-for-mode with no temporary sibling; a writable run
+    publishes the new file at mode 0640, keeps the existing secret and base path, sets GOWAVE_PROXY=external,
+    and leaves only .env.
+  assertion_sha256: adb21ae791ffa01a4a0a35420bd4f951c04959ef3259151957714c510e3c1a4a
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: panel_env_atomic:case_panel_env_atomic
+      evidence:
+      - base_path_preserved
+      - external_proxy_set
+      - failed_write_left_env
+      - failed_write_left_no_temp
+      - failed_write_refused
+      - only_env_left
+      - published_mode
+      - secret_preserved
+      - successful_write_rc
+    multi-node:
+      driver: panel_env_atomic:case_panel_env_atomic
+      evidence:
+      - base_path_preserved
+      - external_proxy_set
+      - failed_write_left_env
+      - failed_write_left_no_temp
+      - failed_write_refused
+      - only_env_left
+      - published_mode
+      - secret_preserved
+      - successful_write_rc
+  steps:
+  - id: panel-env-atomic
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: All-in-One Panel VPS Installation Verification
+- id: HOSTS-BLOCK-QUOTE
+  requirement: Independent All-in-One acceptance topology
+  live_scenario: null
+  assertion: An operator-supplied address or host containing a quote, a backslash and a newline is serialized
+    by the real hosts-block script over a real file and decoded back verbatim; the payload is built with
+    a JSON encoder rather than concatenated into a JSON literal.
+  assertion_sha256: 180f4193869af20b05bd8de918ee4513b1081f550fa6aa5fb2b67219209bb437
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: aio:case_hosts_block_quote
+      evidence:
+      - hostile_address_verbatim
+      - hostile_host_verbatim
+      - hostile_hosts_file_written
+      - hostile_payload_roundtrip
+  steps:
+  - id: hosts-block-quote
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: All-in-One Panel VPS Installation Verification
+- id: HOSTS-BLOCK-ROUNDTRIP
+  requirement: Independent All-in-One acceptance topology
+  live_scenario: null
+  assertion: The decoded hosts-block payload serializes with a JSON encoder and deserializes to the identical
+    quoted values, and both values reach the real hosts file.
+  assertion_sha256: 10b8f319c50296390e8634575b265b04d2a768f2e670acb999d67f8eaff6b635
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: aio:case_hosts_block_roundtrip
+      evidence:
+      - hostile_address_verbatim
+      - hostile_host_verbatim
+      - hostile_hosts_file_written
+      - hostile_payload_roundtrip
+  steps:
+  - id: hosts-block-roundtrip
     depends_on: []
     matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification

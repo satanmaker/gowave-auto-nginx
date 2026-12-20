@@ -1069,37 +1069,61 @@ requirements:
 - requirement: Host payload construction escapes operator-supplied values
   scenarios:
   - scenario: A value with a quote stays a value
-    journeys: []
-    gap: 6.3 — настоящий CLI с hostile address и JSON readback
-    jobs: [Suite Nonroot]
+    journeys:
+    - id: HOSTS-BLOCK-QUOTE
+      steps: [hosts-block-quote]
+      topologies: [aio]
+    jobs: [All-in-One Podman Acceptance]
+
   - scenario: Serialized payload round-trips
-    journeys: []
-    gap: 6.3 — настоящий CLI с hostile address и JSON readback
-    jobs: [Suite Nonroot]
+    journeys:
+    - id: HOSTS-BLOCK-ROUNDTRIP
+      steps: [hosts-block-roundtrip]
+      topologies: [aio]
+    jobs: [All-in-One Podman Acceptance]
+
 - requirement: Credential scans cover every length and encoding they claim
   scenarios:
   - scenario: A short password is still scanned
-    journeys: []
-    gap: 6.3 — сканирование коротких секретов в argv и логах
-    jobs: [Suite Nonroot]
+    journeys:
+    - id: SUB-SERVED
+      steps: [sub-served]
+      topologies: [aio, multi-node]
+    jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+
   - scenario: A short base64 form is still scanned
-    journeys: []
-    gap: 6.3 — сканирование коротких base64 секретов
-    jobs: [Suite Nonroot]
+    journeys:
+    - id: MN-ARGV-OBSERVER
+      steps: [mn-argv-observer]
+      topologies: [multi-node]
+    jobs: [Multi-Node Podman Acceptance]
+
   - scenario: A clean trace still reports absent
-    journeys: []
-    gap: 6.3 — сканирование секретов с отсутствием в trace
-    jobs: [Suite Nonroot]
+    journeys:
+    - id: MN-ARGV-OBSERVER
+      steps: [mn-argv-observer]
+      topologies: [multi-node]
+    jobs: [Multi-Node Podman Acceptance]
+
 - requirement: Fixtures hold no other-readable private material
   scenarios:
   - scenario: Fixture key mode is asserted
-    journeys: []
-    gap: 6.3 — настоящие фикстуры и режим приватных файлов
+    journeys:
+    - id: TLS-VERIFY-ANCHORS
+      steps: [tls-verify-anchors]
+      topologies: [aio, multi-node]
+    - id: MTLS-06
+      steps: [mtls-06]
+      topologies: [multi-node]
     jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+
   - scenario: Fixture cleanup removes the material
-    journeys: []
-    gap: 6.3 — настоящая очистка фикстур
-    jobs: [All-in-One Podman Acceptance]
+    journeys:
+    - id: TLS-VERIFY-ANCHORS
+      steps: [tls-verify-anchors]
+      topologies: [aio, multi-node]
+    jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+
 - requirement: Pre-push gate refuses a dirty worktree
   scenarios:
   - scenario: A modified tracked file stops the gate
@@ -1117,27 +1141,42 @@ requirements:
     audits: [catalog-check]
     jobs: [Suite Nonroot]
   - scenario: Removing the property turns the case red
-    journeys: []
-    gap: 6.3 — OWN-04 через настоящую аварию установщика
-    jobs: [All-in-One Podman Acceptance]
+    journeys:
+    - id: OWN-04
+      steps: [own-04]
+      topologies: [aio, multi-node]
+    jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+
   - scenario: A mutation probe is recorded
-    journeys: []
-    gap: 6.3 — OWN-04 через настоящую аварию установщика
-    jobs: [All-in-One Podman Acceptance]
+    journeys:
+    - id: OWN-04
+      steps: [own-04]
+      topologies: [aio, multi-node]
+    jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+
 - requirement: Acceptance probes emit no credential values
   scenarios:
   - scenario: Proxy credentials never reach probe output
-    journeys: []
-    gap: 6.3 — probe output не содержит секретов
-    jobs: [Suite Nonroot]
+    journeys:
+    - id: SUB-SERVED
+      steps: [sub-served]
+      topologies: [aio, multi-node]
+    jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+
   - scenario: Redaction is asserted on probe output
-    journeys: []
-    gap: 6.3 — redaction на выходе probe
-    jobs: [Suite Nonroot]
+    journeys:
+    - id: SUB-SERVED
+      steps: [sub-served]
+      topologies: [aio, multi-node]
+    jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+
   - scenario: An unknown credential field is masked by key
-    journeys: []
-    gap: 6.3 — неизвестное поле секрета маскируется
-    jobs: [Suite Nonroot]
+    journeys:
+    - id: SUB-SERVED
+      steps: [sub-served]
+      topologies: [aio, multi-node]
+    jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+
 - requirement: Interruption evidence attributes the product process
   scenarios:
   - scenario: The product, not the wrapper, is signalled
@@ -1384,6 +1423,30 @@ requirements:
       topologies: [aio, multi-node, panel-only]
     jobs: [Suite Nonroot]
 journeys_by_requirement:
+- requirement: Safe isolation and cleanup
+  journeys:
+  - id: CLEANUP-GUARD
+    steps: [cleanup-guard]
+    topologies: [aio, multi-node]
+  reason: the cleanup CLI must refuse foreign trees, traversal and a credentials link outside its owned root before any prompt or deletion, and remove only an owned override after explicit confirmation.
+- requirement: Safe isolation and cleanup
+  journeys:
+  - id: PANEL-ENV-ATOMIC
+    steps: [panel-env-atomic]
+    topologies: [aio, multi-node]
+  reason: the Panel environment file must be published by rename so a failed write leaves the previous APP_SECRET and PANEL_BASE_PATH intact and a successful write leaves only the private file.
+- requirement: Trustworthy result and diagnostics
+  journeys:
+  - id: REDWRITE-01
+    steps: [redwrite-01]
+    topologies: [aio, multi-node]
+  reason: the diagnostics contract requires sanitized artifacts; the redaction writer that produces them refuses a link planted at its temporary path and leaves the target untouched, so an operator's artifact can never be redirected through a symlink.
+- requirement: Trustworthy result and diagnostics
+  journeys:
+  - id: REDWRITE-02
+    steps: [redwrite-02]
+    topologies: [aio, multi-node]
+  reason: the diagnostics contract requires sanitized artifacts; the same real writer publishes the redacted text at mode 0600 and leaves no temporary sibling behind.
 - requirement: Podman acceptance gate verifies M x N Cascade topologies across 5 transports
   journeys:
   - id: MN-CASCADE-INITIAL

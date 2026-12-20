@@ -22,10 +22,11 @@ teardown report reads that record: ``read_package_changes`` parses it, and
 naming the remedy — a host whose package change was never recorded reports
 ``inventory: unrecorded`` rather than "no changes".
 
-The case drives the shipped functions over a scratch root with a stub package
-manager, and hands the record the bytes it wrote to the shipped reader and to
-the shipped teardown, so what it decides is the record's shape and the report's
-verdict.
+The case builds and installs real .deb packages with the host's own dpkg and
+hands the record the bytes it wrote to the shipped reader and to the shipped
+teardown. The unavailable inventory arm makes the real dpkg-query binary
+non-executable for the duration of the call, so the product sees a package
+manager that genuinely cannot answer rather than a script that prints nothing.
 """
 from __future__ import annotations
 
@@ -93,14 +94,27 @@ record_dir="$state_root/recovery/$tx"
 baseline="$record_dir/packages-before.txt"
 changes="$record_dir/package-changes.tsv"
 
-mkdir -p "$work/bin"
-cat > "$work/bin/dpkg-query" <<'STUB'
-#!/bin/sh
-printf 'alpha\t1.0\nbeta\t2.0\ngamma\t3.0\n'
-STUB
-chmod 0755 "$work/bin/dpkg-query"
-PATH="$work/bin:$PATH"
-export PATH
+build_pkg() {
+    local name="$1" version="$2" dir="$work/pkgs/$1-$2"
+    mkdir -p "$dir/DEBIAN" "$dir/usr/share/doc/$name"
+    printf 'Package: %s\nVersion: %s\nArchitecture: all\nMaintainer: E2E <e2e@testbed.internal>\nDescription: package residual probe\n' \
+        "$name" "$version" > "$dir/DEBIAN/control"
+    printf 'doc\n' > "$dir/usr/share/doc/$name/README"
+    dpkg-deb --build "$dir" "$work/pkgs/$name-$version.deb" >/dev/null
+}
+cleanup_packages() {
+    dpkg --purge gowave-e2e-alpha gowave-e2e-beta gowave-e2e-gamma gowave-e2e-delta \
+        >/dev/null 2>&1 || true
+    chmod 0755 /usr/bin/dpkg-query 2>/dev/null || true
+}
+trap 'cleanup_packages; rm -rf "$work"' EXIT
+
+build_pkg gowave-e2e-alpha 1.0
+build_pkg gowave-e2e-beta 2.0
+build_pkg gowave-e2e-gamma 3.0
+dpkg -i "$work/pkgs/gowave-e2e-alpha-1.0.deb" \
+        "$work/pkgs/gowave-e2e-beta-2.0.deb" \
+        "$work/pkgs/gowave-e2e-gamma-3.0.deb" >/dev/null 2>&1
 
 # 1. The inventory this transaction starts from, written inside its own journal
 # directory and private to it.
@@ -112,31 +126,29 @@ report baseline_record "$(emit "$baseline")"
 
 # 2. The package manager then installs one package, upgrades another and removes
 # a third; the record states all three, sorted, with the versions on both sides.
-cat > "$work/bin/dpkg-query" <<'STUB'
-#!/bin/sh
-printf 'alpha\t1.0\nbeta\t2.1\ndelta\t4.0\n'
-STUB
-chmod 0755 "$work/bin/dpkg-query"
+build_pkg gowave-e2e-delta 4.0
+build_pkg gowave-e2e-beta 2.1
+dpkg -i "$work/pkgs/gowave-e2e-delta-4.0.deb" \
+        "$work/pkgs/gowave-e2e-beta-2.1.deb" >/dev/null 2>&1
+dpkg --purge gowave-e2e-gamma >/dev/null 2>&1
 record_node_package_changes "$tx" "$state_root" >/dev/null 2>"$work/changes.err"
 changes_rc=$?
 report changes_are_recorded "$([[ "$changes_rc" -eq 0 && -f "$changes" ]] && echo 1 || echo 0)"
 report changes_mode_is_private "$([[ "$(stat -c '%a' "$changes" 2>/dev/null)" == "600" ]] && echo 1 || echo 0)"
 report changes_record "$(emit "$changes")"
-report installed_package_recorded "$(awk -F'\t' '$1=="installed" && $2=="delta" && $3=="4.0" {found=1} END {print found?1:0}' "$changes" 2>/dev/null)"
-report upgraded_package_recorded "$(awk -F'\t' '$1=="upgraded" && $2=="beta" && $3=="2.0" && $4=="2.1" {found=1} END {print found?1:0}' "$changes" 2>/dev/null)"
-report removed_package_recorded "$(awk -F'\t' '$1=="removed" && $2=="gamma" && $3=="3.0" {found=1} END {print found?1:0}' "$changes" 2>/dev/null)"
+report installed_package_recorded "$(awk -F'\t' '$1=="installed" && $2=="gowave-e2e-delta" && $3=="4.0" {found=1} END {print found?1:0}' "$changes" 2>/dev/null)"
+report upgraded_package_recorded "$(awk -F'\t' '$1=="upgraded" && $2=="gowave-e2e-beta" && $3=="2.0" && $4=="2.1" {found=1} END {print found?1:0}' "$changes" 2>/dev/null)"
+report removed_package_recorded "$(awk -F'\t' '$1=="removed" && $2=="gowave-e2e-gamma" && $3=="3.0" {found=1} END {print found?1:0}' "$changes" 2>/dev/null)"
 
 # 3. A package manager that cannot answer is a fact about the record, not a
-# clean host: both files say so instead of claiming nothing changed.
+# clean host: both files say so instead of claiming nothing changed. The real
+# dpkg-query binary is made non-executable while the call runs, then restored.
 tx_unavailable="node_install_nopkg"
 record_node_transaction_journal "$tx_unavailable" "$state_root" >/dev/null 2>&1
-cat > "$work/bin/dpkg-query" <<'STUB'
-#!/bin/sh
-exit 1
-STUB
-chmod 0755 "$work/bin/dpkg-query"
+chmod 0644 /usr/bin/dpkg-query
 record_node_package_baseline "$tx_unavailable" "$state_root" >/dev/null 2>&1
 record_node_package_changes "$tx_unavailable" "$state_root" >/dev/null 2>&1
+chmod 0755 /usr/bin/dpkg-query
 unavailable_dir="$state_root/recovery/$tx_unavailable"
 report unavailable_inventory_is_stated "$([[ "$(head -n 1 "$unavailable_dir/packages-before.txt" 2>/dev/null)" == "#unavailable" && "$(head -n 2 "$unavailable_dir/package-changes.tsv" 2>/dev/null | tail -n 1)" == "#unavailable" ]] && echo 1 || echo 0)"
 report unavailable_record "$(emit "$unavailable_dir/package-changes.tsv")"
@@ -160,6 +172,7 @@ remove_rc=$?
 report record_is_released_with_the_transaction "$([[ "$remove_rc" -eq 0 && ! -e "$record_dir" ]] && echo 1 || echo 0)"
 
 exit 0
+
 """
 
 

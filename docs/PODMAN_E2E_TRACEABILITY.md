@@ -103,21 +103,21 @@ task that still owns the work.
 | Node installation is proven without the GitHub API | A blocked API contour still installs the node | — | `NODE-04[node-04]` | — | Multi-Node Podman Acceptance | — |
 | Node installation is proven without the GitHub API | The opt-out control fails on the same contour | — | `NODE-04[node-04]` | — | Multi-Node Podman Acceptance | — |
 | Node installation is proven without the GitHub API | Evidence is read from the installed side | — | `NODE-04[node-04]` | — | Multi-Node Podman Acceptance | — |
-| Host payload construction escapes operator-supplied values | A value with a quote stays a value | — | — | — | Suite Nonroot | 6.3 — настоящий CLI с hostile address и JSON readback |
-| Host payload construction escapes operator-supplied values | Serialized payload round-trips | — | — | — | Suite Nonroot | 6.3 — настоящий CLI с hostile address и JSON readback |
-| Credential scans cover every length and encoding they claim | A short password is still scanned | — | — | — | Suite Nonroot | 6.3 — сканирование коротких секретов в argv и логах |
-| Credential scans cover every length and encoding they claim | A short base64 form is still scanned | — | — | — | Suite Nonroot | 6.3 — сканирование коротких base64 секретов |
-| Credential scans cover every length and encoding they claim | A clean trace still reports absent | — | — | — | Suite Nonroot | 6.3 — сканирование секретов с отсутствием в trace |
-| Fixtures hold no other-readable private material | Fixture key mode is asserted | — | — | — | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | 6.3 — настоящие фикстуры и режим приватных файлов |
-| Fixtures hold no other-readable private material | Fixture cleanup removes the material | — | — | — | All-in-One Podman Acceptance | 6.3 — настоящая очистка фикстур |
+| Host payload construction escapes operator-supplied values | A value with a quote stays a value | — | `HOSTS-BLOCK-QUOTE[hosts-block-quote]` | — | All-in-One Podman Acceptance | — |
+| Host payload construction escapes operator-supplied values | Serialized payload round-trips | — | `HOSTS-BLOCK-ROUNDTRIP[hosts-block-roundtrip]` | — | All-in-One Podman Acceptance | — |
+| Credential scans cover every length and encoding they claim | A short password is still scanned | — | `SUB-SERVED[sub-served]` | — | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
+| Credential scans cover every length and encoding they claim | A short base64 form is still scanned | — | `MN-ARGV-OBSERVER[mn-argv-observer]` | — | Multi-Node Podman Acceptance | — |
+| Credential scans cover every length and encoding they claim | A clean trace still reports absent | — | `MN-ARGV-OBSERVER[mn-argv-observer]` | — | Multi-Node Podman Acceptance | — |
+| Fixtures hold no other-readable private material | Fixture key mode is asserted | — | `TLS-VERIFY-ANCHORS[tls-verify-anchors]`, `MTLS-06[mtls-06]` | — | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
+| Fixtures hold no other-readable private material | Fixture cleanup removes the material | — | `TLS-VERIFY-ANCHORS[tls-verify-anchors]` | — | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
 | Pre-push gate refuses a dirty worktree | A modified tracked file stops the gate | — | — | — | Suite Nonroot | 7.2 — pre-push через настоящую CLI после удаления старых наборов |
 | Pre-push gate refuses a dirty worktree | The override is recorded | — | — | — | Suite Nonroot | 7.2 — pre-push override через настоящую CLI после удаления старых наборов |
 | Acceptance assertions are falsifiable | An assertion made of constants is rejected | — | — | `catalog-check` | Suite Nonroot | — |
-| Acceptance assertions are falsifiable | Removing the property turns the case red | — | — | — | All-in-One Podman Acceptance | 6.3 — OWN-04 через настоящую аварию установщика |
-| Acceptance assertions are falsifiable | A mutation probe is recorded | — | — | — | All-in-One Podman Acceptance | 6.3 — OWN-04 через настоящую аварию установщика |
-| Acceptance probes emit no credential values | Proxy credentials never reach probe output | — | — | — | Suite Nonroot | 6.3 — probe output не содержит секретов |
-| Acceptance probes emit no credential values | Redaction is asserted on probe output | — | — | — | Suite Nonroot | 6.3 — redaction на выходе probe |
-| Acceptance probes emit no credential values | An unknown credential field is masked by key | — | — | — | Suite Nonroot | 6.3 — неизвестное поле секрета маскируется |
+| Acceptance assertions are falsifiable | Removing the property turns the case red | — | `OWN-04[own-04]` | — | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
+| Acceptance assertions are falsifiable | A mutation probe is recorded | — | `OWN-04[own-04]` | — | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
+| Acceptance probes emit no credential values | Proxy credentials never reach probe output | — | `SUB-SERVED[sub-served]` | — | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
+| Acceptance probes emit no credential values | Redaction is asserted on probe output | — | `SUB-SERVED[sub-served]` | — | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
+| Acceptance probes emit no credential values | An unknown credential field is masked by key | — | `SUB-SERVED[sub-served]` | — | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
 | Interruption evidence attributes the product process | The product, not the wrapper, is signalled | — | `TXN-01[txn-01]`, `TXN-02[txn-02]`, `TXN-03[txn-03]` | — | All-in-One Podman Acceptance | — |
 | Interruption evidence attributes the product process | A wrapper death does not prove a kill | — | `TXN-01[txn-01]`, `TXN-02[txn-02]`, `TXN-03[txn-03]` | — | Suite Nonroot | — |
 | Interruption evidence attributes the product process | A trapped signal is not a terminate | — | `TXN-01[txn-01]`, `TXN-02[txn-02]`, `TXN-03[txn-03]` | — | All-in-One Podman Acceptance | — |
@@ -147,6 +147,10 @@ task that still owns the work.
 
 | Requirement | Journeys (steps) | Reason |
 | --- | --- | --- |
+| Safe isolation and cleanup | `CLEANUP-GUARD[cleanup-guard]` | the cleanup CLI must refuse foreign trees, traversal and a credentials link outside its owned root before any prompt or deletion, and remove only an owned override after explicit confirmation. |
+| Safe isolation and cleanup | `PANEL-ENV-ATOMIC[panel-env-atomic]` | the Panel environment file must be published by rename so a failed write leaves the previous APP_SECRET and PANEL_BASE_PATH intact and a successful write leaves only the private file. |
+| Trustworthy result and diagnostics | `REDWRITE-01[redwrite-01]` | the diagnostics contract requires sanitized artifacts; the redaction writer that produces them refuses a link planted at its temporary path and leaves the target untouched, so an operator's artifact can never be redirected through a symlink. |
+| Trustworthy result and diagnostics | `REDWRITE-02[redwrite-02]` | the diagnostics contract requires sanitized artifacts; the same real writer publishes the redacted text at mode 0600 and leaves no temporary sibling behind. |
 | Podman acceptance gate verifies M x N Cascade topologies across 5 transports | `MN-CASCADE-INITIAL[mn-cascade-initial]`, `PO-CASCADE-DIRECT[po-cascade-direct]` | the fresh Wizard must grant the installer default-user the exact subscription without manual membership or reapply; independent clients prove delivery through the Trunk and selected Exit. PO-CASCADE-DIRECT also verifies the operator's mandatory live probe with both direct sides and independently confirms delivery before removal. |
 | Independent Panel-only acceptance topology | `PO-INSTALL-WIZARD[po-install-wizard]` | Fresh terminal installation exercises verified delivery and the remote-only data plane separately from the positional CLI. |
 | Independent Panel-only acceptance topology | `PO-UNREACHABLE[po-unreachable]` | the requirement's scenarios state the Panel-only install and the registration that follows it, and no scenario states the add-node menu that host offers: the address is probed under the run's single consent, and an address no probe reaches is put to the operator as continue, skip or stop. Skipping leaves the node untouched - no scan, no host-key question, no authorised key, no registration - and the Panel's inventory as it was |
@@ -221,7 +225,7 @@ owns it.
 | A stale answer expires within the record TTL instead of outliving it | Deterministic DNS and ACME fixtures | — | `DNS-01[dns-01]` | — | All-in-One Podman Acceptance |
 | A steered wrong answer is served as published instead of being repaired | Deterministic DNS and ACME fixtures | — | `DNS-01[dns-01]` | — | All-in-One Podman Acceptance |
 
-Open gaps: 20.
+Open gaps: 8.
 
 ## Shared contracts with the live capability
 

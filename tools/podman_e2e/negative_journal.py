@@ -244,6 +244,7 @@ chmod 0700 "$ssh_dir"
 : >> "$KNOWN_HOSTS"
 chmod 0600 "$KNOWN_HOSTS"
 ssh-keygen -q -t ed25519 -N '' -f "$work/pin" >/dev/null 2>&1 || true
+chmod 0600 "$work/pin" 2>/dev/null || true
 printf '%s %s %s\n' "$HOST_KEY" \
     "$(cut -d' ' -f1 "$work/pin.pub")" "$(cut -d' ' -f2 "$work/pin.pub")" >> "$KNOWN_HOSTS"
 report pin_reaches_the_product "$(ssh-keygen -F "$HOST_KEY" -f "$KNOWN_HOSTS" >/dev/null 2>&1 && echo 1 || echo 0)"

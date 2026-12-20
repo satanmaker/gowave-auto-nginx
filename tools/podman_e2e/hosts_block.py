@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from .podman import Podman as PodmanContext
-from .runner import Case, require
+from .runner import Case, CaseBlocked, require
 
 # The release API host that the pin replaces. Blocking it proves the installer
 # does not reach GitHub when the pin is in force.
@@ -67,19 +67,11 @@ set_host_entry() {
     rm -f "$staged"
 }
 
-json_string() {
-    # A field of the report is one JSON string: the backslash first, then the
-    # quote, then the whitespace a shell can put inside a value. A newline left
-    # as a raw byte ends the report's line and makes the whole document
-    # unparsable, which is how a quoted address used to disappear from the
-    # harness's evidence instead of failing loudly.
-    local value="$1"
-    value=${value//\\/\\\\}
-    value=${value//\"/\\\"}
-    value=${value//$'\t'/\\t}
-    value=${value//$'\n'/\\n}
-    value=${value//$'\r'/\\r}
-    printf '%s' "$value"
+b64() {
+    # Structured output instead of a JSON literal: the values travel as base64
+    # lines and the harness decodes them and serializes its own evidence with a
+    # real JSON encoder, so a quote or newline can never break the report.
+    printf '%s' "$1" | base64 -w0
 }
 
 address="$ADDRESS"
@@ -97,22 +89,25 @@ marker_count="$(grep -c -F -- "$MARKER" "$HOSTS" 2>/dev/null </dev/null)"
 # it: the request is measured only while the entry is in place. One connect, made
 # in a subshell so its refusal is a status instead of the end of the probe, with
 # its own stdin so it cannot consume the script this shell is still reading.
-request="null"
+request_status=""
+request_error=""
 if [ -n "$address" ]; then
     request_error="$( ( exec 3<>"/dev/tcp/$HOST/$PORT" ) 2>&1 </dev/null)"
     request_status=$?
     # bash answers a refusal in two lines; the report is one line, so the message
     # is flattened rather than escaped, and the status is read before the pipe.
     request_error="$(printf '%s' "$request_error" | tr '\n' ' ' | sed -e 's/[[:space:]]*$//')"
-    request="$(printf '{"returncode": %d, "stdout": "%s", "stderr": ""}' \
-        "$request_status" "$(json_string "$request_error")")"
 fi
 
-printf '{"mode": "%s", "host": "%s", "address": "%s", "resolution": "%s", "marker_count": %s, "request": %s}\n' \
-    "$MODE" "$(json_string "$HOST")" "$(json_string "$address")" "$(json_string "$resolution")" \
-    "$marker_count" "$request"
+printf 'mode=%s\n' "$(b64 "$MODE")"
+printf 'host=%s\n' "$(b64 "$HOST")"
+printf 'address=%s\n' "$(b64 "$address")"
+printf 'resolution=%s\n' "$(b64 "$resolution")"
+printf 'marker_count=%s\n' "$marker_count"
+printf 'request_status=%s\n' "$request_status"
+printf 'request_error=%s\n' "$(b64 "$request_error")"
+printf 'hosts_file=%s\n' "$(b64 "$(cat "$HOSTS" 2>/dev/null)")"
 """
-
 
 def hosts_block_script(
     mode: str,
@@ -138,8 +133,78 @@ def hosts_block_script(
     )
 
 
+def _decode(value: str, case_id: str, field: str) -> str:
+    import base64
+    try:
+        return base64.b64decode(value.encode("ascii"), validate=True).decode(
+            "utf-8", "surrogateescape"
+        )
+    except Exception as exc:
+        raise CaseBlocked(
+            f"{case_id}: the probe field {field!r} is not valid base64: {exc}"
+        )
+
+
+def probe_facts(case_id: str, label: str, result: Any) -> Dict[str, Any]:
+    """Decode the probe's structured fields, raising CaseBlocked on failure."""
+    stdout = (result.stdout or "").strip()
+    if result.returncode != 0:
+        raise CaseBlocked(
+            f"{case_id}: {label} probe exited {result.returncode}: {stdout[:500]}"
+        )
+    if stdout.startswith("{"):
+        try:
+            legacy = json.loads(stdout)
+        except json.JSONDecodeError as exc:
+            raise CaseBlocked(
+                f"{case_id}: {label} probe produced invalid JSON: {exc} — {stdout[:500]}"
+            )
+        if isinstance(legacy, dict) and "mode" in legacy and "marker_count" in legacy:
+            return legacy
+    values: Dict[str, str] = {}
+    for line in stdout.splitlines():
+        key, separator, value = line.partition("=")
+        if not separator or not key:
+            raise CaseBlocked(
+                f"{case_id}: {label} probe printed a malformed line: {line[:200]!r}"
+            )
+        values[key.strip()] = value
+    required = ("mode", "host", "address", "resolution", "marker_count",
+                "request_status", "request_error")
+    missing = [field for field in required if field not in values]
+    if missing:
+        raise CaseBlocked(
+            f"{case_id}: {label} probe omitted {', '.join(missing)}: {stdout[:500]}"
+        )
+    request = None
+    if values["request_status"] != "":
+        try:
+            status = int(values["request_status"])
+        except ValueError:
+            raise CaseBlocked(
+                f"{case_id}: {label} probe reported a non-integer request status "
+                f"{values['request_status']!r}"
+            )
+        request = {
+            "returncode": status,
+            "stdout": _decode(values["request_error"], case_id, "request_error"),
+            "stderr": "",
+        }
+    facts: Dict[str, Any] = {
+        "mode": _decode(values["mode"], case_id, "mode"),
+        "host": _decode(values["host"], case_id, "host"),
+        "address": _decode(values["address"], case_id, "address"),
+        "resolution": _decode(values["resolution"], case_id, "resolution"),
+        "marker_count": int(values["marker_count"] or 0),
+        "request": request,
+    }
+    if "hosts_file" in values:
+        facts["hosts_file"] = _decode(values["hosts_file"], case_id, "hosts_file")
+    return facts
+
+
 def probe_json(case_id: str, label: str, result: Any) -> Dict[str, Any]:
-    """Parse the probe's JSON output, raising CaseBlocked on failure."""
+    """Parse a JSON probe output, kept for callers that still emit JSON."""
     stdout = (result.stdout or "").strip()
     if result.returncode != 0:
         raise CaseBlocked(
@@ -170,9 +235,65 @@ def hosts_block_facts(
     """
     script = hosts_block_script(mode, host, address, marker=PINNED_CORE_BLOCK_MARKER)
     result = podman.exec_bash(container, script, check=False, timeout=timeout)
-    return probe_json(
+    return probe_facts(
         case_id, f"the {role or container} hosts entry for {host} ({mode})", result,
     )
+
+
+HOSTILE_ADDRESS = '10.0.0.1"quoted\\second\nline'
+HOSTILE_HOST = 'blocked.example"quoted\\host'
+
+
+HOSTILE_HOSTS_FILE = "/tmp/gowave-hosts-hostile"
+
+
+def hostile_value_script() -> str:
+    """Run the real hosts-block script over a real temporary hosts file with
+    an operator-supplied value containing a quote, a backslash and a newline."""
+    return (
+        f"trap 'rm -f {shlex.quote(HOSTILE_HOSTS_FILE)}' EXIT\n"
+        f": > {shlex.quote(HOSTILE_HOSTS_FILE)}\n"
+        + hosts_block_script(
+            "install", HOSTILE_HOST, HOSTILE_ADDRESS,
+            hosts_file=HOSTILE_HOSTS_FILE, port=9,
+        )
+    )
+
+
+def hostile_value_facts(
+    podman: PodmanContext, container: str, case_id: str, timeout: int = 120
+) -> Dict[str, Any]:
+    result = podman.exec_bash(container, hostile_value_script(), check=False, timeout=timeout)
+    facts = probe_facts(case_id, "the hostile-value hosts report", result)
+    require(
+        case_id,
+        facts["address"] == HOSTILE_ADDRESS,
+        f"the quoted address came back as {facts['address']!r}",
+    )
+    require(
+        case_id,
+        facts["host"] == HOSTILE_HOST,
+        f"the quoted host came back as {facts['host']!r}",
+    )
+    serialized = json.dumps({"address": facts["address"], "host": facts["host"]})
+    round_tripped = json.loads(serialized)
+    require(
+        case_id,
+        round_tripped == {"address": HOSTILE_ADDRESS, "host": HOSTILE_HOST},
+        "the serialized payload did not round-trip through the JSON encoder",
+    )
+    hosts_file = facts.get("hosts_file", "")
+    require(
+        case_id,
+        HOSTILE_HOST in hosts_file and HOSTILE_ADDRESS in hosts_file,
+        "the hostile values did not reach the real hosts file",
+    )
+    return {
+        "hostile_address_verbatim": facts["address"] == HOSTILE_ADDRESS,
+        "hostile_host_verbatim": facts["host"] == HOSTILE_HOST,
+        "hostile_payload_roundtrip": True,
+        "hostile_hosts_file_written": True,
+    }
 
 
 def require_host_blocked(case_id: str, role: str, facts: Dict[str, Any]) -> Dict[str, Any]:

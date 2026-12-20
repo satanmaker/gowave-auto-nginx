@@ -31,6 +31,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from tools.podman_e2e import (
+    redaction_writer,
+    cleanup_guard,
+    panel_env_atomic,
     acme_fixture, acme_mode, aio, argv_probe, budget, denial, environment_gate,
     firewall_runtime, fresh_install, hook_ownership,
     dot_policy,
@@ -3172,39 +3175,31 @@ def case_add_node_refused(product: MultiNodeProduct) -> Dict[str, Any]:
     before = product.panel_surface(ADD_NODE_REFUSED_CASE_ID)
     nodes_before = (before.get("surface") or {}).get("nodes") or {}
 
-    container = product.require_installed().target_name
-    script = aio.add_node_refusal_script()
-    started = time.monotonic()
-    proc = product.podman.exec_bash(
-        container, script, check=False, timeout=WIZARD_OFFLINE_TIMEOUT_SECONDS,
+    facts = aio.clean_host_add_node_refusal(
+        product, ADD_NODE_REFUSED_CASE_ID, "mn-add-node-refused",
     )
-    outcome = topology.InstallOutcome(
-        returncode=proc.returncode,
-        stdout=proc.stdout or "",
-        stderr=proc.stderr or "",
-        duration=time.monotonic() - started,
-        command=script,
-    )
-    output = f"{outcome.stdout}\n{outcome.stderr}"
-
     require(
         ADD_NODE_REFUSED_CASE_ID,
-        not outcome.ok,
+        facts["wizard_returncode"] != 0,
         f"the wizard accepted an add-node request where no Panel is managed and exited "
-        f"{outcome.returncode}:\n{output[-4000:]}",
+        f"{facts['wizard_returncode']}",
     )
-    refusal_reported = aio.ADD_NODE_NO_PANEL_REFUSAL in output
     require(
         ADD_NODE_REFUSED_CASE_ID,
-        refusal_reported,
+        facts["refusal_reported"],
         "the refusal did not name the missing Panel, so it stopped for some other reason "
-        f"(expected {aio.ADD_NODE_NO_PANEL_REFUSAL!r}):\n{output[-4000:]}",
+        f"(expected {aio.ADD_NODE_NO_PANEL_REFUSAL!r})",
     )
     require(
         ADD_NODE_REFUSED_CASE_ID,
-        "GOWAVE_CMD_NODE_CALLED" not in output,
+        not facts["mutation_boundary_reached"],
         "the refused attempt reached the Node deployment boundary, so a mutation began "
-        f"before the flow refused:\n{output[-4000:]}",
+        "before the flow refused",
+    )
+    require(
+        ADD_NODE_REFUSED_CASE_ID,
+        facts["clean_host_untouched"],
+        "the refused attempt left GoWave paths or a Node unit on the clean host",
     )
 
     after = product.panel_surface(ADD_NODE_REFUSED_CASE_ID)
@@ -3217,12 +3212,12 @@ def case_add_node_refused(product: MultiNodeProduct) -> Dict[str, Any]:
     )
 
     return {
-        "refusal_reported": refusal_reported,
-        "wizard_returncode": outcome.returncode,
-        "mutation_boundary_reached": "GOWAVE_CMD_NODE_CALLED" in output,
+        "refusal_reported": facts["refusal_reported"],
+        "wizard_returncode": facts["wizard_returncode"],
+        "mutation_boundary_reached": facts["mutation_boundary_reached"],
         "panel_node_names_before": nodes_before.get("names"),
         "panel_node_names_after": nodes_after.get("names"),
-        "output_tail": outcome.tail(2000),
+        "output_tail": facts["output_tail"],
     }
 
 
@@ -3268,6 +3263,19 @@ def case_argv_observer(product: MultiNodeProduct) -> Dict[str, Any]:
         "its verdict on the dispatch cannot be read as complete: "
         f"{fixtures.get('errors') or 'no reason recorded'}",
     )
+    short_secret = fixtures.get("short_secret") or {}
+    require(
+        ARGV_OBSERVER_CASE_ID,
+        short_secret.get("status") == "PASS",
+        "a short secret was not found in every argv encoding, or a clean trace was "
+        f"reported as carrying it: {short_secret.get('errors') or 'no reason recorded'}",
+    )
+    require(
+        ARGV_OBSERVER_CASE_ID,
+        short_secret.get("clean_forms_searched") == argv_probe.SHORT_SECRET_FORM_NAMES,
+        f"a clean trace named forms {short_secret.get('clean_forms_searched')!r} instead of "
+        f"{argv_probe.SHORT_SECRET_FORM_NAMES!r}",
+    )
     require(
         ARGV_OBSERVER_CASE_ID,
         secret_error == "",
@@ -3310,6 +3318,13 @@ def case_argv_observer(product: MultiNodeProduct) -> Dict[str, Any]:
         "argv_observer_probe_path": delivered.get("path", ""),
         "argv_observer_fixtures": fixtures.get("fixtures", []),
         "argv_observer_fixture_errors": fixtures.get("errors", []),
+        "argv_observer_short_secret_bytes": short_secret.get("secret_bytes"),
+        "argv_observer_short_secret_raw_found": short_secret.get("raw_found"),
+        "argv_observer_short_secret_base64_found": short_secret.get("base64_found"),
+        "argv_observer_short_secret_base64url_found": short_secret.get("base64url_found"),
+        "argv_observer_short_secret_clean_absent": short_secret.get("clean_absent"),
+        "argv_observer_short_secret_forms": ",".join(
+            short_secret.get("clean_forms_searched") or []),
         "argv_observer_exec_count": verdict.get("exec_count", 0),
         "argv_observer_execve_count": verdict.get("execve_count", 0),
         "argv_observer_execveat_count": verdict.get("execveat_count", 0),
@@ -12412,6 +12427,18 @@ def cases(
         # host's own state rather than as damage those cases caused.
         Case(preflight_cases.SSH_TRUST_CASE_ID, "multi-node", preflight_cases.case_ssh_trust,
              timeout_seconds=120),
+        Case(cleanup_guard.CASE_ID, "multi-node",
+             lambda context: cleanup_guard.case_cleanup_guard(product, context),
+             timeout_seconds=600),
+        Case(panel_env_atomic.CASE_ID, "multi-node",
+             lambda context: panel_env_atomic.case_panel_env_atomic(product, context),
+             timeout_seconds=600),
+        Case(redaction_writer.PLANTED_LINK_CASE_ID, "multi-node",
+             lambda context: redaction_writer.case_planted_symlink(context),
+             timeout_seconds=120),
+        Case(redaction_writer.ATOMIC_WRITE_CASE_ID, "multi-node",
+             lambda context: redaction_writer.case_atomic_redacted_write(context),
+             timeout_seconds=120),
         Case(preflight_cases.DNS_MISMATCH_CASE_ID, "multi-node",
              preflight_cases.case_dns_address_mismatch, timeout_seconds=240),
         Case(preflight_cases.AAAA_WITHOUT_IPV6_CASE_ID, "multi-node",
@@ -12419,7 +12446,8 @@ def cases(
         Case(preflight_cases.AAAA_WITH_IPV6_CASE_ID, "multi-node",
              preflight_cases.case_aaaa_verified_with_ipv6, timeout_seconds=240),
         Case(preflight_cases.AAAA_BYPASS_CASE_ID, "multi-node",
-             preflight_cases.case_aaaa_cannot_bypass, timeout_seconds=240),
+             lambda context: preflight_cases.case_aaaa_cannot_bypass(context, product),
+             timeout_seconds=240),
         Case(preflight_cases.DISTINCT_TARGETS_CASE_ID, "multi-node",
              preflight_cases.case_distinct_targets, timeout_seconds=120),
         Case(preflight_cases.DISTINCT_DOMAINS_CASE_ID, "multi-node",
@@ -12502,7 +12530,7 @@ def cases(
         Case(hook_ownership.CASE_ID, "multi-node",
              lambda context: hook_ownership.case_hook_is_removed_only_while_the_journal_owns_it(
                  product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         # The shape of whatever already sits at the managed hook path, on either
         # target: the preflight is one shell function, so both hosts read it.
         Case(hook_ownership.HOOK_01, "multi-node",
@@ -12530,13 +12558,13 @@ def cases(
         Case(firewall_image.CASE_ID, "multi-node",
              lambda context: firewall_image.case_node_firewall_policy_is_preserved(
                  product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         # The same baseline on the Node: the payload's own before-image, its
         # ownership record and its restore, over the same real tree.
         Case(mutation_baseline.CASE_ID, "multi-node",
              lambda context: mutation_baseline.case_node_mutation_targets_are_restored(
                  product, context),
-             timeout_seconds=300),
+             timeout_seconds=2400),
         # The same journal on the Node: the install that was killed leaves the
         # record, and the reconcile restores from the before-image or refuses and
         # retains it — one implementation read by both entrypoints.
@@ -12556,19 +12584,19 @@ def cases(
         Case(signal_compensation.CASE_ID, "multi-node",
              lambda context: signal_compensation.case_node_signal_is_compensated_once(
                  product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         # The same journal and the same boot recovery as the All-in-One: the
         # recovery is per host, so both contours read one implementation.
         Case(transaction_recovery.CASE_ID, "multi-node",
              lambda context: transaction_recovery.case_interrupted_mutation_leaves_a_validated_journal(
                  product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         # The same two-sided record on the Panel: a Node restore that failed
         # and a Panel rollback that succeeded is not a rolled-back transaction.
         Case(rollback_sides.CASE_ID, "multi-node",
              lambda context: rollback_sides.case_node_and_api_rollback_are_both_required(
                  product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         # The same transaction from the other end, and on the Panel the cluster
         # already owns: an unreachable address is registered and then recovered,
         # and neither the cluster's node list nor its Panel inventory may keep a

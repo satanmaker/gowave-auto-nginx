@@ -30,6 +30,7 @@ def main():
                         '-subj', '/CN=api.github.com', '-addext',
                         'subjectAltName=DNS:api.github.com,DNS:github.com'],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        key.chmod(0o600)
         payload = {name: b'fixture\n' for name in ('LICENSE', 'README.md', 'README.ru.md',
                    'THIRD_PARTY_NOTICES.md', 'install.sh', 'gowave-node-auto.sh', 'gowave-cleanup.sh')}
         payload['gowave-auto.sh'] = b'#!/bin/bash\nread -r answer\nprintf "input=%s arg=%s cache=%s\\n" "$answer" "$1" "$PYTHONDONTWRITEBYTECODE"\nexit 23\n'

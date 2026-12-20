@@ -768,11 +768,60 @@ def share_link_facts(payload_dir: str, ca_file: str, workdir: Path) -> Dict[str,
     }
 
 
+def credential_values(payload_dir: str) -> List[str]:
+    """Every credential value the served payloads carry, read only to scan output."""
+    values: List[str] = []
+
+    def add(candidate: str) -> None:
+        candidate = (candidate or "").strip().strip("'\"")
+        if candidate and candidate not in values:
+            values.append(candidate)
+
+    for name in ("base64", "xray-json", "mihomo", "clash", "singbox"):
+        try:
+            text = read_payload(payload_dir, name)
+        except SystemExit:
+            continue
+        if name == "base64":
+            decoded = decode_share_list(text) or ""
+            for link in share_links(decoded):
+                query = urllib.parse.urlsplit(link).query
+                for key, entries in urllib.parse.parse_qs(query).items():
+                    if _names_credential(key):
+                        for entry in entries:
+                            add(entry)
+                add(link.split("@", 1)[0].split("://", 1)[-1])
+        for match in UUID_RE.finditer(text):
+            add(match.group(0))
+        for match in re.finditer(
+            r'["\']?([A-Za-z0-9_-]+)["\']?\s*[:=]\s*["\']?([^\s"\',}]+)', text,
+        ):
+            if _names_credential(match.group(1)):
+                add(match.group(2))
+    return values
+
+
+def redaction(payload_dir: str, ca_file: str, workdir: Path) -> Dict[str, Any]:
+    """The probe's own facts output carries no credential value, and masks by key."""
+    facts = representations(payload_dir, ca_file, workdir)
+    rendered = render_facts(facts)
+    values = credential_values(payload_dir)
+    hits = sum(1 for value in values if value in rendered)
+    sentinel = "unknown-credential-sentinel-7f2c"
+    masked = render_facts({"mihomo": {"api-token": sentinel}})
+    return {
+        "credential_values_checked": len(values),
+        "credential_hits": hits,
+        "unknown_credential_field_masked": sentinel not in masked and "<masked>" in masked,
+        "probe_output_clean": hits == 0,
+    }
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Consume Panel-issued subscriptions with the real engines")
     parser.add_argument(
         "--scope",
-        choices=("representations", "json-shapes", "share-links"),
+        choices=("representations", "json-shapes", "share-links", "redaction"),
         default="representations",
     )
     parser.add_argument("--payload-dir", default="/secrets")
@@ -785,6 +834,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             facts = representations(args.payload_dir, args.ca, workdir)
         elif args.scope == "json-shapes":
             facts = json_shapes(args.payload_dir, args.ca, workdir)
+        elif args.scope == "redaction":
+            facts = redaction(args.payload_dir, args.ca, workdir)
         else:
             facts = share_link_facts(args.payload_dir, args.ca, workdir)
     print(render_facts(facts))

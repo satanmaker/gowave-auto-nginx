@@ -351,6 +351,55 @@ def _failed(checks: Dict[str, Any]) -> List[str]:
     return sorted(name for name, result in checks.items() if not result.ok)
 
 
+CONTROL_NAME = f"control.preflight.{DNS_SUFFIX}"
+
+
+def _run_direct_dns_in_mount(
+    directory: Path, resolv_text: str, names: List[str], allow_proxied: str,
+) -> "subprocess.CompletedProcess[str]":
+    """Run the product's DNS check with a private resolv.conf and real getent.
+
+    The mount namespace keeps the host resolver untouched; the fixture resolver
+    answers on loopback and getent is the host's own binary.
+    """
+    resolv = directory / "resolv.conf"
+    resolv.write_text(resolv_text, encoding="utf-8")
+    resolv.chmod(0o644)
+    script = (
+        f"mount --bind {shlex.quote(str(resolv))} /etc/resolv.conf\n"
+        f"source {shlex.quote(str(REPO / 'modules' / 'preflight.sh'))}\n"
+        "preflight_require_direct_dns "
+        + " ".join(shlex.quote(name) for name in names)
+        + "\n"
+    )
+    env = os.environ.copy()
+    env["GOWAVE_PREFLIGHT_ALLOW_PROXIED"] = allow_proxied
+    env["GOWAVE_PREFLIGHT_CONTROL_NAMES"] = CONTROL_NAME
+    return subprocess.run(
+        ["unshare", "-m", "bash", "-c", script],
+        text=True, capture_output=True, env=env, timeout=120,
+    )
+
+
+def _direct_dns_fixture(
+    directory: Path,
+    records: Dict[str, Dict[str, List[str]]],
+    names: List[str],
+    allow_proxied: str = "0",
+) -> "subprocess.CompletedProcess[str]":
+    """Answer ``records`` from a real fixture resolver and run the product check."""
+    if not records:
+        return _run_direct_dns_in_mount(
+            directory, "nameserver 127.0.0.9\noptions timeout:1 attempts:1\n",
+            names, allow_proxied,
+        )
+    zone_records = dict(records)
+    zone_records[CONTROL_NAME] = {"A": ["203.0.113.53"]}
+    with _resolvers(directory, _zone(zone_records)) as resolvers:
+        resolv_text = f"nameserver {resolvers[0]}\noptions timeout:1 attempts:1\n"
+        return _run_direct_dns_in_mount(directory, resolv_text, names, allow_proxied)
+
+
 def _source_order(path: Path, *anchors: str) -> List[int]:
     """Where each anchor first appears in ``path``; a failure if one is absent."""
     text = path.read_text(encoding="utf-8")
@@ -360,29 +409,6 @@ def _source_order(path: Path, *anchors: str) -> List[int]:
             raise AssertionError(f"{path.name} no longer contains {anchor!r}, so the order it states cannot be read")
         positions.append(text.index(anchor))
     return positions
-
-
-class _StubSSH:
-    """A host's own command output, supplied because the case runs no VPS."""
-
-    def __init__(self, replies: Dict[str, Any]) -> None:
-        self.replies = replies
-        self.commands: List[str] = []
-
-    def run(self, command: str, **_kwargs: Any) -> Any:
-        self.commands.append(command)
-        for prefix, reply in self.replies.items():
-            if command.startswith(prefix):
-                return _Reply(*reply)
-        return _Reply(True, "")
-
-
-class _Reply:
-    def __init__(self, ok: bool, stdout: str) -> None:
-        self.ok = ok
-        self.stdout = stdout
-        self.stderr = ""
-        self.returncode = 0 if ok else 1
 
 
 def case_ssh_trust(context: RunContext) -> Dict[str, Any]:
@@ -616,7 +642,7 @@ def case_aaaa_verified_with_ipv6(context: RunContext) -> Dict[str, Any]:
     }
 
 
-def case_aaaa_cannot_bypass(context: RunContext) -> Dict[str, Any]:
+def case_aaaa_cannot_bypass(context: RunContext, product: Any = None) -> Dict[str, Any]:
     """``PRE-06``: a Vision name's AAAA cannot skip the IPv6 decision either."""
     with tempfile.TemporaryDirectory(prefix=f"gowave-pre-{context.topology}-") as directory:
         root = Path(directory)
@@ -670,15 +696,82 @@ def case_aaaa_cannot_bypass(context: RunContext) -> Dict[str, Any]:
 
         # With IPv6 enabled the listener and firewall checks are mandatory: a
         # firewall verification that has no IPv6 target cannot report PASS.
-        host = _StubSSH({
-            "python3 -c": (True, "CONNECTED\n"),
-            "ss -ltnH": (True, "LISTEN 0 128 127.0.0.1:3002 0.0.0.0:*\n"),
-            "ufw status numbered": (True, "3002/tcp DENY IN Anywhere\n"),
-            "iptables -S INPUT": (True, ""),
-        })
-        without_target = live_firewall.verify_panel_firewall(
-            host, "192.0.2.10", enable_ipv6=True, panel_ipv6=None,
-        )
+        # On the acceptance contours the commands run against the real installed
+        # Panel. Without a product (unit-level call) they run against this host
+        # through a real local shell with a real temporary listener on :3002.
+        if product is None:
+            import socket
+            import threading
+
+            class _LocalHost:
+                def run(self, command: str, **_kwargs: Any) -> Any:
+                    proc = subprocess.run(
+                        command, shell=True, capture_output=True, text=True, timeout=30,
+                    )
+
+                    class _Reply:
+                        pass
+
+                    reply = _Reply()
+                    reply.ok = proc.returncode == 0
+                    reply.stdout = proc.stdout or ""
+                    reply.stderr = proc.stderr or ""
+                    reply.returncode = proc.returncode
+                    return reply
+
+            listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind(("127.0.0.1", 3002))
+            listener.listen(4)
+            listener.settimeout(0.2)
+            stop = threading.Event()
+
+            def _serve() -> None:
+                while not stop.is_set():
+                    try:
+                        conn, _ = listener.accept()
+                    except socket.timeout:
+                        continue
+                    except OSError:
+                        return
+                    conn.close()
+
+            thread = threading.Thread(target=_serve, daemon=True)
+            thread.start()
+            try:
+                host = _LocalHost()
+                without_target = live_firewall.verify_panel_firewall(
+                    host, "192.0.2.10", enable_ipv6=True, panel_ipv6=None,
+                )
+            finally:
+                stop.set()
+                thread.join(timeout=2)
+                listener.close()
+        else:
+            container = product.require_installed().target_name
+
+            class _ContainerHost:
+                def __init__(self) -> None:
+                    self.commands: List[str] = []
+
+                def run(self, command: str, **_kwargs: Any) -> Any:
+                    self.commands.append(command)
+                    proc = product.podman.exec_bash(container, command, check=False, timeout=60)
+
+                    class _Reply:
+                        pass
+
+                    reply = _Reply()
+                    reply.ok = proc.returncode == 0
+                    reply.stdout = proc.stdout or ""
+                    reply.stderr = proc.stderr or ""
+                    reply.returncode = proc.returncode
+                    return reply
+
+            host = _ContainerHost()
+            without_target = live_firewall.verify_panel_firewall(
+                host, "192.0.2.10", enable_ipv6=True, panel_ipv6=None,
+            )
         assert without_target["status"] != "PASS", (
             "a firewall verification with no IPv6 target reported PASS while ENABLE_IPV6=true, "
             "so the IPv6 listener policy was never checked"
@@ -711,11 +804,8 @@ def case_proxy_cidr_refused(context: RunContext) -> Dict[str, Any]:
 
     The subject is the product's shell function, not the harness's own DNS verifier:
     ``preflight_require_direct_dns`` is sourced from ``modules/preflight.sh`` and driven
-    with a stubbed ``getent``, so the sentence this case reads is the one an operator
-    receives. Reading ``live_dns.verify_all_domains`` here used to answer a different
-    question — that verifier compares the answer against the target address and had no
-    proxy rule at all, so the assertion could only ever have been satisfied by text the
-    function under test did not print.
+    with a real fixture resolver and the host's own ``getent`` in a private mount
+    namespace, so the sentence this case reads is the one an operator receives.
     """
     # 104.16.0.1 is inside 104.16.0.0/13 from the dated Cloudflare CIDR snapshot
     PROXIED_ADDRESS = "104.16.0.1"
@@ -728,34 +818,10 @@ def case_proxy_cidr_refused(context: RunContext) -> Dict[str, Any]:
 
         def direct_dns(answers: Dict[str, List[str]], *names: str,
                        allow_proxied: str = "0") -> "subprocess.CompletedProcess[str]":
-            """Run the product's check over names this stub resolver answers."""
-            bin_dir = Path(tempfile.mkdtemp(dir=root, prefix="bin-"))
-            bin_dir.chmod(0o755)
-            stub = bin_dir / "getent"
-            lines = ["#!/usr/bin/env bash", 'name="$2"', 'case "$name" in']
-            for name, addresses in answers.items():
-                lines.append(f"    {shlex.quote(name)})")
-                for address in addresses:
-                    lines.append(
-                        f'        printf "%s STREAM %s\\n" {shlex.quote(address)} '
-                        f"{shlex.quote(name)}"
-                    )
-                lines.append("        exit 0 ;;")
-            lines += ["esac", "exit 2", ""]
-            stub.write_text("\n".join(lines), encoding="utf-8")
-            stub.chmod(0o755)
-            script = (
-                f"source {shlex.quote(str(preflight_sh))}\n"
-                "preflight_require_direct_dns "
-                + " ".join(shlex.quote(name) for name in names)
-                + "\n"
-            )
-            env = {
-                "PATH": f"{bin_dir}:{os.environ['PATH']}",
-                "GOWAVE_PREFLIGHT_ALLOW_PROXIED": allow_proxied,
-            }
-            return subprocess.run(
-                ["bash", "-c", script], text=True, capture_output=True, env=env, timeout=120,
+            """Run the product's check over a real fixture resolver and real getent."""
+            return _direct_dns_fixture(
+                root, {name: {"A": addresses} for name, addresses in answers.items()},
+                list(names), allow_proxied,
             )
 
         def refusal(name: str, address: str) -> "subprocess.CompletedProcess[str]":
@@ -863,8 +929,8 @@ def case_proxy_cidr_override(context: RunContext) -> Dict[str, Any]:
 
     The preflight check refuses names answering from the Cloudflare proxy CIDR snapshot
     unless the operator explicitly sets GOWAVE_PREFLIGHT_ALLOW_PROXIED=1. This case
-    verifies the override is honoured by driving the shell function directly with a
-    stubbed resolver that returns a proxied address.
+    verifies the override is honoured by driving the shell function against a real
+    fixture resolver and real ``getent`` in a private mount namespace.
     """
     # 104.16.0.1 is inside 104.16.0.0/13 from the dated Cloudflare CIDR snapshot
     PROXIED_ADDRESS = "104.16.0.1"
@@ -872,32 +938,14 @@ def case_proxy_cidr_override(context: RunContext) -> Dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix=f"gowave-pre-{context.topology}-") as directory:
         root = Path(directory)
 
-        # Create a stub for getent ahosts that returns the proxied address
-        bin_dir = root / "bin"
-        bin_dir.mkdir(mode=0o755)
-        stub = bin_dir / "getent"
-        stub.write_text(
-            "#!/usr/bin/env bash\n"
-            f'if [[ "$2" == "{PANEL_DOMAIN}" ]]; then '
-            f'printf "%s STREAM %s\\n" {shlex.quote(PROXIED_ADDRESS)} {shlex.quote(PANEL_DOMAIN)}; exit 0; fi\n'
-            "exit 2\n",
-            encoding="utf-8",
-        )
-        stub.chmod(0o755)
+        def check(allow_proxied: str) -> "subprocess.CompletedProcess[str]":
+            return _direct_dns_fixture(
+                root, {PANEL_DOMAIN: {"A": [PROXIED_ADDRESS]}}, [PANEL_DOMAIN],
+                allow_proxied,
+            )
 
-        # Source preflight.sh and call preflight_require_direct_dns with override
-        preflight_sh = REPO / "modules" / "preflight.sh"
-        script = (
-            f"source {shlex.quote(str(preflight_sh))}\n"
-            f'preflight_require_direct_dns {shlex.quote(PANEL_DOMAIN)}\n'
-        )
-        env = {
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "GOWAVE_PREFLIGHT_ALLOW_PROXIED": "1",
-        }
-        result = subprocess.run(
-            ["bash", "-c", script], text=True, capture_output=True, env=env, timeout=120
-        )
+        result = check("1")
+        result_refused = check("0")
 
         # Verify the override is honoured: exit code 0 and warning printed.
         # The published facts are these observations, not two literals beside
@@ -922,12 +970,6 @@ def case_proxy_cidr_override(context: RunContext) -> Dict[str, Any]:
         )
 
         # Also verify that without the override, it refuses
-        env_no_override = {
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-        }
-        result_refused = subprocess.run(
-            ["bash", "-c", script], text=True, capture_output=True, env=env_no_override, timeout=120
-        )
         assert result_refused.returncode == 1, (
             f"preflight_require_direct_dns should refuse without override: {result_refused.stderr}"
         )

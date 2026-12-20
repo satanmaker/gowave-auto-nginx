@@ -52,6 +52,9 @@ from . import (
     package_residual,
     panel_surface,
     preflight_cases,
+    redaction_writer,
+    cleanup_guard,
+    panel_env_atomic,
     revocation,
     rollback_sides,
     runstate_cases,
@@ -1348,6 +1351,7 @@ from .hosts_block import (
     PINNED_CORE_BLOCK_MARKER,
     hosts_block_script,
     hosts_block_facts,
+    hostile_value_facts,
     require_host_blocked,
 )
 
@@ -1739,7 +1743,7 @@ def hosts_block_facts(
     result = podman.exec_bash(
         container, hosts_block_script(mode, host, address), check=False, timeout=timeout,
     )
-    return probe_json(
+    return hosts_block.probe_facts(
         case_id, f"the {role or container} hosts entry for {host} ({mode})", result,
     )
 
@@ -3128,7 +3132,158 @@ def case_packages(product: AioProduct) -> Dict[str, Any]:
         elif key == "missing":
             missing.append(value.strip())
     require("AIO-PACKAGES", not missing, f"the operator left prerequisites uninstalled: {', '.join(missing)}")
-    return {"installed_packages": sorted(installed), "missing_packages": missing}
+
+    probe = r"""set -u
+policy=/etc/apt/apt.conf.d/zz-gowave-auto-nginx
+dump_before=$(apt-config dump 2>/dev/null)
+packages_before=$(dpkg-query -W -f='${binary:Package}=${Version}\n' 2>/dev/null | sha256sum | cut -d' ' -f1)
+effective=0
+if printf '%s\n' "$dump_before" | grep -q 'APT::Periodic::Enable "1"' &&
+   printf '%s\n' "$dump_before" | grep -q 'APT::Periodic::Update-Package-Lists "1"' &&
+   printf '%s\n' "$dump_before" | grep -q 'APT::Periodic::Unattended-Upgrade "1"'; then
+    effective=1
+fi
+timers=1
+for unit in apt-daily.timer apt-daily-upgrade.timer; do
+    systemctl is-enabled --quiet "$unit" || timers=0
+    systemctl is-active --quiet "$unit" || timers=0
+done
+if ! systemctl cat apt-daily.timer 2>/dev/null | grep -q 'OnCalendar=\*-\*-\* 02:30:00' ||
+   ! systemctl cat apt-daily-upgrade.timer 2>/dev/null | grep -q 'OnCalendar=\*-\*-\* 02:50:00'; then
+    timers=0
+fi
+if dpkg-query -W -f='${Status}' unattended-upgrades 2>/dev/null | grep -q 'install ok installed'; then :; else timers=0; fi
+no_reboot=1
+if ! printf '%s\n' "$dump_before" | grep -q 'Unattended-Upgrade::Automatic-Reboot "false"'; then no_reboot=0; fi
+origins=0
+if printf '%s\n' "$dump_before" | grep -q 'Debian-Security' &&
+   printf '%s\n' "$dump_before" | grep -q 'origin=Debian'; then origins=1; fi
+# A foreign origin is one the operator configured before this run; preserve it
+# in a real file and see the same value in the effective dump.
+foreign=/etc/apt/apt.conf.d/51-gowave-e2e-foreign-origin.conf
+printf 'Unattended-Upgrade::Origins-Pattern { "origin=ExampleVendor"; };\n' > "$foreign"
+apt_dump_foreign=$(apt-config dump 2>/dev/null | grep -c 'origin=ExampleVendor' || true)
+rm -f "$foreign"
+if [[ "$apt_dump_foreign" -ge 1 ]]; then origins=1; else origins=0; fi
+
+# A symlink planted at the managed policy path is refused before apt touches
+# anything; the link target and the package database stay as they were.
+backup=$(mktemp -d)
+cp -a "$policy" "$backup/policy"
+sentinel="$backup/elsewhere.conf"
+printf 'operator sentinel\n' > "$sentinel"
+sentinel_digest=$(sha256sum "$sentinel" | cut -d' ' -f1)
+rm -f "$policy"
+ln -s "$sentinel" "$policy"
+set +e
+python3 /repo/assets/security/managed.py --configure-apt >"$backup/out" 2>"$backup/err"
+wrong_rc=$?
+set -e
+wrong_refused=0
+wrong_unchanged=0
+if [[ "$wrong_rc" -ne 0 ]] && grep -q 'Unowned project configuration path' "$backup/out" "$backup/err"; then wrong_refused=1; fi
+sentinel_intact=0
+if [[ "$(sha256sum "$sentinel" | cut -d' ' -f1)" == "$sentinel_digest" ]]; then sentinel_intact=1; fi
+rm -f "$policy"
+cp -a "$backup/policy" "$policy"
+rm -rf "$backup"
+if [[ "$sentinel_intact" -eq 1 ]] &&
+   [[ "$(apt-config dump 2>/dev/null)" == "$dump_before" ]] &&
+   [[ "$(dpkg-query -W -f='${binary:Package}=${Version}\n' 2>/dev/null | sha256sum | cut -d' ' -f1)" == "$packages_before" ]]; then
+    wrong_unchanged=1
+fi
+printf 'apt_policy_effective=%s\n' "$effective"
+printf 'apt_update_timers=%s\n' "$timers"
+printf 'apt_no_automatic_reboot=%s\n' "$no_reboot"
+printf 'apt_foreign_origins_preserved=%s\n' "$origins"
+printf 'apt_wrong_link_refused=%s\n' "$wrong_refused"
+printf 'apt_wrong_link_left_no_change=%s\n' "$wrong_unchanged"
+
+# Fail2ban is read from the running daemon and its effective configuration,
+# and the SSH policy is not rewritten by the product.
+fail2ban_active=0
+if systemctl is-active --quiet fail2ban.service &&
+   systemctl is-enabled --quiet fail2ban.service &&
+   fail2ban-client status sshd >/dev/null 2>&1; then fail2ban_active=1; fi
+jail=/etc/fail2ban/jail.d/90-gowave-auto-nginx.local
+fail2ban_backend=0
+if grep -q '^backend = systemd' "$jail" &&
+   fail2ban-client status sshd >/dev/null 2>&1; then fail2ban_backend=1; fi
+ssh_untouched=1
+if grep -q 'GoWave' /etc/ssh/sshd_config 2>/dev/null ||
+   ls /etc/ssh/sshd_config.d/*gowave* >/dev/null 2>&1; then ssh_untouched=0; fi
+backup2=$(mktemp -d)
+cp -a "$jail" "$backup2/jail"
+sentinel2="$backup2/elsewhere.conf"
+printf 'operator jail sentinel\n' > "$sentinel2"
+sentinel2_digest=$(sha256sum "$sentinel2" | cut -d' ' -f1)
+rm -f "$jail"
+ln -s "$sentinel2" "$jail"
+set +e
+python3 /repo/assets/security/managed.py --configure-fail2ban >"$backup2/out" 2>"$backup2/err"
+jail_wrong_rc=$?
+set -e
+jail_wrong_refused=0
+jail_wrong_unchanged=0
+if [[ "$jail_wrong_rc" -ne 0 ]] && grep -q 'Unowned project configuration path' "$backup2/out" "$backup2/err"; then jail_wrong_refused=1; fi
+jail_sentinel_intact=0
+if [[ "$(sha256sum "$sentinel2" | cut -d' ' -f1)" == "$sentinel2_digest" ]]; then jail_sentinel_intact=1; fi
+rm -f "$jail"
+cp -a "$backup2/jail" "$jail"
+rm -rf "$backup2"
+if [[ "$jail_sentinel_intact" -eq 1 ]] && systemctl is-active --quiet fail2ban.service; then jail_wrong_unchanged=1; fi
+printf 'fail2ban_active=%s\n' "$fail2ban_active"
+printf 'fail2ban_systemd_backend=%s\n' "$fail2ban_backend"
+printf 'fail2ban_ssh_policy_untouched=%s\n' "$ssh_untouched"
+printf 'fail2ban_wrong_link_refused=%s\n' "$jail_wrong_refused"
+printf 'fail2ban_wrong_link_left_no_change=%s\n' "$jail_wrong_unchanged"
+exit 0
+"""
+    apt_result = product.host_script(probe)
+    require("AIO-PACKAGES", apt_result.returncode == 0,
+            f"the APT policy probe failed: {(apt_result.stderr or apt_result.stdout or '')[-500:]}")
+    apt_facts: Dict[str, bool] = {}
+    for line in (apt_result.stdout or "").splitlines():
+        key, separator, value = line.partition("=")
+        if separator:
+            apt_facts[key.strip()] = value.strip() == "1"
+    require("AIO-PACKAGES", apt_facts.get("apt_policy_effective") is True,
+            "the installed APT periodic policy is not effective")
+    require("AIO-PACKAGES", apt_facts.get("apt_update_timers") is True,
+            "the two APT update timers are not enabled with their installed schedule")
+    require("AIO-PACKAGES", apt_facts.get("apt_no_automatic_reboot") is True,
+            "unattended upgrades may reboot the host without the operator")
+    require("AIO-PACKAGES", apt_facts.get("apt_foreign_origins_preserved") is True,
+            "an existing origin was not preserved in the effective APT policy")
+    require("AIO-PACKAGES", apt_facts.get("apt_wrong_link_refused") is True,
+            "a symlink at the managed APT policy path was not refused")
+    require("AIO-PACKAGES", apt_facts.get("apt_wrong_link_left_no_change") is True,
+            "the refused APT configuration changed the host")
+    require("AIO-PACKAGES", apt_facts.get("fail2ban_active") is True,
+            "the Fail2ban sshd jail is not active and enabled")
+    require("AIO-PACKAGES", apt_facts.get("fail2ban_systemd_backend") is True,
+            "the Fail2ban jail does not use the systemd backend")
+    require("AIO-PACKAGES", apt_facts.get("fail2ban_ssh_policy_untouched") is True,
+            "the product rewrote the SSH policy")
+    require("AIO-PACKAGES", apt_facts.get("fail2ban_wrong_link_refused") is True,
+            "a symlink at the managed Fail2ban jail path was not refused")
+    require("AIO-PACKAGES", apt_facts.get("fail2ban_wrong_link_left_no_change") is True,
+            "the refused Fail2ban configuration changed the host")
+    return {
+        "installed_packages": sorted(installed),
+        "missing_packages": missing,
+        "apt_policy_effective": apt_facts.get("apt_policy_effective", False),
+        "apt_update_timers": apt_facts.get("apt_update_timers", False),
+        "apt_no_automatic_reboot": apt_facts.get("apt_no_automatic_reboot", False),
+        "apt_foreign_origins_preserved": apt_facts.get("apt_foreign_origins_preserved", False),
+        "apt_wrong_link_refused": apt_facts.get("apt_wrong_link_refused", False),
+        "apt_wrong_link_left_no_change": apt_facts.get("apt_wrong_link_left_no_change", False),
+        "fail2ban_active": apt_facts.get("fail2ban_active", False),
+        "fail2ban_systemd_backend": apt_facts.get("fail2ban_systemd_backend", False),
+        "fail2ban_ssh_policy_untouched": apt_facts.get("fail2ban_ssh_policy_untouched", False),
+        "fail2ban_wrong_link_refused": apt_facts.get("fail2ban_wrong_link_refused", False),
+        "fail2ban_wrong_link_left_no_change": apt_facts.get("fail2ban_wrong_link_left_no_change", False),
+    }
 
 
 def case_services(product: AioProduct) -> Dict[str, Any]:
@@ -3503,28 +3658,89 @@ def panel_probe(product: AioProduct, case_id: str, scope: str, extra: str = "") 
 ADD_NODE_NO_PANEL_REFUSAL = "Nodes are added only from the Panel server"
 
 
-def add_node_refusal_script() -> str:
-    """The operator's add-node wizard where the managed Panel is not.
+def clean_host_add_node_refusal(product: Any, case_id: str, label: str) -> Dict[str, Any]:
+    """Run the real add-node wizard on a disposable clean host with no Panel.
 
-    ``detect_local_panel`` is overridden because the host under test does run a
-    Panel: the mistake being refused is running the flow somewhere the managed
-    Panel is not, and a second Panel is not something this installer offers.
-    ``cmd_node`` is the mutation boundary, so it is replaced by a printed
-    sentinel — whether that line appears is the fact that says the refused
-    attempt never reached the Node deployment.
+    Nothing is overridden: ``detect_local_panel`` reads the real systemd state
+    of the clean host, and the mutation boundary is observed with ``strace``
+    rather than by replacing ``cmd_node``. The refusal must print the real
+    sentence, exit nonzero, execute neither ``ssh`` nor ``gowave-node-auto.sh``,
+    and leave no GoWave path or unit behind.
     """
-    return "\n".join([
-        "set -Eeuo pipefail",
-        f"source {topology.REPO_IN_CONTAINER}/gowave-auto.sh",
-        "trap - ERR",
-        "set +e",
-        "detect_local_panel() { return 1; }",
-        "cmd_node() { printf 'GOWAVE_CMD_NODE_CALLED\\n'; }",
-        "GOWAVE_WIZARD_LANG=en wizard_add_node_to_panel < /dev/null",
-        "wizard_rc=$?",
-        "printf 'GOWAVE_WIZARD_EXIT=%d\\n' \"$wizard_rc\"",
-        "exit \"$wizard_rc\"",
-    ])
+    import base64
+    import subprocess
+    import tempfile
+    from pathlib import Path
+    from tools.podman_e2e import environment_gate
+
+    with tempfile.TemporaryDirectory(prefix="gowave-add-node-refusal-") as directory:
+        archive = Path(directory) / "product.tar.gz"
+        subprocess.run(
+            ["tar", "-C", str(REPO_ROOT), "-czf", str(archive),
+             "gowave-auto.sh", "modules", "assets"],
+            check=True, timeout=120,
+        )
+        with environment_gate._gate_host(product, case_id, label) as gate:
+            prepared = gate.ssh.run(
+                "DEBIAN_FRONTEND=noninteractive apt-get update -qq && "
+                "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 strace",
+                timeout=600,
+            )
+            require(case_id, prepared.returncode == 0,
+                    f"the clean host could not install python3/strace: "
+                    f"{(prepared.stderr or prepared.stdout or '')[-400:]}")
+            copied = gate.ssh.copy_to_remote(archive, "/tmp/product.tar.gz", timeout=120)
+            require(case_id, copied.returncode == 0,
+                    f"the product tree could not be copied: "
+                    f"{(copied.stderr or copied.stdout or '')[-400:]}")
+            extracted = gate.ssh.run(
+                "set -Eeuo pipefail; rm -rf /tmp/gowave-product; "
+                "mkdir -p /tmp/gowave-product; "
+                "tar -C /tmp/gowave-product -xzf /tmp/product.tar.gz; "
+                "rm -f /tmp/product.tar.gz",
+                timeout=120,
+            )
+            require(case_id, extracted.returncode == 0,
+                    f"the product tree could not be extracted: "
+                    f"{(extracted.stderr or extracted.stdout or '')[-400:]}")
+            driver = r"""set -u
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd /tmp/gowave-product
+GOWAVE_WIZARD_LANG=en strace -f -e trace=execve -o "$work/wizard.trace" \
+    bash -c 'source /tmp/gowave-product/gowave-auto.sh; trap - ERR; set +e; wizard_add_node_to_panel < /dev/null; rc=$?; printf "GOWAVE_WIZARD_EXIT=%d\n" "$rc"; exit $rc' \
+    > "$work/out" 2> "$work/err"
+rc=$?
+cat "$work/out" "$work/err" > "$work/combined"
+printf 'wizard_returncode=%s\n' "$rc"
+printf 'refusal_reported=%s\n' "$(grep -qF 'Nodes are added only from the Panel server' "$work/combined" && echo 1 || echo 0)"
+printf 'mutation_boundary_reached=%s\n' "$(grep -qE 'execve\("[^"]*(/ssh"|gowave-node-auto\.sh)' "$work/wizard.trace" && echo 1 || echo 0)"
+printf 'clean_host_untouched=%s\n' "$([[ ! -e /opt/gowave && ! -e /etc/gowave && ! -e /var/lib/gowave-auto-nginx && ! -e /etc/systemd/system/gowave-node.service ]] && echo 1 || echo 0)"
+printf 'output_tail=%s\n' "$(tail -c 2000 "$work/combined" | base64 -w0)"
+exit 0
+"""
+            result = gate.ssh.run("bash -s", input_data=driver, timeout=300)
+    require(case_id, result.returncode == 0,
+            f"the refusal probe exited {result.returncode}: "
+            f"{(result.stderr or '').strip()[-400:]}")
+    values: Dict[str, str] = {}
+    for line in (result.stdout or "").splitlines():
+        key, separator, value = line.partition("=")
+        if separator:
+            values[key.strip()] = value.strip()
+    output_tail = ""
+    if values.get("output_tail"):
+        try:
+            output_tail = base64.b64decode(values["output_tail"]).decode("utf-8", "replace")
+        except Exception:
+            output_tail = ""
+    return {
+        "refusal_reported": values.get("refusal_reported") == "1",
+        "wizard_returncode": int(values.get("wizard_returncode") or 0),
+        "mutation_boundary_reached": values.get("mutation_boundary_reached") == "1",
+        "clean_host_untouched": values.get("clean_host_untouched") == "1",
+        "output_tail": output_tail,
+    }
 
 
 def case_panel_auth(product: AioProduct) -> Dict[str, Any]:
@@ -7334,6 +7550,37 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
 
     loaded = product.engine_facts("SUB-SERVED", "representations")
 
+    redaction = product.engine_facts("SUB-SERVED", "redaction")
+    require("SUB-SERVED", int(redaction.get("credential_values_checked") or 0) >= 2,
+            "the probe output redaction check found fewer than two credential values in the "
+            f"served payloads ({redaction.get('credential_values_checked')!r}), so a clean "
+            "output would not prove the redaction")
+    require("SUB-SERVED", int(redaction.get("credential_hits") or 0) == 0,
+            f"the probe output carries {redaction.get('credential_hits')!r} credential value(s)")
+    require("SUB-SERVED", redaction.get("probe_output_clean") is True,
+            "the probe output was not reported clean")
+    require("SUB-SERVED", redaction.get("unknown_credential_field_masked") is True,
+            "a credential-named field the redaction registry never saw was not masked by key")
+    host = product.require_installed()
+    scan_result = product.podman.exec(
+        host.target_name,
+        ["python3", PANEL_SURFACE_SCRIPT, "--scope", "secret-scan"],
+        check=False, input_text="abc123\n", timeout=120,
+    )
+    secret_scan = (product._probe_json(
+        "SUB-SERVED", "the short-secret scan probe", scan_result,
+    ).get("secret_scan") or {})
+    require("SUB-SERVED", secret_scan.get("short_password_included") is True,
+            "a six-character operator password was not included as a secret needle")
+    require("SUB-SERVED", int(secret_scan.get("short_hit") or 0) >= 1,
+            "a log line carrying the six-character password was not reported as a hit")
+    require("SUB-SERVED", int(secret_scan.get("clean_hit") or 0) == 0,
+            "a clean log line was reported as carrying the password")
+    require("SUB-SERVED", int(secret_scan.get("short_env_value_skipped") or 0) == 1,
+            "a short environment value was not counted as skipped instead of silently dropped")
+    require("SUB-SERVED", secret_scan.get("cleanup_removed") is True,
+            "the secret-scan fixture directory was not removed after the scan")
+
     base64 = loaded.get("base64") or {}
     require("SUB-SERVED", base64.get("decoded"), "the base64 subscription did not decode")
     require("SUB-SERVED", base64.get("link_count") == product.subscription_inbound_count,
@@ -7503,6 +7750,18 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
 
     evidence: Dict[str, Any] = {"short_uuid_length": facts.get("short_uuid_length")}
     evidence["secret_needles"] = facts.get("secret_needles")
+    evidence["probe_redaction_credentials_checked"] = redaction.get("credential_values_checked")
+    evidence["probe_redaction_hits"] = redaction.get("credential_hits")
+    evidence["probe_redaction_unknown_field_masked"] = redaction.get(
+        "unknown_credential_field_masked")
+    evidence["probe_redaction_output_clean"] = redaction.get("probe_output_clean")
+    evidence["short_password_scanned"] = secret_scan.get("short_password_included")
+    evidence["short_password_forms_searched"] = secret_scan.get("forms_searched")
+    evidence["secret_scan_short_hit"] = secret_scan.get("short_hit")
+    evidence["secret_scan_clean_hit"] = secret_scan.get("clean_hit")
+    evidence["secret_scan_cleanup_removed"] = secret_scan.get("cleanup_removed")
+    evidence["secret_scan_env_mode"] = secret_scan.get("env_mode")
+    evidence["secret_scan_directory_mode"] = secret_scan.get("directory_mode")
     for name in REPRESENTATIONS:
         record = served.get(name) or {}
         evidence[f"{name}_status"] = record.get("status")
@@ -11724,6 +11983,8 @@ def case_operator_interrupt(product: AioProduct) -> Dict[str, Any]:
 
 VERIFIED_ARTIFACT_FETCH_CASE_ID = "VERIFIED-ARTIFACT-FETCH"
 PINNED_INSTALLER_HOSTS_CASE_ID = "PINNED-INSTALLER-HOSTS"
+HOSTS_BLOCK_QUOTE_CASE_ID = "HOSTS-BLOCK-QUOTE"
+HOSTS_BLOCK_ROUNDTRIP_CASE_ID = "HOSTS-BLOCK-ROUNDTRIP"
 PANEL_ASSET_VERIFICATION_CASE_ID = "PANEL-ASSET-VERIFICATION"
 FAIL_STEP_CASE_ID = "FAIL-STEP"
 
@@ -12090,74 +12351,145 @@ def case_pinned_installer_hosts(product: AioProduct) -> Dict[str, Any]:
     }
 
 
+def case_hosts_block_quote(product: AioProduct) -> Dict[str, Any]:
+    """``HOSTS-BLOCK-QUOTE``: a value with a quote stays a value in the hosts report.
+
+    The real hosts-block script runs in the installed container over a real
+    temporary hosts file with an address and host containing a quote, a
+    backslash and a newline. The report is decoded from its structured fields
+    and both values must come back verbatim.
+    """
+    host = product.require_installed()
+    facts = hostile_value_facts(
+        product.podman, host.target_name, HOSTS_BLOCK_QUOTE_CASE_ID,
+    )
+    require(
+        HOSTS_BLOCK_QUOTE_CASE_ID,
+        facts["hostile_address_verbatim"] and facts["hostile_host_verbatim"],
+        "a quoted address or host did not come back as the value that was supplied",
+    )
+    return {
+        "hostile_address_verbatim": facts["hostile_address_verbatim"],
+        "hostile_host_verbatim": facts["hostile_host_verbatim"],
+        "hostile_payload_roundtrip": facts["hostile_payload_roundtrip"],
+        "hostile_hosts_file_written": facts["hostile_hosts_file_written"],
+    }
+
+
+def case_hosts_block_roundtrip(product: AioProduct) -> Dict[str, Any]:
+    """``HOSTS-BLOCK-ROUNDTRIP``: the serialized payload round-trips through JSON.
+
+    The same real hosts-block run supplies an address and host with a quote, a
+    backslash and a newline; the decoded payload must serialize with a JSON
+    encoder and deserialize to the identical values, and both must have reached
+    the real hosts file.
+    """
+    host = product.require_installed()
+    facts = hostile_value_facts(
+        product.podman, host.target_name, HOSTS_BLOCK_ROUNDTRIP_CASE_ID,
+    )
+    require(
+        HOSTS_BLOCK_ROUNDTRIP_CASE_ID,
+        facts["hostile_payload_roundtrip"] and facts["hostile_hosts_file_written"],
+        "the hostile payload did not round-trip through the JSON encoder or reach the hosts file",
+    )
+    return {
+        "hostile_address_verbatim": facts["hostile_address_verbatim"],
+        "hostile_host_verbatim": facts["hostile_host_verbatim"],
+        "hostile_payload_roundtrip": facts["hostile_payload_roundtrip"],
+        "hostile_hosts_file_written": facts["hostile_hosts_file_written"],
+    }
+
+
 def case_panel_asset_verification(product: AioProduct) -> Dict[str, Any]:
     """``PANEL-ASSET-VERIFICATION``: the panel release asset transfer requires SHA256SUMS
-    from the release host, and a mismatched asset aborts without falling through.
+    and a mismatched asset aborts without falling through.
 
-    The `download_panel_release` function is driven with a stubbed curl that answers
-    every URL with a mismatched payload. The SHA256SUMS file contains well-formed
-    digests that the stub's bytes cannot match. The case asserts the mismatch aborts
-    the transfer, the binary is not left behind, and only one URL is requested
-    (no fall-through to the next host).
+    The product's ``download_panel_release`` reads the supplied SHA256SUMS and a
+    supplied binary from real files on disk; the mismatched binary aborts the
+    transfer before anything is installed. The no-fallthrough clause is driven
+    through the real ``fetch_verified_artifact`` helper and real curl against a
+    local HTTP server answering the first URL with different bytes and the
+    second with the expected ones: the mismatch must stop at the first URL.
     """
-    import tempfile
+    import hashlib
+    import http.server
     import os
     import shlex
     import subprocess
+    import tempfile
+    import threading
     from pathlib import Path
 
     passed: List[str] = []
 
+    class LocalServer:
+        def __init__(self, routes):
+            self.routes = dict(routes)
+            self.requests = []
+            routes_ref, requests_ref = self.routes, self.requests
+
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):
+                    requests_ref.append(self.path)
+                    body = routes_ref.get(self.path)
+                    if body is None:
+                        self.send_error(404)
+                        return
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+                def log_message(self, *_args):
+                    pass
+
+            self._httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+            self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
+
+        def __enter__(self):
+            self._thread.start()
+            self.base = f"http://127.0.0.1:{self._httpd.server_address[1]}"
+            return self
+
+        def __exit__(self, *_exc):
+            self._httpd.shutdown()
+            self._httpd.server_close()
+            self._thread.join(timeout=10)
+            return False
+
+        def url(self, path):
+            return self.base + path
+
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
         target_dir = tmp / "opt_gowave"
-        bin_dir = tmp / "bin"
-        bin_dir.mkdir()
-        log = tmp / "curl-urls.log"
-        payload = tmp / "stub-body.bin"
-        payload.write_bytes(b"another release's bytes\n")
-        stub = bin_dir / "curl"
-        stub.write_text(
-            "#!/bin/sh\n"
-            "url=''\n"
-            "target=''\n"
-            'while [ "$#" -gt 0 ]; do\n'
-            '  case "$1" in\n'
-            '    -o) target="$2"; shift 2 ;;\n'
-            '    -*) shift ;;\n'
-            '    *) url="$1"; shift ;;\n'
-            "  esac\n"
-            "done\n"
-            f'printf \'%s\\n\' "$url" >> "{log}"\n'
-            f'if [ -n "$target" ]; then cp "{payload}" "$target"; fi\n'
-            "exit 0\n",
-            encoding="utf-8",
-        )
-        stub.chmod(0o755)
-
         arch_result = subprocess.run(
             ["bash", "-c", f'source "{product.repo / "modules" / "panel.sh"}" && detect_arch'],
             capture_output=True, text=True, timeout=60,
         )
         arch = arch_result.stdout.strip()
 
+        wrong = tmp / "another-release.bin"
+        wrong.write_bytes(b"another release's bytes\n")
         sums = tmp / "SHA256SUMS"
         sums.write_text(
             f"{'0' * 64}  gowave-linux-{arch}\n"
             f"{'0' * 64}  gowave-frontend.tar.gz\n",
             encoding="utf-8",
         )
-
         env = os.environ.copy()
         env["GOWAVE_SHA256SUMS"] = str(sums)
-        env["PATH"] = f"{bin_dir}:{env['PATH']}"
+        env["GOWAVE_PANEL_BINARY"] = str(wrong)
+        env.pop("GOWAVE_FRONTEND_ARCHIVE", None)
 
-        command = f'source "{product.repo / "modules" / "panel.sh"}" && download_panel_release "{target_dir}" v9.9.9'
-        result = subprocess.run(
-            ["bash", "-c", command],
-            capture_output=True, text=True, env=env, timeout=120,
+        command = (
+            f'source "{product.repo / "modules" / "panel.sh"}" && '
+            f'download_panel_release "{target_dir}" v9.9.9'
         )
-
+        result = subprocess.run(
+            ["bash", "-c", command], capture_output=True, text=True, env=env, timeout=120,
+        )
         require(
             PANEL_ASSET_VERIFICATION_CASE_ID,
             result.returncode != 0,
@@ -12166,39 +12498,59 @@ def case_panel_asset_verification(product: AioProduct) -> Dict[str, Any]:
         require(
             PANEL_ASSET_VERIFICATION_CASE_ID,
             "Checksum mismatch" in result.stderr,
-            "error must mention checksum mismatch",
+            f"error must mention checksum mismatch: {result.stderr[-400:]!r}",
         )
         require(
             PANEL_ASSET_VERIFICATION_CASE_ID,
             not (target_dir / "gowave-server").exists(),
             "binary must not be left behind after mismatch",
         )
-
         passed.append("mismatch_aborts")
         passed.append("binary_not_left")
 
-        requested = log.read_text().splitlines()
-        require(
-            PANEL_ASSET_VERIFICATION_CASE_ID,
-            len(requested) == 1,
-            f"a mismatch must abort instead of trying the next URL, got {requested}",
-        )
-        require(
-            PANEL_ASSET_VERIFICATION_CASE_ID,
-            f"gowave-linux-{arch}" in requested[0],
-            f"requested URL must be for the binary: {requested[0]}",
-        )
-        require(
-            PANEL_ASSET_VERIFICATION_CASE_ID,
-            "gowave-frontend.tar.gz" not in requested[0],
-            "frontend asset must not be requested in the same call",
-        )
+        payload = b"verified release bytes\n"
+        digest = hashlib.sha256(payload).hexdigest()
+        with LocalServer({"/first": wrong.read_bytes(), "/second": payload}) as server:
+            dest = tmp / "verified.bin"
+            fetch_command = " ".join([
+                f"source {shlex.quote(str(product.repo / 'modules' / 'artifact.sh'))} &&",
+                "fetch_verified_artifact",
+                shlex.quote(str(dest)),
+                shlex.quote("gowave-linux-" + arch),
+                shlex.quote(server.url("/first")),
+                shlex.quote(server.url("/second")),
+                shlex.quote(digest),
+            ])
+            fetched = subprocess.run(
+                ["bash", "-c", fetch_command], capture_output=True, text=True, timeout=120,
+            )
+            require(
+                PANEL_ASSET_VERIFICATION_CASE_ID,
+                fetched.returncode == 2,
+                f"a mismatched panel asset must be terminal, got {fetched.returncode}: "
+                f"{fetched.stderr[-400:]!r}",
+            )
+            require(
+                PANEL_ASSET_VERIFICATION_CASE_ID,
+                server.requests == ["/first"],
+                f"a mismatch must abort instead of trying the next URL, got {server.requests}",
+            )
+            require(
+                PANEL_ASSET_VERIFICATION_CASE_ID,
+                not dest.exists(),
+                "mismatched download must not be left behind",
+            )
+            require(
+                PANEL_ASSET_VERIFICATION_CASE_ID,
+                "SHA256 mismatch" in fetched.stderr,
+                "the refusal must name the digest mismatch",
+            )
+            require(
+                PANEL_ASSET_VERIFICATION_CASE_ID,
+                not any("api.github.com" in url for url in server.requests),
+                "a digest mismatch must not fall back to the release API",
+            )
         passed.append("single_url_requested")
-        require(
-            PANEL_ASSET_VERIFICATION_CASE_ID,
-            not any("api.github.com" in url for url in requested),
-            "a digest mismatch must not fall back to the release API",
-        )
         passed.append("no_release_api_fallback")
 
     evidence = _panel_asset_facts(passed)
@@ -12206,96 +12558,89 @@ def case_panel_asset_verification(product: AioProduct) -> Dict[str, Any]:
 
 
 def case_fail_step(product: AioProduct) -> Dict[str, Any]:
-    """``FAIL-STEP``: a failed install prints a located failure with the step name,
-    the failing command and its status, exactly once, and exits with that status.
+    """``FAIL-STEP``: a real installer step fails on an external refusal, prints a
+    located failure with the step name, the failing command and its status, exactly
+    once, and exits with that status.
 
-    The ERR trap with CURRENT_STEP is installed per design.md D13. The fixture
-    sources ``gowave-auto.sh`` — the router stops at a sourced file, so the menu
-    does not start — sets CURRENT_STEP, and runs a step whose command fails. The
-    report is read for the three things the operator needs to locate the stop, and
-    the run is read for the status the trap must keep. A second run where the step
-    succeeds is the control: the same trap must stay silent.
-
-    The double-compensation clause is not measured here: this trap only reports,
-    and the unit suite (`tests/test_failure_report.py`) drives the handler against
-    a pre-rolled-back step to prove it. A case that asserted it from this fixture
-    would be asserting a behaviour the fixture cannot show.
+    A disposable host gets an APT pin that forbids ``fail2ban``; the operator
+    install then passes preflight and the early-tool bootstrap and fails inside
+    ``install: prerequisites`` at the real ``apt-get install``. The report is the
+    product's ERR trap with its real ``CURRENT_STEP`` and failing command. A
+    control run sources the same product and lets a step succeed: the trap stays
+    silent and the status stays zero.
     """
-    import tempfile
-    import subprocess
     import shlex
+    import subprocess
+    import tempfile
     from pathlib import Path
+    from tools.podman_e2e import environment_gate
 
-    with tempfile.TemporaryDirectory() as tmpdir:
-        tmp = Path(tmpdir)
-        script_path = str(product.repo / "gowave-auto.sh")
-
-        failed = tmp / "test_fail_step.sh"
-        failed.write_text(
-            "#!/usr/bin/env bash\n"
-            "set -Eeuo pipefail\n"
-            f"source {shlex.quote(script_path)}\n"
-            "\n"
-            "CURRENT_STEP='test-step'\n"
-            "failing_step() { false; }\n"
-            "failing_step\n"
-            "echo 'SHOULD_NOT_REACH'\n",
-            encoding="utf-8",
+    topology = environment_gate._host_of(product, FAIL_STEP_CASE_ID)
+    with tempfile.TemporaryDirectory(prefix="gowave-fail-step-") as directory:
+        archive = Path(directory) / "product.tar.gz"
+        subprocess.run(
+            ["tar", "-C", str(REPO_ROOT), "-czf", str(archive),
+             "gowave-auto.sh", "modules", "assets"],
+            check=True, timeout=120,
         )
-        failed.chmod(0o755)
-        result = subprocess.run(
-            ["bash", str(failed)], capture_output=True, text=True, timeout=60,
-        )
-
-        succeeded = tmp / "test_ok_step.sh"
-        succeeded.write_text(
-            "#!/usr/bin/env bash\n"
-            "set -Eeuo pipefail\n"
-            f"source {shlex.quote(script_path)}\n"
-            "\n"
-            "CURRENT_STEP='ok-step'\n"
-            "true\n"
-            "echo 'STEP_COMPLETED'\n",
-            encoding="utf-8",
-        )
-        succeeded.chmod(0o755)
-        control = subprocess.run(
-            ["bash", str(succeeded)], capture_output=True, text=True, timeout=60,
-        )
-
-    report = result.stderr
-    require(FAIL_STEP_CASE_ID, result.returncode == 1,
-            f"a failing step exited {result.returncode!r} instead of keeping its status")
-    require(FAIL_STEP_CASE_ID, 'step "test-step"' in report,
-            f"the report does not name the step: stdout={result.stdout!r}, stderr={report!r}")
-    require(FAIL_STEP_CASE_ID, 'running "false"' in report,
-            f"the report does not name the failing command: {report!r}")
-    require(FAIL_STEP_CASE_ID, "(exit 1)" in report,
-            f"the report does not name the status: {report!r}")
-    # Counted before the message: an f-string may not carry a backslash in its
-    # expression part before Python 3.12, and the Debian 12 guest that runs this
-    # suite has 3.11.
+        with environment_gate._gate_host(product, FAIL_STEP_CASE_ID, "failstep") as gate:
+            copied = gate.ssh.copy_to_remote(archive, "/tmp/product.tar.gz", timeout=120)
+            require(FAIL_STEP_CASE_ID, copied.returncode == 0,
+                    f"the product tree could not be copied: "
+                    f"{(copied.stderr or copied.stdout or '')[-400:]}")
+            prepared = gate.ssh.run(
+                "set -Eeuo pipefail; rm -rf /tmp/gowave-product; "
+                "mkdir -p /tmp/gowave-product; "
+                "tar -C /tmp/gowave-product -xzf /tmp/product.tar.gz; "
+                "rm -f /tmp/product.tar.gz; mkdir -p /etc/apt/preferences.d; "
+                "printf 'Package: fail2ban\\nPin: version *\\nPin-Priority: -1\\n' "
+                "> /etc/apt/preferences.d/99-gowave-fail-step",
+                timeout=120,
+            )
+            require(FAIL_STEP_CASE_ID, prepared.returncode == 0,
+                    f"the disposable host could not be prepared: "
+                    f"{(prepared.stderr or prepared.stdout or '')[-400:]}")
+            install_command = (
+                "cd /tmp/gowave-product && "
+                "GOWAVE_ACME_SERVER='https://acme-v02.api.letsencrypt.org/directory' "
+                "DEBIAN_FRONTEND=noninteractive bash /tmp/gowave-product/gowave-auto.sh install "
+                + " ".join(shlex.quote(value) for value in (
+                    topology.panel_domain, topology.reality_domain,
+                    "failstep@testbed.internal",
+                ))
+            )
+            result = gate.ssh.run(install_command, timeout=900)
+            control = gate.ssh.run(
+                "cd /tmp/gowave-product && bash -c 'source /tmp/gowave-product/gowave-auto.sh; "
+                "CURRENT_STEP=\"ok-step\"; true; echo STEP_COMPLETED'",
+                timeout=120,
+            )
+    report = result.stderr or ""
+    require(FAIL_STEP_CASE_ID, result.returncode == 100,
+            f"a failing apt step exited {result.returncode!r} instead of keeping its status: "
+            f"stdout={result.stdout[-400:]!r}, stderr={report[-400:]!r}")
+    require(FAIL_STEP_CASE_ID, 'step "install: prerequisites"' in report,
+            f"the report does not name the step: stderr={report[-600:]!r}")
+    require(FAIL_STEP_CASE_ID, 'running "DEBIAN_FRONTEND=noninteractive apt-get install' in report,
+            f"the report does not name the failing command: {report[-600:]!r}")
+    require(FAIL_STEP_CASE_ID, "(exit 100)" in report,
+            f"the report does not name the status: {report[-600:]!r}")
     report_count = report.count('Error: step "')
     require(FAIL_STEP_CASE_ID, report_count == 1,
-            f"the report was printed {report_count} times, so the handler "
-            f"re-entered itself: {report!r}")
-    require(FAIL_STEP_CASE_ID, "SHOULD_NOT_REACH" not in result.stdout,
-            "the run continued past the failing command")
-
+            f"the report was printed {report_count} times, so the handler re-entered itself")
     require(FAIL_STEP_CASE_ID, control.returncode == 0,
-            f"a step that succeeded exited {control.returncode!r}: {control.stderr!r}")
-    require(FAIL_STEP_CASE_ID, "STEP_COMPLETED" in control.stdout,
-            f"the control run did not reach its end: {control.stdout!r}")
-    require(FAIL_STEP_CASE_ID, "Error: step " not in control.stderr,
-            f"a successful run printed a failure report: {control.stderr!r}")
-
+            f"a step that succeeded exited {control.returncode!r}: {control.stderr[-400:]!r}")
+    require(FAIL_STEP_CASE_ID, "STEP_COMPLETED" in (control.stdout or ""),
+            f"the control run did not reach its end: {control.stdout[-400:]!r}")
+    require(FAIL_STEP_CASE_ID, "Error: step " not in (control.stderr or ""),
+            f"a successful run printed a failure report: {control.stderr[-400:]!r}")
     return {
-        "step_named": "test-step" in report,
-        "command_named": 'running "false"' in report,
-        "status_named": "(exit 1)" in report,
+        "step_named": 'step "install: prerequisites"' in report,
+        "command_named": 'running "DEBIAN_FRONTEND=noninteractive apt-get install' in report,
+        "status_named": "(exit 100)" in report,
         "report_count": report_count,
         "exit_status": result.returncode,
-        "silent_on_success": "Error: step " not in control.stderr,
+        "silent_on_success": "Error: step " not in (control.stderr or ""),
     }
 
 
@@ -12574,6 +12919,18 @@ def cases(
         # anything is deployed, not as a verdict about a running cluster.
         Case(preflight_cases.SSH_TRUST_CASE_ID, "aio", preflight_cases.case_ssh_trust,
              timeout_seconds=120),
+        Case(cleanup_guard.CASE_ID, "aio",
+             lambda context: cleanup_guard.case_cleanup_guard(product, context),
+             timeout_seconds=600),
+        Case(panel_env_atomic.CASE_ID, "aio",
+             lambda context: panel_env_atomic.case_panel_env_atomic(product, context),
+             timeout_seconds=600),
+        Case(redaction_writer.PLANTED_LINK_CASE_ID, "aio",
+             lambda context: redaction_writer.case_planted_symlink(context),
+             timeout_seconds=120),
+        Case(redaction_writer.ATOMIC_WRITE_CASE_ID, "aio",
+             lambda context: redaction_writer.case_atomic_redacted_write(context),
+             timeout_seconds=120),
         Case(preflight_cases.DNS_MISMATCH_CASE_ID, "aio",
              preflight_cases.case_dns_address_mismatch, timeout_seconds=240),
         Case(preflight_cases.AAAA_WITHOUT_IPV6_CASE_ID, "aio",
@@ -12581,7 +12938,8 @@ def cases(
         Case(preflight_cases.AAAA_WITH_IPV6_CASE_ID, "aio",
              preflight_cases.case_aaaa_verified_with_ipv6, timeout_seconds=240),
         Case(preflight_cases.AAAA_BYPASS_CASE_ID, "aio",
-             preflight_cases.case_aaaa_cannot_bypass, timeout_seconds=240),
+             lambda context: preflight_cases.case_aaaa_cannot_bypass(context, product),
+             timeout_seconds=240),
         Case(preflight_cases.PROXY_CIDR_CASE_ID, "aio",
              preflight_cases.case_proxy_cidr_refused, timeout_seconds=240),
         Case(preflight_cases.PROXY_CIDR_OVERRIDE_CASE_ID, "aio",
@@ -12680,7 +13038,7 @@ def cases(
         Case(hook_ownership.CASE_ID, "aio",
              lambda context: hook_ownership.case_hook_is_removed_only_while_the_journal_owns_it(
                  product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         # What is already at the managed hook path, whatever shape it takes: the
         # preflight is driven over a symlink, a directory, a FIFO and a file
         # edited after its manifest, and each refusal is read back for what it
@@ -12710,7 +13068,7 @@ def cases(
         Case(firewall_image.CASE_ID, "aio",
              lambda context: firewall_image.case_panel_firewall_policy_is_preserved(
                  product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         # The same rule set read as an ingress decision: the local Node's port is
         # denied to every source, the operator's SSH ports stay public, the
         # declaration matches what was applied, and both readings agree after the
@@ -12726,7 +13084,7 @@ def cases(
         Case(mutation_baseline.CASE_ID, "aio",
              lambda context: mutation_baseline.case_panel_mutation_targets_are_restored(
                  product, context),
-             timeout_seconds=300),
+             timeout_seconds=2400),
         # The journal an interrupted Node install leaves behind: the writer,
         # the mark that closes it and the reconcile the next entrypoint runs are
         # all the product's, driven over a scratch root, so a run killed before
@@ -12749,13 +13107,13 @@ def cases(
         Case(signal_compensation.CASE_ID, "aio",
              lambda context: signal_compensation.case_panel_signal_is_compensated_once(
                  product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         # The journal an interrupted switch leaves behind, and the boot recovery
         # that reads it: both the writer and the shell recovery are the product's.
         Case(transaction_recovery.CASE_ID, "aio",
              lambda context: transaction_recovery.case_interrupted_mutation_leaves_a_validated_journal(
                  product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         # The end of that transaction: both compensation sides are recorded, and
         # a transaction is only rolled back once the Node host and the Panel API
         # have each verified. The Node is a stub script, the API is the
@@ -12763,7 +13121,7 @@ def cases(
         Case(rollback_sides.CASE_ID, "aio",
              lambda context: rollback_sides.case_node_and_api_rollback_are_both_required(
                  product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         # The same transaction from the other end: the operator's own node add
         # against an address whose sshd never answers. The Panel registers, then
         # recovers, and the case reads the journal, the state snapshot, the Panel
@@ -12793,12 +13151,18 @@ def cases(
         Case(PINNED_INSTALLER_HOSTS_CASE_ID, "aio",
              lambda _context: case_pinned_installer_hosts(product),
              timeout_seconds=120),
+        Case(HOSTS_BLOCK_QUOTE_CASE_ID, "aio",
+             lambda _context: case_hosts_block_quote(product),
+             timeout_seconds=120),
+        Case(HOSTS_BLOCK_ROUNDTRIP_CASE_ID, "aio",
+             lambda _context: case_hosts_block_roundtrip(product),
+             timeout_seconds=120),
         Case(PANEL_ASSET_VERIFICATION_CASE_ID, "aio",
              lambda _context: case_panel_asset_verification(product),
              timeout_seconds=120),
         Case(FAIL_STEP_CASE_ID, "aio",
              lambda _context: case_fail_step(product),
-             timeout_seconds=120),
+             timeout_seconds=900),
         # The negative matrix itself: fifteen rows the spec prints, each with the
         # case that stops at its boundary and the contour able to produce it. The
         # witnesses are read out of the suite's own registry, so a witness deleted

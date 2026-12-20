@@ -352,6 +352,7 @@ def scan_trace_text(text: str, secrets: Sequence[str], client: str = "") -> Dict
         "execveat_count": counts["execveat"],
         "ssh_execs": client_execs,
         "secret_found": secret_found,
+        "forms_searched": ["raw", "base64", "base64url"],
         "truncated": truncated,
         "abbreviated": abbreviated,
         "errors": errors,
@@ -492,6 +493,74 @@ def judge_fixtures(limit: int, traces: Dict[str, str]) -> Dict[str, Any]:
     }
 
 
+#: Fifteen bytes: one below the old floor that made an encoded secret
+#: invisible to the scan.
+SHORT_SECRET = "abcd-efghij-kl"
+SHORT_SECRET_FORM_NAMES = ["raw", "base64", "base64url"]
+
+
+def _traced_argument(workdir: str, name: str, argument: str, limit: int) -> str:
+    """Run the real helper under strace with one argument and return the trace."""
+    trace_path = os.path.join(workdir, f"short-secret-{name}.trace")
+    command = [
+        "strace", "-f", "-v", f"-s{limit}",
+        "-e", "trace=execve,execveat",
+        "-o", trace_path,
+        sys.executable or "python3", os.path.abspath(__file__),
+        "exec-execve", argument,
+    ]
+    try:
+        subprocess.run(command, capture_output=True, text=True, timeout=FIXTURE_TIMEOUT_SECONDS)
+    finally:
+        try:
+            with open(trace_path, "r", errors="replace") as handle:
+                text = handle.read()
+        except OSError:
+            text = ""
+        _remove(trace_path)
+    return text
+
+
+def short_secret_fixtures(workdir: str = TRACE_DIR, limit: Optional[int] = None) -> Dict[str, Any]:
+    """A short secret is still scanned in every encoding, and a clean trace is absent."""
+    used_limit = limit or trace_limit()
+    os.makedirs(workdir, mode=0o700, exist_ok=True)
+    encoded = base64.b64encode(SHORT_SECRET.encode("utf-8")).decode("ascii")
+    urlsafe = base64.urlsafe_b64encode(SHORT_SECRET.encode("utf-8")).decode("ascii").rstrip("=")
+    legs = (
+        ("raw", SHORT_SECRET, SHORT_SECRET),
+        ("base64", encoded, SHORT_SECRET),
+        ("base64url", urlsafe, SHORT_SECRET),
+        ("clean", "nothing-here", SHORT_SECRET),
+    )
+    errors: List[str] = []
+    results: Dict[str, Dict[str, Any]] = {}
+    for name, argument, needle in legs:
+        text = _traced_argument(workdir, name, argument, used_limit)
+        facts = scan_trace_text(text, [needle])
+        results[name] = facts
+        expect_found = name != "clean"
+        if bool(facts.get("secret_found")) is not expect_found:
+            errors.append(
+                f"{name}: secret_found={facts.get('secret_found')!r}, expected {expect_found!r}"
+            )
+        if facts.get("forms_searched") != SHORT_SECRET_FORM_NAMES:
+            errors.append(
+                f"{name}: forms_searched={facts.get('forms_searched')!r}, "
+                f"expected {SHORT_SECRET_FORM_NAMES!r}"
+            )
+    return {
+        "status": "FAIL" if errors else "PASS",
+        "secret_bytes": len(SHORT_SECRET.encode("utf-8")),
+        "raw_found": bool(results["raw"].get("secret_found")),
+        "base64_found": bool(results["base64"].get("secret_found")),
+        "base64url_found": bool(results["base64url"].get("secret_found")),
+        "clean_absent": not bool(results["clean"].get("secret_found")),
+        "clean_forms_searched": results["clean"].get("forms_searched") or [],
+        "errors": errors,
+    }
+
+
 def acceptance_fixtures(workdir: str = TRACE_DIR, limit: Optional[int] = None) -> Dict[str, Any]:
     """Run each acceptance leg under strace and judge what the trace recorded."""
     used_limit = limit or trace_limit()
@@ -531,8 +600,10 @@ def acceptance_fixtures(workdir: str = TRACE_DIR, limit: Optional[int] = None) -
         finally:
             _remove(trace_path)
     facts = judge_fixtures(used_limit, traces)
-    facts["errors"] = errors + facts["errors"]
-    if errors:
+    short = short_secret_fixtures(workdir, used_limit)
+    facts["short_secret"] = short
+    facts["errors"] = errors + facts["errors"] + list(short.get("errors") or [])
+    if errors or short.get("status") != "PASS":
         facts["status"] = "FAIL"
     return facts
 
