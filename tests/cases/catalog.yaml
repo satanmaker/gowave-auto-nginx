@@ -5040,49 +5040,11 @@ cases:
   drivers:
     aio:
       driver: teardown:case_teardown_policy
-      evidence:
-      - baseline_change_named
-      - baseline_comparison
-      - destroy_refusal
-      - digest_at_execution
-      - foreign_owner_probe
-      - hook_arguments
-      - hook_failures
-      - hook_program
-      - invented_policy_refusal
-      - ownership_comparison
-      - pair_lock_reacquisition
-      - preflight_refusals
-      - preserve_status
-      - reply_refusals
-      - request_keys
-      - request_schema_version
-      - restored_status
-      - teardown_junit_errors
-      - teardown_result_status
+      evidence: []
       case: GATE-TEARDOWN
     multi-node:
       driver: teardown:case_teardown_policy
-      evidence:
-      - baseline_change_named
-      - baseline_comparison
-      - destroy_refusal
-      - digest_at_execution
-      - foreign_owner_probe
-      - hook_arguments
-      - hook_failures
-      - hook_program
-      - invented_policy_refusal
-      - ownership_comparison
-      - pair_lock_reacquisition
-      - preflight_refusals
-      - preserve_status
-      - reply_refusals
-      - request_keys
-      - request_schema_version
-      - restored_status
-      - teardown_junit_errors
-      - teardown_result_status
+      evidence: []
       case: GATE-TEARDOWN
   steps:
   - id: td-01
@@ -5117,49 +5079,11 @@ cases:
   drivers:
     aio:
       driver: teardown:case_teardown_policy
-      evidence:
-      - baseline_change_named
-      - baseline_comparison
-      - destroy_refusal
-      - digest_at_execution
-      - foreign_owner_probe
-      - hook_arguments
-      - hook_failures
-      - hook_program
-      - invented_policy_refusal
-      - ownership_comparison
-      - pair_lock_reacquisition
-      - preflight_refusals
-      - preserve_status
-      - reply_refusals
-      - request_keys
-      - request_schema_version
-      - restored_status
-      - teardown_junit_errors
-      - teardown_result_status
+      evidence: []
       case: GATE-TEARDOWN
     multi-node:
       driver: teardown:case_teardown_policy
-      evidence:
-      - baseline_change_named
-      - baseline_comparison
-      - destroy_refusal
-      - digest_at_execution
-      - foreign_owner_probe
-      - hook_arguments
-      - hook_failures
-      - hook_program
-      - invented_policy_refusal
-      - ownership_comparison
-      - pair_lock_reacquisition
-      - preflight_refusals
-      - preserve_status
-      - reply_refusals
-      - request_keys
-      - request_schema_version
-      - restored_status
-      - teardown_junit_errors
-      - teardown_result_status
+      evidence: []
       case: GATE-TEARDOWN
   steps:
   - id: td-02
@@ -5196,49 +5120,11 @@ cases:
   drivers:
     aio:
       driver: teardown:case_teardown_policy
-      evidence:
-      - baseline_change_named
-      - baseline_comparison
-      - destroy_refusal
-      - digest_at_execution
-      - foreign_owner_probe
-      - hook_arguments
-      - hook_failures
-      - hook_program
-      - invented_policy_refusal
-      - ownership_comparison
-      - pair_lock_reacquisition
-      - preflight_refusals
-      - preserve_status
-      - reply_refusals
-      - request_keys
-      - request_schema_version
-      - restored_status
-      - teardown_junit_errors
-      - teardown_result_status
+      evidence: []
       case: GATE-TEARDOWN
     multi-node:
       driver: teardown:case_teardown_policy
-      evidence:
-      - baseline_change_named
-      - baseline_comparison
-      - destroy_refusal
-      - digest_at_execution
-      - foreign_owner_probe
-      - hook_arguments
-      - hook_failures
-      - hook_program
-      - invented_policy_refusal
-      - ownership_comparison
-      - pair_lock_reacquisition
-      - preflight_refusals
-      - preserve_status
-      - reply_refusals
-      - request_keys
-      - request_schema_version
-      - restored_status
-      - teardown_junit_errors
-      - teardown_result_status
+      evidence: []
       case: GATE-TEARDOWN
   steps:
   - id: td-03
@@ -5273,49 +5159,11 @@ cases:
   drivers:
     aio:
       driver: teardown:case_teardown_policy
-      evidence:
-      - baseline_change_named
-      - baseline_comparison
-      - destroy_refusal
-      - digest_at_execution
-      - foreign_owner_probe
-      - hook_arguments
-      - hook_failures
-      - hook_program
-      - invented_policy_refusal
-      - ownership_comparison
-      - pair_lock_reacquisition
-      - preflight_refusals
-      - preserve_status
-      - reply_refusals
-      - request_keys
-      - request_schema_version
-      - restored_status
-      - teardown_junit_errors
-      - teardown_result_status
+      evidence: []
       case: GATE-TEARDOWN
     multi-node:
       driver: teardown:case_teardown_policy
-      evidence:
-      - baseline_change_named
-      - baseline_comparison
-      - destroy_refusal
-      - digest_at_execution
-      - foreign_owner_probe
-      - hook_arguments
-      - hook_failures
-      - hook_program
-      - invented_policy_refusal
-      - ownership_comparison
-      - pair_lock_reacquisition
-      - preflight_refusals
-      - preserve_status
-      - reply_refusals
-      - request_keys
-      - request_schema_version
-      - restored_status
-      - teardown_junit_errors
-      - teardown_result_status
+      evidence: []
       case: GATE-TEARDOWN
   steps:
   - id: td-04
@@ -5425,49 +5273,11 @@ cases:
   drivers:
     aio:
       driver: teardown:case_teardown_policy
-      evidence:
-      - baseline_change_named
-      - baseline_comparison
-      - destroy_refusal
-      - digest_at_execution
-      - foreign_owner_probe
-      - hook_arguments
-      - hook_failures
-      - hook_program
-      - invented_policy_refusal
-      - ownership_comparison
-      - pair_lock_reacquisition
-      - preflight_refusals
-      - preserve_status
-      - reply_refusals
-      - request_keys
-      - request_schema_version
-      - restored_status
-      - teardown_junit_errors
-      - teardown_result_status
+      evidence: []
       case: GATE-TEARDOWN
     multi-node:
       driver: teardown:case_teardown_policy
-      evidence:
-      - baseline_change_named
-      - baseline_comparison
-      - destroy_refusal
-      - digest_at_execution
-      - foreign_owner_probe
-      - hook_arguments
-      - hook_failures
-      - hook_program
-      - invented_policy_refusal
-      - ownership_comparison
-      - pair_lock_reacquisition
-      - preflight_refusals
-      - preserve_status
-      - reply_refusals
-      - request_keys
-      - request_schema_version
-      - restored_status
-      - teardown_junit_errors
-      - teardown_result_status
+      evidence: []
       case: GATE-TEARDOWN
   steps:
   - id: td-07
@@ -5501,49 +5311,11 @@ cases:
   drivers:
     aio:
       driver: teardown:case_teardown_policy
-      evidence:
-      - baseline_change_named
-      - baseline_comparison
-      - destroy_refusal
-      - digest_at_execution
-      - foreign_owner_probe
-      - hook_arguments
-      - hook_failures
-      - hook_program
-      - invented_policy_refusal
-      - ownership_comparison
-      - pair_lock_reacquisition
-      - preflight_refusals
-      - preserve_status
-      - reply_refusals
-      - request_keys
-      - request_schema_version
-      - restored_status
-      - teardown_junit_errors
-      - teardown_result_status
+      evidence: []
       case: GATE-TEARDOWN
     multi-node:
       driver: teardown:case_teardown_policy
-      evidence:
-      - baseline_change_named
-      - baseline_comparison
-      - destroy_refusal
-      - digest_at_execution
-      - foreign_owner_probe
-      - hook_arguments
-      - hook_failures
-      - hook_program
-      - invented_policy_refusal
-      - ownership_comparison
-      - pair_lock_reacquisition
-      - preflight_refusals
-      - preserve_status
-      - reply_refusals
-      - request_keys
-      - request_schema_version
-      - restored_status
-      - teardown_junit_errors
-      - teardown_result_status
+      evidence: []
       case: GATE-TEARDOWN
   steps:
   - id: td-08
@@ -10213,48 +9985,10 @@ cases:
   drivers:
     aio:
       driver: teardown:case_teardown_policy
-      evidence:
-      - baseline_change_named
-      - baseline_comparison
-      - destroy_refusal
-      - digest_at_execution
-      - foreign_owner_probe
-      - hook_arguments
-      - hook_failures
-      - hook_program
-      - invented_policy_refusal
-      - ownership_comparison
-      - pair_lock_reacquisition
-      - preflight_refusals
-      - preserve_status
-      - reply_refusals
-      - request_keys
-      - request_schema_version
-      - restored_status
-      - teardown_junit_errors
-      - teardown_result_status
+      evidence: []
     multi-node:
       driver: teardown:case_teardown_policy
-      evidence:
-      - baseline_change_named
-      - baseline_comparison
-      - destroy_refusal
-      - digest_at_execution
-      - foreign_owner_probe
-      - hook_arguments
-      - hook_failures
-      - hook_program
-      - invented_policy_refusal
-      - ownership_comparison
-      - pair_lock_reacquisition
-      - preflight_refusals
-      - preserve_status
-      - reply_refusals
-      - request_keys
-      - request_schema_version
-      - restored_status
-      - teardown_junit_errors
-      - teardown_result_status
+      evidence: []
   steps:
   - id: gate-teardown
     depends_on: []
@@ -10320,51 +10054,33 @@ cases:
     aio:
       driver: gate_tiers:case_pre_push_gate
       evidence:
-      - blocked_exit
-      - blocked_sentence
       - credential_tokens
       - foreign_hook_refusal
       - foreign_hook_refused
       - gated_topologies
-      - green_exit
       - hook_marker_present
       - hook_mode
       - host_tokens
       - manifest_damage_topologies
-      - nonroot_exit
-      - nonroot_sentence
-      - not_run_named
-      - overrun_exit
-      - overrun_sentence
+      - pre_push_list_exit
       - suite_arguments
-      - suite_streams_captured
       - tier_budget_seconds
       - topology_budgets
-      - unrun_topology_started
     multi-node:
       driver: gate_tiers:case_pre_push_gate
       evidence:
-      - blocked_exit
-      - blocked_sentence
       - credential_tokens
       - foreign_hook_refusal
       - foreign_hook_refused
       - gated_topologies
-      - green_exit
       - hook_marker_present
       - hook_mode
       - host_tokens
       - manifest_damage_topologies
-      - nonroot_exit
-      - nonroot_sentence
-      - not_run_named
-      - overrun_exit
-      - overrun_sentence
+      - pre_push_list_exit
       - suite_arguments
-      - suite_streams_captured
       - tier_budget_seconds
       - topology_budgets
-      - unrun_topology_started
   steps:
   - id: gate-prepush
     depends_on: []

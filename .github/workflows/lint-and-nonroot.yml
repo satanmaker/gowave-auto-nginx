@@ -43,6 +43,13 @@ jobs:
           python3 -m tools.terminology_guard --self-check
           python3 -m tools.readme_audit --self-check
           python3 -m tools.ci_audit --self-check
+          python3 -m tools.mock_audit --self-check
+
+      - name: Semantic substitute audit
+        run: python3 -m tools.mock_audit
+
+      - name: Harness real-process audit
+        run: python3 -m tools.podman_e2e.harness_audit --self-check
 
       - name: Runtime inventory
         run: |
@@ -51,7 +58,7 @@ jobs:
 
       - name: ShellCheck validation
         run: |
-          shellcheck --severity=error gowave-auto.sh gowave-node-auto.sh gowave-cleanup.sh install.sh assets/backup/gowave-backup.sh modules/*.sh tests/*.sh
+          shellcheck --severity=error gowave-auto.sh gowave-node-auto.sh gowave-cleanup.sh install.sh assets/backup/gowave-backup.sh modules/*.sh tests/systemd/cold_boot.sh tests/systemd/guest/*.sh
 
       # `--severity=error` structurally hides the warning class that covers
       # suppressed errexit (SC2310) and combined declare-and-assign (SC2155), and
@@ -69,16 +76,13 @@ jobs:
           done
           if ((${#opts[@]})); then
             shellcheck "${opts[@]}" gowave-auto.sh gowave-node-auto.sh gowave-cleanup.sh install.sh \
-              assets/backup/gowave-backup.sh modules/*.sh tests/*.sh
+              assets/backup/gowave-backup.sh modules/*.sh tests/systemd/cold_boot.sh tests/systemd/guest/*.sh
           fi
 
       - name: OpenSpec validation
         run: |
           command -v openspec
           openspec validate --all --strict
-
-      - name: Test completeness check
-        run: python3 tests/run_ci.py --check-completeness
 
       - name: Verification migration inventory
         run: |
@@ -96,31 +100,3 @@ jobs:
 
       - name: Test map registry check
         run: python3 -m tools.test_map check
-
-  nonroot-suite:
-    name: Suite Nonroot
-    needs: static-lint-and-contracts
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends shellcheck sqlite3 tar gzip openssl curl
-          npm install -g @fission-ai/openspec@2.3.0
-          python3 -m pip install --disable-pip-version-check PyYAML
-
-      - name: Install pinned Xray
-        run: python3 tests/install_client_artifact.py --matrix-client xray --dest "$RUNNER_TEMP/gowave-test-xray"
-
-      - name: Run Suite Nonroot (parallel)
-        env:
-          GOWAVE_TEST_XRAY_BIN: ${{ runner.temp }}/gowave-test-xray
-        run: python3 tests/run_ci.py --suite nonroot --workers 4

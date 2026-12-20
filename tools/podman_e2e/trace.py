@@ -149,7 +149,7 @@ AUDITS: Dict[str, Dict[str, str]] = {
     "shellcheck": {
         "command": "shellcheck --severity=error gowave-auto.sh gowave-node-auto.sh "
                    "gowave-cleanup.sh install.sh assets/backup/gowave-backup.sh "
-                   "modules/*.sh tests/*.sh",
+                   "modules/*.sh tests/systemd/*.sh tests/systemd/guest/*.sh",
     },
     "openspec-validate": {
         "command": "openspec validate --all --strict",
@@ -185,6 +185,18 @@ AUDITS: Dict[str, Dict[str, str]] = {
     "gate-check": {
         "command": "python3 -m tools.podman_e2e.gate --check",
         "target": "tools/podman_e2e/gate.py",
+    },
+    "harness-audit": {
+        "command": "python3 -m tools.podman_e2e.harness_audit --self-check",
+        "target": "tools/podman_e2e/harness_audit.py",
+    },
+    "mock-audit": {
+        "command": "python3 -m tools.mock_audit --self-check",
+        "target": "tools/mock_audit.py",
+    },
+    "test-map": {
+        "command": "python3 -m tools.test_map check",
+        "target": "tools/test_map.py",
     },
 }
 

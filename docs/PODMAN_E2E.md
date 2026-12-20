@@ -53,7 +53,7 @@ sudo python3 -m tools.run_podman_e2e --topology aio --all-distributions --runtim
 идентичность комплекта.
 
 Порядок сборки и проверки перед публикацией описан в `docs/DISTRIBUTION.md`.
-Успешный unittest не заменяет завершённые результаты всех 12 ячеек.
+Успешная статическая проверка не заменяет завершённые результаты всех 12 ячеек.
 
 ## Подготовка клиентских движков и получателя
 
@@ -242,8 +242,8 @@ SHA-256, а также восстановление согласованных �
 `AIO-DOMAIN-CHANGE` и `AIO-DOMAIN-CHANGE-NEG` за 278 секунд (product
 `23bcd54`, harness `9ba5f7f`): во всех случаях вход после действия 200,
 представления подписки и права сохранены, дублей нет. Удалены заменённые
-mock-проверки повторной установки и записей смены домена в
-`tests/test_api_client.py` и `tests/test_panel_deployment.py`.
+mock-проверки повторной установки и записей смены домена; их
+обязанности закрыты реальными историями AIO-INSTALL/AIO-IDEMPOTENT/смены домена.
 
 `MN-RESTORE` восстанавливает настоящие архивы Panel и Node на чистую
 совместимую цель: удалены `.env`, NGINX-конфигурации, ACME-линии, `state.json`,
@@ -837,9 +837,8 @@ distribution `result.json` artifacts and verify every distribution passed at one
 commit and declared and passed every recovery case ID. Panel-only has no
 recovery group: it provisions no traffic plane whose restart or revocation could
 be recovered, so a check requiring that group would pass by having nothing to
-run. The transport testbed
-(`tests/podman_testbed.sh`) and the QEMU cold-boot matrix stay in
-`.github/workflows/systemd-acceptance.yml` as independent gates and are not
+run. The QEMU cold-boot matrix stays in
+`.github/workflows/systemd-acceptance.yml` as an independent gate and is not
 replaced by this workflow.
 
 Those five names are also a contract that is checked in, because a required
@@ -874,9 +873,12 @@ the case list its suite declares), and measure one commit:
 python3 -m tools.podman_e2e.gate --artifacts artifacts/podman-e2e
 ```
 
-The harness itself is tested without root:
+The harness itself is checked without root by the standalone audits and the
+real-process `harness_audit`:
 
 ```bash
-python3 tests/run_ci.py --suite nonroot
-python3 tests/run_ci.py --check-completeness
+python3 -m tools.mock_audit --self-check
+python3 -m tools.podman_e2e.harness_audit --self-check
+python3 -m tools.podman_e2e.catalog check
+python3 -m tools.podman_e2e.trace --strict
 ```

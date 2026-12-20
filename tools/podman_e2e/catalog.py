@@ -108,7 +108,7 @@ DRIVER_MODULES: Dict[str, Path] = {
 # Two drivers mint one `Case` per matrix tuple instead of writing each out, so
 # their ids are computed rather than spelled. The exception is a closed list —
 # the ids themselves are the ones `data_plane_cases()` puts in the catalog and
-# `tests/test_podman_matrix.py` checks against the matrix — and a new builder
+# the catalog/matrix audits check against the matrix — and a new builder
 # appearing in the code is refused rather than silently escaping the catalog.
 # Keyed by module file stem, because that is what the source names.
 MATRIX_DRIVEN_BUILDERS: Set[Tuple[str, str]] = {

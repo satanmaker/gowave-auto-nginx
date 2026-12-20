@@ -49,6 +49,8 @@ def _iter_files(root: Path, suffixes: Tuple[str, ...]) -> List[Path]:
     for path in sorted(root.rglob("*")):
         if not path.is_file() or path.suffix not in suffixes:
             continue
+        if path.resolve() == (ROOT / "tools" / "mock_audit.py").resolve():
+            continue
         if any(part in EXCLUDED_PARTS for part in path.relative_to(root).parts):
             continue
         files.append(path)

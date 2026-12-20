@@ -31,12 +31,6 @@ TECHNICAL = (
     'NGINX master', 'read no worker', 'master_pid', 'Master running', 'master running', 'sqlite_master', 'ControlMaster',
     'Podman bridge', 'bridge network', 'network bridge', 'internal bridge',  # terminology-guard: allow
 )
-POOL_PATHS = {'tests/run_ci.py', 'tests/test_run_ci_parallel.py'}
-POOL_TOKENS = (
-    '--wor\x6ber-class', '--wor\x6ber-suite', '--wor\x6ber-result', '--wor\x6ber-dir',  # terminology-guard: allow
-    'WOR\x4bER_CLASS_TIMEOUT_SECONDS', '_run_wor\x6ber_class', 'gowave-ci-wor\x6bers-',  # terminology-guard: allow
-    'PARALLEL WOR\x4bER FAILURES', 'Wor\x6ber timed out', 'wor\x6ber produced no result file',  # terminology-guard: allow
-)
 SCAN_BASES = (
     'modules', 'assets', 'tests', 'tools', 'docs', 'openspec/specs',
     'packaging', '.github/workflows', '.github/actions', '.agents/skills',
@@ -72,13 +66,7 @@ def violations(path: str | Path, text: str) -> list[tuple[str, int, str]]:
     test = name.startswith(('tests/', 'tools/tests/')) and name.endswith('.py')
     result = []
     opened = None
-    in_suites = False
     for number, line in enumerate(text.splitlines(), 1):
-        if name == 'tests/run_ci.py':
-            if line.startswith('SUITES = {'):
-                in_suites = True
-            elif in_suites and line == '}':
-                in_suites = False
         if markdown and line.strip() == START:
             if opened is not None:
                 result.append((name, number, 'nested exemption'))
@@ -98,14 +86,6 @@ def violations(path: str | Path, text: str) -> list[tuple[str, int, str]]:
         clean = WIZARD.sub('', line)
         for token in TECHNICAL:
             clean = clean.replace(token, '')
-        if name in POOL_PATHS:
-            for token in POOL_TOKENS:
-                clean = clean.replace(token, '')
-            # Keep registry class names checked; only execution-pool prose and
-            # dispatch identifiers outside the registry have this permission.
-            if not (name == 'tests/run_ci.py' and in_suites):
-                for token in ('wor\x6ber', 'Wor\x6ber', 'WOR\x4bER', 'mas\x74er', 'Mas\x74er', 'MAS\x54ER'):  # terminology-guard: allow
-                    clean = clean.replace(token, '')
         if name == 'tools/live_vps/config.py':
             clean = clean.replace('"mas\x74er"', '').replace("'mas\x74er'", '')  # terminology-guard: allow
         for pattern in PATTERNS:
@@ -140,8 +120,6 @@ def self_check() -> None:
         ('technical and frozen', {**{path: forbidden for path in FROZEN}, 'docs/research/old.py': forbidden, 'openspec/changes/example/tasks.md': forbidden, 'docs/TRIAGE-example.md': forbidden, 'docs/NETBIRD_example.md': forbidden, 'modules/nginx.sh': '\n'.join(TECHNICAL)}, None),
         ('test inline', {'tests/example.py': forbidden + ' ' + PYTHON_INLINE}, None),
         ('product inline refused', {'modules/example.py': forbidden + ' ' + PYTHON_INLINE}, 'modules/example.py:1: ' + forbidden),
-        ('pool', {'tests/test_run_ci_parallel.py': '\n'.join(POOL_TOKENS)}, None),
-        ('registry', {'tests/run_ci.py': 'SUITES = {\n"' + forbidden + '"\n}\n'}, 'tests/run_ci.py:2: ' + forbidden),
         ('unclosed', {'docs/guide.md': START}, 'docs/guide.md:1: unclosed exemption'),
         ('unmatched', {'docs/guide.md': END}, 'docs/guide.md:1: unmatched exemption end'),
         ('nested', {'docs/guide.md': START + '\n' + START + '\n' + END}, 'docs/guide.md:2: nested exemption'),

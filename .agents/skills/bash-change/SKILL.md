@@ -1,67 +1,52 @@
 ---
 name: bash-change
-description: Change Bash code here in the order that catches breakage cheapest first — locate the code and any payload-heredoc copies, edit atomically, then run bash -n, ShellCheck (or report it as not run), and the targeted lint unittest before any full suite. Use when the user asks for a правка bash-модуля, to change gowave-auto.sh, gowave-node-auto.sh, assets/backup/gowave-backup.sh, a modules/*.sh submodule or a tests/*.sh case, or says "edit shell script", "fix the installer script", "правка скрипта".
+description: Change Bash code here in the order that catches breakage cheapest first — locate the code and payload-heredoc copies, edit atomically, then run bash -n, ShellCheck (or report it not run) and the standalone static audits. Use when the user asks for a правка bash-модуля, to change gowave-auto.sh, gowave-node-auto.sh, assets/backup/gowave-backup.sh, a modules/*.sh submodule or a tests/*.sh case, or says "edit shell script", "fix the installer script", "правка скрипта".
 ---
 
-Apply one shell change to this repository and report only the checks that actually ran.
-
-## When to use
-
-- Editing `gowave-auto.sh`, `gowave-node-auto.sh`, `assets/backup/gowave-backup.sh`, `modules/*.sh`, `tests/*.sh`, or any `assets/**/*.sh`.
-- A request to change, fix, or refactor installer, module, node-payload, or backup shell logic.
-- Not for OpenSpec artifacts, Python harness cases alone, or NGINX template edits.
+Apply one shell change and report only the checks that actually ran. The old
+unittest suites are removed; static checks are standalone commands.
 
 ## Procedure
 
-1. **Locate the code, including heredoc copies.** Read the file around the target. In
-   `gowave-node-auto.sh` most of the file is text inside heredocs streamed over SSH by
-   `remote_payload`, and the same function bodies appear in several copies. If the edit is
-   mechanical (`sed -i`, `perl -pi`) or reaches a streamed payload, count occurrences first
-   and require exactly the number the change is about:
-   `grep -c '^func_name()' gowave-node-auto.sh`. A pattern unique in one copy silently
-   rewrites its siblings; a count that differs from the expected one means stop and
-   re-anchor, never widen the pattern until something matches.
-2. **Edit with the failure paths intact.** Every script and every SSH payload keeps
-   `set -Eeuo pipefail` as its first line — `-E` is what makes the rollback trap fire inside
-   a function. Register each `mktemp -d` with `track_temp_dir` (`modules/tempdir.sh`) and
-   remove it early with `release_temp_dir`; never rely on a `RETURN` trap for cleanup.
-   Before `rm -rf` on a path assembled from a name, resolve it with `realpath -m` and require
-   it strictly below an owned directory (`require_tree_under` in `gowave-node-auto.sh`).
-   Quote every expansion and redirect `< /dev/null` where a loop or streamed command must not
-   steal stdin.
-3. **Syntax check the edited file(s).** One `bash -n <file>` per script touched is enough for
-   a targeted edit.
-4. **ShellCheck, or say it did not run.** Probe availability first with
-   `command -v shellcheck`. If it is absent, report "ShellCheck not run on this host"
-   explicitly and never present it as passing — CI installs it via apt and is where it runs.
-   When it is present, run the exact CI command from the repository root; `.shellcheckrc`
-   sets `external-sources=true` and `source-path=SCRIPTDIR`, so a different working directory
-   invents SC1090/SC1091 noise.
-5. **Targeted unittest.** `python3 -m unittest -v tests.test_nonroot_lint.TestNonrootLint`
-   re-runs `bash -n` over the canonical script list, `py_compile` over Python, and the
-   strict-mode, temp-dir and tree-guard assertions.
-6. **Optional broader runs.** Run `python3 tests/run_ci.py --suite nonroot` (requires
-   `EUID != 0`, slower) when the change touches shared modules or generated NGINX config.
-   Run `python3 tests/run_ci.py --check-completeness` when the change adds or renames a test
-   class; it fails fast and is unrelated to shell logic but cheap.
+1. **Locate the code, including heredoc copies.** In `gowave-node-auto.sh` most
+   of the file is payload text inside heredocs streamed over SSH and the same
+   function bodies appear in several copies. For a mechanical rewrite count
+   matches first (`grep -c '^func_name()' gowave-node-auto.sh`) and require
+   exactly the expected number; re-anchor instead of widening a pattern.
+2. **Keep failure paths intact.** Every script and SSH payload starts with
+   `set -Eeuo pipefail`. Register `mktemp -d` via `track_temp_dir`
+   (`modules/tempdir.sh`); never rely on a `RETURN` trap. Resolve `rm -rf`
+   paths with `realpath -m` under an owned directory (`require_tree_under`).
+   Quote expansions and redirect `< /dev/null` in loops or streamed commands.
+3. **Syntax check** every edited script with `bash -n`.
+4. **ShellCheck** exactly as CI does; if absent, report "ShellCheck not run on
+   this host" and never present it as passing. `.shellcheckrc` carries the
+   source paths; run from the repository root.
+5. **Standalone static audits** after shell edits:
+   `tools.source_syntax --self-check`, `tools.terminology_guard --self-check`,
+   `tools.readme_audit --self-check` when docs changed,
+   `tools.runtime_inventory --self-check` when files shipped in the runtime
+   change, and `tools.verification_migration check` after changing an accounted
+   file (update its baseline and evidence).
 
 ## Commands
 
 ```bash
 # from the repository root
-grep -c '^func_name()' gowave-node-auto.sh      # anchor count before a bulk rewrite
+grep -c '^func_name()' gowave-node-auto.sh
 bash -n <file>
 command -v shellcheck
-shellcheck --severity=error gowave-auto.sh gowave-node-auto.sh assets/backup/gowave-backup.sh modules/*.sh tests/*.sh
-python3 -m unittest -v tests.test_nonroot_lint.TestNonrootLint
-python3 tests/run_ci.py --suite nonroot
-python3 tests/run_ci.py --check-completeness
+shellcheck --severity=error gowave-auto.sh gowave-node-auto.sh gowave-cleanup.sh \
+  install.sh assets/backup/gowave-backup.sh modules/*.sh \
+  tests/systemd/*.sh tests/systemd/guest/*.sh
+python3 -m tools.source_syntax --self-check
+python3 -m tools.terminology_guard --self-check
+python3 -m tools.verification_migration check
 ```
 
 ## Reporting
 
-State which commands ran and which did not, with the reason: a missing `shellcheck` is
-"not run", never a pass. A green `bash -n` proves the file parses, not that the behaviour
-works — say what remains unverified (node payload on a remote host, live ports, generated
-config) instead of implying coverage. Name the file and the function changed, and if a bulk
-rewrite was involved, the match count it required.
+State which commands ran and which did not, with the reason. A green `bash -n`
+proves parsing, not behaviour; name what remains unverified (node payload on a
+remote host, live ports, generated config). Name the file and function changed,
+and the match count required for any bulk rewrite.

@@ -131,10 +131,10 @@
 
 <!-- terminology-guard: allow-legacy-list-start -->
 - NGINX: `master process`, `to the master:`, `worker_processes`, `worker_connections`, `worker generation`, `worker process`, а также идентификаторы перезагрузки NGINX (`NGINX master`, `after_workers`, `before_workers`, `worker_pids`, `wait_for_new_workers`, `read no worker`, `master_pid`, `Master running`, `master running`).
-- Параллельное исполнение CI: `max_workers`, `--workers` и внутренние имена пула в `tests/run_ci.py` / `tests/test_run_ci_parallel.py`.
+- Параллельное исполнение CI: `--workers` и `max_workers` в запуске Podman-приёмки; старая параллельная обвязка unittest удалена.
 - Системные и протокольные термины: `ControlMaster` (SSH), `sqlite_master` (SQLite), защита от плавающей git-ветки `"master"`.
 - Протоколы и внешние проекты: `xtls-rprx-vision`, `XTLS/Xray-core`, `github.com/XTLS/`.
 - Сетевые выражения (не роли GoWave): `Podman bridge`, `bridge network`, `network bridge`, `internal bridge`.
 <!-- terminology-guard: allow-legacy-list-end -->
 
-Автоматическая проверка терминологии регистрируется в `tests/run_ci.py`. Нормативные перечни прежних обозначений разрешены только внутри явно размеченных блоков или строк; остальная проза того же документа проверяется. Исторические изменения, исследовательские материалы и документы разбора инцидентов не переписываются.
+Автоматическая проверка терминологии запускается командой `python3 -m tools.terminology_guard --self-check`. Нормативные перечни прежних обозначений разрешены только внутри явно размеченных блоков или строк; остальная проза того же документа проверяется. Исторические изменения, исследовательские материалы и документы разбора инцидентов не переписываются.

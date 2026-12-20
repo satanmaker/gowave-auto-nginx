@@ -6,7 +6,7 @@ them run inside a container, and which topologies they are accepted in. It is
 written for the reader who has to decide whether a case is missing because the
 product cannot do the thing or because no one wrote the case yet.
 
-The page is read back by `tests/test_podman_docs.py` (`TestDiscoveryInventory`
+The page is checked by the standalone documentation audit (`readme_audit`, `test_map`, catalog/trace) rather than `TestDiscoveryInventory`
 for the command surface, `TestPanelApiContract` for the Panel API map), which
 parses the usage lines out of `gowave-auto.sh`, the topologies and
 representations out of `tests/cases/matrix.yaml`, the case ids out of
@@ -151,21 +151,18 @@ slowest cell finished its case list at 62-70 minutes and the tail was owed as
 `INCOMPLETE` under the previous 4500 s deadline.
 
 **The QEMU matrix is a different claim.** The `qemu-cold-boot` job in
-`.github/workflows/systemd-acceptance.yml` runs two checks per image.
-`tests/systemd/boot.sh` boots the distribution through QEMU and runs
-`tests/run_ci.py --suite systemd`: it proves the systemd unit contracts under a
-real systemd PID 1, not an operator install. `tests/systemd/cold_boot.sh` then
-installs the exact runtime candidate on a real disk, backs up Panel and Node,
-cold-boots the same disk, restores the archives onto the wiped disk, and
-cold-boots it again; each cold boot must produce a new boot ID, a fresh Panel
-login, identical subscription bytes for all five representations, and a real
-Xray transfer through the captured subscription from a client outside the VM.
-The VM contour is deliberately not the full acceptance matrix: QEMU uses
-user-mode networking with forwarded ports, the ACME directory is the pinned
-Pebble fixture, and the external transfer uses the Hysteria2 outbound (the TCP
-SNI stream paths are covered by the container contours); a green QEMU job proves
-install/restore persistence on the four distributions, not every topology or a
-public-network claim.
+`.github/workflows/systemd-acceptance.yml` runs `tests/systemd/cold_boot.sh` on
+each image: it builds a clean distribution-kernel disk, installs the exact
+runtime candidate, backs up Panel and Node, cold-boots the same disk, restores
+the archives onto the wiped disk, and cold-boots it again. Each cold boot must
+produce a new boot ID, a fresh Panel login, identical subscription bytes for all
+five representations, and a real Xray transfer through the captured subscription
+from a client outside the VM. The VM contour is deliberately not the full
+acceptance matrix: QEMU uses user-mode networking with forwarded ports, the ACME
+directory is the pinned Pebble fixture, and the external transfer uses the
+Hysteria2 outbound (the TCP SNI stream paths are covered by the container
+contours); a green QEMU job proves install/restore persistence on the four
+distributions, not every topology or a public-network claim.
 
 **The two `listen` branches.** `render_nginx_listen_ssl_http2` in
 `modules/os.sh` reads `nginx -v` and prints `listen … ssl http2 …;` below
@@ -178,14 +175,12 @@ checks the installed binary at runtime so any approved distribution fallback
 uses the matching syntax. Only completed run artifacts prove the installed
 version and the branch exercised.
 
-**The legacy scripts identify by tag, the suite by digest.**
-`tests/podman_testbed.sh` and `tests/systemd/boot.sh` take
-`docker.io/library/ubuntu:24.04` and build from it, while
-`tests/cases/images.lock.yaml` pins the same four references by manifest digest
-and `tools/podman_e2e/images.py` refuses an unpinned reference before it
-invokes Podman. The divergence is recorded rather than fixed here: those two
-scripts belong to the transport and cold-boot contours, and changing their
-inputs belongs to the contour that owns them.
+**The QEMU disk identifies the base by the lock digest.** `tests/systemd/cold_boot.sh`
+builds its disks from the distribution references and `tests/Containerfile.qemu`,
+while the Podman contours resolve every alias to `repository@sha256:…` from
+`tests/cases/images.lock.yaml` and `tools/podman_e2e/images.py` refuses an
+unpinned reference before it invokes Podman. The VM kernel and rootfs are built
+fresh for each run; the product bytes come from the passed runtime archive.
 
 ## The Panel API the suite is written to
 
@@ -639,7 +634,7 @@ declares for the inbound, counts the segments per source address, and reports th
 kernel's own drop counter (`PACKET_STATISTICS`) beside them. Nothing is written
 to a file and no packet payload is kept: the summary is a JSON line on the pipe
 the harness already holds, so a capture cannot leave a `.pcap` or a body behind
-even if the case dies mid-transfer. `tests/test_podman_ingress.py` holds that as
+even if the case dies mid-transfer. the ingress/probe audit and catalog cases hold that as
 a property of the source, not as a promise in this page.
 
 The client's identity comes from the same shape the live runner reads: the target
@@ -653,7 +648,7 @@ port>` — it cannot pollute a capture filtered on the proxy port.
 | The intended host saw the request | `PKT-01`, observed through the Panel server's REALITY/xray tuple — the catalog entry names that case; `DP-04` in both contours | Same tuple, same port; the count is per source address rather than the live runner's delta of an aggregate counter across the request window. |
 | No matching ingress on the other host | `PKT-01` (Multi-Node); `PKT-03` is the negative control — a Node request whose payload, SNI and egress are all correct, judged as the Panel server's, which the Node's own capture refuses | Only a cluster has an "other VPS". A single All-in-One host has no second place the traffic could have arrived, so `DP-07`/`DP-08` and `PKT-01`/`PKT-03` are witnessed on the Multi-Node contour and the All-in-One contour is absent by construction. |
 | Missing evidence is INCOMPLETE, never a PASS | `PKT-02` (`AIO-PKT-02`) | Four degradations against a real request: no capture tool, no source-IP identity, a window that expired before the harness stopped it, and an identity channel that did not travel the request's path. The last is the container's NAT: the target reports the client's address from one vantage and captures the other, so a source that is counted is not the source the target named. Every one comes back INCOMPLETE with a reason. |
-| Aggregate counters are not a fallback | `PKT-02`, plus the unit branch in `tests/test_podman_ingress.py` where a count exists and no attribution does | The tool-missing run is required to have counted nothing at all yet still be INCOMPLETE, which is the sentence in the only form a container can state it. |
+| Aggregate counters are not a fallback | `PKT-02`, plus the ingress/probe audit branch where a count exists and no attribution does | The tool-missing run is required to have counted nothing at all yet still be INCOMPLETE, which is the sentence in the only form a container can state it. |
 | No PCAP or payload is persisted | the probe's source is audited for write-mode file opens, and `PKT-02` searches the hosts for a capture file after the four degradations | Same rule; the live runner keeps its captures in `/tmp` only for the length of the case, the container probe never creates one. |
 
 The verdict is written as one record — `ingress_port`, `ingress_client`,
@@ -902,15 +897,11 @@ more, what it must not be quoted as proving.
 
 | Contour | What it proves | What it must not claim |
 | --- | --- | --- |
-| `tests/podman_testbed.sh` | eight stages per base image from `tests/Containerfile.testbed`, all inside a `--systemd=always --privileged` container: `check_os`, `detect_nginx_version`, `check_port_availability 80 443`, systemd readiness, `test_api_client.py`, `test_nginx_routing.py`, `test_services.py`, and a `modules/recovery.py --validate-journal` round trip | a product install: it sources `modules/*.sh` and runs unit modules in an image that already carries systemd, SSH and python3, and the product is never invoked |
-| `tests/multi_node_testbed.sh` | real SSH between three containers, TLS 1.3 mTLS on `rw-v1`, and TCP `:3002` reachable only from the source it allows | Panel or Node installation and subscription delivery — its own header says it "deliberately does not claim to install GoWave Panel/Node or validate subscriptions", and that sentence is the scope |
-| `tests/systemd/boot.sh` | `tests/run_ci.py --suite systemd` inside the guest, under a real systemd PID 1 on all four base images, booted from a `Containerfile.testbed` rootfs | an operator install; the install/restore cold boot is the separate `tests/systemd/cold_boot.sh` phase, and `boot.sh` never runs `gowave-auto.sh install` |
-| `tests/systemd/cold_boot.sh` | installs the exact runtime candidate on a disk, backs up Panel and Node, cold-boots the same disk, wipes and restores both archives, cold-boots again and checks new boot IDs, fresh Panel login, identical five subscription payloads and a real Xray transfer through the subscription from outside the VM | the full traffic matrix or a public network claim: QEMU user networking, the Pebble fixture and the Hysteria2 outbound only; the TCP stream paths remain proved by the container contours |
+| `tests/systemd/cold_boot.sh` | installs the exact runtime candidate on a disk with the distribution kernel, backs up Panel and Node, cold-boots the same disk, wipes and restores both archives, cold-boots again and checks new boot IDs, fresh Panel login, identical five subscription payloads and a real Xray transfer through the subscription from outside the VM | the full traffic matrix or a public network claim: QEMU user networking, the Pebble fixture and the Hysteria2 outbound only; the TCP stream paths remain proved by the container contours |
+| `tests/Containerfile.qemu` | builds the clean bootable rootfs with systemd, sshd and the distribution kernel; the product is installed by `cold_boot.sh`, not baked into the image | an installed product image |
 | `.github/workflows/podman-acceptance.yml` | the product install, the traffic plane, the five representations and the recovery contract, as three jobs — `aio-podman-acceptance`, `multi-node-podman-acceptance` and `panel-only-podman-acceptance` (with `--require-group recovery` on the two traffic-plane matrices and artifact-backed `aio-recovery-required` / `multi-node-recovery-required` audit jobs) | the transport scaffold's claims, and any row other than `ubuntu-24.04` |
-| `.github/workflows/systemd-acceptance.yml` | `services` and the static `systemd` unit contracts on the runner, `multi-node-podman` running the transport scaffold, and `qemu-cold-boot` booting all four images with the systemd suite plus the install/restore cold-boot phase | the full Podman acceptance matrix or live VPS claims; the QEMU job uses a fixture ACME directory and user-networking and carries no catalog case id |
-| `.github/workflows/lint-and-nonroot.yml` | fast-fail `static-lint-and-contracts` (`shellcheck`, pinned `openspec`, `--check-completeness`, `catalog`, `trace`, `gate`, `test_map`) followed by parallel `--suite nonroot --workers 4` with Xray verified against `tests/cases/matrix.yaml` and supplied via `GOWAVE_TEST_XRAY_BIN` | acceptance: no container is started |
-| `.github/workflows/root-integration.yml` | `--suite root` with sudo, then `--suite integration` without | acceptance, for the same reason |
-| `.github/workflows/live-vps-unit.yml` | the live runner's unit tests | the live suite: nothing in this job reaches a VPS |
+| `.github/workflows/systemd-acceptance.yml` | `qemu-cold-boot` booting all four images with the install/restore cold-boot phase and uploading the JSON evidence | the full Podman acceptance matrix or live VPS claims; the QEMU job uses a fixture ACME directory and user-networking and carries no catalog case id |
+| `.github/workflows/lint-and-nonroot.yml` | fast-fail `static-lint-and-contracts`: standalone static audits, ShellCheck, OpenSpec validation, migration/catalog/trace/gate/test-map checks and harness audit | acceptance: no container is started |
 | `.github/workflows/main-release-guard.yml` | a pull request into `main` comes from this repository's `develop` branch | product acceptance: the job checks the PR source, not an installation or a deployment |
 
 In `--runtime-archive` mode, containers mount the verified product archive at
@@ -978,42 +969,18 @@ Their reasons are not restated here: `tests/cases/PARITY.md` is
 regenerated from the catalog, and the guard on this page compares both lists, so
 an id that changes section in the catalog has to change here as well.
 
-The QEMU contour answers a question none of those entries ask: whether the
-units the product writes survive a real cold boot under a genuine systemd PID 1,
-and whether an installed and restored system comes back without manual repair.
-`tests/systemd/boot.sh` builds a rootfs from `tests/Containerfile.testbed` for
-all four base images, boots it with QEMU (KVM when available, TCG otherwise),
-and the guest's own `gowave-ci.service` runs `python3 tests/run_ci.py --suite
-systemd`. That suite is fourteen tests and installs nothing: twelve of them read
-files — the unit templates in `modules/panel.sh` and `modules/security.sh`, the
-install and uninstall blocks that arm and remove the Panel's update helper in
-`gowave-auto.sh`, and `tests/systemd/boot.sh` itself for executability and the
-four-image/KVM matrix — while `test_guest_genuine_pid1_when_in_vm` reads
-`/proc/1/comm` and `systemctl is-system-running` from inside the guest, and
-`test_a_guest_whose_pid1_is_not_systemd_fails` feeds the same check a `bash`
-PID 1 so the refusal is seen to hold. The install/restore phase is the separate
-`tests/systemd/cold_boot.sh`: it builds a clean distribution-kernel disk, installs
-the same runtime candidate, creates Panel and Node Format v1 backups, cold-boots
-the disk, wipes and restores the archives, and cold-boots it again. The two cold
-boots must yield distinct boot IDs, a fresh administrative login, byte-identical
-subscriptions for all five representations and a real Xray transfer through the
-captured subscription by an external client. Its limits are explicit: QEMU
-user-mode networking with forwarded ports, the Pebble ACME fixture, and the
-Hysteria2 outbound for the external transfer; it exercises no catalog case id,
-no full topology matrix and no public-network path.
-
-What only a VPS can answer is the live half of the eight partial entries plus
-the fourteen live-only ones: provider-level reachability, real public addresses and
-real Let's Encrypt issuance, a provider snapshot followed by a reboot, the live
-controller's public-target bootstrap, and the operator starting a run against
-real disposable hosts. `openspec/specs/live-vps-e2e/spec.md` owns those, and the
-shared contracts — subscription delivery, User-Agent policy, Vision
-independence, firewall evidence rules, redaction, result semantics — are
-asserted in both suites from one text. A container run that reported a
-live-only id as PASS, or presented a partial id's container half as the whole
-scenario, would be claiming evidence it never produced; the catalog and
-`python3 -m tools.podman_e2e.catalog check` make that unrepresentable.
-
+The QEMU contour answers a question none of those entries ask: whether an
+installed and restored system comes back without manual repair after a real cold
+boot. `tests/systemd/cold_boot.sh` builds a clean distribution-kernel disk with
+the product absent, installs the same runtime candidate, creates Panel and Node
+Format v1 backups, cold-boots the same disk, wipes and restores both archives,
+and cold-boots it again. The two cold boots yield distinct boot IDs, a fresh
+administrative login, byte-identical subscriptions for all five representations
+and a real Xray transfer through the captured subscription by an external client.
+Its limits are explicit: QEMU user-mode networking with forwarded ports, the
+Pebble ACME fixture, and the Hysteria2 outbound for the external transfer; it
+exercises no catalog case id, no full topology matrix and no public-network
+path.
 ## The contracts both contours assert, and the one owner each has
 
 The two acceptance contours differ in environment, not in product. Where a
@@ -1050,7 +1017,7 @@ representations (`/v2ray-json`, `/clash`, `/mihomo`); the container matrix
 declares five, and `base64` and `singbox` are driven only by this contour —
 `singbox` with no pinned client, as recorded above. That is a superset, not a
 divergence: both name the same paths for the three they share, which is what
-`tests/test_podman_docs.py` checks rather than comparing counts.
+the standalone documentation audit checks rather than comparing counts.
 
 **The engine pinning names the same builds on both sides.** Both suites validate
 with the real Xray and Mihomo and neither substitutes a parser, and both name
