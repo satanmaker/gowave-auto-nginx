@@ -869,6 +869,28 @@ configuration update and every subscription representation the manifest declares
 are all present in the pinned API and mapped above, so every route the suite
 depends on has a declaration to point at.
 
+## QEMU cold-boot evidence
+
+**QEMU cold-boot evidence (2026-12-20).** On commit `25d2413` with runtime
+`8fcba8e0…` (manifest `15368752…`), `tests/systemd/cold_boot.sh` passed on all
+four distributions with three distinct boot IDs, fresh Panel login on the
+installed and restored cold boots, identical digests for all five subscription
+representations, and a real external Xray Hysteria2 transfer before and after
+restore:
+
+| Distribution | Install boot ID | Cold-boot ID | Restored boot ID | Bytes preserved | Transfer (install/restored) |
+| --- | --- | --- | --- | --- | --- |
+| `debian-12` | `fabd7e69-e8e9-4758-981a-64d3fca08249` | `b29cc78c-bc8f-45dc-a531-18c5356c96bb` | `359692e0-e634-4783-9f47-6bd17770142c` | yes | 1/1 delivered |
+| `debian-13` | `7f47b8b2-d306-4060-a290-0f4172138188` | `eb0ef2ab-ff77-4018-a729-dca3bfa06705` | `f29d9510-be26-4bb0-9a3e-5377f9cb812c` | yes | 1/1 delivered |
+| `ubuntu-24.04` | `6d24c18f-f248-488b-b6ec-30205a97f1ab` | `62621658-c2c5-43db-bd12-865fbf34e71c` | `1d52a077-f51d-4b45-83c3-e398e9efb59c` | yes | 1/1 delivered |
+| `ubuntu-26.04` | `7ff4669a-4a01-49e4-8c42-079e42915e13` | `2a27f8a9-b2c1-4cec-ba23-fbf8029fd332` | `f2f91869-3a7b-4487-94e8-76dc0a740b5e` | yes | 1/1 delivered |
+
+The per-distribution JSON evidence is stored in `docs/qemu-cold-boot/`. The VM
+limitations are the ones in the paragraph above: QEMU user-mode networking with
+forwarded ports, the pinned Pebble ACME fixture, and the Hysteria2 outbound for
+the external transfer; the TCP SNI stream paths are covered by the container
+contours.
+
 ## What the suite reuses, and what it must not duplicate
 
 The acceptance suite is assembled from contours and fixtures that were already

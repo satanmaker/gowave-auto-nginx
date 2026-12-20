@@ -1,0 +1,56 @@
+{
+  "all_boot_ids_distinct": true,
+  "cold_boot_id": "eb0ef2ab-ff77-4018-a729-dca3bfa06705",
+  "distribution": "debian-13",
+  "install_boot_id": "7f47b8b2-d306-4060-a290-0f4172138188",
+  "installed_login_status": 200,
+  "installed_subscription_digests": {
+    "base64.payload": "5fd3aa82ed2d6f6e86762100028559048d93fc634f85750db3c14ec022066a4b",
+    "clash.payload": "fb667f4a96e273907f02e10a495044b0b3697ad241a6a746e8db8b63d234d2dd",
+    "mihomo.payload": "afdece345f055c953dbced0eca84a6ebbdbf7aca387f709161991e7aac5bb191",
+    "singbox.payload": "e3aaa8456599828c602be8da21cd64ef29f464144aa0905a3c6e680bfefdfd15",
+    "xray-json.payload": "bd2266f0fc4616a88a086fd8392acda9ff129ea27c5657cc7d896ad6ebdc8ea3"
+  },
+  "installed_subscriptions_ok": true,
+  "installed_traffic": {
+    "delivered_count": 1,
+    "missing_request_ids": 0,
+    "networks": [
+      "hysteria"
+    ],
+    "profile_count": 1,
+    "securities": [
+      "tls"
+    ],
+    "selected_network": "hysteria",
+    "source_ips": [
+      "203.0.114.30"
+    ]
+  },
+  "restored_boot_id": "f29d9510-be26-4bb0-9a3e-5377f9cb812c",
+  "restored_login_status": 200,
+  "restored_subscription_digests": {
+    "base64.payload": "5fd3aa82ed2d6f6e86762100028559048d93fc634f85750db3c14ec022066a4b",
+    "clash.payload": "fb667f4a96e273907f02e10a495044b0b3697ad241a6a746e8db8b63d234d2dd",
+    "mihomo.payload": "afdece345f055c953dbced0eca84a6ebbdbf7aca387f709161991e7aac5bb191",
+    "singbox.payload": "e3aaa8456599828c602be8da21cd64ef29f464144aa0905a3c6e680bfefdfd15",
+    "xray-json.payload": "bd2266f0fc4616a88a086fd8392acda9ff129ea27c5657cc7d896ad6ebdc8ea3"
+  },
+  "restored_subscriptions_ok": true,
+  "restored_traffic": {
+    "delivered_count": 1,
+    "missing_request_ids": 0,
+    "networks": [
+      "hysteria"
+    ],
+    "profile_count": 1,
+    "securities": [
+      "tls"
+    ],
+    "selected_network": "hysteria",
+    "source_ips": [
+      "203.0.114.30"
+    ]
+  },
+  "subscription_bytes_preserved": true
+}
