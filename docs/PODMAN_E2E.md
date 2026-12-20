@@ -317,6 +317,18 @@ SIGINT/SIGTERM во время отзыва, ограниченный срок �
 на реальные цели и читают ключ и таймер из файлов самой цели. Удалены
 заменённые unit-тесты `test_podman_local_ci.py` и `test_podman_revocation.py`.
 
+Задача 6.5 расширила QEMU-контур: `tests/systemd/cold_boot.sh` строит
+дистрибутивное ядро на диске, ставит тот же runtime-кандидат, делает Format v1
+бэкап Panel и Node, холодно загружает тот же диск, стирает и восстанавливает
+архивы и холодно загружает снова. Каждая загрузка проверяет новый boot ID,
+свежий вход в Панель, побайтное совпадение всех пяти представлений подписки и
+реальную передачу Xray через прежнюю подписку внешним клиентом; отказ
+`gowave-recover`-юнитов после загрузки теперь исключён установкой launcher
+`/usr/local/sbin/gowave-auto.sh`, а найденные дефекты (`SCRIPT_DIR` через
+symlink, порядок restore Node→Panel) исправлены. Ограничения ВМ — сеть QEMU
+user-mode с пробросом портов, фикстур Pebble ACME и внешняя передача через
+Hysteria2; TCP SNI-пути остаются за контейнерным контуром.
+
 Попутно исправлены три дефекта продукта: при пустом выводе `iptables-save` на
 чистом хосте возврат UFW оставлял её цепочки, и сверка объявляла откат
 неполным — `firewall_image` теперь применяет каноническую пустую таблицу
@@ -352,7 +364,10 @@ PASS) после инфраструктурного таймаута SSH; `podma
 `REACH-PROVIDER`, `PROBE-CAPTURE`, `PROBE-DEGRADED`). На коммите `35e2f02`
 (runtime `6a3edd27…`, manifest `b7d9ffa2…`) выборочный прогон
 `podman-aio-20261220T160506-bfda2cf3` прошёл 5/5 PASS (`AIO-INSTALL`,
-`LOCAL-01`, `LOCAL-03`, `REV-01`, `REV-02`). В `migration.yaml`
+`LOCAL-01`, `LOCAL-03`, `REV-01`, `REV-02`). Задача 6.5 подтверждена на коммите
+`25d2413` (runtime `8fcba8e0…`, manifest `15368752…`): `tests/systemd/cold_boot.sh`
+прошёл на `debian-12`, `debian-13`, `ubuntu-24.04`, `ubuntu-26.04`; JSON-доказательства
+лежат в `docs/qemu-cold-boot/`. В `migration.yaml`
 закрыты все строки с задачей 6.3, включая шесть прежних: удалённые
 `test_live_vps_pathprobe.py`, `test_podman_preconditions.py`,
 `test_podman_cleanup.py`, `test_reachability.py` и `tools/podman_e2e/preconditions.py`

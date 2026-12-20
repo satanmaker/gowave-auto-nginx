@@ -68,8 +68,48 @@ sources:
   substitution: Fake qemu/container markers; текущий rootfs с repo/custom init не доказательство установленного runtime.
   decision: journey
   successor: Задачи 6.5; настоящий VM lifecycle и boot readback на persistent disk. Сохранить QEMU infrastructure; repo-copy/custom init заменить установленным runtime на том же диске по 6.5.
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/systemd/boot.sh через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Перезагрузка того же диска сохраняет установленный runtime и восстанавливает journal». Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.5 подтверждена на Debian 12/13 и Ubuntu 24.04/26.04 на коммите 25d2413a342c124b1b48b2773150552ef9a312ca с runtime 8fcba8e00df1d3ac944ac962c74e968c949127358b3830f27c5984bfe1cc16a8 (manifest 1536875237193414a91f53391159302f19bccce1539778e9b19dd85af5f434f9): tests/systemd/cold_boot.sh установил/забэкапил/холодно загрузил/восстановил/холодно загрузил диск на каждой ОС; три разных boot ID, свежий вход в Панель 200, побайтное равенство пяти подписок и реальная передача Xray Hysteria2 1/1 до и после восстановления; доказательства: docs/qemu-cold-boot/qemu-cold-boot-{debian-12,debian-13,ubuntu-24.04,ubuntu-26.04}.json. boot.sh сохранил systemd-контракты, а новую дисковую установку/восстановление и холодную загрузку проверяет tests/systemd/cold_boot.sh.'
+  replacement: proven
+- path: tests/systemd/cold_boot.sh
+  baseline:
+    sha256: 74ae83450f7c7e163e6ee86b16222e73645d47d06fcb90be8d1954e36d7f69d1
+    checks: []
+  promise: 'Реальный QEMU-стенд: сборка дистрибутивного диска с ядром, установка того же runtime-кандидата, Format v1 бэкап Panel/Node, холодная загрузка того же диска, стирание/восстановление архивов и повторная холодная загрузка; три boot ID, вход в Панель, подписки и внешняя передача Xray.'
+  substitution: Fake qemu/container markers и текущий rootfs с repo/copy/custom init; новый скрипт использует реальный диск, ядро дистрибутива и persistent state.
+  decision: journey
+  successor: Задачи 6.5; четыре ОС QEMU-матрицы.
+  evidence: 'Задача 6.5 подтверждена на Debian 12/13 и Ubuntu 24.04/26.04 на коммите 25d2413a342c124b1b48b2773150552ef9a312ca с runtime 8fcba8e00df1d3ac944ac962c74e968c949127358b3830f27c5984bfe1cc16a8 (manifest 1536875237193414a91f53391159302f19bccce1539778e9b19dd85af5f434f9): tests/systemd/cold_boot.sh установил/забэкапил/холодно загрузил/восстановил/холодно загрузил диск на каждой ОС; три разных boot ID, свежий вход в Панель 200, побайтное равенство пяти подписок и реальная передача Xray Hysteria2 1/1 до и после восстановления; доказательства: docs/qemu-cold-boot/qemu-cold-boot-{debian-12,debian-13,ubuntu-24.04,ubuntu-26.04}.json. Кейсы: QEMU install/restore cold boot на четырёх ОС.'
+  replacement: proven
+- path: tests/systemd/guest/qcold.sh
+  baseline:
+    sha256: 5de7cfc558203eb3f7d44dc22e7672457880254de2953211fc167a2288b85ddb
+    checks: []
+  promise: 'Guest-фаза QEMU: install ставит runtime-кандидат, делает Panel/Node бэкапы, фиксирует boot ID и пишет фазу; verify-фазы холодной загрузки печатают QCOLD_READY и boot ID.'
+  substitution: Прежний boot.sh guest запускал только systemd suite без установки; теперь фаза ставит продукт и переживает выключение.
+  decision: journey
+  successor: Задачи 6.5; выполняет tests/systemd/cold_boot.sh.
+  evidence: 'Задача 6.5 подтверждена на Debian 12/13 и Ubuntu 24.04/26.04 на коммите 25d2413a342c124b1b48b2773150552ef9a312ca с runtime 8fcba8e00df1d3ac944ac962c74e968c949127358b3830f27c5984bfe1cc16a8 (manifest 1536875237193414a91f53391159302f19bccce1539778e9b19dd85af5f434f9): tests/systemd/cold_boot.sh установил/забэкапил/холодно загрузил/восстановил/холодно загрузил диск на каждой ОС; три разных boot ID, свежий вход в Панель 200, побайтное равенство пяти подписок и реальная передача Xray Hysteria2 1/1 до и после восстановления; доказательства: docs/qemu-cold-boot/qemu-cold-boot-{debian-12,debian-13,ubuntu-24.04,ubuntu-26.04}.json. Проверено cold_boot.sh на четырёх ОС.'
+  replacement: proven
+- path: tests/systemd/guest/qrestore.sh
+  baseline:
+    sha256: 24d7aa8cb7274e693c37d9796382d816800859710b52b81a92b08909eaa228dd
+    checks: []
+  promise: 'Guest-фаза QEMU restore: сохраняет credentials, стирает Panel/Node конфигурацию, БД, ACME и geodata, восстанавливает Node-архив до Panel-архива и поднимает службы.'
+  substitution: Прежние проверки восстановления подменяли файловые операции; скрипт работает на реальном установленном диске.
+  decision: journey
+  successor: Задачи 6.5; выполняет tests/systemd/cold_boot.sh.
+  evidence: 'Задача 6.5 подтверждена на Debian 12/13 и Ubuntu 24.04/26.04 на коммите 25d2413a342c124b1b48b2773150552ef9a312ca с runtime 8fcba8e00df1d3ac944ac962c74e968c949127358b3830f27c5984bfe1cc16a8 (manifest 1536875237193414a91f53391159302f19bccce1539778e9b19dd85af5f434f9): tests/systemd/cold_boot.sh установил/забэкапил/холодно загрузил/восстановил/холодно загрузил диск на каждой ОС; три разных boot ID, свежий вход в Панель 200, побайтное равенство пяти подписок и реальная передача Xray Hysteria2 1/1 до и после восстановления; доказательства: docs/qemu-cold-boot/qemu-cold-boot-{debian-12,debian-13,ubuntu-24.04,ubuntu-26.04}.json. Проверено cold_boot.sh на четырёх ОС.'
+  replacement: proven
+- path: tests/systemd/qemu_host_checks.py
+  baseline:
+    sha256: ae3e3eedf61d421dfab6c75f1a8d8fcdeb3ec28de0bfd243faa89ae453051b69
+    checks: []
+  promise: 'Внешний клиент на хосте: вход в Панель через проброшенный loopback, получение всех пяти представлений подписки через edge с фикстурным CA, дайджесты без секретов и реальная передача Xray через ранее полученную подписку.'
+  substitution: Прежние проверки подменяли клиент подписки; новый скрипт использует реальный Xray из установленного гостя и echo-фикстуру.
+  decision: journey
+  successor: Задачи 6.5; выполняет tests/systemd/cold_boot.sh.
+  evidence: 'Задача 6.5 подтверждена на Debian 12/13 и Ubuntu 24.04/26.04 на коммите 25d2413a342c124b1b48b2773150552ef9a312ca с runtime 8fcba8e00df1d3ac944ac962c74e968c949127358b3830f27c5984bfe1cc16a8 (manifest 1536875237193414a91f53391159302f19bccce1539778e9b19dd85af5f434f9): tests/systemd/cold_boot.sh установил/забэкапил/холодно загрузил/восстановил/холодно загрузил диск на каждой ОС; три разных boot ID, свежий вход в Панель 200, побайтное равенство пяти подписок и реальная передача Xray Hysteria2 1/1 до и после восстановления; доказательства: docs/qemu-cold-boot/qemu-cold-boot-{debian-12,debian-13,ubuntu-24.04,ubuntu-26.04}.json. Проверено cold_boot.sh на четырёх ОС.'
+  replacement: proven
 - path: tests/test_acme_retry.py
   baseline:
     sha256: dd85cb3c267bd284408f5f78bd1019bf6e928f045b0ed64620fa1e87fbe373d6
@@ -2369,7 +2409,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_docs.py
   baseline:
-    sha256: cf7e14e45970d6d97c4c0b08ee50a22661ba2a62023747a48cf04343adc78318
+    sha256: 3c600dddad35d22b6486d2191161a84a9a870e269d2e7a038b714d12b4910e20
     checks:
     - TestContourBoundary.test_the_design_scope_names_the_same_three_contours
     - TestContourBoundary.test_the_environment_table_counts_are_the_catalog_counts
@@ -2470,7 +2510,7 @@ sources:
   substitution: Текстовые assertions старой схемы.
   decision: audit
   successor: 'Задачи 1.3–1.4; самостоятельный аудит каталог/docs/trace. '
-  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера. 6.4: счётчики каталога 332/303 обновлены после LOCAL-03.'
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера. 6.4: счётчики каталога 332/303 обновлены после LOCAL-03. 6.5: обновлены проверки QEMU-контура и счётчики; tests.test_podman_docs PASS (95 OK).'
   replacement: proven
 - path: tests/test_podman_environment_gate.py
   baseline:
@@ -5367,8 +5407,8 @@ sources:
   substitution: Fake qemu/container markers; текущий rootfs с repo/custom init не доказательство установленного runtime.
   decision: journey
   successor: 'Задачи 6.5; настоящий VM lifecycle и boot readback на persistent disk. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_systemd_boot.py через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Перезагрузка того же диска сохраняет установленный runtime и восстанавливает journal». Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.5 подтверждена на Debian 12/13 и Ubuntu 24.04/26.04 на коммите 25d2413a342c124b1b48b2773150552ef9a312ca с runtime 8fcba8e00df1d3ac944ac962c74e968c949127358b3830f27c5984bfe1cc16a8 (manifest 1536875237193414a91f53391159302f19bccce1539778e9b19dd85af5f434f9): tests/systemd/cold_boot.sh установил/забэкапил/холодно загрузил/восстановил/холодно загрузил диск на каждой ОС; три разных boot ID, свежий вход в Панель 200, побайтное равенство пяти подписок и реальная передача Xray Hysteria2 1/1 до и после восстановления; доказательства: docs/qemu-cold-boot/qemu-cold-boot-{debian-12,debian-13,ubuntu-24.04,ubuntu-26.04}.json. boot.sh сохранил systemd-контракты, а новую дисковую установку/восстановление и холодную загрузку проверяет tests/systemd/cold_boot.sh.'
+  replacement: proven
 - path: tests/test_systemd_runner.py
   baseline:
     sha256: 6450bf0cc36d63cdf13637cfe3d9b6f1105f87cfa50385fb14bcfed6bfee4572
@@ -5391,8 +5431,8 @@ sources:
   substitution: Source templates/extracted function, fake ensure user/id и переписанный unit path.
   decision: journey
   successor: 'Задачи 1.2 unit source audit; 6.5 настоящий systemd boot. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_systemd_runner.py через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Unit safety и реальный порядок boot/recovery сохраняются». Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.5 подтверждена на Debian 12/13 и Ubuntu 24.04/26.04 на коммите 25d2413a342c124b1b48b2773150552ef9a312ca с runtime 8fcba8e00df1d3ac944ac962c74e968c949127358b3830f27c5984bfe1cc16a8 (manifest 1536875237193414a91f53391159302f19bccce1539778e9b19dd85af5f434f9): tests/systemd/cold_boot.sh установил/забэкапил/холодно загрузил/восстановил/холодно загрузил диск на каждой ОС; три разных boot ID, свежий вход в Панель 200, побайтное равенство пяти подписок и реальная передача Xray Hysteria2 1/1 до и после восстановления; доказательства: docs/qemu-cold-boot/qemu-cold-boot-{debian-12,debian-13,ubuntu-24.04,ubuntu-26.04}.json. Шаблоны unit и порядок boot/recovery проверены настоящей загрузкой и проверкой отсутствия failed gowave-recover-юнитов, а также tests.test_systemd_runner PASS.'
+  replacement: proven
 - path: tests/test_template_compat.py
   baseline:
     sha256: e7fbffc688db80309eeb4c0a24d58bab3f124947ca271c85c48046208f051dbc
