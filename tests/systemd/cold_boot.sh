@@ -27,8 +27,16 @@ cleanup() {
         kill "$ECHO_PID" 2>/dev/null
         wait "$ECHO_PID" 2>/dev/null
     fi
-    if [[ -n "${PEBBLE_NAME:-}" && -n "${ENGINE:-}" ]]; then
-        "$ENGINE" rm -f "$PEBBLE_NAME" >/dev/null 2>&1
+    if [[ -n "${ENGINE:-}" ]]; then
+        for cid in "${TRACKED_CONTAINERS[@]:-}"; do
+            [[ -n "$cid" ]] && "$ENGINE" rm -f "$cid" >/dev/null 2>&1
+        done
+        for tag in "${TRACKED_TAGS[@]:-}"; do
+            [[ -n "$tag" ]] && "$ENGINE" rmi -f "$tag" >/dev/null 2>&1
+        done
+        if [[ -n "${PEBBLE_NAME:-}" ]]; then
+            "$ENGINE" rm -f "$PEBBLE_NAME" >/dev/null 2>&1
+        fi
     fi
     if [[ -n "${ECHO_ALIAS:-}" && "${ECHO_ALIAS_ADDED:-0}" == "1" ]]; then
         ip addr del "${ECHO_ALIAS}/32" dev lo >/dev/null 2>&1
@@ -38,48 +46,59 @@ cleanup() {
         [[ -n "$mount_point" ]] && umount "$mount_point" 2>/dev/null
     done
     if [[ -n "${WORK_DIR_CUR:-}" && "$KEEP_WORK" != "1" ]]; then
-        rm -rf "$WORK_DIR_CUR"
+        if [[ "$WORK_DIR_CUR" == /tmp/gowave-qemu-cold-* && "$WORK_DIR_CUR" != "/tmp" ]]; then
+            rm -rf -- "$WORK_DIR_CUR"
+        fi
     fi
     exit "$rc"
 }
 
-hosts_add() {
-    local marker="$1"
-    python3 - "$marker" <<'PY'
+hosts_write() {
+    python3 - "$1" <<'PY'
+import os
 import sys
+import tempfile
 
-marker = sys.argv[1]
 path = "/etc/hosts"
 try:
     lines = open(path, encoding="utf-8").read().splitlines()
 except OSError:
     lines = []
 lines = [line for line in lines if "gowave-qemu-cold-" not in line]
-lines.append(
-    "127.0.0.1 panel.qemu.testbed.internal reality.qemu.testbed.internal "
-    "cover.qemu.testbed.internal " + marker
-)
-with open(path, "w", encoding="utf-8") as handle:
-    handle.write("\n".join(lines) + "\n")
+marker = sys.argv[1]
+if marker:
+    lines.append(
+        "127.0.0.1 panel.qemu.testbed.internal reality.qemu.testbed.internal "
+        "cover.qemu.testbed.internal " + marker
+    )
+text = "\n".join(lines) + "\n"
+directory = os.path.dirname(path) or "."
+fd, temporary = tempfile.mkstemp(prefix=".hosts-gowave-", dir=directory)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.chmod(temporary, 0o644)
+    os.replace(temporary, path)
+except Exception:
+    try:
+        os.unlink(temporary)
+    except OSError:
+        pass
+    raise
 PY
+}
+
+hosts_add() {
+    hosts_write "$1"
 }
 
 hosts_remove() {
     local marker="$1"
     [[ -z "$marker" ]] && return 0
-    python3 - "$marker" <<'PY'
-import sys
-
-marker = sys.argv[1]
-path = "/etc/hosts"
-try:
-    lines = open(path, encoding="utf-8").read().splitlines()
-except OSError:
-    raise SystemExit(0)
-lines = [line for line in lines if "gowave-qemu-cold-" not in line]
-with open(path, "w", encoding="utf-8") as handle:
-    handle.write("\n".join(lines) + "\n")
-PY
+    [[ -r /etc/hosts ]] || return 0
+    hosts_write ""
 }
 
 require_root() {
@@ -106,22 +125,18 @@ distro_params() {
     case "$1" in
         ubuntu-24.04|ubuntu24)
             SLUG="ubuntu-24.04"
-            BASE_IMAGE="docker.io/library/ubuntu:24.04"
             KERNEL_PACKAGES="linux-image-virtual initramfs-tools"
             ;;
         ubuntu-26.04|ubuntu26)
             SLUG="ubuntu-26.04"
-            BASE_IMAGE="docker.io/library/ubuntu:26.04"
             KERNEL_PACKAGES="linux-image-virtual initramfs-tools"
             ;;
         debian-12|debian12)
             SLUG="debian-12"
-            BASE_IMAGE="docker.io/library/debian:12"
             KERNEL_PACKAGES="linux-image-amd64 initramfs-tools"
             ;;
         debian-13|debian13)
             SLUG="debian-13"
-            BASE_IMAGE="docker.io/library/debian:13"
             KERNEL_PACKAGES="linux-image-amd64 initramfs-tools"
             ;;
         *)
@@ -129,6 +144,17 @@ distro_params() {
             exit 2
             ;;
     esac
+    BASE_IMAGE="$(python3 - "$REPO_ROOT" "$SLUG" <<'PY'
+import sys
+from pathlib import Path
+import yaml
+
+root = Path(sys.argv[1])
+lock = yaml.safe_load((root / "tests/cases/images.lock.yaml").read_text(encoding="utf-8"))
+image = lock["images"][sys.argv[2]]
+print(f"{image['reference']}@{image['digest']}")
+PY
+)"
 }
 
 prepare_fixture() {
@@ -205,8 +231,10 @@ build_rootfs() {
         --build-arg "BASE_IMAGE=$BASE_IMAGE" \
         --build-arg "KERNEL_PACKAGES=$KERNEL_PACKAGES" \
         "$REPO_ROOT/tests"
+    TRACKED_TAGS+=("$tag")
     local cid
     cid="$("$ENGINE" create "$tag")"
+    TRACKED_CONTAINERS+=("$cid")
     "$ENGINE" export "$cid" -o "$work/rootfs.tar"
     "$ENGINE" rm "$cid" >/dev/null
     "$ENGINE" rmi "$tag" >/dev/null 2>&1 || true
@@ -406,13 +434,13 @@ start_echo_fixture() {
     ECHO_LOG="$work/echo-requests.jsonl"
     printf '{"status": 0, "delay_ms": 0, "close": false, "body": null}\n' > "$ECHO_CONTROL"
     : > "$ECHO_LOG"
-    ECHO_ALIAS="203.0.114.30"
+    ECHO_ALIAS="203.0.113.30"
     if ! ip addr show dev lo | grep -qF "$ECHO_ALIAS/32"; then
         ip addr add "$ECHO_ALIAS/32" dev lo
         ECHO_ALIAS_ADDED=1
     fi
     python3 "$REPO_ROOT/tests/fixtures/echo_server.py" \
-        --listen 0.0.0.0 --http-port 18080 \
+        --listen "$ECHO_ALIAS" --http-port 18080 \
         --control "$ECHO_CONTROL" --log "$ECHO_LOG" \
         >"$work/echo.log" 2>&1 &
     ECHO_PID=$!
@@ -443,7 +471,8 @@ extract_guest_xray() {
     else
         debugfs -R "dump /opt/gowave-node/rw-core $work/bin/xray" "$disk" >/dev/null 2>&1
     fi
-    [[ -x "$work/bin/xray" ]] || {
+    chmod 0700 "$work/bin/xray" 2>/dev/null || true
+    [[ -f "$work/bin/xray" ]] || {
         echo "cannot extract the guest Xray client binary" >&2
         return 1
     }
@@ -476,7 +505,21 @@ run_install_boot() {
     local disk="$2"
     local log="$work/boot1.log"
     qemu_base_args "$disk" "$log"
-    timeout 900 qemu-system-x86_64 "${QEMU_ARGS[@]}"
+    qemu-system-x86_64 "${QEMU_ARGS[@]}" &
+    local pid=$!
+    QEMU_PIDS+=("$pid")
+    local deadline=$((SECONDS + 900))
+    while kill -0 "$pid" 2>/dev/null; do
+        if (( SECONDS >= deadline )); then
+            echo "install boot timed out" >&2
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+            tail -80 "$log" >&2
+            exit 1
+        fi
+        sleep 2
+    done
+    wait "$pid"
     grep -q 'QCOLD_INSTALL_OK' "$log" || {
         echo "install boot did not complete" >&2
         tail -80 "$log" >&2
@@ -554,7 +597,7 @@ host_traffic() {
         --payload-dir "$work/payloads-$label" \
         --ca "$work/ca-bundle.crt" \
         --xray "$work/bin/xray" \
-        --destination "203.0.114.30:18080" \
+        --destination "203.0.113.30:18080" \
         --result "$result" >/dev/null
     TRAFFIC_RESULT="$result"
 }
@@ -567,8 +610,13 @@ run_one() {
         exit 2
     }
     local work="${WORK_DIR:-/tmp/gowave-qemu-cold-${SLUG}-$$}"
+    work="$(realpath -m -- "$work")"
+    if [[ "$work" != /tmp/gowave-qemu-cold-* || "$work" == "/tmp" ]]; then
+        echo "WORK_DIR must resolve under /tmp/gowave-qemu-cold-* (got: $work)" >&2
+        exit 2
+    fi
     WORK_DIR_CUR="$work"
-    rm -rf "$work"
+    rm -rf -- "$work"
     mkdir -p "$work"
     chmod 0700 "$work"
     local fixture="$work/fixture"
@@ -699,6 +747,8 @@ require_root
 detect_engine
 TUNNEL_PIDS=()
 QEMU_PIDS=()
+TRACKED_CONTAINERS=()
+TRACKED_TAGS=()
 MOUNTS=()
 echo "cold_boot starting" >/dev/null
 trap cleanup EXIT HUP INT TERM

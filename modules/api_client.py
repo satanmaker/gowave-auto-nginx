@@ -2532,6 +2532,17 @@ class GoWaveClient:
                     raise GoWaveAPIError(f"Cannot safely update host {host_uuid}: rollback snapshot is incomplete")
                 before = {k: existing[k] for k in before_fields}
                 self._record_transaction_entity("host", host_uuid, "updated", before)
+                existing_squads = []
+                internal = existing.get("internalSquads")
+                if isinstance(internal, dict):
+                    existing_squads = [
+                        str(value) for value in (internal.get("squads") or [])
+                        if isinstance(value, str) and value
+                    ]
+                desired_squads = list(payload["internalSquads"]["squads"])
+                payload["internalSquads"]["squads"] = list(
+                    dict.fromkeys([*desired_squads, *existing_squads])
+                )
                 payload["uuid"] = host_uuid
                 self.request("PATCH", "/api/hosts", payload)
             else:

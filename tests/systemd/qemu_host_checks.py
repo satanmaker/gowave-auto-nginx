@@ -45,21 +45,35 @@ def subscriptions_command(args: argparse.Namespace) -> int:
         secrets_to_scan=values, secrets_skipped=skipped,
     )
     representations = facts.get("representations") or {}
-    edge_ok = all(
-        record.get("status") == 200
-        and record.get("edge_status") == 200
-        and record.get("edge_identical") is True
-        and record.get("secret_hits") == 0
-        for record in representations.values()
+    expected_names = {name for name, _template, _agent in panel_surface.REPRESENTATIONS}
+    digest_files = _payload_digests(payload_dir)
+    payloads_complete = (
+        set(digest_files) == {f"{name}.payload" for name in expected_names}
+        and all((payload_dir / f"{name}.payload").stat().st_size > 0 for name in expected_names)
+    )
+    edge_ok = (
+        set(representations) == expected_names
+        and len(representations) == len(panel_surface.REPRESENTATIONS)
+        and payloads_complete
+        and facts.get("secret_skipped") == 0
+        and all(
+            record.get("status") == 200
+            and record.get("edge_status") == 200
+            and record.get("edge_identical") is True
+            and record.get("secret_hits") == 0
+            for record in representations.values()
+        )
     )
     result = {
         "login_status": login.get("status"),
         "token_present": login.get("token_present"),
         "short_uuid_length": facts.get("short_uuid_length"),
         "representation_count": len(representations),
+        "representation_names": sorted(representations),
+        "secret_skipped": facts.get("secret_skipped"),
         "representations_ok": edge_ok,
         "credential_digest": facts.get("credential_digest"),
-        "payload_digests": _payload_digests(payload_dir),
+        "payload_digests": digest_files,
     }
     if args.result:
         Path(args.result).write_text(json.dumps(result, sort_keys=True), encoding="utf-8")

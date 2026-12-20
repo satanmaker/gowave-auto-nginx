@@ -65,7 +65,7 @@ python3 -m tools.podman_e2e.harness_audit --self-check
 
 Container proof is root-only and expensive:
 `sudo python3 -m tools.run_podman_e2e --topology aio` (or `multi-node`,
-`panel-only`). QEMU install/restore proof is `tests/systemd/cold_boot.sh compact`.
+`panel-only`). QEMU install/restore proof is `tests/systemd/cold_boot.sh debian-13`.
 Do not launch a suite "to see if it works"; read the failure first.
 
 ## Reporting

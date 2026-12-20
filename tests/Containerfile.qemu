@@ -2,14 +2,11 @@
 # The product is absent here: only the OS, systemd and a distribution kernel
 # are installed, so the stand installs the candidate from its runtime archive
 # on the first boot and restores it on a later one.
-ARG BASE_IMAGE=docker.io/library/debian:13
+ARG BASE_IMAGE=docker.io/library/debian:13@sha256:9c6e381421d0f48d1b8133e573f33c185ee16cbf505eda9c4a8a4791b25ea8a6
 FROM ${BASE_IMAGE}
 ARG KERNEL_PACKAGES="linux-image-amd64 initramfs-tools"
 ENV DEBIAN_FRONTEND=noninteractive
 RUN set -eu; \
-    if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then \
-      sed -i 's|http://archive.ubuntu.com/ubuntu/|http://mirror.yandex.ru/ubuntu/|g; s|http://security.ubuntu.com/ubuntu/|http://mirror.yandex.ru/ubuntu/|g' /etc/apt/sources.list.d/ubuntu.sources || true; \
-    fi; \
     ok=0; \
     for attempt in 1 2 3 4; do \
       if apt-get update && \
@@ -21,4 +18,3 @@ RUN set -eu; \
     done; \
     [ "$ok" -eq 1 ]; \
     rm -rf /var/lib/apt/lists/* /usr/sbin/policy-rc.d /etc/machine-id /var/lib/dbus/machine-id
-RUN ssh-keygen -A || true

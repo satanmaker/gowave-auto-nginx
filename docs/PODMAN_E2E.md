@@ -314,8 +314,8 @@ undetermined через loopback SSH, а неполный захват, отсу
 целях проверяет неверный отпечаток, ошибку второй цели с отзывом первой,
 SIGINT/SIGTERM во время отзыва, ограниченный срок и неотменяемый отзыв с
 остатком ключа/таймера и статусом `INCOMPLETE`; `REV-01`/`REV-02` переведены
-на реальные цели и читают ключ и таймер из файлов самой цели. Удалены
-заменённые unit-тесты `test_podman_local_ci.py` и `test_podman_revocation.py`.
+на реальные цели и читают ключ и таймер из файлов самой цели. Прежние
+проверки контроллера и отзыва заменены этими реальными историями.
 
 Задача 6.5 расширила QEMU-контур: `tests/systemd/cold_boot.sh` строит
 дистрибутивное ядро на диске, ставит тот же runtime-кандидат, делает Format v1
@@ -368,10 +368,8 @@ PASS) после инфраструктурного таймаута SSH; `podma
 `25d2413` (runtime `8fcba8e0…`, manifest `15368752…`): `tests/systemd/cold_boot.sh`
 прошёл на `debian-12`, `debian-13`, `ubuntu-24.04`, `ubuntu-26.04`; JSON-доказательства
 лежат в `docs/qemu-cold-boot/`. В `migration.yaml`
-закрыты все строки с задачей 6.3, включая шесть прежних: удалённые
-`test_live_vps_pathprobe.py`, `test_podman_preconditions.py`,
-`test_podman_cleanup.py`, `test_reachability.py` и `tools/podman_e2e/preconditions.py`
-перенесены в `closed_sources` с доказанной заменой; live-only сценарии
+закрыты все строки с задачей 6.3; шесть прежних проверок и
+`tools/podman_e2e/preconditions.py` перенесены в `closed_sources` с доказанной заменой; live-only сценарии
 `PROBE-01..05` остаются описанными как live-only по своей причине.
 
 ## What a run builds
@@ -477,7 +475,7 @@ sudo python3 -m tools.run_podman_e2e --topology aio --require-group recovery
 | `--vision` | off | Install the optional VLESS Vision inbound. The positive-case count becomes 10 instead of 8 (AIO) or 18/20 instead of 16 (Multi-Node). Refused on `panel-only`, which has no traffic plane to terminate it. |
 | `--node-vision` | off | Configure the same optional inbound on the Multi-Node Remote node. Refused on `aio`, which has no Remote node, and on `panel-only`, which has no node. |
 | `--artifact-root` | `artifacts/podman-e2e` | Directory the run's own run directory is created under. |
-| `--budget-seconds` | the matrix's `runtime_budget_seconds`: `3600` (AIO), `6300` (Multi-Node), `3600` (Panel-only) | Wall-clock deadline for the whole suite. It may be lowered, never raised. On exhaustion the cases that did not run are reported `INCOMPLETE`, never dropped and never made green. |
+| `--budget-seconds` | the matrix's `runtime_budget_seconds`: `3600` (AIO), `6300` (Multi-Node), `5400` (Panel-only) | Wall-clock deadline for the whole suite. It may be lowered, never raised. On exhaustion the cases that did not run are reported `INCOMPLETE`, never dropped and never made green. |
 | `--all-distributions` | off | Run the selected suite concurrently on all four pinned distributions, each in its own run directory; the exit status is `0` only if every cell passes and left a `PASS` result. |
 | `--only CASE[,CASE...]` | every declared case | Run only the named cases, in the suite's declared order. An id the suite does not declare exits `2` before any container is created (also honoured by each cell of `--all-distributions`). |
 | `--keep` | off | Leave the run's hosts, network, volumes and run directory in place and print the run id and how to reuse it. Nothing else about the verdict changes. |

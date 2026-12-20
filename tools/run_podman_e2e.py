@@ -41,8 +41,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools.podman_e2e import (  # noqa: E402
-    aio, catalog, diagnostics, fresh_install, groups, matrix, multi_node, panel_only, preparation,
-    run_setup, target_image,
+    aio, cascade_e2e, catalog, cleanup_run_label, diagnostics, fresh_install, groups, matrix,
+    multi_node, panel_only, preparation, run_setup, target_image,
 )
 from tools.podman_e2e import topology as topology_module  # noqa: E402
 from tools.podman_e2e.podman import Podman, PodmanUnavailable, podman_binary  # noqa: E402
@@ -960,8 +960,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         # exists to avoid creating again. A named one is refused; an unstated
         # selection simply omits them, so the default reuse run is "everything
         # this cell can still answer for".
+        # CLEANUP-* and PO-CASCADE-AUTO recreate the very state an adopted host
+        # carries: the cleanup probes reclaim run-labelled resources, and the
+        # automatic Cascade case runs gowave-cleanup.sh and installs the Panel
+        # again. They stay declared for full runs but are never adopted.
         setup_ids = {*SETUP_CASES[args.topology].values(),
-                     fresh_install.AIO_CASE_ID, fresh_install.PANEL_ONLY_CASE_ID}
+                     fresh_install.AIO_CASE_ID, fresh_install.PANEL_ONLY_CASE_ID,
+                     cleanup_run_label.CASE_ID, cleanup_run_label.FOREIGN_CASE_ID,
+                     cascade_e2e.PO_AUTO_CASE_ID}
         named = [case.id for case in selected if case.id in setup_ids]
         if only is not None and named:
             context.run_cleanup()

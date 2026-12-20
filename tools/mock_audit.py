@@ -3,10 +3,10 @@
 
 The migration replaces modelled system commands with real processes.  A grep
 for the word "mock" is not enough: the audit looks at Python imports and call
-sites (``unittest.mock``, ``MagicMock``, ``monkeypatch``), and at shell
-functions or files that shadow the system binaries the product drives.  The
-frozen ``openspec/changes`` history and generated artifacts are excluded; the
-old unit test suites are scanned until the transition removes them.
+sites (``unittest.mock``, ``MagicMock``, ``monkeypatch``), at shell functions
+or files that shadow the system binaries the product drives, and at shell
+scripts embedded in Python string literals.  The frozen ``openspec/changes``
+history and generated artifacts are excluded.
 """
 from __future__ import annotations
 
@@ -65,6 +65,25 @@ def _python_findings(path: Path) -> List[Tuple[int, str]]:
     except SyntaxError:
         tree = None
     if tree is not None:
+        mock_modules = {"mock"}
+        patch_names = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name == "unittest.mock":
+                        mock_modules.add(alias.asname or "unittest")
+                    elif alias.name == "mock":
+                        mock_modules.add(alias.asname or "mock")
+            elif isinstance(node, ast.ImportFrom):
+                module = node.module or ""
+                if module.startswith("unittest.mock"):
+                    for alias in node.names:
+                        if alias.name in {"patch", "patch_object", "monkeypatch"}:
+                            patch_names.add(alias.asname or alias.name)
+                elif module == "unittest":
+                    for alias in node.names:
+                        if alias.name == "mock":
+                            mock_modules.add(alias.asname or "mock")
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
@@ -77,16 +96,27 @@ def _python_findings(path: Path) -> List[Tuple[int, str]]:
                 elif module == "unittest" and any(alias.name == "mock" for alias in node.names):
                     findings.append((node.lineno, "from unittest import mock"))
             elif isinstance(node, ast.Call):
-                name = ""
                 if isinstance(node.func, ast.Name):
-                    name = node.func.id
+                    if node.func.id in patch_names:
+                        findings.append((node.lineno, f"call {node.func.id}(...)"))
                 elif isinstance(node.func, ast.Attribute):
-                    name = node.func.attr
-                if name in {"patch", "patch_object", "monkeypatch"}:
-                    findings.append((node.lineno, f"call {name}(...)"))
+                    attr = node.func.attr
+                    root = node.func.value
+                    while isinstance(root, ast.Attribute):
+                        root = root.value
+                    if attr in {"patch", "patch_object", "monkeypatch"} \
+                            and isinstance(root, ast.Name) and root.id in mock_modules:
+                        findings.append((node.lineno, f"call {attr}(...)"))
             elif isinstance(node, ast.ClassDef):
                 if node.name.startswith(("Fake", "_Fake")) or node.name.endswith("Mock"):
                     findings.append((node.lineno, f"class {node.name}"))
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                for line in node.value.splitlines():
+                    stripped = line.strip()
+                    for marker in SHELL_SHADOW_FUNCTIONS:
+                        if stripped.startswith(marker) or f" {marker}" in stripped:
+                            findings.append((node.lineno, f"embedded shell shadows {marker}"))
+                            break
     for number, line in enumerate(text.splitlines(), 1):
         for marker in PYTHON_MARKERS:
             if marker in line:
@@ -130,15 +160,27 @@ def self_check() -> int:
         clean.mkdir()
         (clean / "clean.py").write_text(
             "import subprocess\nsubprocess.run(['true'], check=True)\n", encoding="utf-8")
+        (clean / "patchy.py").write_text(
+            "class Widget:\n    def patch(self):\n        return 1\nWidget().patch()\n",
+            encoding="utf-8")
         if audit(root):
             print("MOCK-AUDIT SELF-CHECK: FAIL: clean file reported", flush=True)
             return 1
+        (clean / "patchy.py").unlink()
         (clean / "dirty.py").write_text(
             "from unittest import mock\nwith mock.patch('os.geteuid'):\n    pass\n", encoding="utf-8")
         dirty = audit(root)
         if not any("dirty.py" in item and "unittest import mock" in item for item in dirty):
             print(f"MOCK-AUDIT SELF-CHECK: FAIL: dirty file not reported: {dirty}", flush=True)
             return 1
+        (clean / "embedded.py").write_text(
+            'SCRIPT = "#!/bin/sh\\nsystemctl() { :; }\\n"\n', encoding="utf-8")
+        embedded = audit(root)
+        if not any("embedded.py" in item and "embedded shell shadows systemctl()" in item
+                   for item in embedded):
+            print(f"MOCK-AUDIT SELF-CHECK: FAIL: embedded shell shadow not reported: {embedded}", flush=True)
+            return 1
+        (clean / "embedded.py").unlink()
         shell = root / "modules"
         shell.mkdir()
         (shell / "shadow.sh").write_text("systemctl() { :; }\n", encoding="utf-8")

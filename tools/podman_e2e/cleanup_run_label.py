@@ -207,8 +207,11 @@ def case_cleanup_foreign(context: Any = None) -> Dict[str, Any]:
         sentinels = [*foreign, *current, unknown]
         kept = all(_exists(podman, kind, name) for kind, name in sentinels)
         removed_names = set(removed)
+        sentinel_references = {
+            _reference(podman, kind, name) for kind, name in sentinels
+        }
         reported_sentinel = any(
-            f"{kind}:{name}" in removed_names for kind, name in sentinels
+            reference in removed_names for reference in sentinel_references
         )
         evidence = {
             "foreign_container_kept": _exists(podman, "container", foreign[0][1]),

@@ -1984,24 +1984,7 @@ journeys_by_requirement:
   - id: BOOT-02
     steps: [boot-02]
     topologies: [aio, multi-node]
-  reason: 'the three are the withdrawal sentence of the credential requirement, decided by the controller the operator runs
-    on this machine: the temporary access a run installs is taken back when the run ends. `_cleanup_access`, `_revoke_all`,
-    `_cleanup_summary_message`, `_write_operator_only_report` and `_refresh_report` are driven against a model of the SSH
-    client that answers the four probes the cleanup makes and records every command it is sent, so REV-01 reads the whole
-    pass rather than a claim: the client is built from the control-machine key and the pinned `known_hosts`, the remote revoke
-    script is named and run, `authorized_keys` is searched for the run''s marker and the expiry timer is probed, and the sentinel
-    body of that key appears in no command and in no report, which is left at mode 0600 inside a 0700 directory. REV-02 walks
-    every way the cleanup can fail — the marker alone, the timer alone, both, a target whose revoke script is missing, and
-    a verification whose connection dies — and each one is INCOMPLETE with the sentence that names what remains, the stuck
-    host fails the run even though the clean one passes, and `_refresh_report` on an otherwise PASS run-state rewrites the
-    overall result to INCOMPLETE and records the cleanup under `operator_access_cleanup` while a passing cleanup leaves the
-    same state at PASS. BOOT-02 reads the same withdrawal on a finished pair, from the hosts'' own files rather than from
-    the record: both markers gone from `authorized_keys`, both expiry timer files gone, the provider''s own entry still in
-    place, and three contours that must not pass — a cleanup whose script did nothing is `INCOMPLETE` and names what survived,
-    and an unreachable host is recorded as such without stopping the revocation of the host behind it. Its damages are the
-    ways a pass can be claimed without the key being gone: a revocation that skips a host, reuses one connection for both,
-    removes the provider''s entry, leaves a timer file, reports its own residue as a pass, or stops at the first failure.
-    The transport is a seam and the host is a model: no SSH server answers, and none of the three claims one does.'
+  reason: 'BOOT-02 is the withdrawal sentence of the credential requirement: REV-01 and LOCAL-03 drive the shipped `_bootstrap_one`, `_revoke_all`, `_cleanup_access`, report writers and expiry timers on disposable targets with real sshd and systemd; REV-01 checks the pass (restricted key, two-hour timer, remote report modes, provider key preserved, no password in the report), REV-02 stops sshd on one target and requires an INCOMPLETE record naming what survived and the unreachable host while the clean host still passes, and LOCAL-03 reads key absence and timer state from the targets'' own files through the real pty fingerprint/password exchange.'
 - requirement: Live scenario parity
   journeys:
   - id: NEG-01-15

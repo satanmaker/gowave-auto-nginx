@@ -28,6 +28,10 @@ MN_2SERVER_CASE_ID = "MN-CASCADE-2SERVER"
 MN_2SERVER_NEG_CASE_ID = "MN-CASCADE-2SERVER-NEG"
 
 TIMEOUT_SECONDS = 1200
+# The fresh-Wizard automatic Cascade case owns a cleanup, a full two-node
+# install and an interactive menu add in one step; its internal budgets add up
+# to ~2700 s, so it cannot share the 1200 s pair/fan-out bound.
+PO_AUTO_TIMEOUT_SECONDS = 3000
 NODE_SYNC_TIMEOUT_SECONDS = 45
 QUOTA_SYNC_TIMEOUT_SECONDS = 90
 CASCADE_TRANSPORTS = ("VLESS-REALITY", "VLESS-VISION", "VLESS-XHTTP", "VLESS-WS", "HYSTERIA2")
@@ -98,6 +102,14 @@ def _echo_diagnostics(product: Any) -> dict:
         return json.loads(resp.read().decode("utf-8"))
     finally:
         conn.close()
+
+
+def _stun_events(product: Any, source_ip: str) -> List[dict]:
+    diag = _echo_diagnostics(product)
+    return [
+        event for event in (diag.get("stun_requests") or [])
+        if event.get("protocol") == "stun" and str(event.get("source_ip")) == str(source_ip)
+    ]
 
 
 def wait_for_node_sync(product: Any, timeout_s: int = NODE_SYNC_TIMEOUT_SECONDS) -> None:
@@ -960,9 +972,12 @@ def _prepare_auto_wizard_node(
     podman.exec(container, ["bash", "-c", "chpasswd"], input_text=f"root:{password}\n", check=True, timeout=30)
     podman.exec_bash(
         container,
+        "set -Eeuo pipefail\n"
         "mkdir -p /etc/ssh/sshd_config.d\n"
         "printf 'PermitRootLogin yes\\nPasswordAuthentication yes\\n' "
-        "> /etc/ssh/sshd_config.d/99-testbed-password.conf\n"
+        "> /etc/ssh/sshd_config.d/00-testbed-password.conf\n"
+        "rm -f /etc/ssh/sshd_config.d/99-testbed-password.conf\n"
+        "sshd -t\n"
         "systemctl restart ssh",
         check=True,
         timeout=60,
@@ -985,26 +1000,12 @@ def _prepare_auto_wizard_node(
     )
 
 
-def _sync_host_keys(podman: Any, source: str, target: str) -> None:
-    """Give two fresh fixture nodes one host identity so one fingerprint confirms both."""
-    for name in (
-        "ssh_host_ed25519_key", "ssh_host_ed25519_key.pub",
-        "ssh_host_ecdsa_key", "ssh_host_ecdsa_key.pub",
-        "ssh_host_rsa_key", "ssh_host_rsa_key.pub",
-    ):
-        proc = podman.exec(source, ["cat", f"/etc/ssh/{name}"], check=False)
-        if proc.returncode != 0:
-            continue
-        mode = "0644" if name.endswith(".pub") else "0600"
-        podman.exec(
-            target,
-            ["bash", "-c", f"cat > /etc/ssh/{name} && chmod {mode} /etc/ssh/{name}"],
-            input_text=proc.stdout,
-            check=True,
-            timeout=30,
-        )
-    podman.exec_bash(target, "systemctl restart ssh", check=True, timeout=60)
-    podman.wait_tcp(target, "127.0.0.1", 22, timeout_seconds=60)
+def _ssh_host_fingerprint(podman: Any, container: str) -> str:
+    return podman.exec(
+        container,
+        ["ssh-keygen", "-lf", "/etc/ssh/ssh_host_ed25519_key.pub", "-E", "sha256"],
+        check=True, timeout=30,
+    ).stdout.split()[1]
 
 
 AUTO_COUNTRY_PROMPT = (
@@ -1094,7 +1095,13 @@ def _drive_auto_terminal(
     return transcript
 
 
-def _auto_wizard_prompts(host: Any, fingerprint: str, password: str) -> List[terminal_driver.Prompt]:
+def _auto_wizard_prompts(
+    host: Any,
+    node2_fingerprint: str,
+    node2_password: str,
+    node3_fingerprint: str,
+    node3_password: str,
+) -> List[terminal_driver.Prompt]:
     p = terminal_driver.Prompt
     prompts = [
         p("language", r"Select language / Выберите язык \[en/ru\]: ", "en"),
@@ -1121,15 +1128,15 @@ def _auto_wizard_prompts(host: Any, fingerprint: str, password: str) -> List[ter
         p("cascade-composition", r"Cascade subscription composition for [^\n]*\[1\]: ", ""),
         p("apply", r"Choose an action: ", "1"),
         p("node1-fingerprint",
-          r"Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ", fingerprint,
+          r"Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ", node2_fingerprint,
           timeout_seconds=600),
-        p("node1-password", r"SSH password for [^\n]*: ", password, secret=True),
+        p("node1-password", r"SSH password for [^\n]*: ", node2_password, secret=True),
         p("node1-country", AUTO_COUNTRY_PROMPT, "DE", timeout_seconds=180),
         p("node1-name", r"Node name in the Panel and subscriptions \([^\n]*\): ", "node-two"),
         p("node2-fingerprint",
-          r"Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ", fingerprint,
+          r"Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ", node3_fingerprint,
           timeout_seconds=600),
-        p("node2-password", r"SSH password for [^\n]*: ", password, secret=True),
+        p("node2-password", r"SSH password for [^\n]*: ", node3_password, secret=True),
         p("node2-country", AUTO_COUNTRY_PROMPT, "NL", timeout_seconds=180),
         p("node2-name", r"Node name in the Panel and subscriptions \([^\n]*\): ", "node-three"),
     ]
@@ -1171,8 +1178,13 @@ def _subscription_remarks_for_cascade(product: Any, case_id: str, cascade_id: st
         for item in hosts if isinstance(item, dict)
     }
     expected = sorted(remark_by_uuid.get(uid, "") for uid in expected_uuids)
-    require(case_id, all(expected) and len(expected) == len(set(expected)),
-            f"Cascade {cascade_id!r} expected records do not resolve uniquely: {expected!r}")
+    require(case_id, bool(expected) and all(expected) and len(expected) == len(set(expected)),
+            f"Cascade {cascade_id!r} expected records are empty or do not resolve uniquely: {expected!r}")
+    require(
+        case_id,
+        bool(refs.get("entry")) and bool(refs.get("exit")),
+        f"Cascade {cascade_id!r} direct host refs must cover both entry and exit: {refs!r}",
+    )
     default_user = _user_record(product, "default-user")
     short_uuid = str(default_user.get("shortUuid") or "")
     require(case_id, bool(short_uuid), f"default-user shortUuid unavailable: {default_user!r}")
@@ -1195,7 +1207,8 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
     case_id = PO_AUTO_CASE_ID
     podman = host.podman
     panel = host.target_name
-    password = "PoAutoTestbedPass-2026"
+    node2_password = "PoAutoNodeTwo-2026"
+    node3_password = "PoAutoNodeThree-2026"
     node2 = host.context.resource_name("node2")
     node3 = host.context.resource_name("node3")
     original_hosts = podman.exec(panel, ["cat", "/etc/hosts"], check=True, timeout=30).stdout
@@ -1235,21 +1248,22 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
         require(case_id, local_sha == pins["xray"], "testbed local core does not match the pinned Xray checksum")
 
         _prepare_auto_wizard_node(host, node2, host.plan.second_node_ip, host.plan.data_second_node_ip,
-                                  [topology.NODE2_DOMAIN, topology.NODE2_REALITY_DOMAIN, topology.NODE2_VISION_DOMAIN], password)
+                                  [topology.NODE2_DOMAIN, topology.NODE2_REALITY_DOMAIN, topology.NODE2_VISION_DOMAIN],
+                                  node2_password)
         _prepare_auto_wizard_node(host, node3, host.plan.third_node_ip, host.plan.data_third_node_ip,
-                                  [topology.NODE3_DOMAIN, topology.NODE3_REALITY_DOMAIN, topology.NODE3_VISION_DOMAIN], password)
-        _sync_host_keys(podman, node2, node3)
-        fingerprint = podman.exec(
-            node2,
-            ["ssh-keygen", "-lf", "/etc/ssh/ssh_host_ed25519_key.pub", "-E", "sha256"],
-            check=True, timeout=30,
-        ).stdout.split()[1]
+                                  [topology.NODE3_DOMAIN, topology.NODE3_REALITY_DOMAIN, topology.NODE3_VISION_DOMAIN],
+                                  node3_password)
+        node2_fingerprint = _ssh_host_fingerprint(podman, node2)
+        node3_fingerprint = _ssh_host_fingerprint(podman, node3)
+        require(case_id, node2_fingerprint != node3_fingerprint,
+                "two fresh nodes share one SSH host fingerprint; the wizard would not prove distinct hosts")
         # The nodes are recreated under the addresses earlier cases already used.
         # A stale neighbour entry for the old container makes the first scan from
         # the Panel fail; a successful TCP attempt proves the path is usable and
         # refreshes it before the wizard scans either host.
         podman.wait_tcp(panel, str(host.plan.second_node_ip), 22, timeout_seconds=60)
         podman.wait_tcp(panel, str(host.plan.third_node_ip), 22, timeout_seconds=60)
+        stun_before = len(_stun_events(product, host.plan.data_third_node_ip))
 
         install_transcript = _drive_auto_terminal(
             host,
@@ -1257,7 +1271,9 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
             _auto_terminal_argv(
                 host, f"{topology.REPO_IN_CONTAINER}/gowave-auto.sh", ["install"], draft=True,
             ),
-            _auto_wizard_prompts(host, fingerprint, password),
+            _auto_wizard_prompts(
+                host, node2_fingerprint, node2_password, node3_fingerprint, node3_password,
+            ),
             evidence_name="po-cascade-auto-install",
             completion="GoWave Auto NGINX Installation Complete",
             driver_timeout=1000.0,
@@ -1328,6 +1344,9 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
         )
         require(case_id, planned_hy2.get("ok") and (planned_hy2.get("udp") or {}).get("source_ip") == str(host.plan.data_third_node_ip),
                 f"planned Cascade HY2 UDP traffic did not leave from node-3: {planned_hy2!r}")
+        planned_stun = len(_stun_events(product, host.plan.data_third_node_ip))
+        require(case_id, planned_stun > stun_before,
+                f"automatic STUN check added no event from node-3 data IP ({stun_before} -> {planned_stun})")
 
         rc_del, out_del, err_del = _run_gowave_cli(product, f"cascade remove {planned_id} --yes")
         require(case_id, rc_del == 0, f"planned Cascade removal failed: {out_del}\n{err_del}")
@@ -1335,6 +1354,7 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
         podman.exec_bash(panel, "rm -rf /opt/gowave-auto-nginx-probe", check=True, timeout=60)
         absent_again = podman.exec_bash(panel, "test ! -e /opt/gowave-auto-nginx-probe && echo ABSENT", check=False, timeout=30)
         require(case_id, "ABSENT" in (absent_again.stdout or ""), "probe binary directory was not absent before menu add")
+        stun_before_menu = len(_stun_events(product, host.plan.data_third_node_ip))
         menu_transcript = _drive_auto_terminal(
             host,
             case_id,
@@ -1360,6 +1380,11 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
         menu_state = _panel_state(product)
         menu_cas = (menu_state.get("cascades") or {}).get("menu-cas") or {}
         require(case_id, bool(menu_cas), f"menu cascade add did not land menu-cas: {menu_state.get('cascades')!r}")
+        require(case_id, menu_cas.get("composition") == "cascade+direct-exit",
+                f"menu Cascade composition is not the default: {menu_cas.get('composition')!r}")
+        menu_refs = menu_cas.get("direct_host_refs") if isinstance(menu_cas.get("direct_host_refs"), dict) else {}
+        require(case_id, bool(menu_refs.get("entry")) and bool(menu_refs.get("exit")),
+                f"menu Cascade direct host refs must cover both entry and exit: {menu_refs!r}")
         staged_menu = podman.exec_bash(
             panel,
             "test -x /opt/gowave-auto-nginx-probe/xray && "
@@ -1381,6 +1406,9 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
         )
         require(case_id, menu_hy2.get("ok") and (menu_hy2.get("udp") or {}).get("source_ip") == str(host.plan.data_third_node_ip),
                 f"menu Cascade HY2 UDP traffic did not leave from node-3: {menu_hy2!r}")
+        menu_stun = len(_stun_events(product, host.plan.data_third_node_ip))
+        require(case_id, menu_stun > stun_before_menu,
+                f"menu automatic STUN check added no event from node-3 data IP ({stun_before_menu} -> {menu_stun})")
 
         evidence["po_auto_planned_cascade_id"] = planned_id
         evidence["po_auto_planned_subscription_records"] = len(planned_expected)

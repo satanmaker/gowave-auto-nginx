@@ -104,7 +104,7 @@ Staging ACME is the acceptance norm: it consumes no production rate limit, and
 its links are not meant to open in an ordinary client, which the run states
 before its first host contact. A production pair is needed only to prove that a
 real client imports the delivered subscription. A run on a relayed or blocked
-path does not satisfy the acceptance gate (`tools/check_acceptance_gate.py`
+path does not satisfy the acceptance gate (`python3 -m tools.podman_e2e.gate --artifacts`
 requires `overall == "PASS"`); that is the gate refusing a dirty path, not a
 product defect. The traffic phase only reads the hosts, so a phase recorded
 `INCOMPLETE` may be run again with the same run id, commit and configuration

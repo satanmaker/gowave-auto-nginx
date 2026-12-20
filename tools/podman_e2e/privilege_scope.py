@@ -38,9 +38,11 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 report() {{ printf '%s=%s\\n' "$1" "$2"; }}
 product=/tmp/gowave-product
+chmod 0711 "$work"
 home="$work/nonroot"
 mkdir -p "$home"
-chmod 0777 "$home"
+chown {NOBODY_UID}:{NOBODY_UID} "$home"
+chmod 0700 "$home"
 
 run_as_nobody() {{
     setpriv --reuid={NOBODY_UID} --regid={NOBODY_UID} --clear-groups -- \\
