@@ -13,12 +13,12 @@ behaviour with no case, a behaviour covered only on its happy path, an
 area the delta spec names but no entry covers, and a case no behaviour
 names (an orphan) or two behaviours claim.
 
-Behaviours: 56 across 9 areas, naming 331 of 331 catalog cases.
+Behaviours: 56 across 9 areas, naming 332 of 332 catalog cases.
 
 | Area | Behaviours | Cases | Error-path cases |
 |---|---:|---:|---:|
 | installation | 12 | 37 | 17 |
-| provisioning | 9 | 32 | 20 |
+| provisioning | 9 | 33 | 20 |
 | subscription-representations | 2 | 8 | 4 |
 | data-plane | 11 | 65 | 22 |
 | cover | 2 | 9 | 2 |
@@ -53,7 +53,7 @@ Behaviours: 56 across 9 areas, naming 331 of 331 catalog cases.
 | The controller runs only against a host key it was given | multi-node | pre-push | `MN-SSHKEY` | `PRE-01` |
 | Host identity is confirmed out of band before a password is sent | aio, multi-node | pre-push | `SSHID-01` | `SSHID-02`, `BOOT-01` |
 | Temporary access is bounded by an armed remote expiry | aio, multi-node | pre-push | `TSSH-01`, `BOOT-02` | `TSSH-02` |
-| Target credentials stay on the control machine and are revoked | aio, multi-node | pre-push | `LOCAL-01`, `LOCAL-02`, `REV-01` | `REV-02` |
+| Target credentials stay on the control machine and are revoked | aio, multi-node | pre-push | `LOCAL-01`, `LOCAL-02`, `LOCAL-03`, `REV-01` | `REV-02` |
 | Each Vision domain is provisioned per node or refuses the host | aio, multi-node | pre-push | `VIS-01`, `VIS-02`, `VIS-03`, `VIS-07`, `VIS-08`, `MN-VISION` | `VIS-04`, `VIS-CONFIG`, `VIS-05`, `VIS-06` |
 | A Node is deployed without a secret and registered as it runs | multi-node | pre-push | `MN-INSTALL`, `NGX-PIN`, `MN-ARGV-OBSERVER`, `NODE-01`, `NODE-04`, `NODE-05`, `NODE-06`, `MN-NODE-NAME`, `CLUS-01`, `CLUS-02`, `CLUS-03` | `NODE-02`, `NODE-03`, `PODNET-PANEL-ADDR`, `MN-PARTIAL-SUCCESS`, `MN-WIZARD-FLOW`, `MN-MIGRATE` |
 | External reachability is opt-in and an error is not a network verdict | aio | pre-push | `REACH-OPT-IN` | `REACH-PROVIDER` |

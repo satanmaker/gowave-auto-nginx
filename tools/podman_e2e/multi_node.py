@@ -37,7 +37,7 @@ from tools.podman_e2e import (
     acme_fixture, acme_mode, aio, argv_probe, budget, denial, environment_gate,
     firewall_runtime, fresh_install, hook_ownership,
     dot_policy,
-    ingress, ingress_matrix, local_ci,
+    ingress, ingress_matrix,
     lock_cases, matrix as matrix_data, mtls, operator_access, ownership,
     firewall_image, gate_tiers, mutation_baseline,
     negative_journal,
@@ -12487,9 +12487,6 @@ def cases(
         Case(skip_policy.DP14_CASE_ID, "multi-node",
              lambda context: skip_policy.case_skipped_traffic_is_never_pass(product, context),
              timeout_seconds=180),
-        Case(local_ci.LOCAL_CASE_ID, "multi-node",
-             lambda context: local_ci.case_ci_needs_no_credentials(product, context),
-             timeout_seconds=local_ci.DISCOVERY_TIMEOUT_SECONDS + 60),
         # The operator's own controller, read whole. It dials nothing and starts
         # nothing: the transport is a model of a host, so the sequence the six
         # sentences describe is the thing under test rather than a remote's word.
@@ -12609,10 +12606,10 @@ def cases(
         # stuck host fails the run and the pass still records it.
         Case(revocation.REV_01, "multi-node",
              lambda context: revocation.case_revocation_succeeds(product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         Case(revocation.REV_02, "multi-node",
              lambda context: revocation.case_revocation_cannot_be_verified(product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         # The negative matrix itself: fifteen rows the spec prints, each with the
         # case that stops at its boundary and the contour able to produce it. The
         # witnesses are read out of the suite's own registry, so a witness deleted

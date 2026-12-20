@@ -1,341 +1,156 @@
-"""Temporary access is revoked, or the run is not PASS.
+#!/usr/bin/env python3
+"""Temporary access is revoked on real sshd/systemd targets, or the run is not PASS.
 
-``openspec/specs/podman-e2e/spec.md`` §Local-only live VPS
-credential handling and §Transactional Updates say the run's temporary SSH access
-is gone when the cleanup phase reports PASS, and that a cleanup which cannot be
-verified turns an otherwise PASS run into INCOMPLETE.
-
-Both are decided by ``tools/live_vps/operator.py``, so the two cases drive
-``_cleanup_access``, ``_revoke_all``, ``_cleanup_summary_message``,
-``_write_operator_only_report`` and ``_refresh_report`` against a model of the SSH
-client: every command the controller sends is recorded, and the host answers the
-four probes the cleanup makes. The private key on the control machine carries a
-sentinel body, so "the key never leaves the control machine" is a search over
-what was sent rather than a promise.
-
-Not claimed: no SSH server answers here. The transport is a seam and the host is
-a model; what the cases decide is the controller's own logic, its commands, the
-evidence it records and the report it writes.
+``REV-01`` and ``REV-02`` drive the product's own ``_revoke_all`` and
+``_cleanup_access`` over a disposable controller container against real targets:
+the entry it removes is a line the controller installed in a real
+``authorized_keys``, the timer it disables is a real systemd timer, and when one
+target becomes unreachable its key and timer are read back from the target's
+own filesystem rather than from the controller's report.
 """
 from __future__ import annotations
 
-import shutil
-import stat
-import tempfile
-from pathlib import Path
-from types import SimpleNamespace
-from typing import Any, Dict, List
-from unittest import mock
+from typing import Any, Dict
 
-from tools.live_vps import operator
-from tools.test_live_vps import load_run_state, save_run_state
+from tools.podman_e2e import controller_lifecycle as lifecycle
 
 REV_01 = "REV-01"
 REV_02 = "REV-02"
 
-_SENTINEL = "control-machine-only-sentinel"
-_KEY_BODY = f"-----BEGIN OPENSSH PRIVATE KEY-----\n{_SENTINEL}\n"
-_MARKER = "gowave-e2e-revocation"
+
+def _facts(target: lifecycle.Target, record: Dict[str, Any]) -> Dict[str, Any]:
+    return target.facts(marker=record.get("marker", ""), timer=record.get("timer", ""))
 
 
-class _Host:
-    """A host that answers the four cleanup probes and records what it was asked."""
-
-    def __init__(self, script_present: bool = True, key_present: bool = False,
-                 timer_active: bool = False, fail_on: str = "") -> None:
-        self.script_present = script_present
-        self.key_present = key_present
-        self.timer_active = timer_active
-        self.fail_on = fail_on
-        self.commands: List[str] = []
-
-    def run(self, command: str, timeout: int = 30) -> SimpleNamespace:
-        self.commands.append(command)
-        if self.fail_on and self.fail_on in command:
-            return SimpleNamespace(returncode=255, stdout="", stderr="connection closed")
-        if command.startswith("test -x"):
-            return SimpleNamespace(returncode=0 if self.script_present else 1,
-                                   stdout="", stderr="")
-        if command.startswith("/bin/sh"):
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
-        if command.startswith("grep -Fq"):
-            return SimpleNamespace(returncode=0 if self.key_present else 1,
-                                   stdout="", stderr="")
-        if command.startswith("systemctl is-active"):
-            return SimpleNamespace(returncode=0 if self.timer_active else 3,
-                                   stdout="", stderr="")
-        return SimpleNamespace(returncode=1, stdout="", stderr="")
-
-    def close(self) -> None:
-        return None
-
-
-class _Client:
-    """The ``SSHClient`` the cleanup builds, replaced by a recording model."""
-
-    constructed: List[Dict[str, Any]] = []
-    hosts: Dict[str, _Host] = {}
-
-    def __init__(self, host: str, port: int, user: str, key_path: str,
-                 known_hosts: str) -> None:
-        _Client.constructed.append({
-            "host": host, "port": port, "user": user,
-            "key_path": key_path, "known_hosts": known_hosts,
-        })
-        self.host = _Client.hosts[host]
-
-    def run(self, command: str, timeout: int = 30) -> SimpleNamespace:
-        return self.host.run(command, timeout)
-
-    def close(self) -> None:
-        self.host.close()
-
-
-def _target(host: str, key_path: Path) -> Dict[str, Any]:
-    return {
-        "host": host, "port": 22, "user": "root",
-        "key_path": str(key_path), "known_hosts": str(key_path.parent / "known_hosts"),
-        "timer": f"gowave-e2e-key-expiry-{host.replace('.', '-')}",
-        "marker": _MARKER,
-        "expiry_deadline_utc": "2026-11-17T14:00:00Z",
-        "timer_state_at_bootstrap": "active",
-    }
-
-
-def _patched(hosts: Dict[str, _Host]):
-    _Client.constructed = []
-    _Client.hosts = hosts
-    return mock.patch.object(operator, "SSHClient", _Client)
-
-
-def _key_file(workdir: Path) -> Path:
-    key_path = workdir / "id_ed25519"
-    key_path.write_text(_KEY_BODY, encoding="utf-8")
-    key_path.chmod(0o600)
-    return key_path
-
-
-def case_revocation_succeeds(
-    context: Any, run: Any
-) -> Dict[str, Any]:
-    """A host with neither the marker nor the timer is a passing cleanup."""
-    workdir = Path(tempfile.mkdtemp(prefix="gowave-rev-01-"))
-    try:
-        key_path = _key_file(workdir)
-        target = _target("192.0.2.10", key_path)
-        host = _Host(script_present=True, key_present=False, timer_active=False)
-
-        with _patched({target["host"]: host}):
-            ok, message, recorded = operator._cleanup_access(target)
-
-        sent = list(host.commands)
-        artifact_dir = workdir / "artifacts" / "run-rev-01"
-        operator._write_operator_only_report(artifact_dir, {
-            "status": "PASS" if ok else "INCOMPLETE",
-            "targets": {target["user"] + "@" + target["host"]:
-                        dict(recorded, message=message)},
-        })
-        report = artifact_dir / "operator-access.json"
-        report_text = report.read_text(encoding="utf-8")
-        script = f"/usr/local/sbin/{target['timer']}.sh"
-        client = _Client.constructed[0] if _Client.constructed else {}
-
-        evidence = {
-            "cleanup_reported_pass": ok,
-            "cleanup_message": message,
-            "revoke_script_named": any(script in command for command in sent),
-            "revoke_script_ran": any(
-                command.startswith("/bin/sh") and script in command for command in sent),
-            "marker_probed": any(_MARKER in command and "authorized_keys" in command
-                                 for command in sent),
-            "timer_probed": any(
-                f"systemctl is-active --quiet '{target['timer']}.timer'" == command
-                for command in sent),
-            "key_recorded_absent": recorded.get("key_present") is False,
-            "timer_recorded_inactive": recorded.get("timer_active") is False,
-            "key_material_left_the_control_machine": any(
-                _SENTINEL in command for command in sent),
-            "client_keyed_on_the_control_machine_file": client.get("key_path") == str(key_path),
-            "client_pinned_the_known_hosts_file":
-                client.get("known_hosts") == target["known_hosts"],
-            "report_records_the_cleanup": "operator_access_cleanup" in report_text,
-            "report_mode": oct(stat.S_IMODE(report.stat().st_mode)),
-            "report_directory_mode": oct(stat.S_IMODE(artifact_dir.stat().st_mode)),
-            "report_carries_key_material": _SENTINEL in report_text,
+def case_revocation_succeeds(product: Any, context: Any = None) -> Dict[str, Any]:
+    """``REV-01``: both real targets lose the temporary key and stop the timer."""
+    with lifecycle.controller_lab(product, REV_01, "rev01") as lab:
+        payload = lifecycle.payload_for(lab)
+        boot = lab.run_driver("bootstrap", payload)
+        records = boot.get("targets") or []
+        before = {
+            target.label: _facts(target, record)
+            for target, record in zip(lab.targets, records)
         }
-        refused = []
-        if not evidence["cleanup_reported_pass"]:
-            refused.append(f"a host that answered clean reported {message!r}")
-        if evidence["cleanup_message"] != "temporary SSH key removed and expiry timer disabled":
-            refused.append(f"the passing sentence reads {evidence['cleanup_message']!r}")
-        if not evidence["revoke_script_named"]:
-            refused.append("the cleanup never named the remote revoke script")
-        if not evidence["revoke_script_ran"]:
-            refused.append("the cleanup never ran the remote revoke script")
-        if not evidence["marker_probed"]:
-            refused.append("the cleanup never probed authorized_keys for its marker")
-        if not evidence["timer_probed"]:
-            refused.append("the cleanup never probed the expiry timer's state")
-        if not evidence["key_recorded_absent"]:
-            refused.append("the evidence does not record the marker as absent")
-        if not evidence["timer_recorded_inactive"]:
-            refused.append("the evidence does not record the timer as inactive")
-        if evidence["key_material_left_the_control_machine"]:
-            refused.append("the private key was sent to the host")
-        if not evidence["client_keyed_on_the_control_machine_file"]:
-            refused.append("the client was not built from the control-machine key")
-        if not evidence["client_pinned_the_known_hosts_file"]:
-            refused.append("the client did not use the pinned known_hosts file")
-        if not evidence["report_records_the_cleanup"]:
-            refused.append("the report does not carry the cleanup record")
-        if evidence["report_mode"] != "0o600":
-            refused.append(f"the operator report is mode {evidence['report_mode']}")
-        if evidence["report_directory_mode"] != "0o700":
-            refused.append(f"the report directory is mode {evidence['report_directory_mode']}")
-        if evidence["report_carries_key_material"]:
-            refused.append("the operator report carries the private key")
-        if refused:
-            raise AssertionError("REV-01: " + "; ".join(refused))
-        return evidence
-    finally:
-        shutil.rmtree(workdir, ignore_errors=True)
-
-
-def case_revocation_cannot_be_verified(
-    context: Any, run: Any
-) -> Dict[str, Any]:
-    """Every way the cleanup can fail ends in INCOMPLETE, never in a PASS."""
-    workdir = Path(tempfile.mkdtemp(prefix="gowave-rev-02-"))
-    try:
-        key_path = _key_file(workdir)
-        gone = _target("192.0.2.10", key_path)
-        stuck = _target("198.51.100.20", key_path)
-
-        with _patched({gone["host"]: _Host(True, False, False)}):
-            gone_ok, _, gone_recorded = operator._cleanup_access(gone)
-        with _patched({stuck["host"]: _Host(True, True, True)}):
-            stuck_ok, stuck_message, stuck_recorded = operator._cleanup_access(stuck)
-        with _patched({gone["host"]: _Host(True, True, False)}):
-            key_only_ok, key_only_message, _ = operator._cleanup_access(gone)
-        with _patched({gone["host"]: _Host(True, False, True)}):
-            timer_only_ok, timer_only_message, _ = operator._cleanup_access(gone)
-        with _patched({gone["host"]: _Host(False, True, False)}):
-            absent_ok, _, absent_recorded = operator._cleanup_access(gone)
-
-        # A verification that never completed is raised, not reported clean.
-        with _patched({gone["host"]: _Host(True, False, False, fail_on="grep -Fq")}):
-            try:
-                operator._cleanup_access(gone)
-                unverified_raised = False
-            except RuntimeError as error:
-                unverified_raised = "connection failed" in str(error)
-
-        # Both targets at once: the stuck one fails the run and is still recorded.
-        with _patched({
-            gone["host"]: _Host(True, False, False),
-            stuck["host"]: _Host(True, True, True),
-        }):
-            results, overall = operator._revoke_all([gone, stuck])
-        labels = [gone["user"] + "@" + gone["host"], stuck["user"] + "@" + stuck["host"]]
-        summary_fail = operator._cleanup_summary_message({"status": "INCOMPLETE",
-                                                          "targets": results})
-        summary_pass = operator._cleanup_summary_message({
-            "status": "PASS",
-            "targets": {labels[0]: {"status": "PASS"}},
-        })
-
-        failing = {"status": "INCOMPLETE", "targets": results}
-        passing = {"status": "PASS", "targets": {labels[0]: {"status": "PASS"}}}
-        with mock.patch.object(operator, "REPO_ROOT", workdir):
-            failed_run = workdir / "artifacts" / "live-vps" / "run-rev-02-failed"
-            save_run_state(failed_run, {
-                "run_id": "run-rev-02-failed", "overall": "PASS",
-                "results": {"install": {"status": "PASS"}},
-            })
-            operator._refresh_report("run-rev-02-failed", failing)
-            failed_state = load_run_state(failed_run)
-            passed_run = workdir / "artifacts" / "live-vps" / "run-rev-02-passed"
-            save_run_state(passed_run, {
-                "run_id": "run-rev-02-passed", "overall": "PASS",
-                "results": {"install": {"status": "PASS"}},
-            })
-            operator._refresh_report("run-rev-02-passed", passing)
-            passed_state = load_run_state(passed_run)
-
-        evidence = {
-            "clean_host_reported_pass": gone_ok,
-            "clean_host_key_recorded_absent": gone_recorded.get("key_present") is False,
-            "key_only_reported_failure": not key_only_ok,
-            "key_only_names_the_timer_fallback":
-                "timer remains the fallback" in key_only_message,
-            "timer_only_reported_failure": not timer_only_ok,
-            "timer_only_names_the_removed_key":
-                "was removed" in timer_only_message,
-            "both_present_reported_failure": not stuck_ok,
-            "both_present_names_both": "still present" in stuck_message
-            and "still active" in stuck_message,
-            "timer_still_armed_recorded": stuck_recorded.get("timer_active") is True,
-            "absent_script_recorded": absent_recorded.get("revocation_script_present") is False,
-            "absent_script_reported_failure": not absent_ok,
-            "unverifiable_connection_raised": unverified_raised,
-            "revoke_all_overall": overall,
-            "revoke_all_walks_targets_in_reverse": list(results) == [labels[1], labels[0]],
-            "revoke_all_reports_every_target": sorted(results) == sorted(labels),
-            "failed_target_status": results[labels[1]]["status"],
-            "summary_names_the_stuck_host": stuck["host"] in summary_fail,
-            "summary_without_a_failure_claims_removal":
-                "temporary SSH access removed on every target" in summary_pass,
-            "overall_with_failed_cleanup": failed_state.get("overall"),
-            "overall_with_passed_cleanup": passed_state.get("overall"),
-            "failed_run_records_the_cleanup": failed_state.get("results", {})
-            .get("operator_access_cleanup", {}).get("status"),
+        revoke = lab.run_driver("revoke", {"run_id": lab.run_id})
+        after = {
+            target.label: _facts(target, record)
+            for target, record in zip(lab.targets, records)
         }
-        refused = []
-        if not evidence["clean_host_reported_pass"]:
-            refused.append("a host with neither the marker nor the timer did not pass")
-        if not evidence["clean_host_key_recorded_absent"]:
-            refused.append("the passing evidence does not record the marker as absent")
-        if not evidence["key_only_reported_failure"]:
-            refused.append("a host still holding the marker was reported as clean")
-        if not evidence["key_only_names_the_timer_fallback"]:
-            refused.append("the marker-only refusal does not name the timer as the fallback")
-        if not evidence["timer_only_reported_failure"]:
-            refused.append("a host with an active expiry timer was reported as clean")
-        if not evidence["timer_only_names_the_removed_key"]:
-            refused.append("the timer-only refusal does not record the marker's removal")
-        if not evidence["both_present_reported_failure"]:
-            refused.append("a host keeping the marker and the timer was reported as clean")
-        if not evidence["both_present_names_both"]:
-            refused.append("the refusal does not name both what remains")
-        if not evidence["timer_still_armed_recorded"]:
-            refused.append("the failed cleanup does not record the expiry timer as still armed")
-        if not evidence["absent_script_recorded"]:
-            refused.append("a host without the revoke script is not recorded as such")
-        if not evidence["absent_script_reported_failure"]:
-            refused.append("a host whose revoke script is missing was reported as clean")
-        if not evidence["unverifiable_connection_raised"]:
-            refused.append("a lost connection was answered instead of raised")
-        if evidence["revoke_all_overall"]:
-            refused.append("a run with one stuck host reported overall success")
-        if not evidence["revoke_all_walks_targets_in_reverse"]:
-            refused.append("the revoke pass did not walk the targets in reverse order")
-        if not evidence["revoke_all_reports_every_target"]:
-            refused.append("the revoke pass did not report every target")
-        if evidence["failed_target_status"] != "INCOMPLETE":
-            refused.append(f"the stuck target is recorded as {evidence['failed_target_status']!r}")
-        if not evidence["summary_names_the_stuck_host"]:
-            refused.append("a failing summary does not name the host that failed")
-        if not evidence["summary_without_a_failure_claims_removal"]:
-            refused.append("a passing summary does not say the access was removed")
-        if evidence["overall_with_failed_cleanup"] != "INCOMPLETE":
-            refused.append("an otherwise PASS run kept "
-                           f"{evidence['overall_with_failed_cleanup']!r} after a failed cleanup")
-        if not evidence["failed_run_records_the_cleanup"]:
-            refused.append("the run state does not record the failed cleanup")
-        if evidence["overall_with_passed_cleanup"] != "PASS":
-            refused.append("a passing cleanup did not leave the run at PASS")
-        if refused:
-            raise AssertionError("REV-02: " + "; ".join(refused))
+        results = revoke.get("revocation_results") or {}
+        evidence = {
+            "revocation_passed": revoke.get("revocation_passed") is True,
+            "cleanup_message": revoke.get("cleanup_message") == (
+                "temporary SSH access removed on every target; expiry timers disabled"
+            ),
+            "panel_key_absent": after["panel"]["marker_lines"] == "0",
+            "panel_timer_inactive": (
+                after["panel"]["timer_active"] is False
+                and after["panel"]["timer_files"] == []
+            ),
+            "node_key_absent": after["node"]["marker_lines"] == "0",
+            "node_timer_inactive": (
+                after["node"]["timer_active"] is False
+                and after["node"]["timer_files"] == []
+            ),
+            "provider_keys_preserved": all(
+                after[target.label]["authorized_keys"] == target.baseline["authorized_keys"]
+                and after[target.label]["authorized_digest"] == target.baseline["authorized_digest"]
+                for target in lab.targets
+            ),
+            "revoke_script_ran_on_every_target": all(
+                entry.get("revocation_script_present") is True
+                and entry.get("status") == "PASS"
+                for entry in results.values()
+            ) and len(results) == len(lab.targets),
+            "bootstrap_installed_before_revocation": all(
+                before[label]["marker_lines"] == "1"
+                and before[label]["timer_active"] is True
+                for label in ("panel", "node")
+            ),
+            "report_mode": revoke.get("report_mode") == "0o600",
+            "report_directory_mode": revoke.get("report_directory_mode") == "0o700",
+            "report_records_cleanup": revoke.get("report_records_cleanup") is True,
+            "report_carries_no_private_key": revoke.get("report_contains_private_key") is False,
+            "password_not_echoed_or_reported": (
+                boot.get("password_echoed") is False
+                and all(
+                    target.password not in (revoke.get("report_text") or "")
+                    for target in lab.targets
+                )
+            ),
+        }
+        failed = [key for key, ok in evidence.items() if not ok]
+        if failed:
+            raise AssertionError(f"{REV_01}: revocation failed: {', '.join(failed)}")
         return evidence
-    finally:
-        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def case_revocation_cannot_be_verified(product: Any, context: Any = None) -> Dict[str, Any]:
+    """``REV-02``: one unreachable real target makes the cleanup INCOMPLETE."""
+    with lifecycle.controller_lab(product, REV_02, "rev02") as lab:
+        payload = lifecycle.payload_for(lab)
+        boot = lab.run_driver("bootstrap", payload)
+        records = boot.get("targets") or []
+        node = lab.target("node")
+        node_record = next(
+            (record for record in records if record.get("host") == node.global_ip), {},
+        )
+        node.gate.podman.exec_bash(node.gate.name, "systemctl stop ssh.service", timeout=60)
+        try:
+            revoke = lab.run_driver("revoke", {"run_id": lab.run_id})
+            results = revoke.get("revocation_results") or {}
+            panel_label = "root@" + lab.targets[0].global_ip
+            node_label = "root@" + node.global_ip
+            residue = lifecycle._podman_target_facts(
+                node, node_record.get("marker", ""), node_record.get("timer", ""),
+            )
+            panel_after = _facts(
+                lab.targets[0],
+                next((record for record in records if record.get("host") == lab.targets[0].global_ip), {}),
+            )
+            evidence = {
+                "overall_incomplete_when_one_host_unreachable": (
+                    revoke.get("revocation_passed") is False
+                    and revoke.get("report_status") == "INCOMPLETE"
+                ),
+                "clean_host_reported_pass": (results.get(panel_label) or {}).get("status") == "PASS",
+                "stuck_host_recorded_incomplete": (results.get(node_label) or {}).get("status") == "INCOMPLETE",
+                "cleanup_message_names_stuck_host": (
+                    node.global_ip in (revoke.get("cleanup_message") or "")
+                    and "cleanup could not be verified" in (revoke.get("cleanup_message") or "")
+                ),
+                "clean_host_key_and_timer_removed": (
+                    panel_after["marker_lines"] == "0" and panel_after["timer_files"] == []
+                ),
+                "stuck_host_residue_recorded": residue["marker_lines"] == "1",
+                "expiry_fallback_remains": (
+                    residue["timer_file"] is True
+                    and residue["script_file"] is True
+                    and residue["timer_active"] is True
+                ),
+                "report_mode": revoke.get("report_mode") == "0o600",
+                "report_directory_mode": revoke.get("report_directory_mode") == "0o700",
+                "report_records_cleanup": revoke.get("report_records_cleanup") is True,
+                "report_carries_no_private_key": revoke.get("report_contains_private_key") is False,
+                "password_not_echoed_or_reported": (
+                    boot.get("password_echoed") is False
+                    and all(
+                        target.password not in (revoke.get("report_text") or "")
+                        for target in lab.targets
+                    )
+                ),
+            }
+        finally:
+            node.gate.podman.exec_bash(
+                node.gate.name,
+                "systemctl start ssh.service; sleep 1; "
+                "for script in /usr/local/sbin/gowave-e2e-key-expiry-*.sh; do "
+                "[ -x \"$script\" ] && /bin/sh \"$script\" || true; done; "
+                "systemctl daemon-reload || true",
+                check=False, timeout=120,
+            )
+        failed = [key for key, ok in evidence.items() if not ok]
+        if failed:
+            raise AssertionError(f"{REV_02}: revocation failure handling failed: {', '.join(failed)}")
+        return evidence

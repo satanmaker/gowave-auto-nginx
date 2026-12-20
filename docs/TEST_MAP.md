@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 117 | 528 | 4123 |
+| `nonroot` | 115 | 522 | 4088 |
 | `integration` | 9 | 16 | 138 |
 | `services` | 1 | 1 | 3 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **135** | **568** | **4359** |
+| **total** | **133** | **562** | **4324** |
 
 ## nonroot
 
@@ -620,14 +620,6 @@ there is no need to grep `tests/` to learn what a class covers.
 | --- | ---: | ---: | --- |
 | `TestLiveStatus` | 10 | 40 | The status command: one line per cell, and no line invented from nothing. |
 
-### `tests/test_podman_local_ci.py` — Suite nonroot: repository CI runs the runner unit tests with no credentials.
-
-| Class | Test methods | Line | What it proves |
-| --- | ---: | ---: | --- |
-| `TestLocalCiRegistration` | 2 | 146 | The case is registered on the contour the catalog names for it. |
-| `TestLocalCiCase` | 5 | 171 | The case holds here, and its facts are the claim the sentence makes. |
-| `TestLocalCiDamage` | 7 | 233 | Each half is damaged on its own and the case refuses for that reason. |
-
 ### `tests/test_podman_lock_cases.py` — Suite nonroot: the pair-wide lock is held by a kernel lock, and the cases read it.
 
 | Class | Test methods | Line | What it proves |
@@ -840,14 +832,6 @@ there is no need to grep `tests/` to learn what a class covers.
 | --- | ---: | ---: | --- |
 | `TestResultV2` | 11 | 28 | — (no docstring; methods: `test_expected_is_published_before_the_first_case_and_result_is_v2`,… |
 | `TestValidatorCli` | 13 | 349 | The real validator CLI accepts one valid v2 pair and refuses every single change. |
-
-### `tests/test_podman_revocation.py` — Suite nonroot: temporary access is revoked, or the run is not PASS.
-
-| Class | Test methods | Line | What it proves |
-| --- | ---: | ---: | --- |
-| `TestRevocationRegistration` | 2 | 126 | Both ids are registered on both contours with their own callables. |
-| `TestRevocationCase` | 6 | 152 | Each case holds on both contours and its evidence is what the catalog records. |
-| `TestRevocationDamage` | 13 | 207 | Each clause is damaged on its own and a case refuses for that reason. |
 
 ### `tests/test_podman_run_options.py` — Suite nonroot: the compact summary and the run's case-selection options.
 

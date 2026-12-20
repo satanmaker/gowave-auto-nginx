@@ -1,14 +1,14 @@
 version: 2
 schema: gowave-case-catalog/v2
 live_spec: openspec/specs/live-vps-e2e/spec.md
-live_spec_sha256: c2ce577bafd1ad7d3e8a073c3891d9e68b66a4562d294d4d40ccdb509ecb1b95
+live_spec_sha256: ad741bcfb25c4669883e3667c71a1a968e6ff1c9241ee19e374b2ba6652e586b
 counts:
-  live_total: 146
-  container: 117
+  live_total: 147
+  container: 118
   partial: 12
   live_only: 17
   podman_first: 185
-  total: 331
+  total: 332
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -6797,39 +6797,37 @@ cases:
     aio:
       driver: revocation:case_revocation_succeeds
       evidence:
+      - bootstrap_installed_before_revocation
       - cleanup_message
-      - cleanup_reported_pass
-      - client_keyed_on_the_control_machine_file
-      - client_pinned_the_known_hosts_file
-      - key_material_left_the_control_machine
-      - key_recorded_absent
-      - marker_probed
-      - report_carries_key_material
+      - node_key_absent
+      - node_timer_inactive
+      - panel_key_absent
+      - panel_timer_inactive
+      - password_not_echoed_or_reported
+      - provider_keys_preserved
+      - report_carries_no_private_key
       - report_directory_mode
       - report_mode
-      - report_records_the_cleanup
-      - revoke_script_named
-      - revoke_script_ran
-      - timer_probed
-      - timer_recorded_inactive
+      - report_records_cleanup
+      - revocation_passed
+      - revoke_script_ran_on_every_target
     multi-node:
       driver: revocation:case_revocation_succeeds
       evidence:
+      - bootstrap_installed_before_revocation
       - cleanup_message
-      - cleanup_reported_pass
-      - client_keyed_on_the_control_machine_file
-      - client_pinned_the_known_hosts_file
-      - key_material_left_the_control_machine
-      - key_recorded_absent
-      - marker_probed
-      - report_carries_key_material
+      - node_key_absent
+      - node_timer_inactive
+      - panel_key_absent
+      - panel_timer_inactive
+      - password_not_echoed_or_reported
+      - provider_keys_preserved
+      - report_carries_no_private_key
       - report_directory_mode
       - report_mode
-      - report_records_the_cleanup
-      - revoke_script_named
-      - revoke_script_ran
-      - timer_probed
-      - timer_recorded_inactive
+      - report_records_cleanup
+      - revocation_passed
+      - revoke_script_ran_on_every_target
   steps:
   - id: rev-01
     depends_on: []
@@ -6860,51 +6858,33 @@ cases:
     aio:
       driver: revocation:case_revocation_cannot_be_verified
       evidence:
-      - absent_script_recorded
-      - absent_script_reported_failure
-      - both_present_names_both
-      - both_present_reported_failure
-      - clean_host_key_recorded_absent
+      - clean_host_key_and_timer_removed
       - clean_host_reported_pass
-      - failed_run_records_the_cleanup
-      - failed_target_status
-      - key_only_names_the_timer_fallback
-      - key_only_reported_failure
-      - overall_with_failed_cleanup
-      - overall_with_passed_cleanup
-      - revoke_all_overall
-      - revoke_all_reports_every_target
-      - revoke_all_walks_targets_in_reverse
-      - summary_names_the_stuck_host
-      - summary_without_a_failure_claims_removal
-      - timer_only_names_the_removed_key
-      - timer_only_reported_failure
-      - timer_still_armed_recorded
-      - unverifiable_connection_raised
+      - cleanup_message_names_stuck_host
+      - expiry_fallback_remains
+      - overall_incomplete_when_one_host_unreachable
+      - password_not_echoed_or_reported
+      - report_carries_no_private_key
+      - report_directory_mode
+      - report_mode
+      - report_records_cleanup
+      - stuck_host_recorded_incomplete
+      - stuck_host_residue_recorded
     multi-node:
       driver: revocation:case_revocation_cannot_be_verified
       evidence:
-      - absent_script_recorded
-      - absent_script_reported_failure
-      - both_present_names_both
-      - both_present_reported_failure
-      - clean_host_key_recorded_absent
+      - clean_host_key_and_timer_removed
       - clean_host_reported_pass
-      - failed_run_records_the_cleanup
-      - failed_target_status
-      - key_only_names_the_timer_fallback
-      - key_only_reported_failure
-      - overall_with_failed_cleanup
-      - overall_with_passed_cleanup
-      - revoke_all_overall
-      - revoke_all_reports_every_target
-      - revoke_all_walks_targets_in_reverse
-      - summary_names_the_stuck_host
-      - summary_without_a_failure_claims_removal
-      - timer_only_names_the_removed_key
-      - timer_only_reported_failure
-      - timer_still_armed_recorded
-      - unverifiable_connection_raised
+      - cleanup_message_names_stuck_host
+      - expiry_fallback_remains
+      - overall_incomplete_when_one_host_unreachable
+      - password_not_echoed_or_reported
+      - report_carries_no_private_key
+      - report_directory_mode
+      - report_mode
+      - report_records_cleanup
+      - stuck_host_recorded_incomplete
+      - stuck_host_residue_recorded
   steps:
   - id: rev-02
     depends_on: []
@@ -6913,34 +6893,59 @@ cases:
 - id: LOCAL-01
   requirement: Local-only live VPS credential handling
   live_scenario: GitHub CI runs without target credentials
-  assertion: '**WHEN** repository CI executes
+  assertion: '**WHEN** запускается обычный CI репозитория
 
-    **THEN** it runs the runner unit tests without requiring VPS target credentials or GitHub Environment
-    secrets'
-  assertion_sha256: a32780e586f79efd5f34c5ce87c98fa672ce1fc5617cafd6cd1246707e1b88c5
+    **THEN** проверка контроллера использует одноразовые изолированные серверы и временные тестовые ключи,
+    не требуя доступов к VPS или GitHub Environment secrets
+
+    **AND** сценарий `LOCAL-01` — «Контроллер работает без производственных доступов» — запускается в
+    AIO-матрице `podman-acceptance.yml` на четырёх ОС и обязателен для `All-in-One Podman Acceptance`,
+    без отдельного unit-workflow
+
+    **AND** HOME пуст, унаследованный SSH-агент и производственные переменные отсутствуют; разрешены только
+    временные тестовые доступы стенда, а отсутствие производственных секретов и GitHub Environment проверяется
+    во всей запускающей цепочке workflow/composite action.
+
+    **AND** штатные проверки адресов и DNS выполняются до SSH без обхода: две одноразовые цели имеют разные
+    допустимые адреса внутри изолированной сети, оба резолвера отвечают в ней без выхода наружу. Частный
+    адрес цели и неверный ответ одного резолвера проверяются раздельно: каждый вызывает отказ до SSH и
+    не оставляет новых ключей или таймеров на целях.'
+  assertion_sha256: 4ba9f64c1e8ee00301d01e175706f4e707812d2d74607578f55ec76de8fe3694
   runs_in:
   - podman
   - live
   state: live-parity
   environment: container
   topology:
-  - multi-node
+  - aio
   gate: pre-push
   driver_status: implemented
   drivers:
-    multi-node:
+    aio:
       driver: local_ci:case_ci_needs_no_credentials
       evidence:
-      - credential_variables_inherited
-      - environment_gated
-      - job
-      - permissions
-      - requirements
-      - secrets_references
-      - suite_exit
-      - suite_ok
-      - suite_summary
-      - workflow
+      - aio_cell_calls_isolated_action
+      - aio_matrix_covers_four_distributions
+      - aio_required_status_named
+      - catalog_local_01_in_aio
+      - config_contains_only_allowed_addresses
+      - controller_environment_scrubbed
+      - controller_has_no_external_route
+      - controller_home_empty_at_start
+      - dns_preflight_passed
+      - no_github_environment_in_chain
+      - password_not_echoed_or_written
+      - positive_bootstrap_installed_key_and_timer
+      - positive_bootstrap_used_real_sshd
+      - private_ip_left_no_remote_change
+      - private_ip_refused_before_ssh
+      - revocation_removed_keys_and_timers
+      - revocation_restored_provider_authorized_keys
+      - static_ci_audit_passed
+      - targets_distinct_allowed_global_addresses
+      - two_local_resolvers_answered_both_domains
+      - wrong_resolver_left_no_remote_change
+      - wrong_resolver_refused_before_ssh
   steps:
   - id: local-01
     depends_on: []
@@ -6949,11 +6954,11 @@ cases:
 - id: LOCAL-02
   requirement: Local-only live VPS credential handling
   live_scenario: Local operator starts a live run
-  assertion: '**WHEN** the operator launches the local controller
+  assertion: '**WHEN** оператор запускает локальный контроллер настоящих VPS
 
-    **THEN** target credentials remain on the local control machine and the existing E2E runner executes
-    with temporary SSH keys and strict host-key verification'
-  assertion_sha256: dcf2d049820a42bd3b79f7feb8d53ed0adb13e1d68b03dc9e4817edfbbd8481b
+    **THEN** производственные доступы остаются на локальной машине, а исполнитель использует временные
+    SSH-ключи со строгой проверкой ключа сервера.'
+  assertion_sha256: 413bd08b69029de8d59976fa48b5b9c737190ed3e7798ec1316c3ec3776980cc
   runs_in:
   - live
   state: live-only
@@ -6969,6 +6974,47 @@ cases:
     matrix_tuples: []
   live_only_reason: Starts the interactive operator against real disposable VPS instances; live infrastructure
     only.
+  promotion_target: null
+- id: LOCAL-03
+  requirement: Local-only live VPS credential handling
+  live_scenario: Controller access lifecycle is exercised against real sshd
+  assertion: '**WHEN** интеграционный сценарий проходит успешный запуск, ошибку и прерывание контроллера
+    на одноразовых целях
+
+    **THEN** настоящие sshd и systemd подтверждают отказ при неверном отпечатке, ограниченный срок доступа,
+    непосредственный отзыв ключа и таймера и отсутствие тестовых секретов в экспортируемых результатах
+
+    **AND** невозможность подтвердить отзыв не превращается в PASS; ни один адрес назначения не выходит
+    за разрешённую изолированную топологию.'
+  assertion_sha256: 43ed21c807b6c7f09ad01bfc7da5ddf7d49f78c730202a0b959b7030158b5263
+  runs_in:
+  - podman
+  - live
+  state: live-parity
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: controller_lifecycle:case_controller_access_lifecycle
+      evidence:
+      - addresses_stay_in_allowed_isolated_topology
+      - bootstrap_succeeded_on_real_sshd
+      - expiry_timer_bounded_and_active
+      - home_empty_and_environment_scrubbed
+      - real_handshake_but_wrong_fingerprint_refused
+      - reports_carry_no_private_key_or_password
+      - second_host_error_revoked_first_host
+      - signal_handlers_restored
+      - signals_during_revocation_cleaned_both_hosts
+      - unverifiable_kept_expiry_fallback
+      - unverifiable_revocation_is_incomplete
+  steps:
+  - id: local-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: REDWRITE-01
   requirement: Redaction writes never follow symlinks

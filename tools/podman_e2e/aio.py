@@ -54,6 +54,8 @@ from . import (
     preflight_cases,
     redaction_writer,
     cleanup_guard,
+    controller_lifecycle,
+    local_ci,
     cleanup_run_label,
     panel_env_atomic,
     pathprobe_case,
@@ -13160,10 +13162,16 @@ def cases(
         # INCOMPLETE. The transport is a seam, so no socket is opened.
         Case(revocation.REV_01, "aio",
              lambda context: revocation.case_revocation_succeeds(product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         Case(revocation.REV_02, "aio",
              lambda context: revocation.case_revocation_cannot_be_verified(product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
+        Case(local_ci.LOCAL_CASE_ID, "aio",
+             lambda context: local_ci.case_ci_needs_no_credentials(product, context),
+             timeout_seconds=1800),
+        Case(controller_lifecycle.LIFECYCLE_CASE_ID, "aio",
+             lambda context: controller_lifecycle.case_controller_access_lifecycle(product, context),
+             timeout_seconds=1800),
         # The pinned artifact chain: ordered hosts, digest before use, mismatch
         # terminal. These are unit-test-style cases that start no container and
         # read no clock, so they run beside the other file-shaped cases. Their
