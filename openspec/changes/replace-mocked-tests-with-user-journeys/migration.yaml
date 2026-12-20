@@ -445,13 +445,13 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/controller_lifecycle.py
   baseline:
-    sha256: 2fbaea3148a5ed6698abe4f42e0cec2bbe3caded7a199a834a2de6abe1f81032
+    sha256: 3d681500e28daab70daea1573b762beca716d65f44b7eb27b2ee90ddb2d6e5ed
     checks: []
   promise: 'Реализация tools/podman_e2e/controller_lifecycle.py: настоящий контроллер запускается на одноразовом controller-контейнере без внешнего маршрута, с пустым HOME и очищенным окружением; две локальные DNS-фикстуры 1.1.1.1/8.8.8.8, две цели с глобальными адресами data-сети, реальные paramiko/sshd/systemd, настоящие pty-ответы на отпечаток и скрытый пароль.'
   substitution: Прежние tools/podman_e2e/operator_access.py, local_ci.py и revocation.py подменяли SSH-транспорт, DNS и systemd моделями; новый модуль не подменяет системные команды и читает состояние на целях.
   decision: journey
   successor: Задачи 6.4; LOCAL-01, LOCAL-03, REV-01, REV-02.
-  evidence: 'Задача 6.4 подтверждена на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405 и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02). Кейсы: LOCAL-01, LOCAL-03, REV-01, REV-02.'
+  evidence: 'Задача 6.4 подтверждена на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405 и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02). На Ubuntu 24.04/26.04 полный AIO выявил, что остановка только ssh.service не закрывает порт 22 из-за ssh.socket; stop_target_ssh/start_target_ssh останавливают и восстанавливают оба юнита, после чего podman-aio-20261220T205722-47b20fb2 (Ubuntu 26.04: AIO-INSTALL, REV-02, LOCAL-03) — 3/3 PASS. Кейсы: LOCAL-01, LOCAL-03, REV-01, REV-02.'
   replacement: proven
 - path: tools/podman_e2e/denial.py
   baseline:
@@ -938,13 +938,13 @@ sources:
     checks: []
 - path: tools/podman_e2e/revocation.py
   baseline:
-    sha256: a7a10934ade8722d2ccb95bf24f4e69eea6a06222845bb9b8eaf04f1912d41a2
+    sha256: 51030689f67f68971c86e7daf1f62fd676fe13f924e1e645d1333a1213ee2947
     checks: []
   promise: 'Реализация tools/podman_e2e/revocation.py: Временный доступ отзывается на успехе и ошибке. '
   substitution: _Host моделирует cleanup-команды, _Client вместо operator.SSHClient.
   decision: journey
   successor: Задачи 6.4; REV-01/02 на настоящих sshd/systemd-целях с реальным отзывом ключа и таймера.
-  evidence: 'Задача 6.4 подтверждена на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405 и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02). Кейсы: REV-01, REV-02.'
+  evidence: 'Задача 6.4 подтверждена на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405 и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02). На Ubuntu 24.04/26.04 полный AIO выявил, что остановка только ssh.service не закрывает порт 22 из-за ssh.socket; stop_target_ssh/start_target_ssh закрывают и восстанавливают оба юнита, после чего podman-aio-20261220T205722-47b20fb2 (Ubuntu 26.04: AIO-INSTALL, REV-02, LOCAL-03) — 3/3 PASS. Кейсы: REV-01, REV-02.'
   replacement: proven
 - path: tools/podman_e2e/rollback_sides.py
   baseline:
@@ -1741,7 +1741,7 @@ closed_sources:
   substitution: _Host моделирует cleanup-команды, _Client вместо operator.SSHClient.
   decision: journey
   successor: Задачи 6.4; REV-01/REV-02 — реальные sshd/systemd-цели и реальный отзыв ключа и таймера; unit-тест драйвера удалён вместе с заменённой подменой.
-  evidence: 'Задача 6.4 подтверждена на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405 и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02). Кейсы: REV-01, REV-02.'
+  evidence: 'Задача 6.4 подтверждена на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405 и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02). На Ubuntu 24.04/26.04 полный AIO выявил, что остановка только ssh.service не закрывает порт 22 из-за ssh.socket; stop_target_ssh/start_target_ssh закрывают и восстанавливают оба юнита, после чего podman-aio-20261220T205722-47b20fb2 (Ubuntu 26.04: AIO-INSTALL, REV-02, LOCAL-03) — 3/3 PASS. Кейсы: REV-01, REV-02.'
   replacement: proven
 - path: tests/test_podman_operator_access.py
   baseline:
