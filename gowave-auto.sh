@@ -2,7 +2,7 @@
 # gowave-auto.sh - Main GoWave Auto NGINX Lifecycle Manager and CLI Entrypoint
 set -Eeuo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)"
 LOCK_FILE="/run/lock/gowave-auto.lock"
 STATE_FILE="${GOWAVE_STATE_FILE:-/var/lib/gowave-auto-nginx/state.json}"
 JOURNAL_FILE="/var/lib/gowave-auto-nginx/recovery/journal.json"
@@ -949,6 +949,10 @@ cmd_install() {
         return 1
     fi
     panel_login_url=$(panel_login_url "$panel_domain" "$panel_base_path")
+    if [[ -n "${SCRIPT_DIR:-}" && -f "$SCRIPT_DIR/gowave-auto.sh" ]]; then
+        install -d -m 0755 /usr/local/sbin
+        ln -sfn "$SCRIPT_DIR/gowave-auto.sh" /usr/local/sbin/gowave-auto.sh
+    fi
     configure_panel_systemd "$GOWAVE_DIR"
     panel_inputs_after=$(panel_startup_fingerprint "$GOWAVE_DIR") || return 1
     if ! systemctl is-active --quiet gowave.service; then

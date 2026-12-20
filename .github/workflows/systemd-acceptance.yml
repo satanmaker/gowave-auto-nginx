@@ -94,12 +94,16 @@ jobs:
         include:
           - name: "Ubuntu 24.04"
             distro: "docker.io/library/ubuntu:24.04"
+            alias: "ubuntu-24.04"
           - name: "Ubuntu 26.04"
             distro: "docker.io/library/ubuntu:26.04"
+            alias: "ubuntu-26.04"
           - name: "Debian 12"
             distro: "docker.io/library/debian:12"
+            alias: "debian-12"
           - name: "Debian 13"
             distro: "docker.io/library/debian:13"
+            alias: "debian-13"
     steps:
       - uses: actions/checkout@v6
 
@@ -111,8 +115,27 @@ jobs:
       - name: Install QEMU and initramfs dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 cpio gzip
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 cpio gzip e2fsprogs python3-yaml
 
       - name: Execute genuine QEMU Cold Boot acceptance
         run: |
           sudo REPO_DIR="${{ github.workspace }}" tests/systemd/boot.sh "${{ matrix.distro }}"
+
+      - name: Build the runtime candidate for install and restore
+        run: |
+          commit="$(git rev-parse HEAD)"
+          python3 tools/prepare_release.py "installer-dev-${commit}" "$commit" "${RUNNER_TEMP}/installer-runtime" --kind runtime
+          archive="$(ls "${RUNNER_TEMP}"/installer-runtime/gowave-auto-nginx-runtime-*.tar.gz)"
+          echo "GOWAVE_RUNTIME_ARCHIVE=${archive}" >> "$GITHUB_ENV"
+
+      - name: Install, cold boot and restore on the same disk
+        run: |
+          sudo RUNTIME_ARCHIVE="$GOWAVE_RUNTIME_ARCHIVE" EVIDENCE_DIR="${RUNNER_TEMP}/qemu-evidence" tests/systemd/cold_boot.sh "${{ matrix.alias }}"
+
+      - name: Upload QEMU cold boot evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: qemu-cold-boot-${{ matrix.alias }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/qemu-evidence/qemu-cold-boot-${{ matrix.alias }}.json
+          if-no-files-found: error
+          retention-days: 14

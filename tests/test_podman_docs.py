@@ -1729,6 +1729,7 @@ class TestOsMatrixReconciliation(unittest.TestCase):
         self.assertNotIn("gowave-auto.sh install", guest,
                          "the QEMU job now installs the product; the page's split is stale")
         self.assertIn("not an operator install", self.prose)
+        self.assertIn("cold_boot.sh", self.prose)
 
     def test_the_product_acceptance_configures_every_distribution(self):
         workflow = yaml.safe_load(ACCEPTANCE_WORKFLOW.read_text(encoding="utf-8"))
@@ -2047,9 +2048,14 @@ class TestContourBoundary(unittest.TestCase):
         self.assertIn("python3 tests/run_ci.py --suite systemd", boot,
                       "the QEMU guest stopped running the systemd suite")
         self.assertNotIn("gowave-auto.sh", boot,
-                         "the QEMU contour began invoking the product installer")
+                         "the QEMU boot.sh contour began invoking the product installer")
+        cold_boot = (REPO_ROOT / "tests" / "systemd" / "cold_boot.sh").read_text(encoding="utf-8")
+        self.assertIn("gowave-auto.sh install", (REPO_ROOT / "tests" / "systemd" / "guest" / "qcold.sh").read_text(encoding="utf-8"),
+                      "the QEMU install/restore phase stopped installing the product")
         catalogued = [case["id"] for case in case_catalog.load_catalog()["cases"]]
-        for path in (BOOT_SCRIPT, SYSTEMD_SUITE):
+        for path in (BOOT_SCRIPT, SYSTEMD_SUITE, REPO_ROOT / "tests" / "systemd" / "cold_boot.sh",
+                     REPO_ROOT / "tests" / "systemd" / "guest" / "qcold.sh",
+                     REPO_ROOT / "tests" / "systemd" / "guest" / "qrestore.sh"):
             text = path.read_text(encoding="utf-8")
             found = sorted(
                 case_id for case_id in catalogued
@@ -2057,7 +2063,7 @@ class TestContourBoundary(unittest.TestCase):
             )
             self.assertEqual(found, [], f"{path.name} names catalog cases the QEMU contour does not run")
         page = " ".join(boundary_section().split())
-        for needle in ("python3 tests/run_ci.py --suite systemd", "/proc/1/comm", "no catalog case id"):
+        for needle in ("python3 tests/run_ci.py --suite systemd", "/proc/1/comm", "no catalog case id", "cold_boot.sh"):
             self.assertIn(needle, page, "the page dropped a fact that keeps the QEMU claim honest")
 
     def test_the_systemd_suite_checks_the_units_the_page_names(self):

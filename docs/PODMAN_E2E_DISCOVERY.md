@@ -151,13 +151,21 @@ slowest cell finished its case list at 62-70 minutes and the tail was owed as
 `INCOMPLETE` under the previous 4500 s deadline.
 
 **The QEMU matrix is a different claim.** The `qemu-cold-boot` job in
-`.github/workflows/systemd-acceptance.yml` boots all four images through
-`tests/systemd/boot.sh`, but the unit that runs inside the guest is
+`.github/workflows/systemd-acceptance.yml` runs two checks per image.
+`tests/systemd/boot.sh` boots the distribution through QEMU and runs
 `tests/run_ci.py --suite systemd`: it proves the systemd unit contracts under a
-real systemd PID 1 on that distribution, not an operator install. Both facts
-matter and neither replaces the other — a green QEMU job does not mean the
-product installed there, and a green acceptance run does not mean the row's
-systemd contracts hold.
+real systemd PID 1, not an operator install. `tests/systemd/cold_boot.sh` then
+installs the exact runtime candidate on a real disk, backs up Panel and Node,
+cold-boots the same disk, restores the archives onto the wiped disk, and
+cold-boots it again; each cold boot must produce a new boot ID, a fresh Panel
+login, identical subscription bytes for all five representations, and a real
+Xray transfer through the captured subscription from a client outside the VM.
+The VM contour is deliberately not the full acceptance matrix: QEMU uses
+user-mode networking with forwarded ports, the ACME directory is the pinned
+Pebble fixture, and the external transfer uses the Hysteria2 outbound (the TCP
+SNI stream paths are covered by the container contours); a green QEMU job proves
+install/restore persistence on the four distributions, not every topology or a
+public-network claim.
 
 **The two `listen` branches.** `render_nginx_listen_ssl_http2` in
 `modules/os.sh` reads `nginx -v` and prints `listen … ssl http2 …;` below
@@ -874,9 +882,10 @@ more, what it must not be quoted as proving.
 | --- | --- | --- |
 | `tests/podman_testbed.sh` | eight stages per base image from `tests/Containerfile.testbed`, all inside a `--systemd=always --privileged` container: `check_os`, `detect_nginx_version`, `check_port_availability 80 443`, systemd readiness, `test_api_client.py`, `test_nginx_routing.py`, `test_services.py`, and a `modules/recovery.py --validate-journal` round trip | a product install: it sources `modules/*.sh` and runs unit modules in an image that already carries systemd, SSH and python3, and the product is never invoked |
 | `tests/multi_node_testbed.sh` | real SSH between three containers, TLS 1.3 mTLS on `rw-v1`, and TCP `:3002` reachable only from the source it allows | Panel or Node installation and subscription delivery — its own header says it "deliberately does not claim to install GoWave Panel/Node or validate subscriptions", and that sentence is the scope |
-| `tests/systemd/boot.sh` | `tests/run_ci.py --suite systemd` inside the guest, under a real systemd PID 1 on all four base images, booted from a `Containerfile.testbed` rootfs | an operator install; `qemu-cold-boot` never runs `gowave-auto.sh install`, which is the split §The OS matrix describes |
+| `tests/systemd/boot.sh` | `tests/run_ci.py --suite systemd` inside the guest, under a real systemd PID 1 on all four base images, booted from a `Containerfile.testbed` rootfs | an operator install; the install/restore cold boot is the separate `tests/systemd/cold_boot.sh` phase, and `boot.sh` never runs `gowave-auto.sh install` |
+| `tests/systemd/cold_boot.sh` | installs the exact runtime candidate on a disk, backs up Panel and Node, cold-boots the same disk, wipes and restores both archives, cold-boots again and checks new boot IDs, fresh Panel login, identical five subscription payloads and a real Xray transfer through the subscription from outside the VM | the full traffic matrix or a public network claim: QEMU user networking, the Pebble fixture and the Hysteria2 outbound only; the TCP stream paths remain proved by the container contours |
 | `.github/workflows/podman-acceptance.yml` | the product install, the traffic plane, the five representations and the recovery contract, as three jobs — `aio-podman-acceptance`, `multi-node-podman-acceptance` and `panel-only-podman-acceptance` (with `--require-group recovery` on the two traffic-plane matrices and artifact-backed `aio-recovery-required` / `multi-node-recovery-required` audit jobs) | the transport scaffold's claims, and any row other than `ubuntu-24.04` |
-| `.github/workflows/systemd-acceptance.yml` | four jobs that are not an install: `services` and the static `systemd` unit contracts on the runner, `multi-node-podman` running the transport scaffold, and `qemu-cold-boot` booting all four images | a product install: none of the four invokes the installer, which is what `qemu-cold-boot` is checked against |
+| `.github/workflows/systemd-acceptance.yml` | `services` and the static `systemd` unit contracts on the runner, `multi-node-podman` running the transport scaffold, and `qemu-cold-boot` booting all four images with the systemd suite plus the install/restore cold-boot phase | the full Podman acceptance matrix or live VPS claims; the QEMU job uses a fixture ACME directory and user-networking and carries no catalog case id |
 | `.github/workflows/lint-and-nonroot.yml` | fast-fail `static-lint-and-contracts` (`shellcheck`, pinned `openspec`, `--check-completeness`, `catalog`, `trace`, `gate`, `test_map`) followed by parallel `--suite nonroot --workers 4` with Xray verified against `tests/cases/matrix.yaml` and supplied via `GOWAVE_TEST_XRAY_BIN` | acceptance: no container is started |
 | `.github/workflows/root-integration.yml` | `--suite root` with sudo, then `--suite integration` without | acceptance, for the same reason |
 | `.github/workflows/live-vps-unit.yml` | the live runner's unit tests | the live suite: nothing in this job reaches a VPS |
@@ -948,7 +957,8 @@ regenerated from the catalog, and the guard on this page compares both lists, so
 an id that changes section in the catalog has to change here as well.
 
 The QEMU contour answers a question none of those entries ask: whether the
-units the product writes survive a real cold boot under a genuine systemd PID 1.
+units the product writes survive a real cold boot under a genuine systemd PID 1,
+and whether an installed and restored system comes back without manual repair.
 `tests/systemd/boot.sh` builds a rootfs from `tests/Containerfile.testbed` for
 all four base images, boots it with QEMU (KVM when available, TCG otherwise),
 and the guest's own `gowave-ci.service` runs `python3 tests/run_ci.py --suite
@@ -959,13 +969,16 @@ install and uninstall blocks that arm and remove the Panel's update helper in
 four-image/KVM matrix — while `test_guest_genuine_pid1_when_in_vm` reads
 `/proc/1/comm` and `systemctl is-system-running` from inside the guest, and
 `test_a_guest_whose_pid1_is_not_systemd_fails` feeds the same check a `bash`
-PID 1 so the refusal is seen to hold. No
-`gowave-auto.sh install` runs there, no traffic flows, no subscription is
-fetched, and the contour carries no catalog case id at all: it is a check that
-the units are accepted, not a scenario of the product. What it cannot answer is
-therefore not a gap in the cases — a container with `--systemd=always` runs a
-systemd as PID 1 that belongs to the container, and the cold boot is what
-removes that difference.
+PID 1 so the refusal is seen to hold. The install/restore phase is the separate
+`tests/systemd/cold_boot.sh`: it builds a clean distribution-kernel disk, installs
+the same runtime candidate, creates Panel and Node Format v1 backups, cold-boots
+the disk, wipes and restores the archives, and cold-boots it again. The two cold
+boots must yield distinct boot IDs, a fresh administrative login, byte-identical
+subscriptions for all five representations and a real Xray transfer through the
+captured subscription by an external client. Its limits are explicit: QEMU
+user-mode networking with forwarded ports, the Pebble ACME fixture, and the
+Hysteria2 outbound for the external transfer; it exercises no catalog case id,
+no full topology matrix and no public-network path.
 
 What only a VPS can answer is the live half of the eight partial entries plus
 the fourteen live-only ones: provider-level reachability, real public addresses and
