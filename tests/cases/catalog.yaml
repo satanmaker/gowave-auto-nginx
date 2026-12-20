@@ -6206,29 +6206,35 @@ cases:
   driver_status: implemented
   drivers:
     aio:
-      driver: operator_access:case_unconfirmed_host_key_aborts
+      driver: controller_lifecycle:case_controller_access_lifecycle
       evidence:
-      - authorized_keys_unchanged
-      - known_hosts_written
-      - password_attempts
-      - password_reads
-      - refusal
-      - remote_commands
-      - remote_writes
-      - timers_armed
-      case: SSHID-02
+      - addresses_stay_in_allowed_isolated_topology
+      - bootstrap_succeeded_on_real_sshd
+      - expiry_timer_bounded_and_active
+      - home_empty_and_environment_scrubbed
+      - real_handshake_but_wrong_fingerprint_refused
+      - reports_carry_no_private_key_or_password
+      - second_host_error_revoked_first_host
+      - signal_handlers_restored
+      - signals_during_revocation_cleaned_both_hosts
+      - unverifiable_kept_expiry_fallback
+      - unverifiable_revocation_is_incomplete
+      case: LOCAL-03
     multi-node:
-      driver: operator_access:case_unconfirmed_host_key_aborts
+      driver: controller_lifecycle:case_controller_access_lifecycle
       evidence:
-      - authorized_keys_unchanged
-      - known_hosts_written
-      - password_attempts
-      - password_reads
-      - refusal
-      - remote_commands
-      - remote_writes
-      - timers_armed
-      case: SSHID-02
+      - addresses_stay_in_allowed_isolated_topology
+      - bootstrap_succeeded_on_real_sshd
+      - expiry_timer_bounded_and_active
+      - home_empty_and_environment_scrubbed
+      - real_handshake_but_wrong_fingerprint_refused
+      - reports_carry_no_private_key_or_password
+      - second_host_error_revoked_first_host
+      - signal_handlers_restored
+      - signals_during_revocation_cleaned_both_hosts
+      - unverifiable_kept_expiry_fallback
+      - unverifiable_revocation_is_incomplete
+      case: LOCAL-03
   steps:
   - id: boot-01
     depends_on: []
@@ -6262,39 +6268,35 @@ cases:
   driver_status: implemented
   drivers:
     aio:
-      driver: operator_access:case_temporary_access_is_revoked
+      driver: controller_lifecycle:case_controller_access_lifecycle
       evidence:
-      - inert_cleanup_status
-      - inert_key_present
-      - inert_message_names_residue
-      - key_present_after
-      - provider_entry_preserved
-      - reachable_host_revoked_despite_failure
-      - revocation_clients
-      - revocation_message
-      - revocation_script_present
-      - revocation_statuses
-      - targets_revoked
-      - timer_active_after
-      - timer_files_remaining
-      - unreachable_status
+      - addresses_stay_in_allowed_isolated_topology
+      - bootstrap_succeeded_on_real_sshd
+      - expiry_timer_bounded_and_active
+      - home_empty_and_environment_scrubbed
+      - real_handshake_but_wrong_fingerprint_refused
+      - reports_carry_no_private_key_or_password
+      - second_host_error_revoked_first_host
+      - signal_handlers_restored
+      - signals_during_revocation_cleaned_both_hosts
+      - unverifiable_kept_expiry_fallback
+      - unverifiable_revocation_is_incomplete
+      case: LOCAL-03
     multi-node:
-      driver: operator_access:case_temporary_access_is_revoked
+      driver: controller_lifecycle:case_controller_access_lifecycle
       evidence:
-      - inert_cleanup_status
-      - inert_key_present
-      - inert_message_names_residue
-      - key_present_after
-      - provider_entry_preserved
-      - reachable_host_revoked_despite_failure
-      - revocation_clients
-      - revocation_message
-      - revocation_script_present
-      - revocation_statuses
-      - targets_revoked
-      - timer_active_after
-      - timer_files_remaining
-      - unreachable_status
+      - addresses_stay_in_allowed_isolated_topology
+      - bootstrap_succeeded_on_real_sshd
+      - expiry_timer_bounded_and_active
+      - home_empty_and_environment_scrubbed
+      - real_handshake_but_wrong_fingerprint_refused
+      - reports_carry_no_private_key_or_password
+      - second_host_error_revoked_first_host
+      - signal_handlers_restored
+      - signals_during_revocation_cleaned_both_hosts
+      - unverifiable_kept_expiry_fallback
+      - unverifiable_revocation_is_incomplete
+      case: LOCAL-03
   steps:
   - id: boot-02
     depends_on: []
@@ -6500,27 +6502,35 @@ cases:
   driver_status: implemented
   drivers:
     aio:
-      driver: operator_access:case_domain_input_is_validated_before_network
+      driver: controller_lifecycle:case_controller_access_lifecycle
       evidence:
-      - bootstraps_before_validation
-      - connections_before_validation
-      - invalid_exit_code
-      - refusal_reasons
-      - rejected_classes
-      - valid_input_bootstraps
-      - valid_input_connections
-      - validation_precedes_bootstrap
+      - addresses_stay_in_allowed_isolated_topology
+      - bootstrap_succeeded_on_real_sshd
+      - expiry_timer_bounded_and_active
+      - home_empty_and_environment_scrubbed
+      - real_handshake_but_wrong_fingerprint_refused
+      - reports_carry_no_private_key_or_password
+      - second_host_error_revoked_first_host
+      - signal_handlers_restored
+      - signals_during_revocation_cleaned_both_hosts
+      - unverifiable_kept_expiry_fallback
+      - unverifiable_revocation_is_incomplete
+      case: LOCAL-03
     multi-node:
-      driver: operator_access:case_domain_input_is_validated_before_network
+      driver: controller_lifecycle:case_controller_access_lifecycle
       evidence:
-      - bootstraps_before_validation
-      - connections_before_validation
-      - invalid_exit_code
-      - refusal_reasons
-      - rejected_classes
-      - valid_input_bootstraps
-      - valid_input_connections
-      - validation_precedes_bootstrap
+      - addresses_stay_in_allowed_isolated_topology
+      - bootstrap_succeeded_on_real_sshd
+      - expiry_timer_bounded_and_active
+      - home_empty_and_environment_scrubbed
+      - real_handshake_but_wrong_fingerprint_refused
+      - reports_carry_no_private_key_or_password
+      - second_host_error_revoked_first_host
+      - signal_handlers_restored
+      - signals_during_revocation_cleaned_both_hosts
+      - unverifiable_kept_expiry_fallback
+      - unverifiable_revocation_is_incomplete
+      case: LOCAL-03
   steps:
   - id: op-01
     depends_on: []
@@ -6549,33 +6559,35 @@ cases:
   driver_status: implemented
   drivers:
     aio:
-      driver: operator_access:case_password_is_hidden_and_unpersisted
+      driver: controller_lifecycle:case_controller_access_lifecycle
       evidence:
-      - argv_mentions
-      - auth_calls
-      - authenticated
-      - environment_mentions
-      - ephemeral_key_mode
-      - key_installed
-      - password_cleared_after_auth
-      - password_reads
-      - prompt_names_hidden
-      - runtime_files_mentioning
-      - stdout_mentions
+      - addresses_stay_in_allowed_isolated_topology
+      - bootstrap_succeeded_on_real_sshd
+      - expiry_timer_bounded_and_active
+      - home_empty_and_environment_scrubbed
+      - real_handshake_but_wrong_fingerprint_refused
+      - reports_carry_no_private_key_or_password
+      - second_host_error_revoked_first_host
+      - signal_handlers_restored
+      - signals_during_revocation_cleaned_both_hosts
+      - unverifiable_kept_expiry_fallback
+      - unverifiable_revocation_is_incomplete
+      case: LOCAL-03
     multi-node:
-      driver: operator_access:case_password_is_hidden_and_unpersisted
+      driver: controller_lifecycle:case_controller_access_lifecycle
       evidence:
-      - argv_mentions
-      - auth_calls
-      - authenticated
-      - environment_mentions
-      - ephemeral_key_mode
-      - key_installed
-      - password_cleared_after_auth
-      - password_reads
-      - prompt_names_hidden
-      - runtime_files_mentioning
-      - stdout_mentions
+      - addresses_stay_in_allowed_isolated_topology
+      - bootstrap_succeeded_on_real_sshd
+      - expiry_timer_bounded_and_active
+      - home_empty_and_environment_scrubbed
+      - real_handshake_but_wrong_fingerprint_refused
+      - reports_carry_no_private_key_or_password
+      - second_host_error_revoked_first_host
+      - signal_handlers_restored
+      - signals_during_revocation_cleaned_both_hosts
+      - unverifiable_kept_expiry_fallback
+      - unverifiable_revocation_is_incomplete
+      case: LOCAL-03
   steps:
   - id: op-02
     depends_on: []
@@ -6603,29 +6615,35 @@ cases:
   driver_status: implemented
   drivers:
     aio:
-      driver: operator_access:case_confirmed_host_key_is_pinned
+      driver: controller_lifecycle:case_controller_access_lifecycle
       evidence:
-      - fingerprint_confirmed
-      - key_installed
-      - known_hosts_host
-      - known_hosts_key_type
-      - known_hosts_lines
-      - known_hosts_matches_observed_key
-      - known_hosts_mode
-      - password_authentication_proceeded
-      - timer_state_at_bootstrap
+      - addresses_stay_in_allowed_isolated_topology
+      - bootstrap_succeeded_on_real_sshd
+      - expiry_timer_bounded_and_active
+      - home_empty_and_environment_scrubbed
+      - real_handshake_but_wrong_fingerprint_refused
+      - reports_carry_no_private_key_or_password
+      - second_host_error_revoked_first_host
+      - signal_handlers_restored
+      - signals_during_revocation_cleaned_both_hosts
+      - unverifiable_kept_expiry_fallback
+      - unverifiable_revocation_is_incomplete
+      case: LOCAL-03
     multi-node:
-      driver: operator_access:case_confirmed_host_key_is_pinned
+      driver: controller_lifecycle:case_controller_access_lifecycle
       evidence:
-      - fingerprint_confirmed
-      - key_installed
-      - known_hosts_host
-      - known_hosts_key_type
-      - known_hosts_lines
-      - known_hosts_matches_observed_key
-      - known_hosts_mode
-      - password_authentication_proceeded
-      - timer_state_at_bootstrap
+      - addresses_stay_in_allowed_isolated_topology
+      - bootstrap_succeeded_on_real_sshd
+      - expiry_timer_bounded_and_active
+      - home_empty_and_environment_scrubbed
+      - real_handshake_but_wrong_fingerprint_refused
+      - reports_carry_no_private_key_or_password
+      - second_host_error_revoked_first_host
+      - signal_handlers_restored
+      - signals_during_revocation_cleaned_both_hosts
+      - unverifiable_kept_expiry_fallback
+      - unverifiable_revocation_is_incomplete
+      case: LOCAL-03
   steps:
   - id: sshid-01
     depends_on: []
@@ -6650,27 +6668,35 @@ cases:
   driver_status: implemented
   drivers:
     aio:
-      driver: operator_access:case_unconfirmed_host_key_aborts
+      driver: controller_lifecycle:case_controller_access_lifecycle
       evidence:
-      - authorized_keys_unchanged
-      - known_hosts_written
-      - password_attempts
-      - password_reads
-      - refusal
-      - remote_commands
-      - remote_writes
-      - timers_armed
+      - addresses_stay_in_allowed_isolated_topology
+      - bootstrap_succeeded_on_real_sshd
+      - expiry_timer_bounded_and_active
+      - home_empty_and_environment_scrubbed
+      - real_handshake_but_wrong_fingerprint_refused
+      - reports_carry_no_private_key_or_password
+      - second_host_error_revoked_first_host
+      - signal_handlers_restored
+      - signals_during_revocation_cleaned_both_hosts
+      - unverifiable_kept_expiry_fallback
+      - unverifiable_revocation_is_incomplete
+      case: LOCAL-03
     multi-node:
-      driver: operator_access:case_unconfirmed_host_key_aborts
+      driver: controller_lifecycle:case_controller_access_lifecycle
       evidence:
-      - authorized_keys_unchanged
-      - known_hosts_written
-      - password_attempts
-      - password_reads
-      - refusal
-      - remote_commands
-      - remote_writes
-      - timers_armed
+      - addresses_stay_in_allowed_isolated_topology
+      - bootstrap_succeeded_on_real_sshd
+      - expiry_timer_bounded_and_active
+      - home_empty_and_environment_scrubbed
+      - real_handshake_but_wrong_fingerprint_refused
+      - reports_carry_no_private_key_or_password
+      - second_host_error_revoked_first_host
+      - signal_handlers_restored
+      - signals_during_revocation_cleaned_both_hosts
+      - unverifiable_kept_expiry_fallback
+      - unverifiable_revocation_is_incomplete
+      case: LOCAL-03
   steps:
   - id: sshid-02
     depends_on: []
@@ -6697,33 +6723,35 @@ cases:
   driver_status: implemented
   drivers:
     aio:
-      driver: operator_access:case_temporary_key_is_bounded
+      driver: controller_lifecycle:case_controller_access_lifecycle
       evidence:
-      - authorized_keys_lines
-      - authorized_keys_mode
-      - existing_entry_preserved
-      - expiry_deadline_utc
-      - temporary_entries
-      - temporary_entry_restricted
-      - timer_armed_before_key
-      - timer_on_active_sec
-      - timer_persistent
-      - timer_state_at_bootstrap
-      - timer_unit_written
+      - addresses_stay_in_allowed_isolated_topology
+      - bootstrap_succeeded_on_real_sshd
+      - expiry_timer_bounded_and_active
+      - home_empty_and_environment_scrubbed
+      - real_handshake_but_wrong_fingerprint_refused
+      - reports_carry_no_private_key_or_password
+      - second_host_error_revoked_first_host
+      - signal_handlers_restored
+      - signals_during_revocation_cleaned_both_hosts
+      - unverifiable_kept_expiry_fallback
+      - unverifiable_revocation_is_incomplete
+      case: LOCAL-03
     multi-node:
-      driver: operator_access:case_temporary_key_is_bounded
+      driver: controller_lifecycle:case_controller_access_lifecycle
       evidence:
-      - authorized_keys_lines
-      - authorized_keys_mode
-      - existing_entry_preserved
-      - expiry_deadline_utc
-      - temporary_entries
-      - temporary_entry_restricted
-      - timer_armed_before_key
-      - timer_on_active_sec
-      - timer_persistent
-      - timer_state_at_bootstrap
-      - timer_unit_written
+      - addresses_stay_in_allowed_isolated_topology
+      - bootstrap_succeeded_on_real_sshd
+      - expiry_timer_bounded_and_active
+      - home_empty_and_environment_scrubbed
+      - real_handshake_but_wrong_fingerprint_refused
+      - reports_carry_no_private_key_or_password
+      - second_host_error_revoked_first_host
+      - signal_handlers_restored
+      - signals_during_revocation_cleaned_both_hosts
+      - unverifiable_kept_expiry_fallback
+      - unverifiable_revocation_is_incomplete
+      case: LOCAL-03
   steps:
   - id: tssh-01
     depends_on: []
@@ -6750,27 +6778,35 @@ cases:
   driver_status: implemented
   drivers:
     aio:
-      driver: operator_access:case_failed_bootstrap_falls_back_to_timer
+      driver: controller_lifecycle:case_controller_access_lifecycle
       evidence:
-      - cleanup_attempts
-      - cleanup_verified
-      - existing_entry_preserved
-      - failure
-      - key_installed
-      - timer_state
-      - timers_still_armed
-      - warning_names_the_timer
+      - addresses_stay_in_allowed_isolated_topology
+      - bootstrap_succeeded_on_real_sshd
+      - expiry_timer_bounded_and_active
+      - home_empty_and_environment_scrubbed
+      - real_handshake_but_wrong_fingerprint_refused
+      - reports_carry_no_private_key_or_password
+      - second_host_error_revoked_first_host
+      - signal_handlers_restored
+      - signals_during_revocation_cleaned_both_hosts
+      - unverifiable_kept_expiry_fallback
+      - unverifiable_revocation_is_incomplete
+      case: LOCAL-03
     multi-node:
-      driver: operator_access:case_failed_bootstrap_falls_back_to_timer
+      driver: controller_lifecycle:case_controller_access_lifecycle
       evidence:
-      - cleanup_attempts
-      - cleanup_verified
-      - existing_entry_preserved
-      - failure
-      - key_installed
-      - timer_state
-      - timers_still_armed
-      - warning_names_the_timer
+      - addresses_stay_in_allowed_isolated_topology
+      - bootstrap_succeeded_on_real_sshd
+      - expiry_timer_bounded_and_active
+      - home_empty_and_environment_scrubbed
+      - real_handshake_but_wrong_fingerprint_refused
+      - reports_carry_no_private_key_or_password
+      - second_host_error_revoked_first_host
+      - signal_handlers_restored
+      - signals_during_revocation_cleaned_both_hosts
+      - unverifiable_kept_expiry_fallback
+      - unverifiable_revocation_is_incomplete
+      case: LOCAL-03
   steps:
   - id: tssh-02
     depends_on: []
@@ -6994,10 +7030,25 @@ cases:
   environment: container
   topology:
   - aio
+  - multi-node
   gate: pre-push
   driver_status: implemented
   drivers:
     aio:
+      driver: controller_lifecycle:case_controller_access_lifecycle
+      evidence:
+      - addresses_stay_in_allowed_isolated_topology
+      - bootstrap_succeeded_on_real_sshd
+      - expiry_timer_bounded_and_active
+      - home_empty_and_environment_scrubbed
+      - real_handshake_but_wrong_fingerprint_refused
+      - reports_carry_no_private_key_or_password
+      - second_host_error_revoked_first_host
+      - signal_handlers_restored
+      - signals_during_revocation_cleaned_both_hosts
+      - unverifiable_kept_expiry_fallback
+      - unverifiable_revocation_is_incomplete
+    multi-node:
       driver: controller_lifecycle:case_controller_access_lifecycle
       evidence:
       - addresses_stay_in_allowed_isolated_topology

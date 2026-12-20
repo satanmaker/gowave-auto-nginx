@@ -1741,7 +1741,7 @@ journeys_by_requirement:
     topologies: [aio]
   - id: LOCAL-03
     steps: [local-03]
-    topologies: [aio]
+    topologies: [aio, multi-node]
   reason: 'all six serve the same parity sentence for four live sentences whose subjects are files and verdicts rather than
     a running pair. ENV-01 and ENV-02 are the disposable-environment gate: a container built from the run''s own pinned image,
     given the two target-side tools the gate''s own refusal asks for, passes `check_disposable_gate` with its ten-key manifest

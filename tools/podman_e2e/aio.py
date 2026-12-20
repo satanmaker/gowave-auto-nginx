@@ -41,7 +41,6 @@ from . import (
     unreachable,
     matrix,
     target_image,
-    operator_access,
     ownership,
     firewall_image,
     gate_tiers,
@@ -13024,41 +13023,6 @@ def cases(
         Case(skip_policy.DP14_CASE_ID, "aio",
              lambda context: skip_policy.case_skipped_traffic_is_never_pass(product, context),
              timeout_seconds=180),
-        # The controller the operator runs on this machine, read whole: its input
-        # gate before any socket exists, the one call its password is allowed in,
-        # the host key it pins, and the bounded access it installs. None of these
-        # starts a container, so they sit beside the other file-shaped cases.
-        Case(operator_access.OP_CASE_ID, "aio",
-             lambda context: operator_access.case_domain_input_is_validated_before_network(
-                 product, context),
-             timeout_seconds=300),
-        Case(operator_access.PASSWORD_CASE_ID, "aio",
-             lambda context: operator_access.case_password_is_hidden_and_unpersisted(
-                 product, context),
-             timeout_seconds=300),
-        Case(operator_access.SSHID_CONFIRMED_CASE_ID, "aio",
-             lambda context: operator_access.case_confirmed_host_key_is_pinned(
-                 product, context),
-             timeout_seconds=300),
-        Case(operator_access.SSHID_DECLINED_CASE_ID, "aio",
-             lambda context: operator_access.case_unconfirmed_host_key_aborts(
-                 product, context),
-             timeout_seconds=300),
-        Case(operator_access.BOUNDED_CASE_ID, "aio",
-             lambda context: operator_access.case_temporary_key_is_bounded(
-                 product, context),
-             timeout_seconds=300),
-        Case(operator_access.FALLBACK_CASE_ID, "aio",
-             lambda context: operator_access.case_failed_bootstrap_falls_back_to_timer(
-                 product, context),
-             timeout_seconds=300),
-        # What happens to the access after the run: the key and the timer are
-        # withdrawn on every host, and a host that keeps them is recorded as
-        # INCOMPLETE instead of passing.
-        Case(operator_access.REVOKED_CASE_ID, "aio",
-             lambda context: operator_access.case_temporary_access_is_revoked(
-                 product, context),
-             timeout_seconds=300),
         # The Certbot deploy hook the transaction writes into the target: the
         # shell functions are driven in a temporary tree, so the ownership
         # manifest, the digest and the teardown verdicts are the product's own.

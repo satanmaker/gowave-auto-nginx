@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 115 | 522 | 4088 |
+| `nonroot` | 114 | 519 | 4054 |
 | `integration` | 9 | 16 | 138 |
 | `services` | 1 | 1 | 3 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **133** | **562** | **4324** |
+| **total** | **132** | **559** | **4290** |
 
 ## nonroot
 
@@ -520,9 +520,9 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestLiveContractReconciliation` | 7 | 779 | The container acceptance and the live acceptance accept one product. |
 | `TestLiveContractParity` | 5 | 1469 | One product, two environments: a shared contract is one claim. |
 | `TestOsMatrixReconciliation` | 8 | 1666 | The supported distributions are one set, and each contour says what it ran. |
-| `TestReusableFixtureInventory` | 6 | 1822 | Every contour and fixture the suite reuses says what it proves. |
-| `TestContourBoundary` | 7 | 1966 | Podman, QEMU and Live VPS each answer a different question. |
-| `TestPodmanE2EDocumentation` | 11 | 2133 | — (no docstring; methods: `test_every_flag_in_a_documented_command_exists`, `test_every_parser_option_is_documented`,… |
+| `TestReusableFixtureInventory` | 6 | 1823 | Every contour and fixture the suite reuses says what it proves. |
+| `TestContourBoundary` | 7 | 1967 | Podman, QEMU and Live VPS each answer a different question. |
+| `TestPodmanE2EDocumentation` | 11 | 2139 | — (no docstring; methods: `test_every_flag_in_a_documented_command_exists`, `test_every_parser_option_is_documented`,… |
 | `TestResultStatusContract` | 4 | 930 | The report requirement is mapped onto the case that produces a report. |
 | `TestTeardownPolicyContract` | 7 | 1059 | The policy a run ends in is mapped onto the case that reads it — and only partly. |
 | `TestVisionContract` | 8 | 1276 | Two optional domains are mapped onto the cases that decide them. |
@@ -765,14 +765,6 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestNodeNames` | 5 | 274 | Each node answers with its own names and its own egress address. |
 | `TestMatrixExpectations` | 4 | 332 | What a tuple's case has to assert: the dial name, the SNI, the egress address. |
 | `TestNodeDataPlaneCase` | 5 | 413 | MN-DP-<node>-<inbound>-<client>: the payload has to traverse that node. |
-
-### `tests/test_podman_operator_access.py` — Suite nonroot: the operator's input gate, its password and the access it installs.
-
-| Class | Test methods | Line | What it proves |
-| --- | ---: | ---: | --- |
-| `TestOperatorAccessRegistration` | 2 | 390 | Each id is registered on both contours with its own callable. |
-| `TestOperatorAccessCases` | 10 | 416 | Every case holds on its contour, and its evidence is what the catalog records. |
-| `TestOperatorAccessDamage` | 22 | 539 | Each clause is damaged on its own and its case refuses for that reason. |
 
 ### `tests/test_podman_ownership_targets.py` — Suite nonroot: a Node path this install did not write is not its target.
 
