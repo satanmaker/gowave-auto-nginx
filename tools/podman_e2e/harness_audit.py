@@ -596,6 +596,7 @@ def check_result_v2_refusals() -> List[str]:
         }
         runner = Runner(context)
         runner.add(Case("AIO-INSTALL", "aio", lambda ctx: {}))
+        runner.add(Case("AIO-DP-REALITY-xray", "aio", lambda ctx: {}))
         if runner.execute() != 0:
             return ["the reference v2 run did not pass"]
         result_path = context.artifact_dir / "result.json"
@@ -665,6 +666,63 @@ def check_result_v2_refusals() -> List[str]:
         def duplicate_journey(res, _exp):
             res["journeys"].append(json.loads(json.dumps(res["journeys"][0])))
 
+        def missing_field(res, _exp):
+            res["plan"].pop("topology", None)
+
+        def skipped_step(res, _exp):
+            step = res["journeys"][0]["steps"][0]
+            step["status"] = "SKIP"
+            step["executed"] = False
+
+        def not_applicable_step(res, _exp):
+            step = res["journeys"][0]["steps"][0]
+            step["status"] = "NOT_APPLICABLE"
+            step["executed"] = False
+
+        def missing_step(res, _exp):
+            res["journeys"][0]["steps"] = []
+
+        def duplicate_step(res, _exp):
+            steps = res["journeys"][0]["steps"]
+            steps.append(json.loads(json.dumps(steps[0])))
+
+        def _tuple_step(res):
+            for journey in res.get("journeys") or []:
+                for step in journey.get("steps") or []:
+                    if step.get("tuples"):
+                        return step
+            raise AssertionError("the reference result has no recorded tuple")
+
+        def missing_tuple(res, _exp):
+            _tuple_step(res)["tuples"] = []
+
+        def duplicate_tuple(res, _exp):
+            step = _tuple_step(res)
+            step["tuples"].append(json.loads(json.dumps(step["tuples"][0])))
+
+        def wrong_cell(res, _exp):
+            res["execution"]["cell_id"] = "foreign-cell"
+
+        def old_run_attempt(res, exp):
+            res["execution"]["ci_run_attempt"] = "1"
+            exp["execution"]["ci_run_attempt"] = "2"
+
+        def reused_from(res, _exp):
+            res["plan"]["reused_from"] = "podman-aio-previous"
+            res["reused_from"] = "podman-aio-previous"
+
+        def wrong_catalog(res, _exp):
+            res["plan"]["catalog_sha256"] = "0" * 64
+
+        def wrong_options(res, _exp):
+            res["plan"]["options"] = {"unexpected": True}
+
+        def wrong_digest(res, _exp):
+            res["candidate"]["runtime_archive_sha256"] = "d" * 64
+
+        def wrong_distribution(res, _exp):
+            res["plan"]["distribution"] = "ubuntu-24.04"
+
         mutate("missing", missing_journey)
         mutate("blocked", blocked_step)
         mutate("selected", selected_mode)
@@ -674,6 +732,20 @@ def check_result_v2_refusals() -> List[str]:
         mutate("reused", reused)
         mutate("wrong_candidate", wrong_candidate)
         mutate("duplicate_journey", duplicate_journey)
+        mutate("missing_field", missing_field)
+        mutate("skipped_step", skipped_step)
+        mutate("not_applicable_step", not_applicable_step)
+        mutate("missing_step", missing_step)
+        mutate("duplicate_step", duplicate_step)
+        mutate("missing_tuple", missing_tuple)
+        mutate("duplicate_tuple", duplicate_tuple)
+        mutate("wrong_cell", wrong_cell)
+        mutate("old_run_attempt", old_run_attempt)
+        mutate("reused_from", reused_from)
+        mutate("wrong_catalog", wrong_catalog)
+        mutate("wrong_options", wrong_options)
+        mutate("wrong_digest", wrong_digest)
+        mutate("wrong_distribution", wrong_distribution)
     return problems
 
 
