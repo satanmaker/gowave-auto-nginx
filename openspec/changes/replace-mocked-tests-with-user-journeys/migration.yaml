@@ -52,13 +52,13 @@ sources:
   replacement: pending
 - path: tests/run_ci.py
   baseline:
-    sha256: e4108eb9f6617bcccc7cdc6c70a9089b948f3611894a61c0781a3bc4bbf82dd7
+    sha256: 6c495c5a0e456f10f1979096ec2ed782bf01127e96cd304122cd2fc3503b5490
     checks: []
   promise: 'Опорный исполняемый компонент run_ci.py: Не требуется сохранять class-dispatch пяти старых suites. Нужные static commands извлечь в 1.2; реестр SUITES и параллельные исполнители удалить по 7.2.'
   substitution: Проверяет внутреннее распределение задач и реестр уходящего run_ci.
   decision: remove-internal
   successor: Задачи 7.2; удалить dispatch после переключения CI; timeout→PASS запрет перенести в v2 runner 2.4. Нужные static commands извлечь в 1.2; реестр SUITES и параллельные исполнители удалить по 7.2.
-  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера. Удалены строки реестра четырёх заменённых unit-наборов; `python3 tests/run_ci.py --check-completeness` PASS.'
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера. Удалены строки реестра четырёх заменённых unit-наборов; `python3 tests/run_ci.py --check-completeness` PASS. 6.4: удалены строки реестра test_podman_local_ci и test_podman_revocation; --check-completeness PASS.'
   replacement: proven
 - path: tests/systemd/boot.sh
   baseline:
@@ -2043,7 +2043,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_catalog.py
   baseline:
-    sha256: f7d573f58edf955cc3a45450aa4ef1d0c304331c67b183e766d3ce319b1fcef6
+    sha256: 3bf43e717b68d0052483e3647dda68794bb92ee7a7d41591f744829dd314d02f
     checks:
     - TestDivergenceGuard.test_a_result_asserting_text_the_catalog_does_not_carry_is_refused
     - TestDivergenceGuard.test_a_result_recording_no_assertion_is_refused
@@ -2128,7 +2128,7 @@ sources:
   substitution: Внутренние таблицы/fixtures не доказывают CLI отказ.
   decision: audit
   successor: 'Задачи 1.3–1.4; catalog check и trace с неверным YAML; TestCase index убрать. '
-  evidence: 'Требуется будущее доказательство: самостоятельная команда аудита для tests/test_podman_catalog.py на действительном дереве/артефактах, корректный вход и заведомо неверный вход с ненулевым отказом; сохранить stdout/stderr и привязку к commit/digest. Обязанность: Declared cases/scenarios/promotion/hash/exclusion и startup registry полны. Смешанные поведенческие исключения требуют собственных реальных историй; результаты ещё не получены.'
+  evidence: 'Требуется будущее доказательство: самостоятельная команда аудита для tests/test_podman_catalog.py на действительном дереве/артефактах, корректный вход и заведомо неверный вход с ненулевым отказом; сохранить stdout/stderr и привязку к commit/digest. Обязанность: Declared cases/scenarios/promotion/hash/exclusion и startup registry полны. Смешанные поведенческие исключения требуют собственных реальных историй; результаты ещё не получены. 6.4: счётчик live-сценариев обновлён до 147; отказы каталога на классификацию и старый assertion_sha256 PASS.'
   replacement: pending
 - path: tests/test_podman_client_image.py
   baseline:
@@ -2369,7 +2369,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_docs.py
   baseline:
-    sha256: 3dc99e3dcb43f13923bc01709346b9f68599b22bb6dd92a87f089d2e6b6f021a
+    sha256: cf7e14e45970d6d97c4c0b08ee50a22661ba2a62023747a48cf04343adc78318
     checks:
     - TestContourBoundary.test_the_design_scope_names_the_same_three_contours
     - TestContourBoundary.test_the_environment_table_counts_are_the_catalog_counts
@@ -2470,7 +2470,7 @@ sources:
   substitution: Текстовые assertions старой схемы.
   decision: audit
   successor: 'Задачи 1.3–1.4; самостоятельный аудит каталог/docs/trace. '
-  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера.'
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера. 6.4: счётчики каталога 332/303 обновлены после LOCAL-03.'
   replacement: proven
 - path: tests/test_podman_environment_gate.py
   baseline:
@@ -2868,30 +2868,6 @@ sources:
   decision: journey
   successor: 'Задачи 2.4; реальные процессы и result files; read-only monitor. '
   evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_live_status.py через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Rootful store/process/artifact activity не принимается за idle». Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
-- path: tests/test_podman_local_ci.py
-  baseline:
-    sha256: 9e7a3fd5ec7d2f4cb03195fc3164e1178a8f2f833a759d9b53e00f8dabf8c8c6
-    checks:
-    - TestLocalCiCase.test_a_mutated_credential_field_is_not_accepted
-    - TestLocalCiCase.test_the_case_holds_on_its_contour
-    - TestLocalCiCase.test_the_discovery_it_runs_passes_with_no_credential_in_the_environment
-    - TestLocalCiCase.test_the_evidence_is_exactly_what_the_catalog_records
-    - TestLocalCiCase.test_the_workflow_claims_nothing_it_does_not_get
-    - TestLocalCiDamage.test_a_dependency_file_that_does_not_exist_is_refused
-    - TestLocalCiDamage.test_a_dependency_file_that_names_a_credential_is_refused
-    - TestLocalCiDamage.test_a_discovery_that_fails_without_credentials_is_refused
-    - TestLocalCiDamage.test_a_job_that_runs_in_a_github_environment_is_refused
-    - TestLocalCiDamage.test_a_workflow_that_asks_for_write_access_is_refused
-    - TestLocalCiDamage.test_a_workflow_that_interpolates_a_secret_is_refused
-    - TestLocalCiDamage.test_a_workflow_with_a_second_job_is_refused
-    - TestLocalCiRegistration.test_the_catalog_entry_is_what_the_registry_derives
-    - TestLocalCiRegistration.test_the_id_is_registered_with_its_own_callable
-  promise: 'Исходные проверки test_podman_local_ci.py: LOCAL-01 проверяет контроллер, а не unittest discover. '
-  substitution: Драйвер запускает tools/tests и требует live-vps-unit.yml.
-  decision: journey
-  successor: 'Задачи 6.4; LOCAL-01/02 через настоящий controller CLI. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_local_ci.py через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «LOCAL-01 проверяет контроллер, а не unittest discover». Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
   replacement: pending
 - path: tests/test_podman_lock_cases.py
   baseline:
@@ -4024,37 +4000,6 @@ sources:
     - TestValidatorCli.test_selected_mode_and_filters_are_refused
     - TestValidatorCli.test_the_valid_document_pair_passes_the_real_cli
     - TestValidatorCli.test_v1_is_refused_as_diagnostic_only
-- path: tests/test_podman_revocation.py
-  baseline:
-    sha256: a4e742ff0a17803a1b42d6c619350137def3a3012656e45e04eb6b39a9a38f94
-    checks:
-    - TestRevocationCase.test_a_clean_host_passes_and_the_key_never_leaves_the_control_machine
-    - TestRevocationCase.test_a_failed_cleanup_turns_an_otherwise_pass_run_incomplete
-    - TestRevocationCase.test_every_case_holds_on_both_contours
-    - TestRevocationCase.test_every_unverified_state_is_incomplete_and_never_a_pass
-    - TestRevocationCase.test_the_evidence_sets_are_what_the_catalog_records
-    - TestRevocationCase.test_the_timer_is_recorded_as_still_armed_when_the_key_remains
-    - TestRevocationDamage.test_a_cleanup_that_ignores_the_timer_is_refused
-    - TestRevocationDamage.test_a_cleanup_that_never_ran_the_script_is_refused
-    - TestRevocationDamage.test_a_cleanup_that_passes_with_the_key_present_is_refused
-    - TestRevocationDamage.test_a_lost_connection_answered_instead_of_raised_is_refused
-    - TestRevocationDamage.test_a_marker_probe_that_looks_for_the_wrong_string_is_refused
-    - TestRevocationDamage.test_a_passing_sentence_without_the_timer_is_refused
-    - TestRevocationDamage.test_a_revoke_pass_that_claims_success_is_refused
-    - TestRevocationDamage.test_a_revoke_pass_without_the_reverse_walk_is_refused
-    - TestRevocationDamage.test_a_run_kept_at_pass_after_a_failed_cleanup_is_refused
-    - TestRevocationDamage.test_a_run_state_without_the_cleanup_is_refused
-    - TestRevocationDamage.test_a_summary_that_claims_removal_with_a_failure_is_refused
-    - TestRevocationDamage.test_a_world_readable_report_is_refused
-    - TestRevocationDamage.test_an_open_report_directory_is_refused
-    - TestRevocationRegistration.test_the_catalog_entries_are_what_the_registry_derives
-    - TestRevocationRegistration.test_the_ids_are_registered_on_both_contours
-  promise: 'Исходные проверки test_podman_revocation.py: Временный доступ отзывается на успехе и ошибке. '
-  substitution: _Host моделирует cleanup-команды, _Client вместо operator.SSHClient.
-  decision: journey
-  successor: 'Задачи 6.4; REV-01/02, реальный SSH/key/timer readback. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_revocation.py через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Временный доступ отзывается на успехе и ошибке». Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
 - path: tests/test_podman_run_options.py
   baseline:
     sha256: 29dbcea1f78ec33bfe938e6eba9e28be3f082480df6304743749f67f209f58cd
@@ -6044,13 +5989,14 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/aio.py
   baseline:
-    sha256: ff9db1629344a78570ba19afb8912aed54115fe75f2f8f739d3744358832e3e7
+    sha256: 10656860c7a2d8fb927298c76895f92898787e582233520bbe49f1bb10b4b999
     checks: []
   promise: 'Реализация tools/podman_e2e/aio.py: AIO устанавливает пакеты/Panel/Node, выдаёт auth/subscription и восстанавливает ошибки.  Исключения: Исключения: detect_local_panel/cmd_node substitutes (~3519), PANEL-ASSET-VERIFICATION fake curl (~11957), FAIL-STEP extracted on_error/failing_step (~12100) заменить 6.3; sourced TLS verifier (~1393) оставить диагностикой, требовать consumer; TXN/OWN/HOOK delegates также имеют подмены. Реальные install/API/NGINX/cert/traffic/recovery сохранить.'
   substitution: Тест FakePodman/ScriptedPodman; драйвер содержит detect_local_panel/cmd_node substitutes, fake curl и extracted handler.
   decision: journey
   successor: 'Задачи 4.1, 6.1–6.3; AIO-INSTALL, AIO-PACKAGES, AIO-AUTH, PANEL-ASSET-VERIFICATION, FAIL-STEP.  Исключения/границы: Исключения: detect_local_panel/cmd_node substitutes (~3519), PANEL-ASSET-VERIFICATION fake curl (~11957), FAIL-STEP extracted on_error/failing_step (~12100) заменить 6.3; sourced TLS verifier (~1393) оставить диагностикой, требовать consumer; TXN/OWN/HOOK delegates также имеют подмены. Реальные install/API/NGINX/cert/traffic/recovery сохранить.'
-  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: PANEL-ASSET-VERIFICATION, AIO-PACKAGES, AIO-INSTALL, FAIL-STEP. Подключены CLEANUP-RUN-LABEL, CLEANUP-FOREIGN, NONROOT-REFUSAL, REACH-OPT-IN, REACH-PROVIDER, PROBE-CAPTURE, PROBE-DEGRADED; Задача 6.3 подтверждена на Debian 13 с commit d72b98e157082bd040deaeff32101c7d6749c95c и runtime 953d4123218ba5d7aff7299f71878db6fab52e309d6030c9b536996ce319207b (manifest 26b43fc51fd72769a129db52929b8eff9e68cc671dcb48d4a1239db745ff181a): podman-aio-20261220T140913-ebe801bf, 8/8 PASS (AIO-INSTALL, CLEANUP-RUN-LABEL, CLEANUP-FOREIGN, NONROOT-REFUSAL, REACH-OPT-IN, REACH-PROVIDER, PROBE-CAPTURE, PROBE-DEGRADED).'
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: PANEL-ASSET-VERIFICATION, AIO-PACKAGES, AIO-INSTALL, FAIL-STEP. Подключены CLEANUP-RUN-LABEL, CLEANUP-FOREIGN, NONROOT-REFUSAL, REACH-OPT-IN, REACH-PROVIDER, PROBE-CAPTURE, PROBE-DEGRADED; Задача 6.3 подтверждена на Debian 13 с commit d72b98e157082bd040deaeff32101c7d6749c95c и runtime 953d4123218ba5d7aff7299f71878db6fab52e309d6030c9b536996ce319207b (manifest 26b43fc51fd72769a129db52929b8eff9e68cc671dcb48d4a1239db745ff181a): podman-aio-20261220T140913-ebe801bf, 8/8 PASS (AIO-INSTALL, CLEANUP-RUN-LABEL, CLEANUP-FOREIGN, NONROOT-REFUSAL, REACH-OPT-IN, REACH-PROVIDER, PROBE-CAPTURE, PROBE-DEGRADED). 6.4: подключены LOCAL-01 и LOCAL-03 в AIO; Задача 6.4 подтверждена на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405
+    и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02).'
   replacement: proven
 - path: tools/podman_e2e/argv_probe.py
   baseline:
@@ -6105,13 +6051,14 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: 75bedfb75c95b029d623ad94330b82bfcf7f81b5388ad2a56cafb90e13a8a836
+    sha256: d3d6296ee072ec41f46f58a855c9a930d6c90d4e9a88dc37b5ded886525040e1
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup registry полны. '
   substitution: Внутренние таблицы/fixtures не доказывают CLI отказ.
   decision: audit
   successor: 'Задачи 1.3–1.4; catalog check и trace с неверным YAML; TestCase index убрать. '
-  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера. Добавлены семь случаев 6.3 в каталог, поведения и traceability; `catalog check`, `trace --check` и `test_podman_docs` PASS; Задача 6.3 подтверждена на Debian 13 с commit d72b98e157082bd040deaeff32101c7d6749c95c и runtime 953d4123218ba5d7aff7299f71878db6fab52e309d6030c9b536996ce319207b (manifest 26b43fc51fd72769a129db52929b8eff9e68cc671dcb48d4a1239db745ff181a): podman-aio-20261220T140913-ebe801bf, 8/8 PASS (AIO-INSTALL, CLEANUP-RUN-LABEL, CLEANUP-FOREIGN, NONROOT-REFUSAL, REACH-OPT-IN, REACH-PROVIDER, PROBE-CAPTURE, PROBE-DEGRADED).'
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера. Добавлены семь случаев 6.3 в каталог, поведения и traceability; `catalog check`, `trace --check` и `test_podman_docs` PASS; Задача 6.3 подтверждена на Debian 13 с commit d72b98e157082bd040deaeff32101c7d6749c95c и runtime 953d4123218ba5d7aff7299f71878db6fab52e309d6030c9b536996ce319207b (manifest 26b43fc51fd72769a129db52929b8eff9e68cc671dcb48d4a1239db745ff181a): podman-aio-20261220T140913-ebe801bf, 8/8 PASS (AIO-INSTALL, CLEANUP-RUN-LABEL, CLEANUP-FOREIGN, NONROOT-REFUSAL, REACH-OPT-IN, REACH-PROVIDER, PROBE-CAPTURE, PROBE-DEGRADED). 6.4: LOCAL-01/03 закреплены за AIO, добавлен controller_lifecycle, пересчитаны assertion_sha256 и live_spec_sha256; Задача 6.4 подтверждена
+    на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405 и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02).'
   replacement: proven
 - path: tools/podman_e2e/cleanup_guard.py
   baseline:
@@ -6153,6 +6100,16 @@ sources:
   successor: 'Задачи 2.6, 4.1; TLS-VERIFY-ANCHORS, DP-09..12 реальными clients. '
   evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/client_trust.py через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «CA adaptation минимальна и не меняет поля подписки/глобальное trust». Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
   replacement: pending
+- path: tools/podman_e2e/controller_lifecycle.py
+  baseline:
+    sha256: 2fbaea3148a5ed6698abe4f42e0cec2bbe3caded7a199a834a2de6abe1f81032
+    checks: []
+  promise: 'Реализация tools/podman_e2e/controller_lifecycle.py: настоящий контроллер запускается на одноразовом controller-контейнере без внешнего маршрута, с пустым HOME и очищенным окружением; две локальные DNS-фикстуры 1.1.1.1/8.8.8.8, две цели с глобальными адресами data-сети, реальные paramiko/sshd/systemd, настоящие pty-ответы на отпечаток и скрытый пароль.'
+  substitution: Прежние tools/podman_e2e/operator_access.py, local_ci.py и revocation.py подменяли SSH-транспорт, DNS и systemd моделями; новый модуль не подменяет системные команды и читает состояние на целях.
+  decision: journey
+  successor: Задачи 6.4; LOCAL-01, LOCAL-03, REV-01, REV-02.
+  evidence: 'Задача 6.4 подтверждена на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405 и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02). Кейсы: LOCAL-01, LOCAL-03, REV-01, REV-02.'
+  replacement: proven
 - path: tools/podman_e2e/denial.py
   baseline:
     sha256: 207a82ae60a2530da121bf06aef78f350878d834681948ce341386ccdafd9a11
@@ -6398,14 +6355,14 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/local_ci.py
   baseline:
-    sha256: 8d8ae04f883776267e7278d8c3d236f2cddfcf06e0b715e25ee266f058def22e
+    sha256: 51d92d3ecd416a5d79a626d7588412a7e6d8546b6e207b585d6b07da0e3ab275
     checks: []
   promise: 'Реализация tools/podman_e2e/local_ci.py: LOCAL-01 проверяет контроллер, а не unittest discover. '
   substitution: Драйвер запускает tools/tests и требует live-vps-unit.yml.
   decision: journey
-  successor: 'Задачи 6.4; LOCAL-01/02 через настоящий controller CLI. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/local_ci.py через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «LOCAL-01 проверяет контроллер, а не unittest discover». Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  successor: Задачи 6.4; LOCAL-01 через настоящий controller CLI на одноразовых sshd/systemd-целях.
+  evidence: 'Задача 6.4 подтверждена на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405 и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02). Кейс: LOCAL-01.'
+  replacement: proven
 - path: tools/podman_e2e/lock_cases.py
   baseline:
     sha256: ac5f16da6173d5a50b48161d25c4e24367bb5805cc4139ac09f0ac06d3e6d34a
@@ -6438,13 +6395,13 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/multi_node.py
   baseline:
-    sha256: 9f7a93ac709956c05e2833075b3e6e3e50d251c9e335d92994b8bda587148cdd
+    sha256: f27a45576866d64c581a7868f99e31cc5fc5745ab2125bb05846ad428d78c71b
     checks: []
   promise: 'Реализация tools/podman_e2e/multi_node.py: SSH deployment, wizard partial success и selective retry сохраняют UUID/identity.  Исключения: resume переписывает machine-id; MN-ADD-NODE-REFUSED использует aio.add_node_refusal_script с detect_local_panel/cmd_node (заменить 6.3).'
   substitution: Тест FakePodman/StubHost; resume переписывает machine-id; MN-ADD-NODE-REFUSED использует add_node_refusal_script (detect_local_panel/cmd_node).
   decision: journey
   successor: 'Задачи 2.2, 4.2, 6.1, 6.3; MN-INSTALL, MN-WIZARD-FLOW, MN-PARTIAL-SUCCESS, MN-NODE-RESUME, MN-RESUME-IDENTITY, MN-COMPOSED-MIXED.  Исключения/границы: resume переписывает machine-id; MN-ADD-NODE-REFUSED использует add_node_refusal_script (заменить 6.3).'
-  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: MN-ADD-NODE-REFUSED, MN-INSTALL.'
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: MN-ADD-NODE-REFUSED, MN-INSTALL. 6.4: LOCAL-01 перенесён в AIO-матрицу; REV-01/02 остаются в обеих топологиях; Задача 6.4 подтверждена на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405 и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02).'
   replacement: proven
 - path: tools/podman_e2e/mutation_baseline.py
   baseline:
@@ -6638,14 +6595,14 @@ sources:
     checks: []
 - path: tools/podman_e2e/revocation.py
   baseline:
-    sha256: 3ab68b7842ca1b9e6710cc29701b00b5b35fb65cb04aecc47a39e68ae024efe9
+    sha256: a7a10934ade8722d2ccb95bf24f4e69eea6a06222845bb9b8eaf04f1912d41a2
     checks: []
   promise: 'Реализация tools/podman_e2e/revocation.py: Временный доступ отзывается на успехе и ошибке. '
   substitution: _Host моделирует cleanup-команды, _Client вместо operator.SSHClient.
   decision: journey
-  successor: 'Задачи 6.4; REV-01/02, реальный SSH/key/timer readback. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/revocation.py через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Временный доступ отзывается на успехе и ошибке». Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  successor: Задачи 6.4; REV-01/02 на настоящих sshd/systemd-целях с реальным отзывом ключа и таймера.
+  evidence: 'Задача 6.4 подтверждена на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405 и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02). Кейсы: REV-01, REV-02.'
+  replacement: proven
 - path: tools/podman_e2e/rollback_sides.py
   baseline:
     sha256: 31bee857ca7749a7409d183894c28269ce76b1642df343813b99d708c4da7902
@@ -7869,4 +7826,59 @@ closed_sources:
   decision: journey
   successor: Задачи 2.4, 6.3; NONROOT-REFUSAL — настоящий CLI-отказ pre_push_e2e под uid 65534.
   evidence: 'Задача 6.3 подтверждена на Debian 13 с commit d72b98e157082bd040deaeff32101c7d6749c95c и runtime 953d4123218ba5d7aff7299f71878db6fab52e309d6030c9b536996ce319207b (manifest 26b43fc51fd72769a129db52929b8eff9e68cc671dcb48d4a1239db745ff181a): podman-aio-20261220T140913-ebe801bf, 8/8 PASS (AIO-INSTALL, CLEANUP-RUN-LABEL, CLEANUP-FOREIGN, NONROOT-REFUSAL, REACH-OPT-IN, REACH-PROVIDER, PROBE-CAPTURE, PROBE-DEGRADED). Кейс: NONROOT-REFUSAL.'
+  replacement: proven
+- path: tests/test_podman_local_ci.py
+  baseline:
+    sha256: 9e7a3fd5ec7d2f4cb03195fc3164e1178a8f2f833a759d9b53e00f8dabf8c8c6
+    checks:
+    - TestLocalCiCase.test_a_mutated_credential_field_is_not_accepted
+    - TestLocalCiCase.test_the_case_holds_on_its_contour
+    - TestLocalCiCase.test_the_discovery_it_runs_passes_with_no_credential_in_the_environment
+    - TestLocalCiCase.test_the_evidence_is_exactly_what_the_catalog_records
+    - TestLocalCiCase.test_the_workflow_claims_nothing_it_does_not_get
+    - TestLocalCiDamage.test_a_dependency_file_that_does_not_exist_is_refused
+    - TestLocalCiDamage.test_a_dependency_file_that_names_a_credential_is_refused
+    - TestLocalCiDamage.test_a_discovery_that_fails_without_credentials_is_refused
+    - TestLocalCiDamage.test_a_job_that_runs_in_a_github_environment_is_refused
+    - TestLocalCiDamage.test_a_workflow_that_asks_for_write_access_is_refused
+    - TestLocalCiDamage.test_a_workflow_that_interpolates_a_secret_is_refused
+    - TestLocalCiDamage.test_a_workflow_with_a_second_job_is_refused
+    - TestLocalCiRegistration.test_the_catalog_entry_is_what_the_registry_derives
+    - TestLocalCiRegistration.test_the_id_is_registered_with_its_own_callable
+  promise: 'Исходные проверки test_podman_local_ci.py: LOCAL-01 проверяет контроллер, а не unittest discover. '
+  substitution: Драйвер запускает tools/tests и требует live-vps-unit.yml.
+  decision: journey
+  successor: Задачи 6.4; LOCAL-01 — настоящий контроллер на одноразовых sshd/systemd-целях через два локальных DNS, плюс независимый статический аудит CI-цепочки; unit-тест драйвера удалён вместе с заменённой подменой.
+  evidence: 'Задача 6.4 подтверждена на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405 и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02). Кейс: LOCAL-01.'
+  replacement: proven
+- path: tests/test_podman_revocation.py
+  baseline:
+    sha256: a4e742ff0a17803a1b42d6c619350137def3a3012656e45e04eb6b39a9a38f94
+    checks:
+    - TestRevocationCase.test_a_clean_host_passes_and_the_key_never_leaves_the_control_machine
+    - TestRevocationCase.test_a_failed_cleanup_turns_an_otherwise_pass_run_incomplete
+    - TestRevocationCase.test_every_case_holds_on_both_contours
+    - TestRevocationCase.test_every_unverified_state_is_incomplete_and_never_a_pass
+    - TestRevocationCase.test_the_evidence_sets_are_what_the_catalog_records
+    - TestRevocationCase.test_the_timer_is_recorded_as_still_armed_when_the_key_remains
+    - TestRevocationDamage.test_a_cleanup_that_ignores_the_timer_is_refused
+    - TestRevocationDamage.test_a_cleanup_that_never_ran_the_script_is_refused
+    - TestRevocationDamage.test_a_cleanup_that_passes_with_the_key_present_is_refused
+    - TestRevocationDamage.test_a_lost_connection_answered_instead_of_raised_is_refused
+    - TestRevocationDamage.test_a_marker_probe_that_looks_for_the_wrong_string_is_refused
+    - TestRevocationDamage.test_a_passing_sentence_without_the_timer_is_refused
+    - TestRevocationDamage.test_a_revoke_pass_that_claims_success_is_refused
+    - TestRevocationDamage.test_a_revoke_pass_without_the_reverse_walk_is_refused
+    - TestRevocationDamage.test_a_run_kept_at_pass_after_a_failed_cleanup_is_refused
+    - TestRevocationDamage.test_a_run_state_without_the_cleanup_is_refused
+    - TestRevocationDamage.test_a_summary_that_claims_removal_with_a_failure_is_refused
+    - TestRevocationDamage.test_a_world_readable_report_is_refused
+    - TestRevocationDamage.test_an_open_report_directory_is_refused
+    - TestRevocationRegistration.test_the_catalog_entries_are_what_the_registry_derives
+    - TestRevocationRegistration.test_the_ids_are_registered_on_both_contours
+  promise: 'Исходные проверки test_podman_revocation.py: Временный доступ отзывается на успехе и ошибке. '
+  substitution: _Host моделирует cleanup-команды, _Client вместо operator.SSHClient.
+  decision: journey
+  successor: Задачи 6.4; REV-01/REV-02 — реальные sshd/systemd-цели и реальный отзыв ключа и таймера; unit-тест драйвера удалён вместе с заменённой подменой.
+  evidence: 'Задача 6.4 подтверждена на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405 и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02). Кейсы: REV-01, REV-02.'
   replacement: proven

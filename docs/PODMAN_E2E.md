@@ -300,6 +300,23 @@ relayed через NAT, blocked через egress-drop UDP при дошедше
 undetermined через loopback SSH, а неполный захват, отсутствующий `tcpdump`,
 чужой TCP и настоящая ошибка send остаются `unknown`.
 
+Задача 6.4 вынесла контроллер из подмен: `LOCAL-01` проверяет независимый
+статический аудит всей CI-цепочки (работы, композитные действия, отсутствие
+`secrets.`/`vars.` и GitHub Environment, четыре AIO-ячейки и обязательный
+статус `All-in-One Podman Acceptance`) и затем запускает настоящий контроллер
+в одноразовом контейнере без внешнего маршрута, с пустым HOME и очищенным
+окружением. Две одноразовые цели получают глобальные адреса из data-сети и
+обслуживаются двумя локальными DNS-фикстурами 1.1.1.1/8.8.8.8; неизменённые
+`load_config`, `verify_all_domains` и `dig` отказывают на частном адресе и
+неверном ответе одного резолвера до SSH и не оставляют ключей или таймеров,
+положительный путь ставит ограниченный ключ и двухчасовой таймер через
+реальные paramiko/sshd/systemd и снимает их при отзыве. `LOCAL-03` на тех же
+целях проверяет неверный отпечаток, ошибку второй цели с отзывом первой,
+SIGINT/SIGTERM во время отзыва, ограниченный срок и неотменяемый отзыв с
+остатком ключа/таймера и статусом `INCOMPLETE`; `REV-01`/`REV-02` переведены
+на реальные цели и читают ключ и таймер из файлов самой цели. Удалены
+заменённые unit-тесты `test_podman_local_ci.py` и `test_podman_revocation.py`.
+
 Попутно исправлены три дефекта продукта: при пустом выводе `iptables-save` на
 чистом хосте возврат UFW оставлял её цепочки, и сверка объявляла откат
 неполным — `firewall_image` теперь применяет каноническую пустую таблицу
@@ -332,7 +349,10 @@ PASS) после инфраструктурного таймаута SSH; `podma
 (runtime `953d4123…`, manifest `26b43fc5…`) выборочный прогон
 `podman-aio-20261220T140913-ebe801bf` прошёл 8/8 PASS (`AIO-INSTALL`,
 `CLEANUP-RUN-LABEL`, `CLEANUP-FOREIGN`, `NONROOT-REFUSAL`, `REACH-OPT-IN`,
-`REACH-PROVIDER`, `PROBE-CAPTURE`, `PROBE-DEGRADED`). В `migration.yaml`
+`REACH-PROVIDER`, `PROBE-CAPTURE`, `PROBE-DEGRADED`). На коммите `35e2f02`
+(runtime `6a3edd27…`, manifest `b7d9ffa2…`) выборочный прогон
+`podman-aio-20261220T160506-bfda2cf3` прошёл 5/5 PASS (`AIO-INSTALL`,
+`LOCAL-01`, `LOCAL-03`, `REV-01`, `REV-02`). В `migration.yaml`
 закрыты все строки с задачей 6.3, включая шесть прежних: удалённые
 `test_live_vps_pathprobe.py`, `test_podman_preconditions.py`,
 `test_podman_cleanup.py`, `test_reachability.py` и `tools/podman_e2e/preconditions.py`
