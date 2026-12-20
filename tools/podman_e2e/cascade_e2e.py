@@ -1072,6 +1072,12 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
         _prepare_auto_wizard_node(host, node3, host.plan.third_node_ip, host.plan.data_third_node_ip,
                                   [topology.NODE3_DOMAIN, topology.NODE3_REALITY_DOMAIN, topology.NODE3_VISION_DOMAIN], password)
         _sync_host_keys(podman, node2, node3)
+        # The nodes are recreated under the addresses earlier cases already used.
+        # A stale neighbour entry for the old container makes the first scan from
+        # the Panel fail; a successful TCP attempt proves the path is usable and
+        # refreshes it before the wizard scans either host.
+        podman.wait_tcp(panel, str(host.plan.second_node_ip), 22, timeout_seconds=60)
+        podman.wait_tcp(panel, str(host.plan.third_node_ip), 22, timeout_seconds=60)
 
         install = podman.exec_bash(
             panel,
