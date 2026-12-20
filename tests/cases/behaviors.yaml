@@ -435,6 +435,46 @@ behaviors:
     cases: [MN-EGRESS, PKT-01]
     error_paths: [PKT-02, PKT-03, AIO-PKT-02, MN-PKT-03]
 
+  - name: A run reclaims only resources labelled by its own suite
+    area: lifecycle
+    description: >-
+      A stale run of this suite is reclaimed only by its own label: containers,
+      volumes and networks of an old run disappear, while a young run, the
+      current run, a foreign resource and an unreadable-age label are left
+      untouched and absent from the report. A built image tag is dropped only
+      when no container still uses it.
+    topology: [aio]
+    gate: pre-push
+    cases: [CLEANUP-RUN-LABEL]
+    error_paths: [CLEANUP-FOREIGN]
+
+  - name: External reachability is opt-in and an error is not a network verdict
+    area: provisioning
+    description: >-
+      The installer asks consent on a real terminal before any third-party
+      request, sends nothing when disabled, declined, unattended or given an
+      unassigned country, and reports individual probes without claiming
+      country-wide coverage. A provider failure exits distinctly from an
+      unreachable address, and a DNS answer or absent probe is never reported
+      as reachability.
+    topology: [aio]
+    gate: pre-push
+    cases: [REACH-OPT-IN]
+    error_paths: [REACH-PROVIDER]
+
+  - name: A real UDP capture proves the path verdict without a fake receiver
+    area: data-plane
+    description: >-
+      The UDP path probe runs against real tcpdump captures on a disposable
+      target reached over real SSH: a direct arrival, a NAT-rewritten relayed
+      arrival, a blocked path with a real TCP control, and an undetermined
+      loopback session are distinct values, and every incomplete capture,
+      missing binary or foreign control stays unknown instead of blocked.
+    topology: [aio]
+    gate: pre-push
+    cases: [PROBE-CAPTURE]
+    error_paths: [PROBE-DEGRADED]
+
   - name: The Hysteria2 UDP path is measured with a positive control
     area: data-plane
     description: >-
@@ -766,7 +806,7 @@ behaviors:
     topology: [aio, multi-node]
     gate: pre-push
     cases: [GATE-PREPUSH, GATE-BUDGET, GATE-COVERAGE, GATE-DIVERGENCE]
-    error_paths: [NEG-ALL-PASS, NEG-NOT-SKIPPED]
+    error_paths: [NEG-ALL-PASS, NEG-NOT-SKIPPED, NONROOT-REFUSAL]
 
   - name: A run states what it cannot measure before the phases it changes
     area: lifecycle

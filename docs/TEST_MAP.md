@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 121 | 540 | 4180 |
+| `nonroot` | 117 | 528 | 4123 |
 | `integration` | 9 | 16 | 138 |
 | `services` | 1 | 1 | 3 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **139** | **580** | **4416** |
+| **total** | **135** | **568** | **4359** |
 
 ## nonroot
 
@@ -267,16 +267,6 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestTheTrafficPhaseIsRemeasurable` | 3 | 220 | — (no docstring; methods: `test_an_unmeasured_traffic_phase_runs_again`, `test_a_passed_or_failed_traffic_phase_stays_terminal`,… |
 | `TestTheOperatorDoesNotPrintTheBanner` | 2 | 245 | — (no docstring; methods: `test_the_staging_consequence_is_part_of_the_question`, `test_production_prints_no_consequence`) |
 
-### `tests/test_live_vps_pathprobe.py` — Suite nonroot: the UDP path probe decides from evidence, not from absence.
-
-| Class | Test methods | Line | What it proves |
-| --- | ---: | ---: | --- |
-| `TestTheVerdictTable` | 11 | 68 | The six rows of D2, each one read as a value. |
-| `TestTheProbeDrivesBothCaptures` | 4 | 157 | Two captures on one port, both stopped, and the counts recorded. |
-| `TestTheVerdictIsKeyedByHostAndPort` | 2 | 207 | — (no docstring; methods: `test_two_ports_give_two_independent_records`, `test_a_case_without_a_measurement_reads_unknown`) |
-| `TestTwoTargetsAreMeasuredIndependently` | 1 | 227 | Panel and Node may report different control addresses; each keeps its own verdict. |
-| `TestTwoMeasurementsAreComparedByVerdict` | 3 | 254 | What a case reads is the verdict, so counters alone are not a changed path. |
-
 ### `tests/test_live_vps_status.py` — Suite nonroot: the live runner reports the status a run actually reached.
 
 | Class | Test methods | Line | What it proves |
@@ -468,14 +458,6 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestPromotionPath` | 9 | 858 | `incubating` → `podman-stable` → `live-parity`, and only that way round. |
 | `TestRunStarts` | 7 | 299 | A run starts a fixed sequence of containers, and the catalog states it. |
 | `TestScenarioClassification` | 5 | 767 | A live scenario is answered where the checked table says, not by default. |
-
-### `tests/test_podman_cleanup.py` — Suite nonroot: stale-run reclamation for the Podman E2E (label ownership only).
-
-| Class | Test methods | Line | What it proves |
-| --- | ---: | ---: | --- |
-| `TestPodmanStaleRunRecovery` | 5 | 52 | — (no docstring; methods: `test_only_old_foreign_runs_are_classified_as_stale`, `test_unreadable_age_label_is_left_alone`,… |
-| `TestBuiltImageCleanup` | 3 | 151 | A finishing cell must not force-remove an image a sibling cell still runs. |
-| `TestEntrypointReclaimsStaleRuns` | 2 | 180 | A killed run cannot clean up, so the next invocation must, and say so. |
 
 ### `tests/test_podman_client_image.py` — Suite nonroot: the client-engine image is pinned, verified, and reproducible.
 
@@ -828,12 +810,6 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestPrePushGate` | 18 | 36 | What the gate runs, what it refuses, and what it writes. |
 | `TestTheGateRefusesARealDirtyTree` | 3 | 274 | The refusal is read from `git status`, not from a patched predicate. |
 
-### `tests/test_podman_preconditions.py` — Suite nonroot: privilege scope contract for the Podman E2E gate.
-
-| Class | Test methods | Line | What it proves |
-| --- | ---: | ---: | --- |
-| `TestPodmanPrivilegeScopes` | 5 | 16 | — (no docstring; methods: `test_unknown_scope_is_rejected`, `test_rootless_scope_claims_only_self_checks`, `test_rootless_scope_is_available_without_root`, …) |
-
 ### `tests/test_podman_preparation.py` — Prepare pinned client engines and receiver identity before any history runs.
 
 | Class | Test methods | Line | What it proves |
@@ -1029,14 +1005,6 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestPreflightProxyRefusal` | 11 | 382 | — (no docstring; methods: `test_a_proxied_reality_name_stops_the_run`, `test_a_proxied_panel_name_stops_the_run`, `test_a_proxied_vision_name_stops_the_run`, …) |
 | `TestPreflightDocumentation` | 2 | 520 | — (no docstring; methods: `test_every_documented_variable_is_read_by_the_contract`, `test_the_usage_text_names_the_environment_contract`) |
 | `TestHysteria2PreflightAndHealth` | 2 | 552 | — (no docstring; methods: `test_udp_443_conflict_refuses_unrelated_listener_and_allows_managed_node`,… |
-
-### `tests/test_reachability.py` — The opt-in reachability check and its prompt.
-
-| Class | Test methods | Line | What it proves |
-| --- | ---: | ---: | --- |
-| `TestReachabilityStages` | 2 | 71 | — (no docstring; methods: `test_before_installation_only_dns_and_icmp_are_issued`, `test_after_installation_https_on_443_is_added`) |
-| `TestReachabilityClient` | 7 | 89 | → `test_a_dns_answer_alone_is_not_reachability`: The domain resolving says nothing about whether the node answers. |
-| `TestReachabilityPrompt` | 12 | 167 | The shell gate: nothing is sent without consent, and never when disabled. |
 
 ### `tests/test_readme.py` — Offline contracts for the paired operator guides.
 

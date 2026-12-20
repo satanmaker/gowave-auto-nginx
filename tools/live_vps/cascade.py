@@ -284,8 +284,8 @@ def _stop_payload_capture(ssh: Any, capture: Dict[str, str], *, marker: str = ""
     pid_q = shlex.quote(capture["pid_path"])
     cmd = (
         f"set -eu; if [ -f {pid_q} ]; then kill -INT \"$(cat {pid_q})\" 2>/dev/null || true; fi; "
-        f"for i in $(seq 1 50); do grep -q 'packets captured' {log_q} 2>/dev/null && break; sleep 0.1; done; "
-        f"summary=$(grep -E '^[0-9]+ packets captured$' {log_q} 2>/dev/null | tail -n 1 || true); "
+        f"for i in $(seq 1 50); do grep -qE '[0-9]+ packets? captured' {log_q} 2>/dev/null && break; sleep 0.1; done; "
+        f"summary=$(grep -E '^[0-9]+ packets? captured$' {log_q} 2>/dev/null | tail -n 1 || true); "
         "printf 'SUMMARY %s\\n' \"${summary:-absent}\"; "
         + (f"if grep -qF {shlex.quote(marker)} {log_q} 2>/dev/null; then echo 'MARKER_SEEN 1'; else echo 'MARKER_SEEN 0'; fi; " if marker else "")
         + f"sed -n 's/.* IP6\\{{0,1\\}} \\([^ ]*\\) > .*/\\1/p' {log_q} 2>/dev/null "

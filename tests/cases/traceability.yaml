@@ -2121,6 +2121,44 @@ journeys_by_requirement:
     and never for a rename: a Panel that cannot be read refuses before the first write and changes no reference, and a rename
     whose restarted Panel cannot start ends ROLLED_BACK with the previous pair back in the state, the Host records, the profile
     and the subscription base, with neither attempted pair left behind.'
+- requirement: Safe isolation and cleanup
+  journeys:
+  - id: CLEANUP-RUN-LABEL
+    steps: [cleanup-run-label]
+    topologies: [aio]
+  - id: CLEANUP-FOREIGN
+    steps: [cleanup-foreign]
+    topologies: [aio]
+  reason: 'the cleanup CLI owns only its own tree, and the harness that runs it owns only resources labelled by its own
+    run: a real rootful Podman reclaim removes an old run''s container, volume and network and an unused built image tag,
+    while a young run, the current run, an unlabelled foreign resource and an unreadable started label survive and are
+    absent from the report'
+- requirement: Pre-push and pull-request acceptance gate
+  journeys:
+  - id: NONROOT-REFUSAL
+    steps: [nonroot-refusal]
+    topologies: [aio]
+  reason: 'the gate runs privileged systemd containers, so an unprivileged invocation must refuse with the root command
+    before any suite starts or a run record is written; the same non-root process still passes the static list and catalog
+    self-checks, which is what separates a real privilege refusal from a broken checkout'
+- requirement: Security and network isolation verification
+  journeys:
+  - id: REACH-OPT-IN
+    steps: [reach-opt-in]
+    topologies: [aio]
+  - id: REACH-PROVIDER
+    steps: [reach-provider]
+    topologies: [aio]
+  - id: PROBE-CAPTURE
+    steps: [probe-capture]
+    topologies: [aio]
+  - id: PROBE-DEGRADED
+    steps: [probe-degraded]
+    topologies: [aio]
+  reason: 'the requirement states isolation of the management plane, and no scenario states the opt-in external
+    reachability probe or the positive-control UDP path measurement: the installer sends nothing without terminal consent,
+    disabled mode or a valid country, and distinguishes a provider failure from an unreachable address; the live path
+    probe reads real tcpdump captures over real SSH and keeps every incomplete measurement unknown instead of blocked'
 behaviour_obligations:
 - {path: user_agent.accepted}
 - {path: user_agent.absent}

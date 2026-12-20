@@ -7,8 +7,8 @@ counts:
   container: 117
   partial: 12
   live_only: 17
-  podman_first: 178
-  total: 324
+  podman_first: 185
+  total: 331
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -11336,6 +11336,255 @@ cases:
       - urls
   steps:
   - id: pinned-installer-hosts
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: All-in-One Panel VPS Installation Verification
+- id: CLEANUP-RUN-LABEL
+  requirement: Safe isolation and cleanup
+  live_scenario: null
+  assertion: Against a real rootful Podman store the real stale-run reclaim removes containers, volumes
+    and networks of an old run of this suite, keeps a young run and the current run, and drops a built
+    image tag only when no container still uses it; foreign and unreadable-age resources are never reported
+    or removed.
+  assertion_sha256: b4187aba50ceb935773c8b857ae7b5ce0c7119957161763a35a9367f0c654909
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: cleanup_run_label:case_cleanup_run_label
+      evidence:
+      - reported_stale
+      - reported_young
+      - stale_removed
+      - tag_dropped_after_container_removed
+      - unused_image_tag_removed
+      - used_image_tag_kept
+      - young_kept
+  steps:
+  - id: cleanup-run-label
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: All-in-One Panel VPS Installation Verification
+- id: CLEANUP-FOREIGN
+  requirement: Safe isolation and cleanup
+  live_scenario: null
+  assertion: A real foreign container, volume and network, a resource of the current run even with an
+    old timestamp, and a run-label resource whose started label cannot be read all survive the real stale-run
+    reclaim untouched and are absent from its report.
+  assertion_sha256: b93042f5c7e1de8802c6bf5aa3a5f4675a649ee073148f4a7f1f347635ee52c7
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: cleanup_run_label:case_cleanup_foreign
+      evidence:
+      - all_sentinels_present
+      - current_run_kept
+      - foreign_container_kept
+      - foreign_network_kept
+      - foreign_volume_kept
+      - missing_started_kept
+      - sentinels_not_reported
+  steps:
+  - id: cleanup-foreign
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: All-in-One Panel VPS Installation Verification
+- id: NONROOT-REFUSAL
+  requirement: Pre-push and pull-request acceptance gate
+  live_scenario: null
+  assertion: The documented pre-push gate refuses an unprivileged invocation with exit 2 and names the
+    root command before starting a suite or claiming a pass, while the same non-root process still passes
+    the static --list and catalog self-checks.
+  assertion_sha256: 091c0e4bab041bd5d4cb3747d19e48748c16bef5c155484d14f4b063b6c3ba46
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: privilege_scope:case_nonroot_refusal
+      evidence:
+      - no_acceptance_claim
+      - nonroot_catalog_check_ok
+      - nonroot_pre_push_refused
+      - nonroot_static_list_ok
+      - product_readable_by_nonroot
+      - refusal_exit_status
+      - refusal_explains_root
+      - refusal_names_root_command
+  steps:
+  - id: nonroot-refusal
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: All-in-One Panel VPS Installation Verification
+- id: REACH-OPT-IN
+  requirement: Security and network isolation verification
+  live_scenario: null
+  assertion: On a real terminal the shipped reachability gate sends zero requests when disabled, without
+    a terminal, when declined, or for an unassigned country; an accepted pre or post check sends exactly
+    DNS/ICMP or DNS/ICMP/HTTPS on port 443 with the chosen country, asks consent and country once across
+    two nodes, and the unreachable menu returns continue, skip or stop only from a real answer.
+  assertion_sha256: f100e03ebf70c8095bde98a99bdb5fb19a8de24acb28d80a5da98589130669ee
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: reachability_case:case_reachability_opt_in
+      evidence:
+      - consent_asked_once
+      - decide_invalid_reasked
+      - decide_no_terminal_keeps
+      - decide_skip
+      - decide_stop
+      - declined_sent_nothing
+      - invalid_country_sent_nothing
+      - never_sent_nothing
+      - no_terminal_no_consent
+      - post_stage_forwarded
+      - preset_pre_both_targets
+      - preset_pre_country
+      - preset_pre_dns_ping_only
+      - preset_pre_measured
+      - two_nodes_both_probed
+      - two_nodes_consent_once
+      - two_nodes_country_once
+  steps:
+  - id: reach-opt-in
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: All-in-One Panel VPS Installation Verification
+- id: REACH-PROVIDER
+  requirement: Security and network isolation verification
+  live_scenario: null
+  assertion: 'The shipped reachability client reaches a real HTTPS provider fixture as a separate process:
+    a measured country reports provider, selected probe and individual-probe wording; divergent address
+    and hostname results stay separate; partial loss is measured; DNS-only and all-lost answer unreachable
+    with exit 4; absent coverage exits 3; provider HTTP error and connection refusal exit 2 and never
+    read as a negative network answer.'
+  assertion_sha256: cc7f5f0941c42945d1a4ebc43a456194774d751644ae0368c1f51cdab8ea73ba
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: reachability_case:case_reachability_provider
+      evidence:
+      - absent_probe_not_measured
+      - diverging_results_stay_separate
+      - dns_answer_alone_not_reachability
+      - measured_individual_probes_not_countrywide
+      - measured_rc_zero
+      - measured_reports_provider_and_country
+      - partial_loss_still_measured
+      - post_probes_https_443_after_serving
+      - pre_only_dns_and_ping
+      - pre_probes_both_targets
+      - provider_http_error_distinct
+      - provider_network_error_distinct
+      - requests_carry_selected_country
+      - unreachable_rc_four
+  steps:
+  - id: reach-provider
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: All-in-One Panel VPS Installation Verification
+- id: PROBE-CAPTURE
+  requirement: Security and network isolation verification
+  live_scenario: null
+  assertion: 'A real disposable control host drives real tcpdump captures on a real target over SSH: datagrams
+    from the control address give arrived/direct; a real NAT source rewrite gives arrived/relayed with
+    the foreign address recorded; a real OUTPUT UDP drop with arriving TCP control gives blocked; a real
+    loopback SSH session that reports no control address gives arrived/undetermined; and two ports stay
+    independent records.'
+  assertion_sha256: 95e5659a3eaf8aacddda0b52499d27b5f91ecfd54e28df1487625c35e785f66b
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: pathprobe_case:case_probe_capture
+      evidence:
+      - blocked_control_counted
+      - blocked_verdict
+      - direct_control_matches_ssh_source
+      - direct_counted
+      - direct_verdict
+      - relayed_source_recorded
+      - relayed_verdict
+      - two_ports_independent
+      - undetermined_target_reports_no_address
+      - undetermined_verdict
+  steps:
+  - id: probe-capture
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: All-in-One Panel VPS Installation Verification
+- id: PROBE-DEGRADED
+  requirement: Security and network isolation verification
+  live_scenario: null
+  assertion: 'An incomplete UDP path measurement is unknown, never blocked: the SSH port skips its TCP
+    capture, an absent tcpdump produces capture_missing with no capture left behind, a foreign TCP control
+    alone is unknown control_not_from_control_address, a real unresolvable send is unknown send_failed,
+    and missing UDP or TCP summaries stay unknown while a foreign datagram beside ours keeps the path
+    direct.'
+  assertion_sha256: a2924ca207939d273fb58d3440e747c0577b1445eee9329450236b5cad8e52ca
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: pathprobe_case:case_probe_degraded
+      evidence:
+      - failed_start_left_no_capture
+      - foreign_datagram_beside_ours_direct
+      - foreign_source_only_never_direct
+      - foreign_tcp_not_blocked
+      - foreign_tcp_without_udp_unknown
+      - missing_tcp_summary_unknown
+      - missing_tcpdump_unknown
+      - missing_udp_summary_unknown
+      - real_send_failure_unknown
+      - ssh_port_unknown_capture_missing
+  steps:
+  - id: probe-degraded
     depends_on: []
     matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification

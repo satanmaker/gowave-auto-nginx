@@ -13,18 +13,18 @@ behaviour with no case, a behaviour covered only on its happy path, an
 area the delta spec names but no entry covers, and a case no behaviour
 names (an orphan) or two behaviours claim.
 
-Behaviours: 53 across 9 areas, naming 324 of 324 catalog cases.
+Behaviours: 56 across 9 areas, naming 331 of 331 catalog cases.
 
 | Area | Behaviours | Cases | Error-path cases |
 |---|---:|---:|---:|
 | installation | 12 | 37 | 17 |
-| provisioning | 8 | 31 | 19 |
+| provisioning | 9 | 32 | 20 |
 | subscription-representations | 2 | 8 | 4 |
-| data-plane | 10 | 64 | 21 |
+| data-plane | 11 | 65 | 22 |
 | cover | 2 | 9 | 2 |
 | tls-dns-acme | 6 | 10 | 10 |
 | network-policy | 2 | 10 | 6 |
-| lifecycle | 9 | 32 | 22 |
+| lifecycle | 10 | 33 | 24 |
 | failure-injection | 2 | 15 | 7 |
 
 ## installation
@@ -56,6 +56,7 @@ Behaviours: 53 across 9 areas, naming 324 of 324 catalog cases.
 | Target credentials stay on the control machine and are revoked | aio, multi-node | pre-push | `LOCAL-01`, `LOCAL-02`, `REV-01` | `REV-02` |
 | Each Vision domain is provisioned per node or refuses the host | aio, multi-node | pre-push | `VIS-01`, `VIS-02`, `VIS-03`, `VIS-07`, `VIS-08`, `MN-VISION` | `VIS-04`, `VIS-CONFIG`, `VIS-05`, `VIS-06` |
 | A Node is deployed without a secret and registered as it runs | multi-node | pre-push | `MN-INSTALL`, `NGX-PIN`, `MN-ARGV-OBSERVER`, `NODE-01`, `NODE-04`, `NODE-05`, `NODE-06`, `MN-NODE-NAME`, `CLUS-01`, `CLUS-02`, `CLUS-03` | `NODE-02`, `NODE-03`, `PODNET-PANEL-ADDR`, `MN-PARTIAL-SUCCESS`, `MN-WIZARD-FLOW`, `MN-MIGRATE` |
+| External reachability is opt-in and an error is not a network verdict | aio | pre-push | `REACH-OPT-IN` | `REACH-PROVIDER` |
 
 ## subscription-representations
 
@@ -73,6 +74,7 @@ Behaviours: 53 across 9 areas, naming 324 of 324 catalog cases.
 | A runtime request traverses the endpoint its case selects | aio, multi-node | pre-push | `DP-01`, `DP-02`, `DP-03`, `DP-04`, `DP-05`, `DP-06`, `DP-07`, `DP-08` | `DP-13`, `DP-14` |
 | Both engines trust exactly the declared chain | aio, multi-node | pre-push | `DP-09`, `DP-10`, `DP-11` | `DP-12`, `TLS-VERIFY-ANCHORS` |
 | A payload is attributed to the node that carried it | aio, multi-node | pre-push | `MN-EGRESS`, `PKT-01` | `PKT-02`, `PKT-03`, `AIO-PKT-02`, `MN-PKT-03` |
+| A real UDP capture proves the path verdict without a fake receiver | aio | pre-push | `PROBE-CAPTURE` | `PROBE-DEGRADED` |
 | The Hysteria2 UDP path is measured with a positive control | aio, multi-node | pre-push | `PROBE-01` | `PROBE-02`, `PROBE-03`, `PROBE-04`, `PROBE-05` |
 | A case on a path that is not ours is unmeasured and keeps its evidence | aio, multi-node | pre-push | `DP-16`, `DP-17` | `PKT-04` |
 | Server routing distinguishes matched egress from fallback, blocks ads/SSRF, and survives faults | aio, multi-node | pre-push | `AIO-SERVER-ROUTING`, `MN-SERVER-ROUTING` | `AIO-SERVER-ROUTING-NEG`, `MN-SERVER-ROUTING-NEG` |
@@ -108,6 +110,7 @@ Behaviours: 53 across 9 areas, naming 324 of 324 catalog cases.
 
 | Behaviour | Topologies | Gate | Cases | Error paths |
 |---|---|---|---|---|
+| A run reclaims only resources labelled by its own suite | aio | pre-push | `CLEANUP-RUN-LABEL` | `CLEANUP-FOREIGN` |
 | A channel switch is a snapshot, a rewrite and a restart that can be undone | aio | pre-push | `AIO-CHANNEL-NOOP`, `AIO-CHANNEL-DEV` | `AIO-CHANNEL-ROLLBACK` |
 | A domain change moves every persisted record or returns the old identity | aio | pre-push | `AIO-DOMAIN-CHANGE` | `AIO-DOMAIN-CHANGE-NEG` |
 | Panel and Node archives restore on the roles that wrote them | multi-node | pre-push | `MN-BACKUP`, `MN-BACKUP-VOL`, `MN-RESTORE` | `MN-BACKUP-BAD` |
@@ -115,7 +118,7 @@ Behaviours: 53 across 9 areas, naming 324 of 324 catalog cases.
 | A run holds both hosts exclusively for its whole duration | multi-node | pre-push | `MN-LOCK`, `MLOCK-02`, `MN-LOCK-NESTED` | `MN-LOCK-LOSS`, `MN-LOCK-PATH`, `MN-LOCK-CLI`, `LOCK-01`, `LOCK-02`, `MLOCK-01`, `MLOCK-03` |
 | Diagnostics land in a run-owned root with the secrets removed | aio, multi-node | pre-push | `RED-01`, `RED-02`, `RED-03`, `REDWRITE-01`, `REDWRITE-02` | `STATE-01`, `STATE-02`, `RUNID-01`, `RESUME-01` |
 | An overall PASS is never reported for a run that lost a case | aio, multi-node | pre-push | `RES-03`, `GATE-STATUS`, `LIVESTATUS-01`, `LIVESTATUS-02` | `RES-01`, `RES-02`, `DP-15` |
-| The acceptance gate blocks a change it cannot prove | aio, multi-node | pre-push | `GATE-PREPUSH`, `GATE-BUDGET`, `GATE-COVERAGE`, `GATE-DIVERGENCE` | `NEG-ALL-PASS`, `NEG-NOT-SKIPPED` |
+| The acceptance gate blocks a change it cannot prove | aio, multi-node | pre-push | `GATE-PREPUSH`, `GATE-BUDGET`, `GATE-COVERAGE`, `GATE-DIVERGENCE` | `NEG-ALL-PASS`, `NEG-NOT-SKIPPED`, `NONROOT-REFUSAL` |
 | A run states what it cannot measure before the phases it changes | aio, multi-node | pre-push | `ADV-02`, `ADV-03`, `ADV-04` | `ADV-01` |
 
 ## failure-injection
