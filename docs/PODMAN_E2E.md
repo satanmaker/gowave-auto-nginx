@@ -284,14 +284,32 @@ Panel. `MN-ARGV-OBSERVER` сканирует короткие секреты в 
 именем секрета маскируется по ключу. `REDWRITE-01`/`REDWRITE-02` запускают
 настоящий CLI redaction над реальными файлами: symlink во временном пути
 отвергается, а редакция публикуется с режимом `0600` без временного соседа.
+`CLEANUP-RUN-LABEL` и `CLEANUP-FOREIGN` проверяют настоящий rootful Podman:
+очистка старого запуска удаляет его контейнеры, тома, сети и тег образа без
+контейнера, а молодой и текущий запуск, чужой контейнер/том/сеть и нечитаемая
+метка `started` остаются нетронутыми и не попадают в отчёт. `NONROOT-REFUSAL`
+запускает настоящий `pre_push_e2e` под uid 65534: отказ с кодом 2 до запуска
+набора и без заявления о пройденном прогоне, при этом статические `--list` и
+`catalog check` проходят. `REACH-OPT-IN` на настоящем pty и `REACH-PROVIDER`
+как отдельный процесс против локального HTTPS-фикстура проверяют, что без
+согласия, терминала, при `never` и неверной стране запросов нет, а
+измеренный, частичный, недоступный, DNS-only, no-coverage и ошибка провайдера
+различаются кодом и выводом. `PROBE-CAPTURE` и `PROBE-DEGRADED` запускают
+настоящие `tcpdump`-захваты на одноразовой цели через реальный SSH: direct,
+relayed через NAT, blocked через egress-drop UDP при дошедшем TCP,
+undetermined через loopback SSH, а неполный захват, отсутствующий `tcpdump`,
+чужой TCP и настоящая ошибка send остаются `unknown`.
 
-Попутно исправлены два дефекта продукта: при пустом выводе `iptables-save` на
+Попутно исправлены три дефекта продукта: при пустом выводе `iptables-save` на
 чистом хосте возврат UFW оставлял её цепочки, и сверка объявляла откат
 неполным — `firewall_image` теперь применяет каноническую пустую таблицу
 filter, которая удаляет созданные цепочки и совпадает с контрольным чтением;
 `detect_local_panel` на хосте без установленной Panel возвращал 2 («панель
 остановлена»), теперь он различает отсутствие установки и остановленную
-службу.
+службу; разбор сводки `tcpdump` в `traffic.py` и `cascade.py` принимал только
+`packets captured` и терял `1 packet captured` единственного числа, из-за
+чего TCP-контроль положительного контроля пути читался как отсутствующий —
+теперь принимается и единственное число.
 
 На Debian 13 с runtime коммита `050606d` (`a84db2e9…`) выборочные финальные
 прогоны прошли: `podman-aio-20261220T055100-0b060630` — 38/38 PASS
@@ -310,12 +328,16 @@ filter, которая удаляет созданные цепочки и со�
 `OWN-01`–`OWN-04`, `TXN-01`–`TXN-03`, `NEG-13`), при этом `TXN-01` отдельно
 прошёл в `podman-multi-node-20261220T060130-d8b66bc9` (`MN-INSTALL`, `TXN-01`
 PASS) после инфраструктурного таймаута SSH; `podman-panel-only-20261220T055813-bba75b12`
-— 2/2 PASS (`PO-INSTALL`, `MN-ADD-NODE-REFUSED`). В `migration.yaml` закрыто
-101 из 107 строк с задачей 6.3; оставшиеся шесть относятся к live-only PROBE
-(`test_live_vps_pathprobe.py`, `tools/live_vps/pathprobe.py`), harness-контракту
-privilege scope (`test_podman_preconditions.py`, `tools/podman_e2e/preconditions.py`),
-очистке run-label (`test_podman_cleanup.py`) и opt-in reachability
-(`test_reachability.py`) и закрываются в 6.4/7.1.
+— 2/2 PASS (`PO-INSTALL`, `MN-ADD-NODE-REFUSED`). На коммите `d72b98e`
+(runtime `953d4123…`, manifest `26b43fc5…`) выборочный прогон
+`podman-aio-20261220T140913-ebe801bf` прошёл 8/8 PASS (`AIO-INSTALL`,
+`CLEANUP-RUN-LABEL`, `CLEANUP-FOREIGN`, `NONROOT-REFUSAL`, `REACH-OPT-IN`,
+`REACH-PROVIDER`, `PROBE-CAPTURE`, `PROBE-DEGRADED`). В `migration.yaml`
+закрыты все строки с задачей 6.3, включая шесть прежних: удалённые
+`test_live_vps_pathprobe.py`, `test_podman_preconditions.py`,
+`test_podman_cleanup.py`, `test_reachability.py` и `tools/podman_e2e/preconditions.py`
+перенесены в `closed_sources` с доказанной заменой; live-only сценарии
+`PROBE-01..05` остаются описанными как live-only по своей причине.
 
 ## What a run builds
 
