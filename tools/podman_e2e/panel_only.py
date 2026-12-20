@@ -1038,5 +1038,5 @@ def cases(
              timeout_seconds=cascade_e2e.TIMEOUT_SECONDS, incomplete_on_timeout=True),
         Case(cascade_e2e.PO_AUTO_CASE_ID, "panel-only",
              lambda context: cascade_e2e.case_po_cascade_auto(product),
-             timeout_seconds=cascade_e2e.TIMEOUT_SECONDS, incomplete_on_timeout=True),
+             timeout_seconds=cascade_e2e.PO_AUTO_TIMEOUT_SECONDS, incomplete_on_timeout=True),
     ]

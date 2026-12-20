@@ -25,17 +25,37 @@ conn.execute('CREATE TABLE clean_target_marker (id INTEGER PRIMARY KEY)')
 conn.commit()
 conn.close()
 PY
-test -s /opt/gowave/gowave.db && test ! -e /opt/gowave/.env \
-    && test ! -e /var/lib/gowave-auto-nginx/state.json \
-    && test ! -e /root/gowave-credentials.txt \
-    && test -z "$(find /etc/letsencrypt -type f 2>/dev/null | head -n 1)" \
-    && test -z "$(find /etc/nginx -name 'gowave-*.conf' -type f 2>/dev/null | head -n 1)"
+qrestore_require_absent() {
+    local path="$1"
+    if [[ -e "$path" ]]; then
+        printf 'QRESTORE_WIPE_INCOMPLETE: %s still exists\n' "$path" >&2
+        exit 1
+    fi
+}
+if [[ ! -s /opt/gowave/gowave.db ]]; then
+    printf 'QRESTORE_WIPE_INCOMPLETE: clean target database is missing\n' >&2
+    exit 1
+fi
+qrestore_require_absent /opt/gowave/.env
+qrestore_require_absent /var/lib/gowave-auto-nginx/state.json
+qrestore_require_absent /root/gowave-credentials.txt
+# Certbot keeps accounts/ and renewal-hooks/ (the product installs its deploy
+# hook there); only the issued material is wiped before restore.
+qrestore_require_absent /etc/letsencrypt/archive
+qrestore_require_absent /etc/letsencrypt/live
+qrestore_require_absent /etc/letsencrypt/renewal
+if find /etc/nginx -name 'gowave-*.conf' -type f -print -quit 2>/dev/null | grep -q .; then
+    printf 'QRESTORE_WIPE_INCOMPLETE: nginx gowave configuration remains\n' >&2
+    exit 1
+fi
 
 systemctl stop gowave-node.service 2>/dev/null || true
 rm -f /opt/gowave-node/.env /opt/gowave-node/geosite.dat /opt/gowave-node/geoip.dat \
     /opt/gowave-node/geodata-manifest.json
-test ! -e /opt/gowave-node/.env && test ! -e /opt/gowave-node/geosite.dat \
-    && test ! -e /opt/gowave-node/geoip.dat && test ! -e /opt/gowave-node/geodata-manifest.json
+qrestore_require_absent /opt/gowave-node/.env
+qrestore_require_absent /opt/gowave-node/geosite.dat
+qrestore_require_absent /opt/gowave-node/geoip.dat
+qrestore_require_absent /opt/gowave-node/geodata-manifest.json
 printf 'QRESTORE_WIPED\n'
 
 bash /opt/gowave-runtime/gowave-auto.sh restore \

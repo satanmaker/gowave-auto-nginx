@@ -742,7 +742,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "GATE-PREPUSH",
         "requirement": "Pre-push and pull-request acceptance gate",
-        "assertion": "The documented pre-push entrypoint runs both topologies with pinned fixtures and no live credentials and blocks a regressed change with its case IDs.",
+        "assertion": "The documented pre-push entrypoint runs both topologies with pinned fixtures and no live credentials; driving its real CLI over a fixture checkout shows the failing topology blocks the push, the remaining topology is not run, a matrix-budget overrun is blocked, a finished suite without a valid result/v2 is blocked, a green pair passes with its record, and every verdict is written to the run record.",
         "topology": ["aio", "multi-node"],
         "promotion_target": "Result Status Semantics",
     },
@@ -1086,14 +1086,14 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "REACH-PROVIDER",
         "requirement": "Security and network isolation verification",
-        "assertion": "The shipped reachability client reaches a real HTTPS provider fixture as a separate process: a measured country reports provider, selected probe and individual-probe wording; divergent address and hostname results stay separate; partial loss is measured; DNS-only and all-lost answer unreachable with exit 4; absent coverage exits 3; provider HTTP error and connection refusal exit 2 and never read as a negative network answer.",
+        "assertion": "The shipped reachability client reaches a real HTTPS provider fixture as a separate process: a measured country reports provider, selected probe and individual-probe wording; divergent address and hostname results stay separate; partial loss is measured; DNS-only and all-lost answer unreachable with exit 4; absent coverage and a finished measurement with no results exit 3 as not measured/not determined; provider HTTP error and connection refusal exit 2 and never read as a negative network answer.",
         "topology": ["aio"],
         "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "PROBE-CAPTURE",
         "requirement": "Security and network isolation verification",
-        "assertion": "A real disposable control host drives real tcpdump captures on a real target over SSH: datagrams from the control address give arrived/direct; a real NAT source rewrite gives arrived/relayed with the foreign address recorded; a real OUTPUT UDP drop with arriving TCP control gives blocked; a real loopback SSH session that reports no control address gives arrived/undetermined; and two ports stay independent records.",
+        "assertion": "A real disposable control host drives real tcpdump captures on a real target over SSH: datagrams from the control address give arrived/direct; a real NAT source rewrite gives arrived/relayed with the foreign address recorded; a real egress qdisc drop of UDP with arriving TCP control gives blocked; a real loopback SSH session that reports no control address gives arrived/undetermined; and two ports stay independent records.",
         "topology": ["aio"],
         "promotion_target": "All-in-One Panel VPS Installation Verification",
     },

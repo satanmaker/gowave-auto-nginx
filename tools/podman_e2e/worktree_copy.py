@@ -8,6 +8,7 @@ the files under test explicitly instead of assuming they match the worktree.
 """
 from __future__ import annotations
 
+import shlex
 import subprocess
 import tempfile
 from pathlib import Path
@@ -49,11 +50,13 @@ def copy_worktree(
         require(case_id, copied.returncode == 0,
                 f"the worktree could not be copied to {remote_archive}: "
                 f"{(copied.stderr or copied.stdout or '')[-400:]}")
+    quoted_root = shlex.quote(remote_root)
+    quoted_archive = shlex.quote(remote_archive)
     prepared = gate.ssh.run(
         "set -Eeuo pipefail; "
-        f"rm -rf {remote_root}; mkdir -p {remote_root}; "
-        f"tar -C {remote_root} -xzf {remote_archive}; "
-        f"rm -f {remote_archive}; chmod -R a+rX {remote_root}",
+        f"rm -rf -- {quoted_root}; mkdir -p -- {quoted_root}; "
+        f"tar -C {quoted_root} -xzf {quoted_archive}; "
+        f"rm -f -- {quoted_archive}; chmod -R a+rX -- {quoted_root}",
         timeout=timeout,
     )
     require(case_id, prepared.returncode == 0,

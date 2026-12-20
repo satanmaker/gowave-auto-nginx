@@ -534,7 +534,11 @@ class Podman:
                 labels = {str(key).lower(): str(value) for key, value in (_get(item, "Labels") or {}).items()}
                 run_id = labels.get("gowave.e2e.run")
                 started = labels.get("gowave.e2e.started")
-                if not run_id or run_id == self.context.run_id:
+                protected = {self.context.run_id}
+                adopted = getattr(self.context, "reused_from", None)
+                if isinstance(adopted, str) and adopted:
+                    protected.add(adopted)
+                if not run_id or run_id in protected:
                     continue
                 try:
                     age = moment - int(started)

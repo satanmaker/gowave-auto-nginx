@@ -12,14 +12,14 @@ sources:
   replacement: proven
 - path: tests/fixtures/echo_server.py
   baseline:
-    sha256: 15c8bdb47bdd63d19ee234733e6d4a0764c79a99b45cd40739d815f15735066d
+    sha256: 588ea8ccce921743426897f37db02c6f291b4fc8b8ad4c60bf112f939351feec
     checks: []
   promise: 'Опорный исполняемый компонент echo_server.py: HTTP/HTTPS receiver выдаёт marker и независимый счётчик доставки/source policy. Сохранить независимый receiver и его счётчики.'
   substitution: Настоящие socket/process части сохранить; искусственный startup не равен доставке.
   decision: journey
   successor: Задачи 2.1, 2.6, 3.1; receiver counters и настоящий клиент. Сохранить независимый receiver и его счётчики.
   evidence: 'Задача 7.1: подмена удалена/заменена реальной историей по successor: Задачи 2.1, 2.6, 3.1; receiver counters и настоящий клиент. Сохранить независимый receiver и его счётчики.. Подтверждено реальными прогонами этапов change: полный MN e5a8cf2 152/152, QEMU cold-boot на 4 ОС (docs/qemu-cold-boot), 6.3 podman-aio-20261220T140913-ebe801bf, 6.4 podman-aio-20261220T160506-bfda2cf3, а также статическими аудитами catalog/trace/gate/mock/harness_audit/source_syntax.'
-  replacement: proven
+  replacement: pending
 - path: tests/install_client_artifact.py
   baseline:
     sha256: 48edf27d5499baa43cc6d7feff644c47f0d14a2c2f2026071d8e55cc6169176a
@@ -32,14 +32,14 @@ sources:
   replacement: proven
 - path: tests/systemd/cold_boot.sh
   baseline:
-    sha256: 74ae83450f7c7e163e6ee86b16222e73645d47d06fcb90be8d1954e36d7f69d1
+    sha256: aed6c08e0566709a4a4f9fea15b1afc0e1e9268863a5149e2cf4eefa3c7497d6
     checks: []
   promise: 'Реальный QEMU-стенд: сборка дистрибутивного диска с ядром, установка того же runtime-кандидата, Format v1 бэкап Panel/Node, холодная загрузка того же диска, стирание/восстановление архивов и повторная холодная загрузка; три boot ID, вход в Панель, подписки и внешняя передача Xray.'
   substitution: Fake qemu/container markers и текущий rootfs с repo/copy/custom init; новый скрипт использует реальный диск, ядро дистрибутива и persistent state.
   decision: journey
   successor: Задачи 6.5; четыре ОС QEMU-матрицы.
   evidence: 'Задача 6.5 подтверждена на Debian 12/13 и Ubuntu 24.04/26.04 на коммите 25d2413a342c124b1b48b2773150552ef9a312ca с runtime 8fcba8e00df1d3ac944ac962c74e968c949127358b3830f27c5984bfe1cc16a8 (manifest 1536875237193414a91f53391159302f19bccce1539778e9b19dd85af5f434f9): tests/systemd/cold_boot.sh установил/забэкапил/холодно загрузил/восстановил/холодно загрузил диск на каждой ОС; три разных boot ID, свежий вход в Панель 200, побайтное равенство пяти подписок и реальная передача Xray Hysteria2 1/1 до и после восстановления; доказательства: docs/qemu-cold-boot/qemu-cold-boot-{debian-12,debian-13,ubuntu-24.04,ubuntu-26.04}.json. Кейсы: QEMU install/restore cold boot на четырёх ОС.'
-  replacement: proven
+  replacement: pending
 - path: tests/systemd/guest/qcold.sh
   baseline:
     sha256: 5de7cfc558203eb3f7d44dc22e7672457880254de2953211fc167a2288b85ddb
@@ -52,24 +52,24 @@ sources:
   replacement: proven
 - path: tests/systemd/guest/qrestore.sh
   baseline:
-    sha256: 24d7aa8cb7274e693c37d9796382d816800859710b52b81a92b08909eaa228dd
+    sha256: 56b13ddbdfe5cd9e822553cade968f753ae24cb69d0542612b7455e75e5d8829
     checks: []
   promise: 'Guest-фаза QEMU restore: сохраняет credentials, стирает Panel/Node конфигурацию, БД, ACME и geodata, восстанавливает Node-архив до Panel-архива и поднимает службы.'
   substitution: Прежние проверки восстановления подменяли файловые операции; скрипт работает на реальном установленном диске.
   decision: journey
   successor: Задачи 6.5; выполняет tests/systemd/cold_boot.sh.
   evidence: 'Задача 6.5 подтверждена на Debian 12/13 и Ubuntu 24.04/26.04 на коммите 25d2413a342c124b1b48b2773150552ef9a312ca с runtime 8fcba8e00df1d3ac944ac962c74e968c949127358b3830f27c5984bfe1cc16a8 (manifest 1536875237193414a91f53391159302f19bccce1539778e9b19dd85af5f434f9): tests/systemd/cold_boot.sh установил/забэкапил/холодно загрузил/восстановил/холодно загрузил диск на каждой ОС; три разных boot ID, свежий вход в Панель 200, побайтное равенство пяти подписок и реальная передача Xray Hysteria2 1/1 до и после восстановления; доказательства: docs/qemu-cold-boot/qemu-cold-boot-{debian-12,debian-13,ubuntu-24.04,ubuntu-26.04}.json. Проверено cold_boot.sh на четырёх ОС.'
-  replacement: proven
+  replacement: pending
 - path: tests/systemd/qemu_host_checks.py
   baseline:
-    sha256: ae3e3eedf61d421dfab6c75f1a8d8fcdeb3ec28de0bfd243faa89ae453051b69
+    sha256: 4baba44bc9ad276300d5f3cfb99d2ace5c567f726d086f058020ea6586e8b74d
     checks: []
   promise: 'Внешний клиент на хосте: вход в Панель через проброшенный loopback, получение всех пяти представлений подписки через edge с фикстурным CA, дайджесты без секретов и реальная передача Xray через ранее полученную подписку.'
   substitution: Прежние проверки подменяли клиент подписки; новый скрипт использует реальный Xray из установленного гостя и echo-фикстуру.
   decision: journey
   successor: Задачи 6.5; выполняет tests/systemd/cold_boot.sh.
   evidence: 'Задача 6.5 подтверждена на Debian 12/13 и Ubuntu 24.04/26.04 на коммите 25d2413a342c124b1b48b2773150552ef9a312ca с runtime 8fcba8e00df1d3ac944ac962c74e968c949127358b3830f27c5984bfe1cc16a8 (manifest 1536875237193414a91f53391159302f19bccce1539778e9b19dd85af5f434f9): tests/systemd/cold_boot.sh установил/забэкапил/холодно загрузил/восстановил/холодно загрузил диск на каждой ОС; три разных boot ID, свежий вход в Панель 200, побайтное равенство пяти подписок и реальная передача Xray Hysteria2 1/1 до и после восстановления; доказательства: docs/qemu-cold-boot/qemu-cold-boot-{debian-12,debian-13,ubuntu-24.04,ubuntu-26.04}.json. Проверено cold_boot.sh на четырёх ОС.'
-  replacement: proven
+  replacement: pending
 - path: tools/live_vps/__init__.py
   baseline:
     sha256: 5281a93bee1f5112f2c1cc32031c7a5101794f96ae09db8c1faf80dc1c61f6ac
@@ -364,14 +364,14 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/cascade_e2e.py
   baseline:
-    sha256: 82aaae7fc0c9cc4029512bea3e345101f2d6d0713ab8042dfbb49b10f2bf3f72
+    sha256: a34f41fb9d084aeeef9daf6bcb8105e91b1324eb0a8690c86cf4625eee6cd8e7
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_e2e.py: User и route ID проверяются вместе; retired/unknown labels не открывают путь, состав и service identity корректны.  Исключения: Создание _create_user_with_squads/_create_ephemeral_user и cascade reapply — административная подготовка, не fresh install. Сохранить quota/revoke/QUIC/client измерения в PO-CASCADE-PAIR/PAIR-NEG, PO-CASCADE-FANOUT/FANOUT-NEG, MN-CASCADE-2SERVER/2SERVER-NEG, CAS-01..03 по 5.1–5.2. Отдельно 3.1 default-user без назначения прав и 3.2 чувствительность без разрешения; существующий ID не доказательство замены.'
   substitution: Настоящие Panel/SSH/clients; _create_user_with_squads и cascade reapply административно назначают права до измерения. Не доказательство fresh default-user.
   decision: journey
   successor: 'Задачи 3.1, 5.1–5.2, 5.4; PO-CASCADE-PAIR, PO-CASCADE-PAIR-NEG, PO-CASCADE-FANOUT, PO-CASCADE-FANOUT-NEG, MN-CASCADE-2SERVER, MN-CASCADE-2SERVER-NEG.  Исключения/границы: Создание _create_user_with_squads/_create_ephemeral_user и cascade reapply — административная подготовка, не fresh install. Сохранить quota/revoke/QUIC/client измерения в PO-CASCADE-PAIR/PAIR-NEG, PO-CASCADE-FANOUT/FANOUT-NEG, MN-CASCADE-2SERVER/2SERVER-NEG, CAS-01..03 по 5.1–5.2. Отдельно 3.1 default-user без назначения прав и 3.2 чувствительность без разрешения; существующий ID не доказательство замены.'
   evidence: 'Задача 7.1: подмена удалена/заменена реальной историей по successor: Задачи 3.1, 5.1–5.2, 5.4; PO-CASCADE-PAIR, PO-CASCADE-PAIR-NEG, PO-CASCADE-FANOUT, PO-CASCADE-FANOUT-NEG, MN-CASCADE-2SERVER, MN-CASCADE-2SERVER-NEG.  Исключения/границы: Создание _create_user_with_squads/_create_ephemeral_user и cascade reapply — администрати. Подтверждено реальными прогонами этапов change: полный MN e5a8cf2 152/152, QEMU cold-boot на 4 ОС (docs/qemu-cold-boot), 6.3 podman-aio-20261220T140913-ebe801bf, 6.4 podman-aio-20261220T160506-bfda2cf3, а также статическими аудитами catalog/trace/gate/mock/harness_audit/source_syntax.'
-  replacement: proven
+  replacement: pending
 - path: tools/podman_e2e/cascade_initial.py
   promise: Свежий Мастер настройки сразу выдаёт штатному пользователю рабочий каскад.
   substitution: Настоящий диалог, SSH, Панель и закреплённые внешние клиенты.
@@ -394,7 +394,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: c8e4f2cfde82cef19e5a3258db618c2694518588296a52be721f99afd528b061
+    sha256: 59a58c33edd9120a88bd0ffa0303c84342af6265e79f0bedad28a53911125b15
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup registry полны. '
   substitution: Внутренние таблицы/fixtures не доказывают CLI отказ.
@@ -402,7 +402,7 @@ sources:
   successor: 'Задачи 1.3–1.4; catalog check и trace с неверным YAML; TestCase index убрать. '
   evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера. Добавлены семь случаев 6.3 в каталог, поведения и traceability; `catalog check`, `trace --check` и `test_podman_docs` PASS; Задача 6.3 подтверждена на Debian 13 с commit d72b98e157082bd040deaeff32101c7d6749c95c и runtime 953d4123218ba5d7aff7299f71878db6fab52e309d6030c9b536996ce319207b (manifest 26b43fc51fd72769a129db52929b8eff9e68cc671dcb48d4a1239db745ff181a): podman-aio-20261220T140913-ebe801bf, 8/8 PASS (AIO-INSTALL, CLEANUP-RUN-LABEL, CLEANUP-FOREIGN, NONROOT-REFUSAL, REACH-OPT-IN, REACH-PROVIDER, PROBE-CAPTURE, PROBE-DEGRADED). 6.4: LOCAL-01/03 закреплены за AIO, добавлен controller_lifecycle, пересчитаны assertion_sha256 и live_spec_sha256; Задача 6.4 подтверждена
     на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405 и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02).'
-  replacement: proven
+  replacement: pending
 - path: tools/podman_e2e/cleanup_guard.py
   baseline:
     sha256: 5e926a2188e98428c42cd017d6ff315e9f7a53c34336d5521516c7a9442fd486
@@ -415,14 +415,14 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/cleanup_run_label.py
   baseline:
-    sha256: 11b2478daf0431dcd933cb601049334d52147ee0aca5e1a81b389ac8da9ac372
+    sha256: 1fd538bfc773b6c43574cc0a3675a01eaeffb569757c8bb91e9eba8633dd6a9d
     checks: []
   promise: 'Реализация tools/podman_e2e/cleanup_run_label.py: CLEANUP-RUN-LABEL и CLEANUP-FOREIGN проверяют настоящим rootful Podman: очистка старого запуска удаляет его контейнеры, тома и сети, оставляет молодой и текущий запуск, снимает тег образа только без контейнера; чужой контейнер/том/сеть и нечитаемая метка started остаются нетронутыми и не попадают в отчёт.'
   substitution: Прежние tests/test_podman_cleanup.py подменяли Podman-инвентарь StubPodman; новый кейс использует настоящие команды и хранилище.
   decision: journey
   successor: Задачи 6.3; CLEANUP-RUN-LABEL и CLEANUP-FOREIGN в AIO.
   evidence: 'Задача 6.3 подтверждена на Debian 13 с commit d72b98e157082bd040deaeff32101c7d6749c95c и runtime 953d4123218ba5d7aff7299f71878db6fab52e309d6030c9b536996ce319207b (manifest 26b43fc51fd72769a129db52929b8eff9e68cc671dcb48d4a1239db745ff181a): podman-aio-20261220T140913-ebe801bf, 8/8 PASS (AIO-INSTALL, CLEANUP-RUN-LABEL, CLEANUP-FOREIGN, NONROOT-REFUSAL, REACH-OPT-IN, REACH-PROVIDER, PROBE-CAPTURE, PROBE-DEGRADED). Кейсы: CLEANUP-RUN-LABEL, CLEANUP-FOREIGN.'
-  replacement: proven
+  replacement: pending
 - path: tools/podman_e2e/client_image.py
   baseline:
     sha256: 75d2b385aaa6041031a1e705c2b11653f31c835afeed9d2db08fe481912c0832
@@ -445,14 +445,14 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/controller_lifecycle.py
   baseline:
-    sha256: 3d681500e28daab70daea1573b762beca716d65f44b7eb27b2ee90ddb2d6e5ed
+    sha256: 5b8d4e28ce2a8e08f787ae70bcfc6eed54b0ba5541736cea79c27e4e52758c81
     checks: []
   promise: 'Реализация tools/podman_e2e/controller_lifecycle.py: настоящий контроллер запускается на одноразовом controller-контейнере без внешнего маршрута, с пустым HOME и очищенным окружением; две локальные DNS-фикстуры 1.1.1.1/8.8.8.8, две цели с глобальными адресами data-сети, реальные paramiko/sshd/systemd, настоящие pty-ответы на отпечаток и скрытый пароль.'
   substitution: Прежние tools/podman_e2e/operator_access.py, local_ci.py и revocation.py подменяли SSH-транспорт, DNS и systemd моделями; новый модуль не подменяет системные команды и читает состояние на целях.
   decision: journey
   successor: Задачи 6.4; LOCAL-01, LOCAL-03, REV-01, REV-02.
   evidence: 'Задача 6.4 подтверждена на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405 и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02). На Ubuntu 24.04/26.04 полный AIO выявил, что остановка только ssh.service не закрывает порт 22 из-за ssh.socket; stop_target_ssh/start_target_ssh останавливают и восстанавливают оба юнита, после чего podman-aio-20261220T205722-47b20fb2 (Ubuntu 26.04: AIO-INSTALL, REV-02, LOCAL-03) — 3/3 PASS. Кейсы: LOCAL-01, LOCAL-03, REV-01, REV-02.'
-  replacement: proven
+  replacement: pending
 - path: tools/podman_e2e/denial.py
   baseline:
     sha256: 207a82ae60a2530da121bf06aef78f350878d834681948ce341386ccdafd9a11
@@ -578,14 +578,14 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/gate_tiers.py
   baseline:
-    sha256: e90583e1765d9ed5e8f08a135639e3c775a32c359c7f96f5512f3a985432e4b3
+    sha256: 745d9c2a28e97dbdfa3b427f94adb45f46b9ba57bd8490aa8adb45eb59556be2
     checks: []
   promise: 'Реализация tools/podman_e2e/gate_tiers.py: Уровень допуска требует весь положенный набор ячеек. '
   substitution: Синтетические coverage reports.
   decision: journey
   successor: 'Задачи 2.5; GATE-COVERAGE и реальные CLI отрицательные входы. '
   evidence: 'Задача 7.1: подмена удалена/заменена реальной историей по successor: Задачи 2.5; GATE-COVERAGE и реальные CLI отрицательные входы. . Подтверждено реальными прогонами этапов change: полный MN e5a8cf2 152/152, QEMU cold-boot на 4 ОС (docs/qemu-cold-boot), 6.3 podman-aio-20261220T140913-ebe801bf, 6.4 podman-aio-20261220T160506-bfda2cf3, а также статическими аудитами catalog/trace/gate/mock/harness_audit/source_syntax.'
-  replacement: proven
+  replacement: pending
 - path: tools/podman_e2e/groups.py
   baseline:
     sha256: 62ff19bf2b32061f161cca974ccea70a1306d1bbf38f4fc145584b0b75c0e4d3
@@ -598,14 +598,14 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/harness_audit.py
   baseline:
-    sha256: 0f2026a6b6ffafbee978b360ee25d9dbffcdc6d99783721eed03452679de2f01
+    sha256: a6ab030094a67e0804b1c9aba2763df11a0a36b7e0324d17afe86ec049b05070
     checks: []
   promise: 'Реальный аудит обвязки: blocked-потомок в result/v2, summary.json после Runner, live_status CLI на реальном /proc, --only/--reuse отказы CLI, бюджеты тяжёлых шагов, образные digest-ссылки и ensure_image inspect-before-pull, настоящий pre-push CLI на dirty temp-репозитории и запись override.'
   substitution: Старые unittest-классы result_v2/run_options/live_status/timeouts/image_cache/pre_push заменены этим реальным аудитом.
   decision: audit
   successor: Задачи 7.1–7.2; запускается в lint-and-nonroot.yml.
   evidence: python3 -m tools.podman_e2e.harness_audit --self-check PASS; шаг добавлен в lint-and-nonroot.yml; mock_audit PASS для всей активной обвязки.
-  replacement: proven
+  replacement: pending
 - path: tools/podman_e2e/hook_ownership.py
   baseline:
     sha256: 97bc455d07df609f00ca358a96982625d028aff9726399015fcb9c68a2c6baa5
@@ -838,14 +838,14 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/panel_only.py
   baseline:
-    sha256: 0021d550cb80a5a4f3c89d7d345fb706b6bf05bd2d72c283accce74f5d85270a
+    sha256: a0d579669e889d200f9f8e6312e20d880112b914676b08769a401284ae2f4530
     checks: []
   promise: 'Реализация tools/podman_e2e/panel_only.py: Panel-only не создаёт local node и корректно связывает Host/API/группы. '
   substitution: В тесте StubHost/probes; драйвер реальный, отсутствие слова mock ещё не полный semantic audit.
   decision: journey
   successor: 'Задачи 4.1–4.2; PO-INSTALL, PO-HOST, PO-API, PO-SQUAD с bootstrap/PTy/default-user. '
   evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера.'
-  replacement: proven
+  replacement: pending
 - path: tools/podman_e2e/panel_surface.py
   baseline:
     sha256: 34a877218c602adad94662d7b89e1cd260da6dcc1036cfcfd6f66cca4aff8de3
@@ -868,14 +868,14 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/podman.py
   baseline:
-    sha256: 18249959b78fc9da83ef1934499f4f4871636aaa0472f3dc54cbce37b08764b3
+    sha256: a5c80951c714f99f9063db6b8f6572b4e356294e35360471096bc8259f4906bf
     checks: []
   promise: 'Реализация tools/podman_e2e/podman.py: Rootful subprocess/wait/exec и run-label ownership управляют ресурсами. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта. Настоящий adapter; его успех не доказывает продуктовый итог.
   decision: journey
   successor: 'Задачи 2.1, 2.4; controller CLI с реальными children/resources. '
   evidence: 'Задача 7.1: подмена удалена/заменена реальной историей по successor: Задачи 2.1, 2.4; controller CLI с реальными children/resources. . Подтверждено реальными прогонами этапов change: полный MN e5a8cf2 152/152, QEMU cold-boot на 4 ОС (docs/qemu-cold-boot), 6.3 podman-aio-20261220T140913-ebe801bf, 6.4 podman-aio-20261220T160506-bfda2cf3, а также статическими аудитами catalog/trace/gate/mock/harness_audit/source_syntax.'
-  replacement: proven
+  replacement: pending
 - path: tools/podman_e2e/preflight_cases.py
   baseline:
     sha256: 7f497d873cda057da81f0ffaf37b75011bdf8e0002dfac686db0cbbe56a16acf
@@ -898,24 +898,24 @@ sources:
     checks: []
 - path: tools/podman_e2e/privilege_scope.py
   baseline:
-    sha256: 05e5de698463255d4d207063f2be09a1541d1e2c5f7aad0ef27133283b1d54d7
+    sha256: 2afe6993b8055afb072f0d73dcd323fef21f514026cc811a5a88593f2848e491
     checks: []
   promise: 'Реализация tools/podman_e2e/privilege_scope.py: NONROOT-REFUSAL запускает документированный pre_push_e2e под uid 65534: отказ с кодом 2 до запуска набора и без заявления о пройденном прогоне, при этом статические --list и catalog check проходят.'
   substitution: Прежний tools/podman_e2e/preconditions.py проверял внутренний privilege contract вместо настоящего CLI.
   decision: journey
   successor: Задачи 2.4, 6.3; NONROOT-REFUSAL в AIO.
   evidence: 'Задача 6.3 подтверждена на Debian 13 с commit d72b98e157082bd040deaeff32101c7d6749c95c и runtime 953d4123218ba5d7aff7299f71878db6fab52e309d6030c9b536996ce319207b (manifest 26b43fc51fd72769a129db52929b8eff9e68cc671dcb48d4a1239db745ff181a): podman-aio-20261220T140913-ebe801bf, 8/8 PASS (AIO-INSTALL, CLEANUP-RUN-LABEL, CLEANUP-FOREIGN, NONROOT-REFUSAL, REACH-OPT-IN, REACH-PROVIDER, PROBE-CAPTURE, PROBE-DEGRADED). Кейс: NONROOT-REFUSAL.'
-  replacement: proven
+  replacement: pending
 - path: tools/podman_e2e/reachability_case.py
   baseline:
-    sha256: be7d253808ff87df15f1a23d64df921550a88a443048f0d5da81b6b7238e80ae
+    sha256: 7b84a53ed12eb5d0032a3764646190bf6d30e33b2ca499a06425fcb56d497fa9
     checks: []
   promise: 'Реализация tools/podman_e2e/reachability_case.py: REACH-OPT-IN на настоящем pty и REACH-PROVIDER как отдельный процесс против локального HTTPS-фикстура: без согласия, терминала, при never и неверной стране запросов нет; pre/post проверяют только DNS/ICMP и HTTPS/443, измеренный/частичный/недоступный/DNS-only/no-coverage/ошибка провайдера различаются кодом и выводом.'
   substitution: Прежние tests/test_reachability.py подменяли provider opener и python3-логгер; новый кейс использует настоящий TLS, HTTP, терминал и клиент.
   decision: journey
   successor: Задачи 2.2, 4.2, 6.3; REACH-OPT-IN и REACH-PROVIDER в AIO.
   evidence: 'Задача 6.3 подтверждена на Debian 13 с commit d72b98e157082bd040deaeff32101c7d6749c95c и runtime 953d4123218ba5d7aff7299f71878db6fab52e309d6030c9b536996ce319207b (manifest 26b43fc51fd72769a129db52929b8eff9e68cc671dcb48d4a1239db745ff181a): podman-aio-20261220T140913-ebe801bf, 8/8 PASS (AIO-INSTALL, CLEANUP-RUN-LABEL, CLEANUP-FOREIGN, NONROOT-REFUSAL, REACH-OPT-IN, REACH-PROVIDER, PROBE-CAPTURE, PROBE-DEGRADED). Кейсы: REACH-OPT-IN, REACH-PROVIDER.'
-  replacement: proven
+  replacement: pending
 - path: tools/podman_e2e/redaction_writer.py
   baseline:
     sha256: bd5c170f75581a16f2bbd337d40aee39b1ce9188233cbd8e914cd65c4f81f870
@@ -1179,14 +1179,14 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/worktree_copy.py
   baseline:
-    sha256: 0e41e953105510952c577aea2cef9c8346c7f8ba3aacabe60a80007cb970c9f9
+    sha256: 485ad145a1633db9201495d7029d6ccfb8d73ebecc1fc6a1037c6fa1ca374c8c
     checks: []
   promise: 'Реализация tools/podman_e2e/worktree_copy.py: Копирует текущее рабочее дерево на одноразовый хост и ставит разрешённые пакеты для защитных кейсов, которые должны проверять именно файлы под ревью, а не образ runtime-архива.'
   substitution: Вспомогательная реализация без прежней подмены; используется NONROOT-REFUSAL, REACH-*, PROBE-*.
   decision: journey
   successor: Задачи 6.3; используется защитными кейсами 6.3.
   evidence: 'Задача 6.3 подтверждена на Debian 13 с commit d72b98e157082bd040deaeff32101c7d6749c95c и runtime 953d4123218ba5d7aff7299f71878db6fab52e309d6030c9b536996ce319207b (manifest 26b43fc51fd72769a129db52929b8eff9e68cc671dcb48d4a1239db745ff181a): podman-aio-20261220T140913-ebe801bf, 8/8 PASS (AIO-INSTALL, CLEANUP-RUN-LABEL, CLEANUP-FOREIGN, NONROOT-REFUSAL, REACH-OPT-IN, REACH-PROVIDER, PROBE-CAPTURE, PROBE-DEGRADED). Проверено кейсами: NONROOT-REFUSAL, REACH-OPT-IN, REACH-PROVIDER, PROBE-CAPTURE, PROBE-DEGRADED.'
-  replacement: proven
+  replacement: pending
 closed_sources:
 - path: tests/test_egress.py
   baseline:

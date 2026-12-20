@@ -353,6 +353,7 @@ def run_pty_child(params_path, result_path, answers, timeout=120.0):
     )
     os.close(child_fd)
     transcript = b""
+    full_transcript = b""
     prompt_index = 0
     prompts_seen = []
     deadline = time.monotonic() + timeout
@@ -369,6 +370,7 @@ def run_pty_child(params_path, result_path, answers, timeout=120.0):
                     chunk = b""
                 if chunk:
                     transcript += chunk
+                    full_transcript += chunk
                     text = transcript.decode("utf-8", "replace")
                     if prompt_index < len(answers):
                         prompt = answers[prompt_index]
@@ -389,6 +391,7 @@ def run_pty_child(params_path, result_path, answers, timeout=120.0):
                     if not chunk:
                         break
                     transcript += chunk
+                    full_transcript += chunk
                 break
         os.close(parent_fd)
         returncode = process.wait(timeout=10)
@@ -404,7 +407,7 @@ def run_pty_child(params_path, result_path, answers, timeout=120.0):
     result = None
     if result_path.is_file():
         result = json.loads(result_path.read_text(encoding="utf-8"))
-    return returncode, prompts_seen, transcript.decode("utf-8", "replace"), result
+    return returncode, prompts_seen, full_transcript.decode("utf-8", "replace"), result
 
 
 def bootstrap_answers(payload, override=None):
@@ -1014,10 +1017,13 @@ def case_controller_access_lifecycle(product: Any, context: Any = None) -> Dict[
         panel_label = "root@" + lab.targets[0].global_ip
         node_label = "root@" + node.global_ip
         node_residue = _podman_target_facts(node, node_marker, node_timer)
+        reboot_by_host = {
+            str(record.get("host")): record for record in reboot_targets
+        }
         panel_after = {
             target.label: target.facts(
-                marker=installed[target.label]["marker"],
-                timer=installed[target.label]["timer"],
+                marker=str(reboot_by_host[target.global_ip]["marker"]),
+                timer=str(reboot_by_host[target.global_ip]["timer"]),
             )
             for target in lab.targets if target.label != "node"
         }

@@ -6,9 +6,8 @@ them run inside a container, and which topologies they are accepted in. It is
 written for the reader who has to decide whether a case is missing because the
 product cannot do the thing or because no one wrote the case yet.
 
-The page is checked by the standalone documentation audit (`readme_audit`, `test_map`, catalog/trace) rather than `TestDiscoveryInventory`
-for the command surface, `TestPanelApiContract` for the Panel API map), which
-parses the usage lines out of `gowave-auto.sh`, the topologies and
+The page is checked by the standalone documentation audit (`readme_audit`, `test_map`, catalog/trace),
+which parses the usage lines out of `gowave-auto.sh`, the topologies and
 representations out of `tests/cases/matrix.yaml`, the case ids out of
 `tests/cases/catalog.yaml`, the endpoints the product calls out of
 `modules/api_client.py` and the route declarations out of the vendored Panel.
@@ -195,7 +194,7 @@ The map was taken from the vendored tree at `sources/gowave/backend-go`,
 revision `6800737` (`v1.2.4-4-g6800737`, 2026-11-12), which is the source of
 every `file:line` below. That tree is a local checkout — `/sources/` is in
 `.gitignore`, so the checkout is not part of this repository — and
-`TestPanelApiContract` therefore reads the declarations back only where the tree
+the catalog audit reads the declarations back only where the tree
 exists, naming the skip when it does not. The claims that need no tree run in
 CI: every call `modules/api_client.py` makes is a row below, every `file:line`
 in the `Client caller` column really makes the call it is cited for, every case
@@ -313,7 +312,7 @@ The path segment is not free-form: `handleOverrideClientType`
 (`internal/subscription/srr.go:165`) switches on `stash`, `singbox`, `mihomo`,
 `json`, `v2ray-json` and `clash`, and answers anything else with `BLOCK`. The
 manifest's `xray-json` entry asks for `/v2ray-json`, which is the fourth arm of
-that switch, and `TestPanelApiContract` refuses a representation whose segment
+that switch, and the catalog audit refuses a representation whose segment
 the switch does not name — otherwise a typo in the manifest would be answered by
 `BLOCK` and would look like a Panel defect.
 
@@ -345,9 +344,8 @@ and the suite would be inventing an allowlist if it assumed either.
 `host_projection` is that mapping: the address a client dials, the SNI it
 presents, the ALPN it offers, the transport path and the `securityLayer` the
 Panel stores. `tests/cases/matrix.yaml` restates it per inbound, so a case id
-decodes to the record it exercises, and `TestHostProjection` compares the
-matrix, the page and the shipped function — a record changed in the client
-without the matrix, or the reverse, fails the nonroot suite.
+decodes to the record it exercises; keep the matrix, this page and the shipped
+function in step when one of them changes.
 
 | Tuple inbound | Address | SNI | ALPN | Path | `securityLayer` |
 | --- | --- | --- | --- | --- | --- |
@@ -373,7 +371,7 @@ The manifest's `clients` block says which pinned binary imports which
 representation; this table says what the case that fetches it actually does with
 the body. The order is the order the probe fetches them in
 (`tools/podman_e2e/panel_surface.py:175`-`179`), and
-`TestSubscriptionFamilyInventory` reads every cell back against
+the catalog audit reads every cell back against
 `tests/cases/matrix.yaml`, that tuple and `tests/cases/catalog.yaml`, so a
 representation added to the manifest without a row — or a row naming an engine
 the manifest does not pin — fails the nonroot suite.
@@ -418,9 +416,8 @@ into a single object would collide on the tag instead of testing a shape.
 A reader can therefore tell the two shapes apart from the counts alone:
 `served_wrapped = 0` and `alternate_wrapped = 1` when the Panel served a list,
 and the pair inverted when it served an object. `SUB-JSON-SHAPES` requires
-exactly that, and `TestJsonShapeContract` holds this paragraph against
-`case_json_shapes` and `prepare_config`, so the page cannot keep describing a
-rule the probe stopped enforcing.
+exactly that, and this paragraph must follow `case_json_shapes` and
+`prepare_config` when either changes.
 
 ### The live contract, capability by capability
 
@@ -476,7 +473,7 @@ header naming no family (`curl/8.5.0`), an absent header and all twelve preview
 families through `https://<panel_domain>` with the run's CA bundle, and requires
 the client's bytes to be the ones the Panel issued while every preview answer is
 empty and still carries both headers. The family list is compared with the map
-itself in `TestCoverCase`, so a pattern removed from `modules/nginx.sh` or a
+itself by the standalone audit, so a pattern removed from `modules/nginx.sh` or a
 header the probe stops sending fails the nonroot suite rather than silently
 reading as a served preview.
 
@@ -519,9 +516,9 @@ that cleared all but one header is reported by name. `NGX-SCANNER` sends the
 shipped scanner set and requires a dropped connection with no bytes for each,
 then sends `/api/nodes` from the same client and requires the Panel's own `401`:
 without that control a listener that closed every connection would read as a
-scan defence. The same set of headers is compared against the rendered vhost in
-`TestNginxRouting`, and both cases are incubated in the container suite until a
-promotion row names the live scenario that takes them.
+scan defence. The same set of headers is compared against the rendered vhost by the same
+case, and both cases stay in the container suite until a promotion row names
+the live scenario that takes them.
 
 **The subscription is compared with the records the Panel keeps, not with the
 projection the installer posted.** Every served outbound is read back as the
@@ -663,7 +660,7 @@ measurement is also written as `evidence/<case id>-ingress.txt` whenever the
 verdict is not PASS — each host's reported address, the summary its probe
 printed, the identity report, and the request's own facts. The file is written by
 the case, not by `ingress.py`: the probe still persists nothing, which is what
-`tests/test_podman_ingress.py` holds.
+`tools/podman_e2e/ingress.py` holds.
 
 ### The report: what an overall PASS requires
 
@@ -934,11 +931,8 @@ product is supposed to generate, with one deliberate exception: `NGX-05` drops
 directive `gowave_e2e_broken_probe`, because an invalid file in a directory
 NGINX reads is how the case proves that the reload gate refuses what `nginx -t`
 rejects. The file is the probe, not a second configuration. The legacy image is
-kept for the legacy contours and not shared: `tests/Containerfile.testbed` bakes
-systemd, SSH and python3 into the image, which is the opposite of what an
-install test needs, so the acceptance suite builds `Containerfile.target` and
-`Containerfile.client` and nothing under `tools/podman_e2e/` names the testbed
-image.
+kept for the legacy contours and not shared: the acceptance suite builds `Containerfile.target` and `Containerfile.client`,
+which bake systemd, SSH and python3 into the image the cases need.
 
 ## Where Podman stops, where QEMU starts, and what only a VPS can answer
 

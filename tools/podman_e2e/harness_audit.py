@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import argparse
 import ast
+import importlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -38,15 +40,325 @@ from tools.podman_e2e.runner import (  # noqa: E402
     Runner,
 )
 
-STEP_NAMES = (
+STEP_FRAGMENTS = (
     "node add",
     "node reapply",
     "gowave-auto.sh install",
     "install_prerequisites",
-    "node_add_script",
-    "node_reapply_script",
-    "install_script",
 )
+STEP_HELPER = re.compile(
+    r"\b(?:node_add_script|node_reapply_script|install_script|install_prerequisites)\b"
+)
+FLOOR_SECONDS = 600
+PROCESS_MATCH = re.compile(
+    r"\b(?:pkill|pgrep)\b[^\n;|&]*?\s-f\s+(?P<quote>['\"])(?P<pattern>.*?)(?P=quote)"
+)
+# Exec_bash wrappers whose command arrives as a parameter: no command text in
+# the file can prove which step runs, so the wrapper is listed with its call
+# count and must pass its own budget. Keys are (file name, enclosing function).
+OPAQUE_COMMAND_HELPERS: Dict[Tuple[str, str], Tuple[int, str]] = {
+    ("aio.py", "host_script"): (1, "the script is passed to the helper that captures a contract output"),
+    ("firewall_runtime.py", "_reload"): (1, "the script is the caller's firewall reload command"),
+    ("multi_node.py", "case_vision_route.<lambda>"): (
+        2,
+        "the command is the script aio.vision_route_contract asks for, and the lambda itself "
+        "passes aio.VISION_CONTOUR_TIMEOUT_SECONDS * 2 for the read it makes",
+    ),
+    ("negative_journal.py", "_panel_script"): (1, "the script is the panel command supplied by the caller"),
+    ("preflight_cases.py", "case_aaaa_cannot_bypass.run"): (
+        1, "the script is the probe command passed by the case",
+    ),
+    ("server_routing.py", "case_mn_server_routing.<lambda>"): (
+        5, "the script is the routing command passed into the case lambda",
+    ),
+    ("server_routing.py", "case_mn_server_routing_neg.<lambda>"): (
+        5, "the script is the negative routing command passed into the case lambda",
+    ),
+}
+
+
+def _text(node: ast.AST) -> str:
+    return ast.unparse(node)
+
+
+def _without_process_match_patterns(text: str) -> str:
+    return PROCESS_MATCH.sub(
+        lambda match: match.group(0).replace(match.group("pattern"), ""), text
+    )
+
+
+def _is_exec_bash(node: ast.AST) -> bool:
+    if isinstance(node, ast.Attribute):
+        return node.attr == "exec_bash"
+    return isinstance(node, ast.Name) and node.id == "exec_bash"
+
+
+def _keyword(call: ast.Call, name: str):
+    for keyword in call.keywords:
+        if keyword.arg == name:
+            return keyword.value
+    return None
+
+
+def _command_expression(call: ast.Call):
+    if len(call.args) >= 2:
+        return call.args[1]
+    return _keyword(call, "script")
+
+
+def _container_expression(call: ast.Call):
+    if call.args:
+        return call.args[0]
+    return _keyword(call, "name")
+
+
+def _timeout_expression(call: ast.Call):
+    keyword = _keyword(call, "timeout")
+    if keyword is not None:
+        return keyword
+    return call.args[4] if len(call.args) >= 5 else None
+
+
+def _module_symbols(tree: ast.Module):
+    functions: Dict[str, ast.FunctionDef] = {}
+    constants: Dict[str, ast.AST] = {}
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            functions[node.name] = node
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    constants.setdefault(target.id, node.value)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value:
+            constants.setdefault(node.target.id, node.value)
+    return functions, constants
+
+
+def _bound_names(node: ast.AST) -> Dict[str, List[ast.AST]]:
+    bound: Dict[str, List[ast.AST]] = {}
+    for child in ast.walk(node):
+        if isinstance(child, ast.Assign) and len(child.targets) == 1 \
+                and isinstance(child.targets[0], ast.Name):
+            bound.setdefault(child.targets[0].id, []).append(child.value)
+        elif isinstance(child, ast.AnnAssign) and isinstance(child.target, ast.Name) \
+                and child.value:
+            bound.setdefault(child.target.id, []).append(child.value)
+    return bound
+
+
+def _lookup(name: str, scopes: List[Dict[str, Any]]):
+    for scope in reversed(scopes):
+        if name in scope:
+            values = scope[name]
+            return values if isinstance(values, list) else [values]
+    return None
+
+
+def _helper_body_text(function: ast.AST) -> str:
+    body = list(function.body)
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) \
+            and isinstance(body[0].value.value, str):
+        body = body[1:]
+    return "\n".join(ast.unparse(statement) for statement in body)
+
+
+def _command_text(expression, scopes, functions, depth=0) -> str:
+    parts = [_text(expression)]
+    if depth >= 4:
+        return "\n".join(parts)
+    for node in ast.walk(expression):
+        if isinstance(node, ast.Name):
+            for bound in _lookup(node.id, scopes) or []:
+                parts.append(_command_text(bound, scopes, functions, depth + 1))
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            helper = functions.get(node.func.id)
+            if helper is not None:
+                parts.append(_helper_body_text(helper))
+    return "\n".join(parts)
+
+
+class _CallSite:
+    def __init__(self, line, function, command, text, fragments, helper, timeout, opaque):
+        self.line = line
+        self.function = function
+        self.command = command
+        self.text = text
+        self.fragments = fragments
+        self.helper = helper
+        self.timeout = timeout
+        self.opaque = opaque
+
+    @property
+    def heavy(self):
+        return bool(self.fragments or self.helper)
+
+    def due(self):
+        return self.fragments[0] if self.fragments else self.helper
+
+
+class _HarnessTimeoutLint:
+    """Resolve exec_bash commands through variables, closures and helper bodies."""
+
+    def __init__(self, source: str, filename: str, label: str, namespace=None):
+        self.filename = filename
+        self.label = label
+        self.tree = ast.parse(source, filename=filename)
+        self.functions, self.constants = _module_symbols(self.tree)
+        self.namespace = namespace if namespace is not None else {}
+        self.sites: List[_CallSite] = []
+        self._walk(self.tree, [self.constants], [])
+
+    def _walk(self, node, scopes, stack):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.Lambda):
+                inner = [*scopes, _bound_names(child)]
+                self._walk(child, inner, [*stack, "<lambda>"])
+            elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                inner = [*scopes, _bound_names(child)]
+                self._walk(child, inner, [*stack, child.name])
+            else:
+                if isinstance(child, ast.Call):
+                    self._record(child, scopes, stack)
+                self._walk(child, scopes, stack)
+
+    def _record(self, call, scopes, stack):
+        if not _is_exec_bash(call.func):
+            return
+        container = _container_expression(call)
+        command = _command_expression(call)
+        if container is None or command is None:
+            return
+        if isinstance(container, (ast.List, ast.Tuple, ast.Set, ast.Dict)):
+            return
+        text = _command_text(command, scopes, self.functions)
+        fragment_text = _without_process_match_patterns(text)
+        fragments = tuple(step for step in STEP_FRAGMENTS if step in fragment_text)
+        helper = STEP_HELPER.search(_text(command))
+        opaque = isinstance(command, ast.Name) and _lookup(command.id, scopes) is None
+        self.sites.append(_CallSite(
+            line=call.lineno,
+            function=".".join(stack) or "<module>",
+            command=_text(command),
+            text=fragment_text,
+            fragments=fragments,
+            helper=helper.group(0) if helper else "",
+            timeout=_timeout_expression(call),
+            opaque=opaque,
+        ))
+
+    def observed_fragments(self):
+        return {step for site in self.sites for step in site.fragments}
+
+    def opaque_sites(self):
+        return [site for site in self.sites if site.opaque]
+
+    def _where(self, site, due, complaint):
+        return f"{self.label}:{site.line}: in {site.function!r}, `exec_bash` runs {due!r} {complaint}"
+
+    def missing_timeout(self):
+        problems = []
+        for site in self.sites:
+            absent = site.timeout is None or (
+                isinstance(site.timeout, ast.Constant) and site.timeout.value is None
+            )
+            if site.heavy and absent:
+                problems.append(self._where(
+                    site, site.due(),
+                    f"without a `timeout=` (command {site.command!r})",
+                ))
+        return problems
+
+    def seconds(self, expression):
+        allowed = (
+            ast.Expression, ast.Constant, ast.Name, ast.Attribute, ast.BinOp, ast.UnaryOp,
+            ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.USub, ast.Load,
+        )
+        wrapped = ast.Expression(body=expression)
+        for node in ast.walk(wrapped):
+            if not isinstance(node, allowed):
+                return None
+        try:
+            value = eval(  # noqa: S307 - numeric constants from this source only
+                compile(wrapped, "<timeout>", "eval"),
+                {"__builtins__": {}},
+                self.namespace,
+            )
+        except Exception:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int):
+            return None
+        return value
+
+    def below_floor(self):
+        problems = []
+        for site in self.sites:
+            if not site.fragments or site.timeout is None:
+                continue
+            seconds = self.seconds(site.timeout)
+            if seconds is None:
+                problems.append(self._where(
+                    site, site.due(),
+                    f"with unreadable `timeout={_text(site.timeout)}`",
+                ))
+            elif seconds < FLOOR_SECONDS:
+                problems.append(self._where(
+                    site, site.due(),
+                    f"with `timeout={_text(site.timeout)}` ({seconds} s), below "
+                    f"the {FLOOR_SECONDS} s floor",
+                ))
+        return problems
+
+    def unlisted_opaque_helpers(self):
+        problems = []
+        for site in self.opaque_sites():
+            key = (self.filename, site.function)
+            if key not in OPAQUE_COMMAND_HELPERS:
+                problems.append(
+                    f"{self.label}:{site.line}: exec_bash takes its command from "
+                    f"{site.command!r}, a parameter of {site.function!r}; list it in "
+                    "OPAQUE_COMMAND_HELPERS with its call count"
+                )
+        return problems
+
+
+def _heavy_timeout_synthetic_controls() -> List[str]:
+    source = """
+NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS = 1200
+
+def node_reapply_script(name):
+    '''docstring mentioning node add without running it'''
+    return f"bash /repo/gowave-auto.sh node reapply {name}"
+
+class Podman:
+    def exec_bash(self, name, script, check=True, timeout=300):
+        pass
+
+def run(podman):
+    script = node_reapply_script("w1")
+    podman.exec_bash("panel", script, check=False)
+"""
+    problems = []
+    lint = _HarnessTimeoutLint(
+        source, "synthetic.py", "synthetic.py",
+        namespace={"NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS": 1200},
+    )
+    if len(lint.missing_timeout()) != 1:
+        problems.append("heavy-timeout lint did not report a closure-held step without timeout")
+    budgeted = source.replace(
+        'podman.exec_bash("panel", script, check=False)',
+        'podman.exec_bash("panel", script, check=False, timeout=NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS)',
+    )
+    if _HarnessTimeoutLint(budgeted, "synthetic.py", "synthetic.py",
+                           namespace={"NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS": 1200}
+                           ).missing_timeout():
+        problems.append("heavy-timeout lint reported a step that names its budget")
+    short = source.replace(
+        'podman.exec_bash("panel", script, check=False)',
+        'podman.exec_bash("panel", script, check=False, timeout=300)',
+    )
+    if not _HarnessTimeoutLint(short, "synthetic.py", "synthetic.py").below_floor():
+        problems.append("heavy-timeout lint missed a timeout below the floor")
+    return problems
 
 
 def _fail(problems: List[str]) -> int:
@@ -161,17 +473,17 @@ def check_live_status() -> List[str]:
                 child.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 child.kill()
-    empty = subprocess.run(
-        [sys.executable, "-m", "tools.podman_e2e.live_status",
-         "--artifact-root", str(Path(tempfile.gettempdir()) / "gowave-empty-status-audit"), "--json"],
-        cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=30,
-    )
+    with tempfile.TemporaryDirectory(prefix="gowave-empty-status-audit-") as raw_empty:
+        empty = subprocess.run(
+            [sys.executable, "-m", "tools.podman_e2e.live_status",
+             "--artifact-root", raw_empty, "--json"],
+            cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=30,
+        )
     try:
-        empty_entries = json.loads(empty.stdout or "[]")
+        empty_entries = json.loads(empty.stdout or "null")
     except json.JSONDecodeError:
         empty_entries = None
-    expected_code = 0 if empty_entries else 3
-    if empty_entries is None or empty.returncode != expected_code:
+    if empty.returncode != 3 or empty_entries != []:
         problems.append(
             f"status CLI empty-root contract: exit={empty.returncode}, entries={empty_entries!r}"
         )
@@ -203,41 +515,43 @@ def check_heavy_timeouts() -> List[str]:
     for topology in ("aio", "multi-node", "panel-only"):
         if matrix.runtime_budget_seconds(budgets, topology) <= 0:
             problems.append(f"{topology} declares no positive runtime budget")
+    problems.extend(_heavy_timeout_synthetic_controls())
+    total_sites = 0
+    helper_sites = 0
+    fragments_seen = set()
+    opaque_counts: Dict[Tuple[str, str], int] = {}
     for path in sorted((REPO_ROOT / "tools" / "podman_e2e").glob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        constants: Dict[str, float] = {}
-        for node in tree.body:
-            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-                try:
-                    value = ast.literal_eval(node.value)
-                except Exception:
-                    continue
-                if isinstance(value, (int, float)):
-                    constants[node.targets[0].id] = float(value)
-        for node in ast.walk(tree):
-            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                    and node.func.attr == "exec_bash"):
-                continue
-            text = ast.unparse(node)
-            if not any(name in text for name in STEP_NAMES):
-                continue
-            keywords = {keyword.arg: keyword.value for keyword in node.keywords}
-            if "timeout" not in keywords:
-                problems.append(f"{path.name}:{node.lineno}: heavy step omits timeout=")
-                continue
-            value = keywords["timeout"]
-            if isinstance(value, ast.Constant) and isinstance(value.value, (int, float)):
-                seconds = float(value.value)
-            elif isinstance(value, ast.Name) and value.id in constants:
-                seconds = constants[value.id]
-            else:
-                seconds = None
-            if seconds is None or seconds <= 0:
-                problems.append(f"{path.name}:{node.lineno}: heavy step budget is not readable")
-            elif ("node reapply" in text or "node reapply" in text.replace("_", " ")
-                  or "gowave-auto.sh install" in text or "install_script" in text):
-                if seconds < 600:
-                    problems.append(f"{path.name}:{node.lineno}: heavy step budget {seconds}s below 600s")
+        if path.name == "__init__.py":
+            continue
+        source = path.read_text(encoding="utf-8")
+        module = importlib.import_module(f"tools.podman_e2e.{path.stem}")
+        lint = _HarnessTimeoutLint(source, path.name, f"tools/podman_e2e/{path.name}", vars(module))
+        total_sites += len(lint.sites)
+        helper_sites += sum(1 for site in lint.sites if site.helper)
+        fragments_seen |= lint.observed_fragments()
+        problems.extend(lint.missing_timeout())
+        problems.extend(lint.below_floor())
+        problems.extend(lint.unlisted_opaque_helpers())
+        for site in lint.opaque_sites():
+            key = (path.name, site.function)
+            opaque_counts[key] = opaque_counts.get(key, 0) + 1
+    for key, (expected, _reason) in OPAQUE_COMMAND_HELPERS.items():
+        actual = opaque_counts.get(key, 0)
+        if actual != expected:
+            problems.append(
+                f"{key[0]}: {key[1]!r} is listed in OPAQUE_COMMAND_HELPERS for {expected} "
+                f"opaque exec_bash call(s), but the harness has {actual}"
+            )
+    if not {"node add", "node reapply"} <= fragments_seen:
+        problems.append(
+            "the heavy-timeout lint no longer reaches Node steps: "
+            f"saw {sorted(fragments_seen)}"
+        )
+    if total_sites < 100 or helper_sites == 0:
+        problems.append(
+            f"the heavy-timeout lint inspected only {total_sites} exec_bash call(s) "
+            f"with {helper_sites} helper site(s)"
+        )
     return problems
 
 
@@ -272,6 +586,14 @@ def check_result_v2_refusals() -> List[str]:
         root = Path(raw)
         context = RunContext("aio", root, budget_seconds=60,
                              run_id="podman-aio-audit-refusal", distribution="debian-13")
+        context.environment = {
+            "product": {
+                "product_source_kind": "runtime",
+                "product_commit": "a" * 40,
+                "runtime_archive_sha256": "b" * 64,
+                "runtime_manifest_sha256": "c" * 64,
+            },
+        }
         runner = Runner(context)
         runner.add(Case("AIO-INSTALL", "aio", lambda ctx: {}))
         if runner.execute() != 0:
@@ -284,6 +606,17 @@ def check_result_v2_refusals() -> List[str]:
         expected = json.loads(expected_path.read_text(encoding="utf-8"))
         if result.get("overall") != PASS:
             return [f"reference overall is {result.get('overall')!r}"]
+
+        reference = subprocess.run(
+            [sys.executable, "-m", "tools.podman_e2e.result_v2", "validate",
+             "--result", str(result_path), "--expected", str(expected_path)],
+            cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=60,
+        )
+        if reference.returncode != 0:
+            return [
+                "result_v2 rejected the untouched reference PASS: "
+                f"{reference.stderr[-400:] or reference.stdout[-400:]}"
+            ]
 
         def mutate(name: str, changes) -> None:
             mutated_result = json.loads(json.dumps(result))
@@ -319,11 +652,28 @@ def check_result_v2_refusals() -> List[str]:
         def best_effort_journey(res, _exp):
             res["journeys"][0]["status"] = BLOCKED
 
+        def filters(res, _exp):
+            res["plan"]["filters"] = ["ONLY-ONE"]
+
+        def reused(res, _exp):
+            res["plan"]["reused"] = True
+            res["reused"] = True
+
+        def wrong_candidate(res, _exp):
+            res["candidate"]["product_commit"] = "b" * 40
+
+        def duplicate_journey(res, _exp):
+            res["journeys"].append(json.loads(json.dumps(res["journeys"][0])))
+
         mutate("missing", missing_journey)
         mutate("blocked", blocked_step)
         mutate("selected", selected_mode)
         mutate("incomplete", incomplete)
         mutate("blocked_journey", best_effort_journey)
+        mutate("filters", filters)
+        mutate("reused", reused)
+        mutate("wrong_candidate", wrong_candidate)
+        mutate("duplicate_journey", duplicate_journey)
     return problems
 
 
@@ -351,11 +701,19 @@ def check_pre_push_cli() -> List[str]:
         for command in (["init", "-q", "-b", "main"], ["add", "."], ["commit", "-qm", "fixture"]):
             subprocess.run(["git", *command], cwd=repo, check=True, capture_output=True, env=env)
         (repo / "README.md").write_text("# fixture\ndirty\n", encoding="utf-8")
-        dirty = subprocess.run(
-            ["unshare", "-r", sys.executable, "-m", "tools.pre_push_e2e"],
-            cwd=repo, capture_output=True, text=True, env=env, timeout=60,
-        )
-        if dirty.returncode != 1 or "README.md" not in dirty.stderr:
+        unprivileged = ["unshare", "-r"] if os.geteuid() != 0 else []
+        try:
+            dirty = subprocess.run(
+                [*unprivileged, sys.executable, "-m", "tools.pre_push_e2e"],
+                cwd=repo, capture_output=True, text=True, env=env, timeout=60,
+            )
+        except OSError as error:
+            problems.append(
+                "the pre-push CLI check needs root or working user namespaces; "
+                f"the privileged launcher failed: {error}"
+            )
+            dirty = None
+        if dirty is not None and (dirty.returncode != 1 or "README.md" not in dirty.stderr):
             problems.append(f"dirty tree CLI: exit={dirty.returncode} stderr={dirty.stderr[-400:]!r}")
         records = sorted((repo / "artifacts" / "pre-push").glob("pre-push-*.json"))
         if not records:
@@ -365,7 +723,7 @@ def check_pre_push_cli() -> List[str]:
             if record.get("verdict") != "blocked-dirty" or record.get("dirty_paths") != ["README.md"]:
                 problems.append(f"dirty-tree record is {record}")
         override = subprocess.run(
-            ["unshare", "-r", sys.executable, "-m", "tools.pre_push_e2e", "--allow-dirty"],
+            [*unprivileged, sys.executable, "-m", "tools.pre_push_e2e", "--allow-dirty"],
             cwd=repo, capture_output=True, text=True, env=env, timeout=60,
         )
         records = sorted((repo / "artifacts" / "pre-push").glob("pre-push-*.json"))
@@ -384,6 +742,26 @@ def check_pre_push_cli() -> List[str]:
     return problems
 
 
+def check_traffic_capture_parser() -> List[str]:
+    """tcpdump's singular one-packet summary must parse as a real capture."""
+    from tools.live_vps import traffic
+
+    problems: List[str] = []
+    for summary, expected in (
+        ("SUMMARY 1 packet captured\nSOURCE 192.0.2.1 1\n", 1),
+        ("SUMMARY 2 packets captured\nSOURCE 192.0.2.1 2\n", 2),
+    ):
+        parsed = traffic.parse_ingress_evidence(summary)
+        if not parsed or parsed.get("captured") != expected:
+            problems.append(
+                f"traffic parser rejected {summary.splitlines()[0]!r}: {parsed!r}"
+            )
+    absent = traffic.parse_ingress_evidence("SUMMARY absent\n")
+    if absent is not None:
+        problems.append(f"traffic parser accepted an absent tcpdump summary: {absent!r}")
+    return problems
+
+
 def main(argv: List[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-check", action="store_true")
@@ -391,6 +769,7 @@ def main(argv: List[str] | None = None) -> int:
     problems: List[str] = []
     problems.extend(check_result_v2_blocked_and_summary())
     problems.extend(check_result_v2_refusals())
+    problems.extend(check_traffic_capture_parser())
     problems.extend(check_live_status())
     problems.extend(check_only_and_reuse())
     problems.extend(check_heavy_timeouts())

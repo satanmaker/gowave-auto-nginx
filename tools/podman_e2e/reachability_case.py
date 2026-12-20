@@ -453,6 +453,15 @@ def provider_legs(facts):
         and "unreachable" in output
     )
 
+    code, output = client(pre, "no-result")
+    facts["finished_without_results_not_determined"] = (
+        code == 3
+        and "not determined" in output
+        and "returned no result" in output
+        and "unreachable" not in output
+        and "provider unavailable" not in output
+    )
+
     code, output = client(
         ["--country", "CN", "--host", "panel.example.com", "--ip", "203.0.113.9", "--stage", "pre"],
         "no-coverage",
@@ -705,6 +714,7 @@ def case_reachability_provider(product: Any, context: Any = None) -> Dict[str, A
         "diverging_results_stay_separate": facts["diverging_results_stay_separate"],
         "unreachable_rc_four": facts["unreachable_rc_four"],
         "dns_answer_alone_not_reachability": facts["dns_answer_alone_not_reachability"],
+        "finished_without_results_not_determined": facts["finished_without_results_not_determined"],
         "absent_probe_not_measured": facts["absent_probe_not_measured"],
         "provider_http_error_distinct": facts["provider_http_error_distinct"],
         "provider_network_error_distinct": facts["provider_network_error_distinct"],

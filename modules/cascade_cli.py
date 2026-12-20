@@ -1709,19 +1709,22 @@ def execute_menu_targets(
 ) -> dict:
     """Read-only Panel targets for the interactive Cascade menu."""
     state = load_state_strict(state_path)
-    client = client_factory() if client_factory is not None else _build_api_client(Path(credentials_path))
-    trunk_uuids = _state_trunk_squad_uuids(state)
-    squads = []
-    for squad in client.list_internal_squads():
-        if not isinstance(squad, dict):
-            continue
-        uuid_value = str(squad.get("uuid") or "").strip()
-        name = str(squad.get("name") or "").strip()
-        if not uuid_value or not name:
-            continue
-        if uuid_value in trunk_uuids or is_trunk_service_squad_name(name):
-            continue
-        squads.append({"uuid": uuid_value, "name": name})
+    try:
+        client = client_factory() if client_factory is not None else _build_api_client(Path(credentials_path))
+        trunk_uuids = _state_trunk_squad_uuids(state)
+        squads = []
+        for squad in client.list_internal_squads():
+            if not isinstance(squad, dict):
+                continue
+            uuid_value = str(squad.get("uuid") or "").strip()
+            name = str(squad.get("name") or "").strip()
+            if not uuid_value or not name:
+                continue
+            if uuid_value in trunk_uuids or is_trunk_service_squad_name(name):
+                continue
+            squads.append({"uuid": uuid_value, "name": name})
+    except GoWaveAPIError as exc:
+        raise CascadeCliRuntimeError(f"Panel API request failed: {exc}") from exc
     squads.sort(key=lambda item: (item["name"].casefold(), item["uuid"]))
 
     default_user_id = None
