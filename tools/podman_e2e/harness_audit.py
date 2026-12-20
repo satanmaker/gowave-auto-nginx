@@ -125,6 +125,10 @@ def _module_symbols(tree: ast.Module):
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             functions[node.name] = node
+        elif isinstance(node, ast.ClassDef):
+            for item in node.body:
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    functions.setdefault(item.name, item)
         elif isinstance(node, ast.Assign):
             for target in node.targets:
                 if isinstance(target, ast.Name):
@@ -170,8 +174,11 @@ def _command_text(expression, scopes, functions, depth=0) -> str:
         if isinstance(node, ast.Name):
             for bound in _lookup(node.id, scopes) or []:
                 parts.append(_command_text(bound, scopes, functions, depth + 1))
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            helper = functions.get(node.func.id)
+        elif isinstance(node, ast.Call):
+            name = node.func.id if isinstance(node.func, ast.Name) else (
+                node.func.attr if isinstance(node.func, ast.Attribute) else ""
+            )
+            helper = functions.get(name) if name else None
             if helper is not None:
                 parts.append(_helper_body_text(helper))
     return "\n".join(parts)
@@ -233,7 +240,7 @@ class _HarnessTimeoutLint:
         text = _command_text(command, scopes, self.functions)
         fragment_text = _without_process_match_patterns(text)
         fragments = tuple(step for step in STEP_FRAGMENTS if step in fragment_text)
-        helper = STEP_HELPER.search(_text(command))
+        helper = STEP_HELPER.search(fragment_text)
         opaque = isinstance(command, ast.Name) and _lookup(command.id, scopes) is None
         self.sites.append(_CallSite(
             line=call.lineno,
@@ -292,7 +299,7 @@ class _HarnessTimeoutLint:
     def below_floor(self):
         problems = []
         for site in self.sites:
-            if not site.fragments or site.timeout is None:
+            if not site.heavy or site.timeout is None:
                 continue
             seconds = self.seconds(site.timeout)
             if seconds is None:
@@ -358,6 +365,20 @@ def run(podman):
     )
     if not _HarnessTimeoutLint(short, "synthetic.py", "synthetic.py").below_floor():
         problems.append("heavy-timeout lint missed a timeout below the floor")
+    method_source = """
+class Topology:
+    def node_add_script(self, name):
+        return f"bash /repo/gowave-auto.sh node add {name}"
+
+    def add_node(self, podman):
+        script = self.node_add_script("w1")
+        podman.exec_bash("panel", script, check=False, timeout=1200)
+"""
+    method_lint = _HarnessTimeoutLint(method_source, "synthetic_method.py", "synthetic_method.py")
+    if [site.helper for site in method_lint.sites] != ["node_add_script"]:
+        problems.append("heavy-timeout lint did not resolve a helper called through an attribute")
+    if method_lint.missing_timeout():
+        problems.append("heavy-timeout lint rejected a budgeted method-helper call")
     return problems
 
 
@@ -442,13 +463,40 @@ def check_live_status() -> List[str]:
     problems: List[str] = []
     with tempfile.TemporaryDirectory(prefix="gowave-harness-status-") as raw:
         artifact_root = Path(raw)
-        child = subprocess.Popen([
-            sys.executable, "-c", "import time; time.sleep(30)",
-            "run_podman_e2e", "--topology", "aio", "--distribution", "debian-13",
-            "--artifact-root", str(artifact_root), "--run-id", "podman-aio-audit-status",
-        ])
+        tmp_dir = artifact_root / "tmp"
+        tmp_dir.mkdir()
+        archive_fifo = artifact_root / "blocked-runtime.tar.gz"
+        os.mkfifo(archive_fifo)
+        env = dict(os.environ)
+        env["TMPDIR"] = str(tmp_dir)
+        child = subprocess.Popen(
+            [
+                sys.executable, "-m", "tools.run_podman_e2e",
+                "--topology", "aio", "--distribution", "debian-13",
+                "--artifact-root", str(artifact_root),
+                "--runtime-archive", str(archive_fifo),
+            ],
+            cwd=str(REPO_ROOT), env=env,
+        )
+        writer_fd = None
         try:
-            time.sleep(0.4)
+            deadline = time.monotonic() + 15
+            while (time.monotonic() < deadline
+                   and not any(artifact_root.glob("podman-aio-*"))
+                   and child.poll() is None):
+                time.sleep(0.05)
+            while time.monotonic() < deadline and writer_fd is None and child.poll() is None:
+                try:
+                    writer_fd = os.open(archive_fifo, os.O_WRONLY | os.O_NONBLOCK)
+                except OSError:
+                    time.sleep(0.05)
+            if not any(artifact_root.glob("podman-aio-*")):
+                problems.append("real run_podman_e2e CLI created no run directory for live status")
+            if child.poll() is not None:
+                problems.append(
+                    f"real run_podman_e2e CLI exited {child.returncode} before live status: "
+                    f"{child.stderr.read()[-300:] if child.stderr else ''}"
+                )
             finished = subprocess.run(
                 [sys.executable, "-m", "tools.podman_e2e.live_status",
                  "--artifact-root", str(artifact_root), "--json"],
@@ -468,11 +516,14 @@ def check_live_status() -> List[str]:
                 ):
                     problems.append(f"status CLI did not report the live cell: {entries}")
         finally:
+            if writer_fd is not None:
+                os.close(writer_fd)
             child.terminate()
             try:
                 child.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 child.kill()
+                child.wait(timeout=5)
     with tempfile.TemporaryDirectory(prefix="gowave-empty-status-audit-") as raw_empty:
         empty = subprocess.run(
             [sys.executable, "-m", "tools.podman_e2e.live_status",
@@ -519,6 +570,7 @@ def check_heavy_timeouts() -> List[str]:
     total_sites = 0
     helper_sites = 0
     fragments_seen = set()
+    helper_observations = set()
     opaque_counts: Dict[Tuple[str, str], int] = {}
     for path in sorted((REPO_ROOT / "tools" / "podman_e2e").glob("*.py")):
         if path.name == "__init__.py":
@@ -528,6 +580,9 @@ def check_heavy_timeouts() -> List[str]:
         lint = _HarnessTimeoutLint(source, path.name, f"tools/podman_e2e/{path.name}", vars(module))
         total_sites += len(lint.sites)
         helper_sites += sum(1 for site in lint.sites if site.helper)
+        helper_observations.update(
+            (path.name, site.function, site.helper) for site in lint.sites if site.helper
+        )
         fragments_seen |= lint.observed_fragments()
         problems.extend(lint.missing_timeout())
         problems.extend(lint.below_floor())
@@ -546,6 +601,17 @@ def check_heavy_timeouts() -> List[str]:
         problems.append(
             "the heavy-timeout lint no longer reaches Node steps: "
             f"saw {sorted(fragments_seen)}"
+        )
+    expected_helpers = {
+        ("topology.py", "_install", "install_script"),
+        ("topology.py", "node_add", "node_add_script"),
+        ("multi_node.py", "node_core_control", "node_add_script"),
+    }
+    missing_helpers = sorted(expected_helpers - helper_observations)
+    if missing_helpers:
+        problems.append(
+            "the heavy-timeout lint no longer resolves method-helper exec_bash sites: "
+            f"{missing_helpers}"
         )
     if total_sites < 100 or helper_sites == 0:
         problems.append(
@@ -784,7 +850,7 @@ def check_pre_push_cli() -> List[str]:
                 "the pre-push CLI check needs root or working user namespaces; "
                 f"the privileged launcher failed: {error}"
             )
-            dirty = None
+            return problems
         if dirty is not None and (dirty.returncode != 1 or "README.md" not in dirty.stderr):
             problems.append(f"dirty tree CLI: exit={dirty.returncode} stderr={dirty.stderr[-400:]!r}")
         records = sorted((repo / "artifacts" / "pre-push").glob("pre-push-*.json"))
@@ -794,10 +860,17 @@ def check_pre_push_cli() -> List[str]:
             record = json.loads(records[-1].read_text(encoding="utf-8"))
             if record.get("verdict") != "blocked-dirty" or record.get("dirty_paths") != ["README.md"]:
                 problems.append(f"dirty-tree record is {record}")
-        override = subprocess.run(
-            [*unprivileged, sys.executable, "-m", "tools.pre_push_e2e", "--allow-dirty"],
-            cwd=repo, capture_output=True, text=True, env=env, timeout=60,
-        )
+        try:
+            override = subprocess.run(
+                [*unprivileged, sys.executable, "-m", "tools.pre_push_e2e", "--allow-dirty"],
+                cwd=repo, capture_output=True, text=True, env=env, timeout=60,
+            )
+        except OSError as error:
+            problems.append(
+                "the pre-push override CLI check needs root or working user namespaces; "
+                f"the privileged launcher failed: {error}"
+            )
+            return problems
         records = sorted((repo / "artifacts" / "pre-push").glob("pre-push-*.json"))
         override_records = [
             json.loads(path.read_text(encoding="utf-8")) for path in records
@@ -811,6 +884,47 @@ def check_pre_push_cli() -> List[str]:
             problems.append(
                 f"override CLI (exit {override.returncode}) wrote no override record: {override_records}"
             )
+    return problems
+
+
+def check_bootstrap_result_marker() -> List[str]:
+    """The real progress filter must pass GOWAVE_NODE_RESULT through tee intact."""
+    from modules.egress import parse_node_result
+
+    problems: List[str] = []
+    with tempfile.TemporaryDirectory(prefix="gowave-bootstrap-marker-") as raw:
+        root = Path(raw)
+        captured = root / "node-result.log"
+        script = r'''
+set -Eeuo pipefail
+source "$1/modules/ssh_bootstrap.sh"
+printf '%s\n' \
+  'ordinary line' \
+  'GOWAVE_NODE_RESULT {"egressIp":"203.0.113.10","exitCode":0}' \
+  'GOWAVE_NODE_RESULT not-json' \
+  | ssh_bootstrap_node_progress node.example.invalid 5 \
+  | tee "$2" >/dev/null
+'''
+        finished = subprocess.run(
+            ["bash", "-c", script, "bash", str(REPO_ROOT), str(captured)],
+            capture_output=True, text=True, timeout=30,
+        )
+        if finished.returncode != 0:
+            problems.append(
+                f"bootstrap progress pipeline exited {finished.returncode}: "
+                f"{finished.stderr[-400:]}"
+            )
+        elif not captured.is_file():
+            problems.append("bootstrap progress pipeline wrote no teed output")
+        else:
+            text = captured.read_text(encoding="utf-8")
+            if "ordinary line" not in text:
+                problems.append("bootstrap progress filter dropped an ordinary line")
+            if parse_node_result(text) != "203.0.113.10":
+                problems.append(
+                    "GOWAVE_NODE_RESULT did not survive the progress filter and tee: "
+                    f"{text!r}"
+                )
     return problems
 
 
@@ -842,6 +956,7 @@ def main(argv: List[str] | None = None) -> int:
     problems.extend(check_result_v2_blocked_and_summary())
     problems.extend(check_result_v2_refusals())
     problems.extend(check_traffic_capture_parser())
+    problems.extend(check_bootstrap_result_marker())
     problems.extend(check_live_status())
     problems.extend(check_only_and_reuse())
     problems.extend(check_heavy_timeouts())

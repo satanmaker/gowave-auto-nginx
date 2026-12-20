@@ -32,7 +32,7 @@ sources:
   replacement: proven
 - path: tests/systemd/cold_boot.sh
   baseline:
-    sha256: aed6c08e0566709a4a4f9fea15b1afc0e1e9268863a5149e2cf4eefa3c7497d6
+    sha256: 4210b5bc4dac071d73f5ea36077e4713a06fcb89b6083d89da16898200d20f4d
     checks: []
   promise: 'Реальный QEMU-стенд: сборка дистрибутивного диска с ядром, установка того же runtime-кандидата, Format v1 бэкап Panel/Node, холодная загрузка того же диска, стирание/восстановление архивов и повторная холодная загрузка; три boot ID, вход в Панель, подписки и внешняя передача Xray.'
   substitution: Fake qemu/container markers и текущий rootfs с repo/copy/custom init; новый скрипт использует реальный диск, ядро дистрибутива и persistent state.
@@ -52,7 +52,7 @@ sources:
   replacement: proven
 - path: tests/systemd/guest/qrestore.sh
   baseline:
-    sha256: 56b13ddbdfe5cd9e822553cade968f753ae24cb69d0542612b7455e75e5d8829
+    sha256: 89881490d6f5cc2d8c83874abbac0427f2eb58b3ea4ff0e0a6f5da868b5ee71b
     checks: []
   promise: 'Guest-фаза QEMU restore: сохраняет credentials, стирает Panel/Node конфигурацию, БД, ACME и geodata, восстанавливает Node-архив до Panel-архива и поднимает службы.'
   substitution: Прежние проверки восстановления подменяли файловые операции; скрипт работает на реальном установленном диске.
@@ -262,7 +262,7 @@ sources:
   replacement: proven
 - path: tools/live_vps/teardown.py
   baseline:
-    sha256: ca0e616c51ccb77fc658038360742c4d7c1b9704e7d659ddb18a8e8603bd0cf1
+    sha256: 21e46101d0068647da29e8c37dac6ea6461154701e96100398f7b20e166484c3
     checks: []
   promise: 'Реализация tools/live_vps/teardown.py: Hook argv/stdin/mode и отказ не объявляют preserve восстановлением. '
   substitution: Настоящая реализация контроллера; подмены в старых caller-тестах не относятся автоматически к этому файлу. Настоящие executable restore hook/SSH baseline/readback/preserve; prepared baselines старых tests заменить real targets.
@@ -333,7 +333,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/aio.py
   baseline:
-    sha256: 88c3e07ceb0a10219c948f6e8cb7a75ee6f6a371ad350199f290e21698f2739e
+    sha256: 156324a2ee370a0d50b890063988dd807bb68d59331d40243a7f855caf5f2ce3
     checks: []
   promise: 'Реализация tools/podman_e2e/aio.py: AIO устанавливает пакеты/Panel/Node, выдаёт auth/subscription и восстанавливает ошибки.  Исключения: Исключения: detect_local_panel/cmd_node substitutes (~3519), PANEL-ASSET-VERIFICATION fake curl (~11957), FAIL-STEP extracted on_error/failing_step (~12100) заменить 6.3; sourced TLS verifier (~1393) оставить диагностикой, требовать consumer; TXN/OWN/HOOK delegates также имеют подмены. Реальные install/API/NGINX/cert/traffic/recovery сохранить.'
   substitution: Тест FakePodman/ScriptedPodman; драйвер содержит detect_local_panel/cmd_node substitutes, fake curl и extracted handler.
@@ -364,7 +364,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/cascade_e2e.py
   baseline:
-    sha256: a34f41fb9d084aeeef9daf6bcb8105e91b1324eb0a8690c86cf4625eee6cd8e7
+    sha256: c71074d666acb19694873ff18b0c0d50976a77f3a2a89c2a8c340f19e1612a6c
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_e2e.py: User и route ID проверяются вместе; retired/unknown labels не открывают путь, состав и service identity корректны.  Исключения: Создание _create_user_with_squads/_create_ephemeral_user и cascade reapply — административная подготовка, не fresh install. Сохранить quota/revoke/QUIC/client измерения в PO-CASCADE-PAIR/PAIR-NEG, PO-CASCADE-FANOUT/FANOUT-NEG, MN-CASCADE-2SERVER/2SERVER-NEG, CAS-01..03 по 5.1–5.2. Отдельно 3.1 default-user без назначения прав и 3.2 чувствительность без разрешения; существующий ID не доказательство замены.'
   substitution: Настоящие Panel/SSH/clients; _create_user_with_squads и cascade reapply административно назначают права до измерения. Не доказательство fresh default-user.
@@ -445,7 +445,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/controller_lifecycle.py
   baseline:
-    sha256: 5b8d4e28ce2a8e08f787ae70bcfc6eed54b0ba5541736cea79c27e4e52758c81
+    sha256: fe74d4bc163d012ea35d0c8fd58f5c637d2ddc81e90b01e86eb9a590241cdab0
     checks: []
   promise: 'Реализация tools/podman_e2e/controller_lifecycle.py: настоящий контроллер запускается на одноразовом controller-контейнере без внешнего маршрута, с пустым HOME и очищенным окружением; две локальные DNS-фикстуры 1.1.1.1/8.8.8.8, две цели с глобальными адресами data-сети, реальные paramiko/sshd/systemd, настоящие pty-ответы на отпечаток и скрытый пароль.'
   substitution: Прежние tools/podman_e2e/operator_access.py, local_ci.py и revocation.py подменяли SSH-транспорт, DNS и systemd моделями; новый модуль не подменяет системные команды и читает состояние на целях.
@@ -598,7 +598,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/harness_audit.py
   baseline:
-    sha256: 3cdcc385f775d04c15a610a52d2b9c2e359a27282cb8a4b99c785d217c961263
+    sha256: 26ba55493b226c1b77325090c3190d556dbdd3d6c8ca1bc9e10fbbe8ba5fc8ae
     checks: []
   promise: 'Реальный аудит обвязки: blocked-потомок в result/v2, summary.json после Runner, live_status CLI на реальном /proc, --only/--reuse отказы CLI, бюджеты тяжёлых шагов, образные digest-ссылки и ensure_image inspect-before-pull, настоящий pre-push CLI на dirty temp-репозитории и запись override.'
   substitution: Старые unittest-классы result_v2/run_options/live_status/timeouts/image_cache/pre_push заменены этим реальным аудитом.
@@ -748,7 +748,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/multi_node.py
   baseline:
-    sha256: f4567cdf00bec1defe431b5575acaebf362218230b44c6ef303f99a2c39bf79b
+    sha256: 3c2692fe9c7cbfb04a6470054aa0c4a1d44827a15f85abfb3835eefeb2a1d781
     checks: []
   promise: 'Реализация tools/podman_e2e/multi_node.py: SSH deployment, wizard partial success и selective retry сохраняют UUID/identity.  Исключения: resume переписывает machine-id; MN-ADD-NODE-REFUSED использует aio.add_node_refusal_script с detect_local_panel/cmd_node (заменить 6.3).'
   substitution: Тест FakePodman/StubHost; resume переписывает machine-id; MN-ADD-NODE-REFUSED использует add_node_refusal_script (detect_local_panel/cmd_node).
@@ -1069,7 +1069,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/teardown.py
   baseline:
-    sha256: e2969d48be34e93d6d7440cef3121f41a19031f0c2aebfb5008cdffb88fb8aad
+    sha256: 5a6bfe9f6ece79d258e835e646f16153909bd1e21c7c38ba86d8916d6cc4f872
     checks: []
   promise: 'Реализация tools/podman_e2e/teardown.py: Hook argv/stdin/mode и отказ не объявляют preserve восстановлением. '
   substitution: В тесте mocked baselines/provider hook, в Podman _execute prepared baseline/time; live implementation реальна.
@@ -1212,7 +1212,7 @@ closed_sources:
   decision: journey
   successor: 'Задачи 7.2, 8.1; PO-CASCADE-AUTO: удалённые ноды сообщают egressIp из deployment result, автоматическая проба измеряет фактический IPv4 через echo-фикстуру с fixture CA без GOWAVE_PROBE_*, а QEMU cold-boot/MN-RESTORE сохраняют состояние при бэкапе и восстановлении.'
   evidence: 'Слияние develop fe5964a: файл удалён в переходе на пользовательские истории; egressIp и автоматическая проба проверяются PO-CASCADE-AUTO (свежий мастер с каскадом и интерактивное меню), PROBE-CAPTURE/PROBE-DEGRADED, MN-RESTORE и QEMU cold-boot; полное подтверждение — прогон 8.1.'
-  replacement: proven
+  replacement: pending
 - path: tests/test_apt_updates.py
   baseline:
     sha256: 9bb63c7b7e45270d6f9723762dadd4f232fba82607e74dd6a073926038eea463
@@ -1811,7 +1811,7 @@ closed_sources:
   decision: journey
   successor: 'Задачи 6.4; OP-01/02, SSHID-01/02, TSSH-01/02 через controller. '
   evidence: 'Задача 7.1: _FakeParamiko/_FakeTransport/_FakeSftp/_FakeSSHClient и мок-входы удалены; сценарии OP-01/02, SSHID-01/02, TSSH-01/02, BOOT-01/02 наблюдаются реальным LOCAL-03 (controller_lifecycle: реальные sshd/systemd, paramiko, ключ и таймер); прогон LOCAL-03 — podman-aio-20261220T160506-bfda2cf3 (5/5 PASS), multi-node наблюдается тем же реальным кейсом.'
-  replacement: proven
+  replacement: pending
 - path: tools/podman_e2e/operator_access.py
   baseline:
     sha256: f90a95ebca011a8bcd6b83b6a13968c517990801bd4366004382144fa647d414
@@ -2112,7 +2112,7 @@ closed_sources:
   decision: journey
   successor: 'Задачи 5.1–5.2, 6.1–6.2, 7.2, 8.1; административная история каскада, PO-CASCADE-AUTO (авто-проба и стажировка без GOWAVE_PROBE_*), PO-CASCADE-PAIR/DIRECT/FANOUT и их отрицательные случаи; внутренние ветви парсера — remove-internal. '
   evidence: 'Задача 7.1/7.2: файл удалён в ходе перехода на пользовательские истории; прежняя обязанность покрыта: Задачи 5.1–5.2, 6.1–6.2; административная история каскада и реальное восстановление. . Подтверждено standalone-аудитами (source_syntax, terminology_guard, ci_audit, mock_audit, catalog/trace/gate/harness_audit) и реальными прогонами Podman/QEMU.'
-  replacement: proven
+  replacement: pending
 - path: tests/test_cascade_wizard_backup.py
   baseline:
     sha256: 633830f252b1803bfc0a9ac2bf5354627721af86edcc49baad6f85e5f9edeaaa
@@ -2127,7 +2127,7 @@ closed_sources:
   decision: journey
   successor: 'Задачи 2.2, 3.1, 3.3, 4.2, 6.2, 7.2, 8.1; реальный терминал, MN-BACKUP-BAD, MN-RESTORE, PO-CASCADE-AUTO (меню default-user и напоминание reapply), QEMU cold-boot; restore egress-полей — MN-RESTORE. Исключения/границы: Wizard APPLIED заменить 3.1/3.3/4.2; настоящий PTY draft 2.2; SQLite/tar corrupt/schema/retired-route resurrection отказ до остановки сохранить 6.2.'
   evidence: 'Задача 7.1/7.2: файл удалён в ходе перехода на пользовательские истории; прежняя обязанность покрыта: Задачи 2.2, 3.1, 3.3, 4.2, 6.2; реальный терминал, MN-BACKUP-BAD, MN-RESTORE.  Исключения/границы: Wizard APPLIED заменить 3.1/3.3/4.2; настоящий PTY draft 2.2; SQLite/tar corrupt/schema/retired-route resurrection отказ до остановки сохранить 6.2.. Подтверждено standalone-аудитами (source_syntax, terminology_guard, ci_audit, mock_audit, catalog/trace/gate/harness_audit) и реальными прогонами Podman/QEMU.'
-  replacement: proven
+  replacement: pending
 - path: tests/test_ci_isolation.py
   baseline:
     sha256: 7346d3481a5b746d02f1ef04ac56de8b94c20820a6c52705c0050edd292dd160
@@ -2611,7 +2611,7 @@ closed_sources:
   decision: journey
   successor: 'Задачи 3.1, 4.1–4.2, 6.1, 7.2, 8.1; AIO-INSTALL, PO-INSTALL, PO-HOST, PO-SQUAD, MN-ADD-NODE-REFUSED, PRE-INPUTS-BAD, PO-CASCADE-AUTO (egressIp и default-user), MN-CASCADE-INITIAL (прямые группы и составы). '
   evidence: 'Задача 7.1/7.2: файл удалён в ходе перехода на пользовательские истории; прежняя обязанность покрыта: Задачи 3.1, 4.1–4.2, 6.1; AIO-INSTALL, PO-INSTALL, PO-HOST, PO-SQUAD, MN-ADD-NODE-REFUSED, PRE-INPUTS-BAD. . Подтверждено standalone-аудитами (source_syntax, terminology_guard, ci_audit, mock_audit, catalog/trace/gate/harness_audit) и реальными прогонами Podman/QEMU.'
-  replacement: proven
+  replacement: pending
 - path: tests/test_install_order.py
   baseline:
     sha256: f4dbb54700c15f188fe97682d44d90af9d803bb76e0ba260ac5fb18ef0705501
@@ -3094,7 +3094,7 @@ closed_sources:
   decision: journey
   successor: 'Задачи 1.2, 4.2, 6.3; MN-INSTALL, MN-ARGV-OBSERVER, NODE-01..06, MN-LOCK-NESTED, HOOK-03, TXN-01..03.  Исключения/границы: Исключения: pin table/shipped payload copies оставить audit 1.2. Lock-holder subprocess/flock настоящие, но rendered finalizer извлечён из fake SSH и root переписан: перенести в remote CLI MN-LOCK-NESTED/HOOK-03/TXN-01..03 по 6.3.'
   evidence: 'Задача 7.1/7.2: файл удалён в ходе перехода на пользовательские истории; прежняя обязанность покрыта: Задачи 1.2, 4.2, 6.3; MN-INSTALL, MN-ARGV-OBSERVER, NODE-01..06, MN-LOCK-NESTED, HOOK-03, TXN-01..03.  Исключения/границы: Исключения: pin table/shipped payload copies оставить audit 1.2. Lock-holder subprocess/flock настоящие, но rendered finalizer извлечён из fake SSH и root пе. Подтверждено standalone-аудитами (source_syntax, terminology_guard, ci_audit, mock_audit, catalog/trace/gate/harness_audit) и реальными прогонами Podman/QEMU.'
-  replacement: proven
+  replacement: pending
 - path: tests/test_node_journal_reconcile.py
   baseline:
     sha256: ffeb0eb51101486e9818155ae48871a1a7fb639ef828835dfd8ec6d846fa33fa
@@ -6266,7 +6266,7 @@ closed_sources:
   decision: journey
   successor: 'Задачи 6.4; GATE-TEARDOWN и readback одноразовых targets. '
   evidence: 'Задача 7.1/7.2: файл удалён в ходе перехода на пользовательские истории; прежняя обязанность покрыта: Задачи 6.4; GATE-TEARDOWN и readback одноразовых targets. . Подтверждено standalone-аудитами (source_syntax, terminology_guard, ci_audit, mock_audit, catalog/trace/gate/harness_audit) и реальными прогонами Podman/QEMU.'
-  replacement: proven
+  replacement: pending
 - path: tests/test_podman_tls_anchors.py
   baseline:
     sha256: cfa5540353256b346398e2e4a25876201ed37077592e7cc853a9f46bc150b5d1
@@ -6860,7 +6860,7 @@ closed_sources:
   decision: journey
   successor: 'Задачи 6.3, 7.2, 8.1; CLI security report после настоящего отказа и восстановления, PO-CASCADE-AUTO (сводный отчёт фиксирует обе ноды после онбординга без ошибки получения). '
   evidence: 'Задача 7.1/7.2: файл удалён в ходе перехода на пользовательские истории; прежняя обязанность покрыта: Задачи 6.3; CLI security report после настоящего отказа и восстановления. . Подтверждено standalone-аудитами (source_syntax, terminology_guard, ci_audit, mock_audit, catalog/trace/gate/harness_audit) и реальными прогонами Podman/QEMU.'
-  replacement: proven
+  replacement: pending
 - path: tests/test_server_routing_backup.py
   baseline:
     sha256: 362f5d3a4112db9f8f0874ae4a02988b525001339b2ac6e45d279d35ebcdb8ed
@@ -6938,7 +6938,7 @@ closed_sources:
   decision: journey
   successor: 'Задачи 2.2, 5.3, 7.2, 8.1; настоящий терминальный routing CLI, MN-CASCADE-INITIAL и PO-CASCADE-AUTO (прямые группы и удаление ноды). '
   evidence: 'Задача 7.1/7.2: файл удалён в ходе перехода на пользовательские истории; прежняя обязанность покрыта: Задачи 2.2, 5.3; настоящий терминальный routing CLI. . Подтверждено standalone-аудитами (source_syntax, terminology_guard, ci_audit, mock_audit, catalog/trace/gate/harness_audit) и реальными прогонами Podman/QEMU.'
-  replacement: proven
+  replacement: pending
 - path: tests/test_services.py
   baseline:
     sha256: 3e1f3db5696b8aadb27513852d737e8b2539dfefcd851279b2d52c9c95395dcf
@@ -7040,7 +7040,7 @@ closed_sources:
   decision: journey
   successor: 'Задачи 4.2, 6.3–6.4; SSHID-01/02, TSSH-01/02, MN-SSHKEY, REV-01/02, NODE-01..03. '
   evidence: 'Задача 7.1/7.2: файл удалён в ходе перехода на пользовательские истории; прежняя обязанность покрыта: Задачи 4.2, 6.3–6.4; SSHID-01/02, TSSH-01/02, MN-SSHKEY, REV-01/02, NODE-01..03. . Подтверждено standalone-аудитами (source_syntax, terminology_guard, ci_audit, mock_audit, catalog/trace/gate/harness_audit) и реальными прогонами Podman/QEMU.'
-  replacement: proven
+  replacement: pending
 - path: tests/test_subscription_presets.py
   baseline:
     sha256: 45c252663818e3e476972a6654d15c851921e2b11d0f7632e7ca40f8dc6b3edf

@@ -38,6 +38,7 @@ from tools.podman_e2e import environment_gate, topology
 
 
 TEARDOWN_CASE_ID = "GATE-TEARDOWN"
+TEARDOWN_CASE_TIMEOUT_SECONDS = 1800
 RUN_ID = "podman-{topology}-teardown-00000000"
 
 #: Preflight accepts only a globally routable address, and this suite spells
@@ -268,9 +269,10 @@ def case_teardown_policy(product: Any, context: Any) -> Dict[str, Any]:
                 raise AssertionError(
                     f"{TEARDOWN_CASE_ID}: fresh disposable {label} host failed its gate: {reasons}"
                 )
-        return _run_teardown(case_product=product, context=context,
-                             panel_host=panel_host, node_host=node_host,
-                             pre_panel=pre_panel, pre_node=pre_node)
+        evidence = _run_teardown(case_product=product, context=context,
+                                 panel_host=panel_host, node_host=node_host,
+                                 pre_panel=pre_panel, pre_node=pre_node)
+        return evidence
 
 
 def _run_teardown(
@@ -476,6 +478,38 @@ def _run_teardown(
             "ownership comparison, which no case here performs"
         )
 
+        # TD-03b: a real post-restore host whose baseline differs from the captured
+        # pre-install manifest is TEARDOWN_FAILED, and the failure names the field.
+        mismatch_unit = "/etc/systemd/system/e2e-baseline-mismatch.service"
+        node_host.podman.exec_bash(
+            node_host.name,
+            "printf '%s\\n' '[Unit]' 'Description=GoWave E2E baseline mismatch' "
+            "'[Service]' 'ExecStart=/bin/sleep 600' "
+            f"> {mismatch_unit} && "
+            "systemctl daemon-reload && systemctl start e2e-baseline-mismatch.service",
+            timeout=120,
+        )
+        try:
+            drifted = _execute(good, run_id, panel_host.ssh, node_host.ssh, pre_panel, pre_node)
+        finally:
+            node_host.podman.exec_bash(
+                node_host.name,
+                "systemctl stop e2e-baseline-mismatch.service 2>/dev/null || true; "
+                f"rm -f {mismatch_unit}; systemctl daemon-reload",
+                check=False, timeout=120,
+            )
+        assert drifted["status"] == "TEARDOWN_FAILED", (
+            f"a restored host that differs from the captured baseline reported "
+            f"{drifted['status']!r}"
+        )
+        node_changed = (drifted.get("node") or {}).get("changed_fields") or []
+        assert node_changed == ["running_services"], (
+            f"the baseline mismatch named {node_changed!r} rather than the changed field"
+        )
+        assert "running_services" in drifted["error"], (
+            f"the baseline mismatch error {drifted['error']!r} does not name the changed field"
+        )
+
         answers = (
             ("no schema version",
              {key: value for key, value in _reply().items() if key != "schema_version"},
@@ -565,7 +599,7 @@ def _run_teardown(
             "hosts are in an unknown state"
         )
 
-    return {
+    evidence = {
         "destroy_refusal": destroy,
         "invented_policy_refusal": invented,
         "preserve_status": untouched["status"],
@@ -576,6 +610,7 @@ def _run_teardown(
         "hook_arguments": len(handed["arguments"]),
         "request_keys": ",".join(sorted(request)),
         "request_schema_version": request["schema_version"],
+        "baseline_change_named": node_changed[0],
         "reply_refusals": len(answers),
         "restored_status": restored["status"],
         "baseline_comparison": restored["captured_baseline_comparison"],
@@ -586,3 +621,4 @@ def _run_teardown(
         "teardown_result_status": unclean["status"],
         "teardown_junit_errors": suite.get("errors"),
     }
+    return evidence

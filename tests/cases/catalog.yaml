@@ -5040,11 +5040,51 @@ cases:
   drivers:
     aio:
       driver: teardown:case_teardown_policy
-      evidence: []
+      evidence:
+      - baseline_change_named
+      - baseline_comparison
+      - destroy_refusal
+      - digest_at_execution
+      - foreign_owner_probe
+      - hook_arguments
+      - hook_failures
+      - hook_program
+      - invented_policy_refusal
+      - ownership_comparison
+      - pair_lock_reacquisition
+      - preflight_refusals
+      - preserve_status
+      - reply_refusals
+      - request_keys
+      - request_schema_version
+      - restored_status
+      - teardown_junit_errors
+      - teardown_result_status
+      - unclean_error
       case: GATE-TEARDOWN
     multi-node:
       driver: teardown:case_teardown_policy
-      evidence: []
+      evidence:
+      - baseline_change_named
+      - baseline_comparison
+      - destroy_refusal
+      - digest_at_execution
+      - foreign_owner_probe
+      - hook_arguments
+      - hook_failures
+      - hook_program
+      - invented_policy_refusal
+      - ownership_comparison
+      - pair_lock_reacquisition
+      - preflight_refusals
+      - preserve_status
+      - reply_refusals
+      - request_keys
+      - request_schema_version
+      - restored_status
+      - teardown_junit_errors
+      - teardown_result_status
+      - unclean_error
       case: GATE-TEARDOWN
   steps:
   - id: td-01
@@ -5079,11 +5119,51 @@ cases:
   drivers:
     aio:
       driver: teardown:case_teardown_policy
-      evidence: []
+      evidence:
+      - baseline_change_named
+      - baseline_comparison
+      - destroy_refusal
+      - digest_at_execution
+      - foreign_owner_probe
+      - hook_arguments
+      - hook_failures
+      - hook_program
+      - invented_policy_refusal
+      - ownership_comparison
+      - pair_lock_reacquisition
+      - preflight_refusals
+      - preserve_status
+      - reply_refusals
+      - request_keys
+      - request_schema_version
+      - restored_status
+      - teardown_junit_errors
+      - teardown_result_status
+      - unclean_error
       case: GATE-TEARDOWN
     multi-node:
       driver: teardown:case_teardown_policy
-      evidence: []
+      evidence:
+      - baseline_change_named
+      - baseline_comparison
+      - destroy_refusal
+      - digest_at_execution
+      - foreign_owner_probe
+      - hook_arguments
+      - hook_failures
+      - hook_program
+      - invented_policy_refusal
+      - ownership_comparison
+      - pair_lock_reacquisition
+      - preflight_refusals
+      - preserve_status
+      - reply_refusals
+      - request_keys
+      - request_schema_version
+      - restored_status
+      - teardown_junit_errors
+      - teardown_result_status
+      - unclean_error
       case: GATE-TEARDOWN
   steps:
   - id: td-02
@@ -5120,11 +5200,51 @@ cases:
   drivers:
     aio:
       driver: teardown:case_teardown_policy
-      evidence: []
+      evidence:
+      - baseline_change_named
+      - baseline_comparison
+      - destroy_refusal
+      - digest_at_execution
+      - foreign_owner_probe
+      - hook_arguments
+      - hook_failures
+      - hook_program
+      - invented_policy_refusal
+      - ownership_comparison
+      - pair_lock_reacquisition
+      - preflight_refusals
+      - preserve_status
+      - reply_refusals
+      - request_keys
+      - request_schema_version
+      - restored_status
+      - teardown_junit_errors
+      - teardown_result_status
+      - unclean_error
       case: GATE-TEARDOWN
     multi-node:
       driver: teardown:case_teardown_policy
-      evidence: []
+      evidence:
+      - baseline_change_named
+      - baseline_comparison
+      - destroy_refusal
+      - digest_at_execution
+      - foreign_owner_probe
+      - hook_arguments
+      - hook_failures
+      - hook_program
+      - invented_policy_refusal
+      - ownership_comparison
+      - pair_lock_reacquisition
+      - preflight_refusals
+      - preserve_status
+      - reply_refusals
+      - request_keys
+      - request_schema_version
+      - restored_status
+      - teardown_junit_errors
+      - teardown_result_status
+      - unclean_error
       case: GATE-TEARDOWN
   steps:
   - id: td-03
@@ -5159,11 +5279,51 @@ cases:
   drivers:
     aio:
       driver: teardown:case_teardown_policy
-      evidence: []
+      evidence:
+      - baseline_change_named
+      - baseline_comparison
+      - destroy_refusal
+      - digest_at_execution
+      - foreign_owner_probe
+      - hook_arguments
+      - hook_failures
+      - hook_program
+      - invented_policy_refusal
+      - ownership_comparison
+      - pair_lock_reacquisition
+      - preflight_refusals
+      - preserve_status
+      - reply_refusals
+      - request_keys
+      - request_schema_version
+      - restored_status
+      - teardown_junit_errors
+      - teardown_result_status
+      - unclean_error
       case: GATE-TEARDOWN
     multi-node:
       driver: teardown:case_teardown_policy
-      evidence: []
+      evidence:
+      - baseline_change_named
+      - baseline_comparison
+      - destroy_refusal
+      - digest_at_execution
+      - foreign_owner_probe
+      - hook_arguments
+      - hook_failures
+      - hook_program
+      - invented_policy_refusal
+      - ownership_comparison
+      - pair_lock_reacquisition
+      - preflight_refusals
+      - preserve_status
+      - reply_refusals
+      - request_keys
+      - request_schema_version
+      - restored_status
+      - teardown_junit_errors
+      - teardown_result_status
+      - unclean_error
       case: GATE-TEARDOWN
   steps:
   - id: td-04
@@ -5273,11 +5433,51 @@ cases:
   drivers:
     aio:
       driver: teardown:case_teardown_policy
-      evidence: []
+      evidence:
+      - baseline_change_named
+      - baseline_comparison
+      - destroy_refusal
+      - digest_at_execution
+      - foreign_owner_probe
+      - hook_arguments
+      - hook_failures
+      - hook_program
+      - invented_policy_refusal
+      - ownership_comparison
+      - pair_lock_reacquisition
+      - preflight_refusals
+      - preserve_status
+      - reply_refusals
+      - request_keys
+      - request_schema_version
+      - restored_status
+      - teardown_junit_errors
+      - teardown_result_status
+      - unclean_error
       case: GATE-TEARDOWN
     multi-node:
       driver: teardown:case_teardown_policy
-      evidence: []
+      evidence:
+      - baseline_change_named
+      - baseline_comparison
+      - destroy_refusal
+      - digest_at_execution
+      - foreign_owner_probe
+      - hook_arguments
+      - hook_failures
+      - hook_program
+      - invented_policy_refusal
+      - ownership_comparison
+      - pair_lock_reacquisition
+      - preflight_refusals
+      - preserve_status
+      - reply_refusals
+      - request_keys
+      - request_schema_version
+      - restored_status
+      - teardown_junit_errors
+      - teardown_result_status
+      - unclean_error
       case: GATE-TEARDOWN
   steps:
   - id: td-07
@@ -5311,11 +5511,51 @@ cases:
   drivers:
     aio:
       driver: teardown:case_teardown_policy
-      evidence: []
+      evidence:
+      - baseline_change_named
+      - baseline_comparison
+      - destroy_refusal
+      - digest_at_execution
+      - foreign_owner_probe
+      - hook_arguments
+      - hook_failures
+      - hook_program
+      - invented_policy_refusal
+      - ownership_comparison
+      - pair_lock_reacquisition
+      - preflight_refusals
+      - preserve_status
+      - reply_refusals
+      - request_keys
+      - request_schema_version
+      - restored_status
+      - teardown_junit_errors
+      - teardown_result_status
+      - unclean_error
       case: GATE-TEARDOWN
     multi-node:
       driver: teardown:case_teardown_policy
-      evidence: []
+      evidence:
+      - baseline_change_named
+      - baseline_comparison
+      - destroy_refusal
+      - digest_at_execution
+      - foreign_owner_probe
+      - hook_arguments
+      - hook_failures
+      - hook_program
+      - invented_policy_refusal
+      - ownership_comparison
+      - pair_lock_reacquisition
+      - preflight_refusals
+      - preserve_status
+      - reply_refusals
+      - request_keys
+      - request_schema_version
+      - restored_status
+      - teardown_junit_errors
+      - teardown_result_status
+      - unclean_error
       case: GATE-TEARDOWN
   steps:
   - id: td-08
@@ -5984,6 +6224,7 @@ cases:
       - bootstrap_succeeded_on_real_sshd
       - expiry_timer_bounded_and_active
       - home_empty_and_environment_scrubbed
+      - interactive_invalid_inputs_refused_before_ssh
       - real_handshake_but_wrong_fingerprint_refused
       - reports_carry_no_private_key_or_password
       - second_host_error_revoked_first_host
@@ -5999,6 +6240,7 @@ cases:
       - bootstrap_succeeded_on_real_sshd
       - expiry_timer_bounded_and_active
       - home_empty_and_environment_scrubbed
+      - interactive_invalid_inputs_refused_before_ssh
       - real_handshake_but_wrong_fingerprint_refused
       - reports_carry_no_private_key_or_password
       - second_host_error_revoked_first_host
@@ -6046,6 +6288,7 @@ cases:
       - bootstrap_succeeded_on_real_sshd
       - expiry_timer_bounded_and_active
       - home_empty_and_environment_scrubbed
+      - interactive_invalid_inputs_refused_before_ssh
       - real_handshake_but_wrong_fingerprint_refused
       - reports_carry_no_private_key_or_password
       - second_host_error_revoked_first_host
@@ -6061,6 +6304,7 @@ cases:
       - bootstrap_succeeded_on_real_sshd
       - expiry_timer_bounded_and_active
       - home_empty_and_environment_scrubbed
+      - interactive_invalid_inputs_refused_before_ssh
       - real_handshake_but_wrong_fingerprint_refused
       - reports_carry_no_private_key_or_password
       - second_host_error_revoked_first_host
@@ -6280,6 +6524,7 @@ cases:
       - bootstrap_succeeded_on_real_sshd
       - expiry_timer_bounded_and_active
       - home_empty_and_environment_scrubbed
+      - interactive_invalid_inputs_refused_before_ssh
       - real_handshake_but_wrong_fingerprint_refused
       - reports_carry_no_private_key_or_password
       - second_host_error_revoked_first_host
@@ -6295,6 +6540,7 @@ cases:
       - bootstrap_succeeded_on_real_sshd
       - expiry_timer_bounded_and_active
       - home_empty_and_environment_scrubbed
+      - interactive_invalid_inputs_refused_before_ssh
       - real_handshake_but_wrong_fingerprint_refused
       - reports_carry_no_private_key_or_password
       - second_host_error_revoked_first_host
@@ -6337,6 +6583,7 @@ cases:
       - bootstrap_succeeded_on_real_sshd
       - expiry_timer_bounded_and_active
       - home_empty_and_environment_scrubbed
+      - interactive_invalid_inputs_refused_before_ssh
       - real_handshake_but_wrong_fingerprint_refused
       - reports_carry_no_private_key_or_password
       - second_host_error_revoked_first_host
@@ -6352,6 +6599,7 @@ cases:
       - bootstrap_succeeded_on_real_sshd
       - expiry_timer_bounded_and_active
       - home_empty_and_environment_scrubbed
+      - interactive_invalid_inputs_refused_before_ssh
       - real_handshake_but_wrong_fingerprint_refused
       - reports_carry_no_private_key_or_password
       - second_host_error_revoked_first_host
@@ -6393,6 +6641,7 @@ cases:
       - bootstrap_succeeded_on_real_sshd
       - expiry_timer_bounded_and_active
       - home_empty_and_environment_scrubbed
+      - interactive_invalid_inputs_refused_before_ssh
       - real_handshake_but_wrong_fingerprint_refused
       - reports_carry_no_private_key_or_password
       - second_host_error_revoked_first_host
@@ -6408,6 +6657,7 @@ cases:
       - bootstrap_succeeded_on_real_sshd
       - expiry_timer_bounded_and_active
       - home_empty_and_environment_scrubbed
+      - interactive_invalid_inputs_refused_before_ssh
       - real_handshake_but_wrong_fingerprint_refused
       - reports_carry_no_private_key_or_password
       - second_host_error_revoked_first_host
@@ -6446,6 +6696,7 @@ cases:
       - bootstrap_succeeded_on_real_sshd
       - expiry_timer_bounded_and_active
       - home_empty_and_environment_scrubbed
+      - interactive_invalid_inputs_refused_before_ssh
       - real_handshake_but_wrong_fingerprint_refused
       - reports_carry_no_private_key_or_password
       - second_host_error_revoked_first_host
@@ -6461,6 +6712,7 @@ cases:
       - bootstrap_succeeded_on_real_sshd
       - expiry_timer_bounded_and_active
       - home_empty_and_environment_scrubbed
+      - interactive_invalid_inputs_refused_before_ssh
       - real_handshake_but_wrong_fingerprint_refused
       - reports_carry_no_private_key_or_password
       - second_host_error_revoked_first_host
@@ -6501,6 +6753,7 @@ cases:
       - bootstrap_succeeded_on_real_sshd
       - expiry_timer_bounded_and_active
       - home_empty_and_environment_scrubbed
+      - interactive_invalid_inputs_refused_before_ssh
       - real_handshake_but_wrong_fingerprint_refused
       - reports_carry_no_private_key_or_password
       - second_host_error_revoked_first_host
@@ -6516,6 +6769,7 @@ cases:
       - bootstrap_succeeded_on_real_sshd
       - expiry_timer_bounded_and_active
       - home_empty_and_environment_scrubbed
+      - interactive_invalid_inputs_refused_before_ssh
       - real_handshake_but_wrong_fingerprint_refused
       - reports_carry_no_private_key_or_password
       - second_host_error_revoked_first_host
@@ -6556,6 +6810,7 @@ cases:
       - bootstrap_succeeded_on_real_sshd
       - expiry_timer_bounded_and_active
       - home_empty_and_environment_scrubbed
+      - interactive_invalid_inputs_refused_before_ssh
       - real_handshake_but_wrong_fingerprint_refused
       - reports_carry_no_private_key_or_password
       - second_host_error_revoked_first_host
@@ -6571,6 +6826,7 @@ cases:
       - bootstrap_succeeded_on_real_sshd
       - expiry_timer_bounded_and_active
       - home_empty_and_environment_scrubbed
+      - interactive_invalid_inputs_refused_before_ssh
       - real_handshake_but_wrong_fingerprint_refused
       - reports_carry_no_private_key_or_password
       - second_host_error_revoked_first_host
@@ -6813,6 +7069,7 @@ cases:
       - bootstrap_succeeded_on_real_sshd
       - expiry_timer_bounded_and_active
       - home_empty_and_environment_scrubbed
+      - interactive_invalid_inputs_refused_before_ssh
       - real_handshake_but_wrong_fingerprint_refused
       - reports_carry_no_private_key_or_password
       - second_host_error_revoked_first_host
@@ -6827,6 +7084,7 @@ cases:
       - bootstrap_succeeded_on_real_sshd
       - expiry_timer_bounded_and_active
       - home_empty_and_environment_scrubbed
+      - interactive_invalid_inputs_refused_before_ssh
       - real_handshake_but_wrong_fingerprint_refused
       - reports_carry_no_private_key_or_password
       - second_host_error_revoked_first_host
@@ -9985,10 +10243,50 @@ cases:
   drivers:
     aio:
       driver: teardown:case_teardown_policy
-      evidence: []
+      evidence:
+      - baseline_change_named
+      - baseline_comparison
+      - destroy_refusal
+      - digest_at_execution
+      - foreign_owner_probe
+      - hook_arguments
+      - hook_failures
+      - hook_program
+      - invented_policy_refusal
+      - ownership_comparison
+      - pair_lock_reacquisition
+      - preflight_refusals
+      - preserve_status
+      - reply_refusals
+      - request_keys
+      - request_schema_version
+      - restored_status
+      - teardown_junit_errors
+      - teardown_result_status
+      - unclean_error
     multi-node:
       driver: teardown:case_teardown_policy
-      evidence: []
+      evidence:
+      - baseline_change_named
+      - baseline_comparison
+      - destroy_refusal
+      - digest_at_execution
+      - foreign_owner_probe
+      - hook_arguments
+      - hook_failures
+      - hook_program
+      - invented_policy_refusal
+      - ownership_comparison
+      - pair_lock_reacquisition
+      - preflight_refusals
+      - preserve_status
+      - reply_refusals
+      - request_keys
+      - request_schema_version
+      - restored_status
+      - teardown_junit_errors
+      - teardown_result_status
+      - unclean_error
   steps:
   - id: gate-teardown
     depends_on: []

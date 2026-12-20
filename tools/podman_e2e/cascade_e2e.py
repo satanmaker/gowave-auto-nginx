@@ -1165,10 +1165,24 @@ def _subscription_remarks_for_cascade(product: Any, case_id: str, cascade_id: st
     cas = (state.get("cascades") or {}).get(cascade_id) or {}
     require(case_id, bool(cas), f"Cascade {cascade_id!r} is absent from state.json")
     refs = cas.get("direct_host_refs") if isinstance(cas.get("direct_host_refs"), dict) else {}
+    entry_refs = [str(u) for u in (refs.get("entry") or []) if u]
+    exit_refs = [str(u) for u in (refs.get("exit") or []) if u]
+    if str(cas.get("composition") or "") == "cascade+direct-exit":
+        require(
+            case_id,
+            bool(exit_refs) and not entry_refs,
+            f"Cascade {cascade_id!r} is cascade+direct-exit and must carry only a direct exit reference: {refs!r}",
+        )
+    else:
+        require(
+            case_id,
+            bool(entry_refs) or bool(exit_refs),
+            f"Cascade {cascade_id!r} has no direct host references: {refs!r}",
+        )
     expected_uuids = [
         *[str(u) for u in (cas.get("managed_host_uuids") or []) if u],
-        *[str(u) for u in (refs.get("entry") or []) if u],
-        *[str(u) for u in (refs.get("exit") or []) if u],
+        *entry_refs,
+        *exit_refs,
     ]
     st_hosts, hosts_body = _panel_api(product, "GET", "/api/hosts")
     hosts = hosts_body.get("response") if isinstance(hosts_body, dict) else hosts_body
@@ -1180,11 +1194,6 @@ def _subscription_remarks_for_cascade(product: Any, case_id: str, cascade_id: st
     expected = sorted(remark_by_uuid.get(uid, "") for uid in expected_uuids)
     require(case_id, bool(expected) and all(expected) and len(expected) == len(set(expected)),
             f"Cascade {cascade_id!r} expected records are empty or do not resolve uniquely: {expected!r}")
-    require(
-        case_id,
-        bool(refs.get("entry")) and bool(refs.get("exit")),
-        f"Cascade {cascade_id!r} direct host refs must cover both entry and exit: {refs!r}",
-    )
     default_user = _user_record(product, "default-user")
     short_uuid = str(default_user.get("shortUuid") or "")
     require(case_id, bool(short_uuid), f"default-user shortUuid unavailable: {default_user!r}")
@@ -1383,8 +1392,11 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
         require(case_id, menu_cas.get("composition") == "cascade+direct-exit",
                 f"menu Cascade composition is not the default: {menu_cas.get('composition')!r}")
         menu_refs = menu_cas.get("direct_host_refs") if isinstance(menu_cas.get("direct_host_refs"), dict) else {}
-        require(case_id, bool(menu_refs.get("entry")) and bool(menu_refs.get("exit")),
-                f"menu Cascade direct host refs must cover both entry and exit: {menu_refs!r}")
+        require(
+            case_id,
+            bool(menu_refs.get("exit")) and not menu_refs.get("entry"),
+            f"menu Cascade cascade+direct-exit must carry only a direct exit reference: {menu_refs!r}",
+        )
         staged_menu = podman.exec_bash(
             panel,
             "test -x /opt/gowave-auto-nginx-probe/xray && "

@@ -8557,7 +8557,8 @@ remote_security_report() {
     if [[ -n "$ssh_key" ]]; then
         ssh_cmd+=(-i "$ssh_key")
     fi
-    ssh_cmd+=(-p "$port" "${ssh_user}@${host}" "cat /var/lib/gowave-auto-nginx/security-report.json")
+    local remote_command='if [ "$(id -u)" -eq 0 ]; then cat /var/lib/gowave-auto-nginx/security-report.json; else sudo -n cat /var/lib/gowave-auto-nginx/security-report.json; fi'
+    ssh_cmd+=(-p "$port" "${ssh_user}@${host}" "$remote_command")
     timeout --kill-after=5 45 "${ssh_cmd[@]}" </dev/null
 }
 

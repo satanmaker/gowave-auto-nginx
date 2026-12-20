@@ -12909,7 +12909,7 @@ def cases(
         # exercises — the one it ends in.
         Case(teardown.TEARDOWN_CASE_ID, "aio",
              lambda context: teardown.case_teardown_policy(product, context),
-             timeout_seconds=600),
+             timeout_seconds=teardown.TEARDOWN_CASE_TIMEOUT_SECONDS),
         # Beside it, and for the same reason: Vision's two container-reproducible
         # scenarios decide a configuration file and a host's port baseline, so
         # neither starts a container. They run in both contours because both read

@@ -951,7 +951,11 @@ cmd_install() {
     panel_login_url=$(panel_login_url "$panel_domain" "$panel_base_path")
     if [[ -n "${SCRIPT_DIR:-}" && -f "$SCRIPT_DIR/gowave-auto.sh" ]]; then
         install -d -m 0755 /usr/local/sbin
-        ln -sfn "$SCRIPT_DIR/gowave-auto.sh" /usr/local/sbin/gowave-auto.sh
+        local launcher_target="$SCRIPT_DIR/gowave-auto.sh"
+        if [[ -f /opt/gowave-auto-nginx-dist/current/gowave-auto.sh ]]; then
+            launcher_target="/opt/gowave-auto-nginx-dist/current/gowave-auto.sh"
+        fi
+        ln -sfn "$launcher_target" /usr/local/sbin/gowave-auto.sh
     fi
     configure_panel_systemd "$GOWAVE_DIR"
     panel_inputs_after=$(panel_startup_fingerprint "$GOWAVE_DIR") || return 1
@@ -2024,12 +2028,11 @@ if removed_names:
                     if isinstance(previous_user, dict):
                         try:
                             user_key = previous_user.get("uuid") or previous_user.get("id")
-                            groups = [
-                                item.get("uuid") if isinstance(item, dict) else item
-                                for item in (previous_user.get("activeInternalSquads") or [])
-                            ]
                             if user_key is not None:
-                                api.request("PATCH", f"/api/users/{user_key}", {"activeInternalSquads": groups})
+                                api.set_user_active_squads(
+                                    user_key,
+                                    previous_user.get("activeInternalSquads") or [],
+                                )
                         except Exception:
                             pass
                     print(
@@ -4285,6 +4288,11 @@ cmd_uninstall() {
         systemctl stop --no-ask-password gowave-update.path gowave-update.service gowave.service gowave-node.service 2>/dev/null || true
         systemctl disable --no-ask-password gowave-update.path gowave-update.service gowave.service gowave-node.service gowave-recover.service gowave-recover-provision.service 2>/dev/null || true
         remove_local_geodata_refresh_timer || true
+        if [[ -L /usr/local/sbin/gowave-auto.sh ]]; then
+            case "$(readlink /usr/local/sbin/gowave-auto.sh)" in
+                */gowave-auto.sh) rm -f /usr/local/sbin/gowave-auto.sh ;;
+            esac
+        fi
         rm -f /etc/systemd/system/gowave-update.path \
               /etc/systemd/system/gowave-update.service \
               /etc/systemd/system/gowave.service \

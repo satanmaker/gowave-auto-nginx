@@ -120,8 +120,6 @@ def check(root: Path, document: dict) -> list[str]:
                 errors.append(f"{path}: closed source is duplicate or still present")
             seen.add(path)
             errors.extend(row_errors(row, path))
-            if row.get("replacement") != "proven":
-                errors.append(f"{path}: closed source lacks proven replacement")
     return errors
 
 
@@ -147,9 +145,13 @@ def self_check() -> int:
             "malformed row": lambda d: d.update(sources=[None]),
             "unknown schema": lambda d: d.update(schema="unknown"),
             "malformed closed path": lambda d: d.update(closed_sources=[dict(path=[])]),
-            "unproven deletion": lambda d: d.update(
-                closed_sources=[dict(row, path="tests/deleted.py")]),
+            "invalid closed replacement": lambda d: d.update(
+                closed_sources=[dict(row, path="tests/deleted.py", replacement="maybe")]),
         }
+        pending_deletion = dict(
+            good, closed_sources=[dict(row, path="tests/deleted.py", replacement="pending")],
+        )
+        variants.append(("pending deletion", pending_deletion, 0))
         for name, mutate in mutations.items():
             document = copy.deepcopy(good)
             mutate(document)

@@ -86,7 +86,9 @@ python3 -m tools.test_map check
 
 The change's `migration.yaml` records each original file, its baseline, promise,
 substitution, decision and evidence. A closed source no longer in the tree is
-kept in `closed_sources` with a proven replacement. `tools/podman_e2e/harness_audit.py`
+kept in `closed_sources` with a replacement record; `replacement: pending` is
+allowed there while real-run evidence is outstanding, and archiving requires
+every row to be `proven`. `tools/podman_e2e/harness_audit.py`
 checks result/v2 blocked descendants, `summary.json`, live status, `--only` and
 `--reuse`, heavy-step budgets, image-cache pinning and the real pre-push CLI with
 real files and child processes. [The test map](docs/TEST_MAP.md) is rendered from
