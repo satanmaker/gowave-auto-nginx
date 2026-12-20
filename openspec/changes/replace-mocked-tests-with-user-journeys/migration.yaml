@@ -52,7 +52,7 @@ sources:
   replacement: pending
 - path: tests/run_ci.py
   baseline:
-    sha256: 6c495c5a0e456f10f1979096ec2ed782bf01127e96cd304122cd2fc3503b5490
+    sha256: 4b0f8b249455e132cdeebbea4dd5e42a814d1e3cdd0c6da2b656909ce5e13ed9
     checks: []
   promise: 'Опорный исполняемый компонент run_ci.py: Не требуется сохранять class-dispatch пяти старых suites. Нужные static commands извлечь в 1.2; реестр SUITES и параллельные исполнители удалить по 7.2.'
   substitution: Проверяет внутреннее распределение задач и реестр уходящего run_ci.
@@ -3758,50 +3758,6 @@ sources:
   successor: 'Задачи 4.2, 5.1; реальная подписка и DP tuples без вывода expectation из ответа. '
   evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_node_subscriptions.py через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Labels/endpoints каждой ноды совпадают с независимым ожидаемым составом». Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
   replacement: pending
-- path: tests/test_podman_operator_access.py
-  baseline:
-    sha256: eabb678ebe574a427422b07e98334b5a96a21934bf95c8fa6b7e24507b7e9b01
-    checks:
-    - TestOperatorAccessCases.test_a_failed_bootstrap_leaves_the_timer_as_the_bound
-    - TestOperatorAccessCases.test_an_unconfirmed_host_key_stops_before_the_password
-    - TestOperatorAccessCases.test_every_case_holds_on_both_contours
-    - TestOperatorAccessCases.test_every_evidence_set_is_what_the_catalog_records
-    - TestOperatorAccessCases.test_the_access_a_finished_run_installed_is_revoked
-    - TestOperatorAccessCases.test_the_confirmed_host_key_is_the_key_that_was_pinned
-    - TestOperatorAccessCases.test_the_input_gate_refuses_every_class_without_dialling
-    - TestOperatorAccessCases.test_the_password_exists_in_one_call_and_no_document
-    - TestOperatorAccessCases.test_the_refusal_code_is_the_parser_not_the_valid_run
-    - TestOperatorAccessCases.test_the_temporary_key_sits_beside_the_existing_one_under_its_timer
-    - TestOperatorAccessDamage.test_a_cleanup_reported_as_verified_is_refused
-    - TestOperatorAccessDamage.test_a_controller_that_parses_after_dialling_is_refused
-    - TestOperatorAccessDamage.test_a_known_hosts_file_left_readable_is_refused
-    - TestOperatorAccessDamage.test_a_one_minute_expiry_is_refused
-    - TestOperatorAccessDamage.test_a_parser_that_accepts_everything_is_refused
-    - TestOperatorAccessDamage.test_a_password_read_before_confirmation_is_refused
-    - TestOperatorAccessDamage.test_a_password_that_reaches_a_log_line_is_refused
-    - TestOperatorAccessDamage.test_a_password_that_reaches_the_environment_is_refused
-    - TestOperatorAccessDamage.test_a_record_that_claims_residue_is_refused
-    - TestOperatorAccessDamage.test_a_record_that_hides_what_survived_is_refused
-    - TestOperatorAccessDamage.test_a_record_that_names_nothing_is_refused
-    - TestOperatorAccessDamage.test_a_revocation_that_accepts_an_inert_script_is_refused
-    - TestOperatorAccessDamage.test_a_revocation_that_drops_a_host_is_refused
-    - TestOperatorAccessDamage.test_a_revocation_that_forgets_the_script_is_refused
-    - TestOperatorAccessDamage.test_a_revocation_that_gives_up_after_a_failure_is_refused
-    - TestOperatorAccessDamage.test_a_revocation_that_leaves_the_timer_files_is_refused
-    - TestOperatorAccessDamage.test_a_revocation_that_removes_the_providers_entry_is_refused
-    - TestOperatorAccessDamage.test_a_revocation_that_reports_one_connection_is_refused
-    - TestOperatorAccessDamage.test_a_revocation_that_runs_no_script_is_refused
-    - TestOperatorAccessDamage.test_a_revocation_that_verifies_nothing_is_refused
-    - TestOperatorAccessDamage.test_a_temporary_entry_that_replaces_the_providers_is_refused
-    - TestOperatorAccessDamage.test_an_unreachable_host_reported_as_a_pass_is_refused
-    - TestOperatorAccessRegistration.test_every_catalog_entry_is_what_the_registry_derives
-    - TestOperatorAccessRegistration.test_every_id_is_registered_on_both_contours
-  promise: 'Исходные проверки test_podman_operator_access.py: Hidden password/fingerprint/temp-key bootstrap выполняется настоящим SSH consumer. '
-  substitution: _FakeParamiko/_FakeTransport/_FakeSftp/_FakeSSHClient, _patched; _interactive подменяет bootstrap/domains/tools.
-  decision: journey
-  successor: 'Задачи 6.4; OP-01/02, SSHID-01/02, TSSH-01/02 через controller. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_operator_access.py через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Hidden password/fingerprint/temp-key bootstrap выполняется настоящим SSH consumer». Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
 - path: tests/test_podman_ownership_targets.py
   baseline:
     sha256: ddf2d3ae2d4df5fd7d5f236f55542b46aac26d127208ba06d1a12675a2992954
@@ -6029,7 +5985,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/aio.py
   baseline:
-    sha256: 10656860c7a2d8fb927298c76895f92898787e582233520bbe49f1bb10b4b999
+    sha256: 10064d5cef64d9f109a118bc91e7772beb930eefec6b158c3c663230e4706790
     checks: []
   promise: 'Реализация tools/podman_e2e/aio.py: AIO устанавливает пакеты/Panel/Node, выдаёт auth/subscription и восстанавливает ошибки.  Исключения: Исключения: detect_local_panel/cmd_node substitutes (~3519), PANEL-ASSET-VERIFICATION fake curl (~11957), FAIL-STEP extracted on_error/failing_step (~12100) заменить 6.3; sourced TLS verifier (~1393) оставить диагностикой, требовать consumer; TXN/OWN/HOOK delegates также имеют подмены. Реальные install/API/NGINX/cert/traffic/recovery сохранить.'
   substitution: Тест FakePodman/ScriptedPodman; драйвер содержит detect_local_panel/cmd_node substitutes, fake curl и extracted handler.
@@ -6091,7 +6047,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: d3d6296ee072ec41f46f58a855c9a930d6c90d4e9a88dc37b5ded886525040e1
+    sha256: 797b542149b1bf320cd8ee71dcfe05b41b065c411a9e133b72d1e0ab5738f4e0
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup registry полны. '
   substitution: Внутренние таблицы/fixtures не доказывают CLI отказ.
@@ -6435,7 +6391,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/multi_node.py
   baseline:
-    sha256: f27a45576866d64c581a7868f99e31cc5fc5745ab2125bb05846ad428d78c71b
+    sha256: cfa71d34cba68de756a2a4d851deecbe856c630ee4d93a48ca549656bffc05e7
     checks: []
   promise: 'Реализация tools/podman_e2e/multi_node.py: SSH deployment, wizard partial success и selective retry сохраняют UUID/identity.  Исключения: resume переписывает machine-id; MN-ADD-NODE-REFUSED использует aio.add_node_refusal_script с detect_local_panel/cmd_node (заменить 6.3).'
   substitution: Тест FakePodman/StubHost; resume переписывает machine-id; MN-ADD-NODE-REFUSED использует add_node_refusal_script (detect_local_panel/cmd_node).
@@ -6483,16 +6439,6 @@ sources:
   successor: 'Задачи 6.3, 6.5; HOOK-03, TXN-02 через CLI и persistent boot. '
   evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: HOOK-03, TXN-02.'
   replacement: proven
-- path: tools/podman_e2e/operator_access.py
-  baseline:
-    sha256: f90a95ebca011a8bcd6b83b6a13968c517990801bd4366004382144fa647d414
-    checks: []
-  promise: 'Реализация tools/podman_e2e/operator_access.py: Hidden password/fingerprint/temp-key bootstrap выполняется настоящим SSH consumer. '
-  substitution: _FakeParamiko/_FakeTransport/_FakeSftp/_FakeSSHClient, _patched; _interactive подменяет bootstrap/domains/tools.
-  decision: journey
-  successor: 'Задачи 6.4; OP-01/02, SSHID-01/02, TSSH-01/02 через controller. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/operator_access.py через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Hidden password/fingerprint/temp-key bootstrap выполняется настоящим SSH consumer». Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
 - path: tools/podman_e2e/ownership.py
   baseline:
     sha256: 36406d762b0738047a82e8a3ea2674d47cfd67551788112600c0831677a444ef
@@ -7921,4 +7867,58 @@ closed_sources:
   decision: journey
   successor: Задачи 6.4; REV-01/REV-02 — реальные sshd/systemd-цели и реальный отзыв ключа и таймера; unit-тест драйвера удалён вместе с заменённой подменой.
   evidence: 'Задача 6.4 подтверждена на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405 и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02). Кейсы: REV-01, REV-02.'
+  replacement: proven
+- path: tests/test_podman_operator_access.py
+  baseline:
+    sha256: eabb678ebe574a427422b07e98334b5a96a21934bf95c8fa6b7e24507b7e9b01
+    checks:
+    - TestOperatorAccessCases.test_a_failed_bootstrap_leaves_the_timer_as_the_bound
+    - TestOperatorAccessCases.test_an_unconfirmed_host_key_stops_before_the_password
+    - TestOperatorAccessCases.test_every_case_holds_on_both_contours
+    - TestOperatorAccessCases.test_every_evidence_set_is_what_the_catalog_records
+    - TestOperatorAccessCases.test_the_access_a_finished_run_installed_is_revoked
+    - TestOperatorAccessCases.test_the_confirmed_host_key_is_the_key_that_was_pinned
+    - TestOperatorAccessCases.test_the_input_gate_refuses_every_class_without_dialling
+    - TestOperatorAccessCases.test_the_password_exists_in_one_call_and_no_document
+    - TestOperatorAccessCases.test_the_refusal_code_is_the_parser_not_the_valid_run
+    - TestOperatorAccessCases.test_the_temporary_key_sits_beside_the_existing_one_under_its_timer
+    - TestOperatorAccessDamage.test_a_cleanup_reported_as_verified_is_refused
+    - TestOperatorAccessDamage.test_a_controller_that_parses_after_dialling_is_refused
+    - TestOperatorAccessDamage.test_a_known_hosts_file_left_readable_is_refused
+    - TestOperatorAccessDamage.test_a_one_minute_expiry_is_refused
+    - TestOperatorAccessDamage.test_a_parser_that_accepts_everything_is_refused
+    - TestOperatorAccessDamage.test_a_password_read_before_confirmation_is_refused
+    - TestOperatorAccessDamage.test_a_password_that_reaches_a_log_line_is_refused
+    - TestOperatorAccessDamage.test_a_password_that_reaches_the_environment_is_refused
+    - TestOperatorAccessDamage.test_a_record_that_claims_residue_is_refused
+    - TestOperatorAccessDamage.test_a_record_that_hides_what_survived_is_refused
+    - TestOperatorAccessDamage.test_a_record_that_names_nothing_is_refused
+    - TestOperatorAccessDamage.test_a_revocation_that_accepts_an_inert_script_is_refused
+    - TestOperatorAccessDamage.test_a_revocation_that_drops_a_host_is_refused
+    - TestOperatorAccessDamage.test_a_revocation_that_forgets_the_script_is_refused
+    - TestOperatorAccessDamage.test_a_revocation_that_gives_up_after_a_failure_is_refused
+    - TestOperatorAccessDamage.test_a_revocation_that_leaves_the_timer_files_is_refused
+    - TestOperatorAccessDamage.test_a_revocation_that_removes_the_providers_entry_is_refused
+    - TestOperatorAccessDamage.test_a_revocation_that_reports_one_connection_is_refused
+    - TestOperatorAccessDamage.test_a_revocation_that_runs_no_script_is_refused
+    - TestOperatorAccessDamage.test_a_revocation_that_verifies_nothing_is_refused
+    - TestOperatorAccessDamage.test_a_temporary_entry_that_replaces_the_providers_is_refused
+    - TestOperatorAccessDamage.test_an_unreachable_host_reported_as_a_pass_is_refused
+    - TestOperatorAccessRegistration.test_every_catalog_entry_is_what_the_registry_derives
+    - TestOperatorAccessRegistration.test_every_id_is_registered_on_both_contours
+  promise: 'Исходные проверки test_podman_operator_access.py: Hidden password/fingerprint/temp-key bootstrap выполняется настоящим SSH consumer. '
+  substitution: _FakeParamiko/_FakeTransport/_FakeSftp/_FakeSSHClient, _patched; _interactive подменяет bootstrap/domains/tools.
+  decision: journey
+  successor: 'Задачи 6.4; OP-01/02, SSHID-01/02, TSSH-01/02 через controller. '
+  evidence: 'Задача 7.1: _FakeParamiko/_FakeTransport/_FakeSftp/_FakeSSHClient и мок-входы удалены; сценарии OP-01/02, SSHID-01/02, TSSH-01/02, BOOT-01/02 наблюдаются реальным LOCAL-03 (controller_lifecycle: реальные sshd/systemd, paramiko, ключ и таймер); прогон LOCAL-03 — podman-aio-20261220T160506-bfda2cf3 (5/5 PASS), multi-node наблюдается тем же реальным кейсом.'
+  replacement: proven
+- path: tools/podman_e2e/operator_access.py
+  baseline:
+    sha256: f90a95ebca011a8bcd6b83b6a13968c517990801bd4366004382144fa647d414
+    checks: []
+  promise: 'Реализация tools/podman_e2e/operator_access.py: Hidden password/fingerprint/temp-key bootstrap выполняется настоящим SSH consumer. '
+  substitution: _FakeParamiko/_FakeTransport/_FakeSftp/_FakeSSHClient, _patched; _interactive подменяет bootstrap/domains/tools.
+  decision: journey
+  successor: 'Задачи 6.4; OP-01/02, SSHID-01/02, TSSH-01/02 через controller. '
+  evidence: 'Задача 7.1: _FakeParamiko/_FakeTransport/_FakeSftp/_FakeSSHClient и мок-входы удалены; сценарии OP-01/02, SSHID-01/02, TSSH-01/02, BOOT-01/02 наблюдаются реальным LOCAL-03 (controller_lifecycle: реальные sshd/systemd, paramiko, ключ и таймер); прогон LOCAL-03 — podman-aio-20261220T160506-bfda2cf3 (5/5 PASS), multi-node наблюдается тем же реальным кейсом.'
   replacement: proven

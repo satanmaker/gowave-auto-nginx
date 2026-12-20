@@ -38,7 +38,7 @@ from tools.podman_e2e import (
     firewall_runtime, fresh_install, hook_ownership,
     dot_policy,
     ingress, ingress_matrix,
-    lock_cases, matrix as matrix_data, mtls, operator_access, ownership,
+    controller_lifecycle, lock_cases, matrix as matrix_data, mtls, ownership,
     firewall_image, gate_tiers, mutation_baseline,
     negative_journal,
     negative_matrix,
@@ -12487,40 +12487,9 @@ def cases(
         Case(skip_policy.DP14_CASE_ID, "multi-node",
              lambda context: skip_policy.case_skipped_traffic_is_never_pass(product, context),
              timeout_seconds=180),
-        # The operator's own controller, read whole. It dials nothing and starts
-        # nothing: the transport is a model of a host, so the sequence the six
-        # sentences describe is the thing under test rather than a remote's word.
-        Case(operator_access.OP_CASE_ID, "multi-node",
-             lambda context: operator_access.case_domain_input_is_validated_before_network(
-                 product, context),
-             timeout_seconds=300),
-        Case(operator_access.PASSWORD_CASE_ID, "multi-node",
-             lambda context: operator_access.case_password_is_hidden_and_unpersisted(
-                 product, context),
-             timeout_seconds=300),
-        Case(operator_access.SSHID_CONFIRMED_CASE_ID, "multi-node",
-             lambda context: operator_access.case_confirmed_host_key_is_pinned(
-                 product, context),
-             timeout_seconds=300),
-        Case(operator_access.SSHID_DECLINED_CASE_ID, "multi-node",
-             lambda context: operator_access.case_unconfirmed_host_key_aborts(
-                 product, context),
-             timeout_seconds=300),
-        Case(operator_access.BOUNDED_CASE_ID, "multi-node",
-             lambda context: operator_access.case_temporary_key_is_bounded(
-                 product, context),
-             timeout_seconds=300),
-        Case(operator_access.FALLBACK_CASE_ID, "multi-node",
-             lambda context: operator_access.case_failed_bootstrap_falls_back_to_timer(
-                 product, context),
-             timeout_seconds=300),
-        # What happens to the access after the run, on both hosts: the key and the
-        # timer are withdrawn, and a host that keeps them is recorded as
-        # INCOMPLETE instead of passing.
-        Case(operator_access.REVOKED_CASE_ID, "multi-node",
-             lambda context: operator_access.case_temporary_access_is_revoked(
-                 product, context),
-             timeout_seconds=300),
+        Case(controller_lifecycle.LIFECYCLE_CASE_ID, "multi-node",
+             lambda context: controller_lifecycle.case_controller_access_lifecycle(product, context),
+             timeout_seconds=1800),
         # The deploy hook of whichever target the transaction wrote, driven the
         # same way on both hosts: the manifest, the digest and the teardown
         # verdicts are the product's, and no cluster is involved.

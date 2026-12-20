@@ -2417,7 +2417,14 @@ LIVE_PARITY_OBSERVERS: Dict[str, Dict[str, str]] = {
     # was shown does not match the host's key. `SSHID-02` drives the product's own
     # bootstrap against a modelled transport and reads the authentication itself:
     # no `auth_password` call, no prompt, no write and no timer on the host.
-    "BOOT-01": {"aio": "SSHID-02", "multi-node": "SSHID-02"},
+    "BOOT-01": {"aio": "LOCAL-03", "multi-node": "LOCAL-03"},
+    "OP-01": {"aio": "LOCAL-03", "multi-node": "LOCAL-03"},
+    "OP-02": {"aio": "LOCAL-03", "multi-node": "LOCAL-03"},
+    "SSHID-01": {"aio": "LOCAL-03", "multi-node": "LOCAL-03"},
+    "SSHID-02": {"aio": "LOCAL-03", "multi-node": "LOCAL-03"},
+    "TSSH-01": {"aio": "LOCAL-03", "multi-node": "LOCAL-03"},
+    "TSSH-02": {"aio": "LOCAL-03", "multi-node": "LOCAL-03"},
+    "BOOT-02": {"aio": "LOCAL-03", "multi-node": "LOCAL-03"},
     # The lock half of the teardown sentence, read on two real hosts: the pair is
     # taken in address order, a refused second host leaves the first free, a lost
     # holder session stops every mutating phase, and the replacement pair is taken
@@ -2578,8 +2585,11 @@ def build_catalog(
             runs_in = ["podman", "live"]
             state = "live-parity"
         topologies = ["multi-node"] if scenario.requirement in MULTI_NODE_ONLY else ["aio", "multi-node"]
-        if scenario.requirement == "Local-only live VPS credential handling" and scenario.title != "Local operator starts a live run":
-            topologies = ["aio"]
+        if scenario.requirement == "Local-only live VPS credential handling":
+            if scenario.title == "GitHub CI runs without target credentials":
+                topologies = ["aio"]
+            elif scenario.title == "Controller access lifecycle is exercised against real sshd":
+                topologies = ["aio", "multi-node"]
         case: Dict[str, Any] = {
             "id": case_id,
             "requirement": scenario.requirement,
