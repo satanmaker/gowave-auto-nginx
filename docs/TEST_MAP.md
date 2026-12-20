@@ -9,7 +9,7 @@ promise that owns it, and the journey column lists where its step is cited.
 
 | Catalog entries | Behaviours | Journeys | Static audits | Open gaps |
 | ---: | ---: | ---: | ---: | ---: |
-| 332 | 56 | 252 | 8 | 0 |
+| 333 | 56 | 253 | 8 | 0 |
 
 ## Case catalog
 
@@ -301,6 +301,7 @@ promise that owns it, and the journey column lists where its step is cited.
 | `PO-CASCADE-PAIR` | Real client data-plane verification | container | incubating | panel-only | Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages (happy) | On a 3-server standalone Panel deployment (`panel` + `node-1` Exit + `node-2` Entry), a single Entry -> Exit Cascade provisions pure-API over all 5 transports, verifies… |
 | `PO-CASCADE-PAIR-NEG` | Real client data-plane verification | container | incubating | panel-only | Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages (error) | On a 3-server standalone Panel deployment, `node remove` and `node rollback` refuse on dependent Cascade nodes, an Exit Trunk outage fails closed without Entry-DIRECT fallback… |
 | `PO-CASCADE-DIRECT` | Real client data-plane verification | container | incubating | panel-only | Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages (happy) | On a standalone Panel deployment with two Vision-enabled remote nodes (`panel`, `node-2` Entry, `node-3` Exit), `cascade add --default-user-id --composition custom --direct-entry… |
+| `PO-CASCADE-AUTO` | Real client data-plane verification | container | incubating | panel-only | Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages (happy) | On a standalone Panel deployment with two fresh remote nodes, a fresh setup-wizard plan with a planned Cascade and an interactive `cascade add` menu flow run in automatic probe… |
 | `PO-CASCADE-FANOUT` | Real client data-plane verification | container | incubating | panel-only | Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages (happy) | On a 4-server standalone Panel deployment (`panel`, `node-1`, `node-2`, `node-3`), 1 -> 2 fan-out delivers disambiguated routes to distinct Exit IPs (`data_node_ip` vs… |
 | `PO-CASCADE-FANOUT-NEG` | Real client data-plane verification | container | incubating | panel-only | Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages (error) | On a 4-server standalone Panel deployment, non-bipartite `cascade add` refuses before mutating state and removing the last Cascade targeting an Exit deletes its Trunk service… |
 | `MN-CASCADE-INITIAL` | Real client data-plane verification | container | incubating | multi-node | Two-server Cascade placements propagate domain-change and refuse unsafe Panel restore preflight (happy) | On a clean target, argument-free install without a terminal refuses before writing deployment state. In the interactive install, the Wizard warns about using the local Entry and… |
@@ -352,7 +353,7 @@ promise that owns it, and the journey column lists where its step is cited.
 
 | Environment | Entries |
 | --- | ---: |
-| `container` | 303 |
+| `container` | 304 |
 | `live-only` | 17 |
 | `partial` | 12 |
 
@@ -552,6 +553,7 @@ promise that owns it, and the journey column lists where its step is cited.
 | `PANEL-ENV-ATOMIC` | Safe isolation and cleanup (requirement note) |
 | `PINNED-INSTALLER-HOSTS` | Independent All-in-One acceptance topology (requirement note) |
 | `PO-API` | Independent Panel-only acceptance topology / Panel-only clean installation |
+| `PO-CASCADE-AUTO` | Podman acceptance gate verifies M x N Cascade topologies across 5 transports (requirement note) |
 | `PO-CASCADE-DIRECT` | Podman acceptance gate verifies M x N Cascade topologies across 5 transports (requirement note) |
 | `PO-CASCADE-FANOUT` | Podman acceptance gate verifies M x N Cascade topologies across 5 transports / Fan-out isolates valid routes and fan-in preserves service identity |
 | `PO-CASCADE-FANOUT-NEG` | Podman acceptance gate verifies M x N Cascade topologies across 5 transports / Fan-out isolates valid routes and fan-in preserves service identity |

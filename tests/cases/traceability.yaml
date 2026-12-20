@@ -1456,6 +1456,12 @@ journeys_by_requirement:
     steps: [po-cascade-direct]
     topologies: [panel-only]
   reason: the fresh Wizard must grant the installer default-user the exact subscription without manual membership or reapply; independent clients prove delivery through the Trunk and selected Exit. PO-CASCADE-DIRECT also verifies the operator's mandatory live probe with both direct sides and independently confirms delivery before removal.
+- requirement: Podman acceptance gate verifies M x N Cascade topologies across 5 transports
+  journeys:
+  - id: PO-CASCADE-AUTO
+    steps: [po-cascade-auto]
+    topologies: [panel-only]
+  reason: 'no live scenario states a fresh setup-wizard plan with a planned Cascade and an interactive menu cascade add running in automatic probe mode without pre-staged binaries or controlled receiver variables: this case proves automatic staging, exact default-user subscription records and real Exit-node traffic for both flows'
 - requirement: Independent Panel-only acceptance topology
   journeys:
   - id: PO-INSTALL-WIZARD

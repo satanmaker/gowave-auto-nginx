@@ -1368,6 +1368,18 @@ _wizard_cascade_is_exit() {
     return 1
 }
 
+_wizard_cascade_participant_keys() {
+    local i key out="" seen=" "
+    for ((i = 0; i < ${GOWAVE_PLAN_CASCADE_COUNT:-0}; i++)); do
+        for key in "${GOWAVE_PLAN_CASCADE_ENTRIES[$i]}" "${GOWAVE_PLAN_CASCADE_EXITS[$i]}"; do
+            [[ -n "$key" && "$seen" != *" $key "* ]] || continue
+            seen="$seen$key "
+            out="${out:+$out }$key"
+        done
+    done
+    printf '%s' "$out"
+}
+
 _wizard_cascade_next_id() {
     local seq=1 i taken cand
     while true; do
@@ -1449,12 +1461,52 @@ wizard_cascade_summary() {
     done
 }
 
+cascade_prompt_connection_set() {
+    local entry_label="$1" exit_label="$2" choice=""
+    CASCADE_PROMPT_COMPOSITION="cascade+direct-exit"
+    CASCADE_PROMPT_DIRECT_ENTRY="no"
+    CASCADE_PROMPT_DIRECT_EXIT="yes"
+    printf '  1) %s\n' "$(t wizard.cascade.composition_default)" >&2
+    printf '  2) %s\n' "$(t wizard.cascade.composition_only)" >&2
+    printf '  3) %s\n' "$(t wizard.cascade.composition_custom)" >&2
+    choice=$(_wizard_prompt_read "$(tf wizard.cascade.composition_prompt "$entry_label" "$exit_label")") || return 1
+    case "${choice,,}" in
+        ""|1|cascade+direct-exit)
+            CASCADE_PROMPT_COMPOSITION="cascade+direct-exit"
+            CASCADE_PROMPT_DIRECT_ENTRY="no"
+            CASCADE_PROMPT_DIRECT_EXIT="yes"
+            ;;
+        2|cascade-only)
+            CASCADE_PROMPT_COMPOSITION="cascade-only"
+            CASCADE_PROMPT_DIRECT_ENTRY="no"
+            CASCADE_PROMPT_DIRECT_EXIT="no"
+            ;;
+        3|custom)
+            CASCADE_PROMPT_COMPOSITION="custom"
+            if wizard_read_yes_no "$(t wizard.cascade.direct_entry_prompt)" no; then
+                CASCADE_PROMPT_DIRECT_ENTRY="yes"
+            else
+                CASCADE_PROMPT_DIRECT_ENTRY="no"
+            fi
+            if wizard_read_yes_no "$(t wizard.cascade.direct_exit_prompt)" yes; then
+                CASCADE_PROMPT_DIRECT_EXIT="yes"
+            else
+                CASCADE_PROMPT_DIRECT_EXIT="no"
+            fi
+            ;;
+        *)
+            printf '%s\n' "$(t wizard.cascade.invalid_choice)" >&2
+            ;;
+    esac
+    return 0
+}
+
 wizard_collect_cascades() {
     if [[ ! -t 0 ]]; then
         return 0
     fi
     local -a all_nodes=() eligible_entries=() eligible_exits=()
-    local k e x has_exit choice entry_key exit_key comp_choice comp d_entry d_exit cid
+    local k e x has_exit choice entry_key exit_key comp d_entry d_exit cid
     while IFS= read -r k; do
         [[ -n "$k" ]] && all_nodes+=("$k")
     done < <(_wizard_plan_node_keys)
@@ -1530,41 +1582,13 @@ wizard_collect_cascades() {
             printf '%s\n' "$(t wizard.cascade.invalid_choice)" >&2
         done
 
-        printf '  1) %s\n' "$(t wizard.cascade.composition_default)" >&2
-        printf '  2) %s\n' "$(t wizard.cascade.composition_only)" >&2
-        printf '  3) %s\n' "$(t wizard.cascade.composition_custom)" >&2
-        comp_choice=$(_wizard_prompt_read "$(tf wizard.cascade.composition_prompt "$entry_key" "$exit_key")") || return 1
-        case "${comp_choice,,}" in
-            ""|1|cascade+direct-exit)
-                comp="cascade+direct-exit"
-                d_entry="no"
-                d_exit="yes"
-                ;;
-            2|cascade-only)
-                comp="cascade-only"
-                d_entry="no"
-                d_exit="no"
-                ;;
-            3|custom)
-                comp="custom"
-                if wizard_read_yes_no "$(t wizard.cascade.direct_entry_prompt)" no; then
-                    d_entry="yes"
-                else
-                    d_entry="no"
-                fi
-                if wizard_read_yes_no "$(t wizard.cascade.direct_exit_prompt)" yes; then
-                    d_exit="yes"
-                else
-                    d_exit="no"
-                fi
-                ;;
-            *)
-                printf '%s\n' "$(t wizard.cascade.invalid_choice)" >&2
-                comp="cascade+direct-exit"
-                d_entry="no"
-                d_exit="yes"
-                ;;
-        esac
+        if ! cascade_prompt_connection_set \
+            "$(_wizard_plan_node_display "$entry_key")" "$(_wizard_plan_node_display "$exit_key")"; then
+            return 1
+        fi
+        comp="$CASCADE_PROMPT_COMPOSITION"
+        d_entry="$CASCADE_PROMPT_DIRECT_ENTRY"
+        d_exit="$CASCADE_PROMPT_DIRECT_EXIT"
 
         cid=$(_wizard_cascade_next_id)
         GOWAVE_PLAN_CASCADE_IDS+=("$cid")
@@ -2738,6 +2762,8 @@ wizard_onboard_nodes() {
         fi
         if ! GOWAVE_NODE_SERVER_ROUTING_PRESET="${GOWAVE_PLAN_NODE_SERVER_ROUTING[$i]:-}" \
             GOWAVE_CASCADE_PLANNED="$(( ${GOWAVE_PLAN_CASCADE_COUNT:-0} > 0 ? 1 : 0 ))" \
+            GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS="$(_wizard_cascade_participant_keys)" \
+            GOWAVE_NODE_PLAN_KEY="$identity_key" \
             _wizard_onboard_record record "$host" "$reality" "$vision" "$label" "" \
             "$panel_address" "$identity_key"; then
             : # the record carries the outcome; the failing status is not needed here
@@ -2822,8 +2848,14 @@ _wizard_onboard_record() {
     # The assignment is guarded rather than followed by `$?`: a bare failing
     # assignment ends the run under `set -e` as soon as no caller happens to
     # hold this function in a `||` list.
+    local cascade_planned_env="${GOWAVE_CASCADE_PLANNED:-0}"
+    local cascade_participants_env="${GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS:-}"
+    local node_plan_key_env="${GOWAVE_NODE_PLAN_KEY:-$identity_key}"
     result=0
-    stdout_output=$(ssh_bootstrap_onboard_one "$host" "$reality" "$vision" "$label" "$node_ip" \
+    stdout_output=$(GOWAVE_CASCADE_PLANNED="$cascade_planned_env" \
+        GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS="$cascade_participants_env" \
+        GOWAVE_NODE_PLAN_KEY="$node_plan_key_env" \
+        ssh_bootstrap_onboard_one "$host" "$reality" "$vision" "$label" "$node_ip" \
         "$identity_key" 2>"$stderr_file") || result=$?
     stderr_output=$(cat "$stderr_file" 2>/dev/null || true)
     : > "$stderr_file"

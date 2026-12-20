@@ -777,6 +777,9 @@ ssh_bootstrap_onboard_one() {
     fi
     local node_progress_host="$host"
     GOWAVE_NODE_COUNTRY="$node_country" \
+        GOWAVE_CASCADE_PLANNED="${GOWAVE_CASCADE_PLANNED:-0}" \
+        GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS="${GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS:-}" \
+        GOWAVE_NODE_PLAN_KEY="${GOWAVE_NODE_PLAN_KEY:-}" \
         SSH_KNOWN_HOSTS="$GOWAVE_SSH_KNOWN_HOSTS" cmd_node "${add_args[@]}" || rc=1
     local failed_phase=""
     if (( rc != 0 )); then failed_phase="add_node"; fi

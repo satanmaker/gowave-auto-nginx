@@ -19,6 +19,7 @@ import os
 import signal
 import socket
 import ssl
+import struct
 import sys
 import threading
 import time
@@ -52,6 +53,30 @@ ALLOWED_SOURCES: frozenset[str] = frozenset()
 
 def source_allowed(source_ip: str) -> bool:
     return not ALLOWED_SOURCES or source_ip in ALLOWED_SOURCES
+
+
+STUN_MAGIC_COOKIE = 0x2112A442
+STUN_BINDING_REQUEST = 0x0001
+STUN_BINDING_SUCCESS = 0x0101
+STUN_ATTR_XOR_MAPPED_ADDRESS = 0x0020
+
+
+def stun_binding_response(data: bytes, source: tuple) -> Optional[bytes]:
+    """Answer an RFC 5389 Binding Request with XOR-MAPPED-ADDRESS of the sender."""
+    if len(data) < 20 or struct.unpack("!H", data[:2])[0] != STUN_BINDING_REQUEST:
+        return None
+    if struct.unpack("!I", data[4:8])[0] != STUN_MAGIC_COOKIE:
+        return None
+    txid = data[8:20]
+    try:
+        ip_int = struct.unpack("!I", socket.inet_aton(source[0]))[0]
+    except OSError:
+        return None
+    xip = ip_int ^ STUN_MAGIC_COOKIE
+    xport = int(source[1]) ^ (STUN_MAGIC_COOKIE >> 16)
+    attribute = struct.pack("!HHBBHI", STUN_ATTR_XOR_MAPPED_ADDRESS, 8, 0, 0x01, xport, xip)
+    header = struct.pack("!HHI", STUN_BINDING_SUCCESS, len(attribute), STUN_MAGIC_COOKIE)
+    return header + txid + attribute
 
 
 def load_control(path: Optional[Path]) -> Dict[str, Any]:
@@ -274,6 +299,27 @@ class DualStackServer:
                 break
             source_ip, source_port = addr[0], addr[1]
             digest = hashlib.sha256(data).hexdigest()
+            stun_reply = stun_binding_response(data, addr)
+            if stun_reply is not None:
+                # A STUN answer only identifies the endpoint as infrastructure
+                # and reports the sender's mapped address, so it stays open to
+                # every source: the direct reachability check comes from the
+                # Panel host, which is not a node egress identity.
+                log_udp_event({
+                    "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    "protocol": "stun",
+                    "port": udp_port,
+                    "source_ip": source_ip,
+                    "source_port": source_port,
+                    "payload_sha256": digest,
+                    "payload_length": len(data),
+                    "denied": False,
+                })
+                try:
+                    self.udp_sock.sendto(stun_reply, addr)
+                except OSError:
+                    pass
+                continue
             text = data.decode("utf-8", errors="replace")[:512]
             if not source_allowed(source_ip):
                 log_udp_event({
