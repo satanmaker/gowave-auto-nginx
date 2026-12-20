@@ -40,11 +40,16 @@ from modules.cascade import (
     cleanup_trunk_service_if_unreferenced,
     compile_entry_cascade_profile,
     compute_cascade_disambiguation,
+    direct_node_squad_name,
+    find_internal_squad_by_name,
+    grant_squad_to_user,
     lookup_trunk_service_vless_uuid,
     provision_trunk_service_user,
     remove_cascade_hosts_and_retire_route,
     resolve_composition_flags,
     resolve_exit_reality_inbound,
+    revoke_squad_from_user,
+    is_trunk_service_squad_name,
     trunk_service_squad_name,
     trunk_service_username,
 )
@@ -110,6 +115,7 @@ def parse_cascade_args(argv: list[str]) -> dict:
         "direct_exit": None,
         "route_id": None,
         "squad": "",
+        "no_recipients": False,
         "yes": False,
         "json": False,
     }
@@ -194,18 +200,28 @@ def parse_cascade_args(argv: list[str]) -> dict:
             opts["route_id"] = rid
             i += 1 if "=" in tok else 2
         elif tok == "--default-user-id" or tok.startswith("--default-user-id="):
-            if subcmd != "add" or opts.get("default_user_id") or opts["squad"]:
-                raise CascadeCliUsageError("--default-user-id is only allowed once on 'cascade add' and cannot be combined with --squad")
+            if subcmd != "add" or opts.get("default_user_id") is not None or opts["squad"] or opts.get("no_recipients"):
+                raise CascadeCliUsageError("--default-user-id is only allowed once on 'cascade add' and cannot be combined with --squad or --no-recipients")
             value = tok.split("=", 1)[1] if "=" in tok else _require_option_value(rest, i, "--default-user-id")
             if not value.isascii() or not value.isdecimal() or value.startswith("0") or len(value) > 19:
                 raise CascadeCliUsageError("--default-user-id must be a positive decimal Panel user ID")
             opts["default_user_id"] = int(value)
             i += 1 if "=" in tok else 2
         elif tok == "--squad" or tok.startswith("--squad="):
-            if subcmd != "add" or opts.get("default_user_id"):
-                raise CascadeCliUsageError("--squad is only supported on 'cascade add' without --default-user-id")
-            opts["squad"] = tok.split("=", 1)[1] if "=" in tok else _require_option_value(rest, i, "--squad")
+            if subcmd != "add" or opts.get("default_user_id") is not None or opts.get("no_recipients"):
+                raise CascadeCliUsageError("--squad is only supported on 'cascade add' without --default-user-id or --no-recipients")
+            squad_value = tok.split("=", 1)[1] if "=" in tok else _require_option_value(rest, i, "--squad")
+            if is_trunk_service_squad_name(squad_value):
+                raise CascadeCliUsageError(
+                    f"Squad {squad_value!r} is a Cascade Trunk service squad and cannot be a recipient"
+                )
+            opts["squad"] = squad_value
             i += 1 if "=" in tok else 2
+        elif tok == "--no-recipients":
+            if subcmd != "add" or opts.get("default_user_id") is not None or opts["squad"] or opts.get("no_recipients"):
+                raise CascadeCliUsageError("--no-recipients is only supported on 'cascade add' without --default-user-id or --squad")
+            opts["no_recipients"] = True
+            i += 1
         elif tok.startswith("-"):
             raise CascadeCliUsageError(f"Unknown option for 'cascade {subcmd}': {tok}")
         else:
@@ -219,6 +235,15 @@ def parse_cascade_args(argv: list[str]) -> dict:
             raise CascadeCliUsageError("Usage: gowave-auto.sh cascade add --entry <name|uuid> --exit <name|uuid> [options]")
         if opts["cascade_id"] and not _CASCADE_ID_RE.fullmatch(opts["cascade_id"]):
             raise CascadeCliUsageError(f"Invalid --id value: {opts['cascade_id']!r}")
+        recipient_flags = sum(1 for present in (
+            opts.get("default_user_id") is not None,
+            bool(opts.get("squad")),
+            bool(opts.get("no_recipients")),
+        ) if present)
+        if recipient_flags == 0:
+            raise CascadeCliUsageError(
+                "cascade add requires a recipient decision: --default-user-id <id>, --squad <name|uuid>, or --no-recipients"
+            )
         try:
             d_entry, d_exit = resolve_composition_flags(
                 opts["composition"],
@@ -659,7 +684,10 @@ def _verified_member_ids(verified_users: list[dict], squad_uuid: str) -> list[st
     ids = [
         str(u["id"])
         for u in verified_users
-        if u.get("status") == "ACTIVE" and squad_uuid in (u.get("_groups") or [])
+        if u.get("status") == "ACTIVE"
+        and squad_uuid in (u.get("_groups") or [])
+        and isinstance(u.get("shortUuid"), str)
+        and u["shortUuid"].strip()
     ]
     return sorted(set(ids), key=int)
 
@@ -770,6 +798,23 @@ def execute_cascade_add(
 
     client = client_factory() if client_factory is not None else _build_api_client(Path(credentials_path))
 
+    squad_target = None
+    if opts.get("squad"):
+        target_sq_sel = str(opts["squad"]).strip()
+        if is_trunk_service_squad_name(target_sq_sel):
+            raise CascadeCliUsageError(
+                f"Squad {target_sq_sel!r} is a Cascade Trunk service squad and cannot be a recipient"
+            )
+        all_sq = client.list_internal_squads()
+        matched_sq = next((s for s in all_sq if s.get("uuid") == target_sq_sel or s.get("name") == target_sq_sel), None)
+        if matched_sq is None:
+            raise CascadeCliRuntimeError(f"Squad {target_sq_sel!r} was not found on the Panel")
+        if is_trunk_service_squad_name(str(matched_sq.get("name") or "")):
+            raise CascadeCliUsageError(
+                f"Squad {matched_sq.get('name')!r} is a Cascade Trunk service squad and cannot be a recipient"
+            )
+        squad_target = matched_sq
+
     # Pre-check Entry readiness and Exit REALITY inbound BEFORE mutating anything.
     entry_prof = client.get_config_profile(entry_meta["profile_uuid"])
     entry_inbounds = client.list_profile_inbounds(entry_meta["profile_uuid"])
@@ -807,7 +852,18 @@ def execute_cascade_add(
                             _existing_group_uuid(client, trunk_service_squad_name(exit_meta["name"])))],
     )
     probe_config = None
-    if default_user_id is not None and live_probe_runner is None:
+    probe_username = None
+    probe_user_id = None
+    if default_user_id is not None:
+        probe_username = "default-user"
+        probe_user_id = default_user_id
+    elif squad_target is not None:
+        selected_probe_user = cascade_live_probe.select_probe_user(
+            all_users, squad_uuid=str(squad_target["uuid"])
+        )
+        if selected_probe_user is not None:
+            probe_username = str(selected_probe_user["username"])
+    if probe_username is not None and live_probe_runner is None:
         probe_context = {
             "id": cascade_id,
             "entry_node": {
@@ -824,6 +880,9 @@ def execute_cascade_add(
             },
             "trunk": {"exit_dial_address": dial_addr},
             "direct_entry": bool(opts.get("direct_entry")),
+            "direct_exit": bool(opts.get("direct_exit")),
+            "probe_username": probe_username,
+            "probe_user_id": probe_user_id,
         }
         try:
             probe_config = cascade_live_probe.preflight_probe(state, probe_context, client)
@@ -866,6 +925,10 @@ def execute_cascade_add(
         "exit_node_uuid": exit_meta["uuid"],
     }
     write_journal_atomically(str(journal_path), j_base)
+
+    def persist_journal():
+        j_base["entities"] = _tx_entities(client)
+        write_journal_atomically(str(journal_path), j_base)
 
     hosts_published = False
     try:
@@ -920,6 +983,18 @@ def execute_cascade_add(
         )
         hosts_published = True
 
+        direct_squad_uuids = set()
+        for node_name in (entry_meta["name"], exit_meta["name"]):
+            squad = find_internal_squad_by_name(client, direct_node_squad_name(node_name))
+            if squad and squad.get("uuid"):
+                direct_squad_uuids.add(str(squad["uuid"]))
+
+        if default_user_id is None:
+            for direct_squad_uuid in sorted(direct_squad_uuids):
+                revoke_squad_from_user(
+                    client, "default-user", direct_squad_uuid, record_journal=persist_journal
+                )
+
         if default_user_id is not None:
             pre_grant_users = _verified_users_snapshot(client)
             _assert_isolated_roles(
@@ -935,22 +1010,19 @@ def execute_cascade_add(
                 raise MembershipUnknown("default-user memberships changed before Cascade grant")
             if trunk_svc["service_squad_uuid"] in default_groups:
                 raise MembershipUnknown("default-user belongs to the Cascade Trunk squad")
-            expected_groups = default_groups | {host_apply["client_squad_uuid"]}
+            expected_groups = (default_groups - direct_squad_uuids) | {host_apply["client_squad_uuid"]}
             if expected_groups != default_groups:
                 user_key = str(default_user_id)
                 client._record_transaction_entity("user", user_key, "updated", {"activeInternalSquads": sorted(default_groups)})
                 j_base["entities"] = _tx_entities(client)
                 write_journal_atomically(str(journal_path), j_base)
                 client.request("PATCH", f"/api/users/{user_key}", {"activeInternalSquads": sorted(expected_groups)})
-        elif opts.get("squad"):
-            target_sq_sel = str(opts["squad"]).strip()
-            all_sq = client.list_internal_squads()
-            matched_sq = next((s for s in all_sq if s.get("uuid") == target_sq_sel or s.get("name") == target_sq_sel), None)
-            if matched_sq is None:
-                raise CascadeCliRuntimeError(f"Squad {target_sq_sel!r} was not found on the Panel")
-            ref_sq_uuid = str(matched_sq["uuid"])
+        elif squad_target is not None:
+            ref_sq_uuid = str(squad_target["uuid"])
             for usr in _verified_users_snapshot(client):
                 if usr.get("status") != "ACTIVE":
+                    continue
+                if not isinstance(usr.get("shortUuid"), str) or not usr["shortUuid"].strip():
                     continue
                 cur_sqs = list(usr.get("_groups") or [])
                 if ref_sq_uuid in cur_sqs and host_apply["client_squad_uuid"] not in cur_sqs:
@@ -1100,7 +1172,7 @@ def execute_cascade_add(
                         f"Run `gowave-auto.sh node reapply {entry_meta['name']}` first."
                     ) from exc
                 raise
-        elif default_user_id is not None:
+        elif probe_username is not None:
             try:
                 cascade_live_probe.run_probe(client, next_state, new_entry, probe_config)
             except cascade_live_probe.ProbeUnavailable as exc:
@@ -1193,6 +1265,10 @@ def execute_cascade_remove(
     }
     write_journal_atomically(str(journal_path), j_base)
 
+    def persist_journal():
+        j_base["entities"] = _tx_entities(client)
+        write_journal_atomically(str(journal_path), j_base)
+
     try:
         j_base["state"] = "CASCADE_REMOVE_APPLYING"
         j_base["timestamp"] = _utc_now()
@@ -1204,6 +1280,45 @@ def execute_cascade_remove(
         next_state["cascades"] = next_cascades
 
         retired_rid = remove_cascade_hosts_and_retire_route(client, target, next_state)
+        if not next_cascades:
+            pre_restore_users = _verified_users_snapshot(client)
+            default_user = next(
+                (u for u in pre_restore_users if u.get("username") == "default-user"),
+                None,
+            )
+            mvp_uuid = _existing_group_uuid(client, "Default MVP Squad")
+            if default_user is not None:
+                groups = set(default_user["_groups"])
+                squad_names = {
+                    str(squad.get("uuid")): str(squad.get("name") or "")
+                    for squad in client.list_internal_squads()
+                    if isinstance(squad, dict) and squad.get("uuid")
+                }
+                has_other_cascade_groups = any(
+                    squad_names.get(group, "").startswith("GoWave Cascade Squad (")
+                    for group in groups
+                )
+                if (mvp_uuid is None or mvp_uuid not in groups) and not has_other_cascade_groups:
+                    participating = set()
+                    for cdata in next_cascades.values():
+                        participating.add(cdata["entry_node"]["uuid"])
+                        participating.add(cdata["exit_node"]["uuid"])
+                    for node in next_state.get("nodes") or []:
+                        if not isinstance(node, dict):
+                            continue
+                        if str(node.get("uuid") or "") in participating:
+                            continue
+                        node_name = str(node.get("name") or "").strip()
+                        if not node_name:
+                            continue
+                        squad = find_internal_squad_by_name(client, direct_node_squad_name(node_name))
+                        if squad and squad.get("uuid"):
+                            grant_squad_to_user(
+                                client,
+                                "default-user",
+                                str(squad["uuid"]),
+                                record_journal=persist_journal,
+                            )
         sr_policy = get_node_server_routing(next_state, entry_uuid) or normalize_server_routing_policy({"preset": "off"})
         geo_cron = check_entry_standard_policy_ready(entry_prof["config"], sr_policy, entry_name=target["entry_node"]["name"])
 
@@ -1573,6 +1688,91 @@ def execute_cascade_status(
     }
 
 
+def _state_trunk_squad_uuids(state: dict) -> set[str]:
+    trunk_uuids: set[str] = set()
+    for cdata in (state.get("cascades") or {}).values():
+        if not isinstance(cdata, dict):
+            continue
+        trunk = cdata.get("trunk")
+        if isinstance(trunk, dict):
+            value = str(trunk.get("service_squad_uuid") or "").strip()
+            if value:
+                trunk_uuids.add(value)
+    return trunk_uuids
+
+
+def execute_menu_targets(
+    *,
+    state_path: Path | str = DEFAULT_STATE_PATH,
+    credentials_path: Path | str = DEFAULT_CREDENTIALS_PATH,
+    client_factory=None,
+) -> dict:
+    """Read-only Panel targets for the interactive Cascade menu."""
+    state = load_state_strict(state_path)
+    client = client_factory() if client_factory is not None else _build_api_client(Path(credentials_path))
+    trunk_uuids = _state_trunk_squad_uuids(state)
+    squads = []
+    for squad in client.list_internal_squads():
+        if not isinstance(squad, dict):
+            continue
+        uuid_value = str(squad.get("uuid") or "").strip()
+        name = str(squad.get("name") or "").strip()
+        if not uuid_value or not name:
+            continue
+        if uuid_value in trunk_uuids or is_trunk_service_squad_name(name):
+            continue
+        squads.append({"uuid": uuid_value, "name": name})
+    squads.sort(key=lambda item: (item["name"].casefold(), item["uuid"]))
+
+    default_user_id = None
+    default_user_error = None
+    recorded = state.get("defaultUserId")
+    try:
+        if recorded is not None:
+            if type(recorded) is not int or recorded <= 0:
+                default_user_error = "state.json defaultUserId is not a positive Panel user ID"
+            else:
+                user = client.get_user_by_username("default-user")
+                if not isinstance(user, dict):
+                    default_user_error = "Panel has no default-user account"
+                elif user.get("status") != "ACTIVE":
+                    default_user_error = "Panel default-user account is not active"
+                elif type(user.get("id")) is not int or user.get("id") != recorded:
+                    default_user_error = "state.json defaultUserId does not match the active default-user"
+                elif not isinstance(user.get("shortUuid"), str) or not user["shortUuid"].strip():
+                    default_user_error = "active default-user has no shortUuid"
+                else:
+                    default_user_id = recorded
+        else:
+            users = client.list_users()
+            active_defaults = [
+                user for user in users
+                if isinstance(user, dict)
+                and user.get("username") == "default-user"
+                and user.get("status") == "ACTIVE"
+            ]
+            if not active_defaults:
+                default_user_error = "Panel has no active default-user"
+            elif len(active_defaults) > 1:
+                default_user_error = "Panel exposes more than one active default-user"
+            else:
+                candidate = active_defaults[0]
+                candidate_id = candidate.get("id")
+                if type(candidate_id) is not int or candidate_id <= 0:
+                    default_user_error = "active default-user has no valid numeric Panel id"
+                elif not isinstance(candidate.get("shortUuid"), str) or not candidate["shortUuid"].strip():
+                    default_user_error = "active default-user has no shortUuid"
+                else:
+                    default_user_id = candidate_id
+    except (GoWaveAPIError, MembershipUnknown) as exc:
+        default_user_error = f"Panel user lookup failed: {exc}"
+    return {
+        "defaultUserId": default_user_id,
+        "defaultUserError": default_user_error,
+        "squads": squads,
+    }
+
+
 def _dedup_preserve_order(items):
     return list(dict.fromkeys(items))
 
@@ -1620,6 +1820,13 @@ def main(argv: list[str] | None = None) -> int:
         if mode == "parse":
             opts = parse_cascade_args(rest)
             print(json.dumps(opts))
+            return 0
+        if mode == "menu-targets":
+            parser = argparse.ArgumentParser(prog="cascade_cli menu-targets")
+            parser.add_argument("--state", default=str(DEFAULT_STATE_PATH))
+            parser.add_argument("--credentials", default=str(DEFAULT_CREDENTIALS_PATH))
+            ns = parser.parse_args(rest)
+            print(json.dumps(execute_menu_targets(state_path=ns.state, credentials_path=ns.credentials)))
             return 0
         if mode == "guard-node-remove":
             p = argparse.ArgumentParser(prog="cascade_cli guard-node-remove")

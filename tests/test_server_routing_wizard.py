@@ -20,6 +20,25 @@ sys.path.insert(0, str(REPO_ROOT))
 from modules import api_client, deployment_state  # noqa: E402
 
 
+def _direct_cleanup_request(self, method, endpoint, data=None, **kwargs):
+    """Offline transport for the real cleanup heredoc; record requests, never passwords."""
+    with Path(os.environ["PANEL_CALLS"]).open("a", encoding="utf-8") as log:
+        print(json.dumps([method, endpoint, None if endpoint == "/api/auth/login" else data]), file=log)
+    if (method, endpoint) == ("POST", "/api/auth/login") and data == {"username": "admin", "password": "fixture"}:
+        return {"response": {"accessToken": "fixture-token"}}
+    if (method, endpoint) == ("GET", "/api/internal-squads"):
+        return {"response": {"internalSquads": [{"uuid": "target", "name": "Direct: eu-1"}]}}
+    if (method, endpoint) == ("GET", "/api/users/by-username/default-user"):
+        return {"response": {"uuid": "default-id", "activeInternalSquads": [{"uuid": "target"}, "unrelated"]}}
+    if (method, endpoint) == ("PATCH", "/api/users/default-id"):
+        return {}
+    if (method, endpoint) == ("DELETE", "/api/internal-squads/target"):
+        if os.environ["PANEL_SCENARIO"] == "delete-failure":
+            raise api_client.GoWaveAPIError("fixture delete failure")
+        return {}
+    raise AssertionError(f"unexpected request: {method} {endpoint}")
+
+
 class TestServerRoutingWizard(unittest.TestCase):
     def _run_bash(self, script, *, stdin="", env=None):
         merged = dict(os.environ)
@@ -248,6 +267,53 @@ class TestServerRoutingWizard(unittest.TestCase):
             cmd_lines = [line for line in events if line.startswith("cmd_routing:set ")]
             self.assertEqual(len(cmd_lines), 1)
             self.assertIn("set eu-remote --preset RU --yes --ssh-user root --ssh-port 22 --ssh-key", cmd_lines[0])
+
+    def test_removed_node_direct_cleanup_and_compensation(self):
+        # Execute the shell function and its actual Python payload, replacing only Panel I/O.
+        bootstrap = (
+            'import sys; from modules.api_client import GoWaveClient; '
+            'from tests.test_server_routing_wizard import _direct_cleanup_request; '
+            'GoWaveClient.request = _direct_cleanup_request; '
+            'exec(compile(sys.stdin.read(), "<cleanup>", "exec"))'
+        )
+        script = (
+            f'source {shlex.quote(str(GOWAVE_AUTO))}\n'
+            f'python3() {{ command python3 -c {shlex.quote(bootstrap)} "${{@:2}}"; }}\n'
+            'cleanup_removed_node_server_routing "$CLEANUP_STATE" "203.0.113.10"\n'
+        )
+        for scenario in ("success", "delete-failure", "no-credentials"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as tmpdir:
+                root = Path(tmpdir)
+                creds, calls, state = root / "creds", root / "calls", root / "state.json"
+                calls.touch()
+                if scenario != "no-credentials":
+                    creds.touch(mode=0o600)
+                    creds.write_text("ADMIN_USERNAME=admin\nADMIN_PASSWORD=fixture\n", encoding="utf-8")
+                state.write_text(json.dumps({"nodes": [
+                    {"uuid": "node-id", "name": "eu-1", "address": "203.0.113.10"},
+                ]}), encoding="utf-8")
+                proc = self._run_bash(script, env={
+                    "PANEL_SCENARIO": scenario, "PANEL_CALLS": str(calls),
+                    "GOWAVE_CREDENTIALS_FILE": str(creds), "CLEANUP_STATE": str(state),
+                })
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(json.loads(state.read_text(encoding="utf-8"))["nodes"], [])
+                requests = [json.loads(line) for line in calls.read_text(encoding="utf-8").splitlines()]
+                if scenario == "no-credentials":
+                    self.assertEqual(requests, [])
+                    self.assertEqual(proc.stderr, "")
+                    continue
+                expected = [
+                    ["POST", "/api/auth/login", None],
+                    ["PATCH", "/api/users/default-id", {"activeInternalSquads": ["unrelated"]}],
+                    ["DELETE", "/api/internal-squads/target", None],
+                ]
+                if scenario == "delete-failure":
+                    expected.append(["PATCH", "/api/users/default-id", {"activeInternalSquads": ["target", "unrelated"]}])
+                    self.assertIn("Warning: could not remove Direct access group for node eu-1: fixture delete failure", proc.stderr)
+                else:
+                    self.assertEqual(proc.stderr, "")
+                self.assertEqual([req for req in requests if req[0] != "GET"], expected)
 
     def test_remove_and_rollback_clean_only_removed_node_server_routing(self):
         with tempfile.TemporaryDirectory() as tmpdir:

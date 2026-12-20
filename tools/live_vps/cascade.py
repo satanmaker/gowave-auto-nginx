@@ -772,7 +772,7 @@ def run_live_cascade_suite(
             rc_add, out_add, err_add = _ssh_run_panel_cli(
                 panel_ssh,
                 f"cascade add --entry {shlex.quote(entry_uuid)} --exit {shlex.quote(exit_uuid)} "
-                f"--id {shlex.quote(cid)} --composition cascade+direct-exit --yes",
+                f"--id {shlex.quote(cid)} --composition cascade+direct-exit --no-recipients --yes",
                 lease_token=panel_lease_token,
             )
             if rc_add != 0:

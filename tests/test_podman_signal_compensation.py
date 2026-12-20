@@ -276,7 +276,7 @@ def _damage_source(damage):
         # The cleanup names the managed-helper family by glob, because the helper
         # is written under a random suffix; the damage keeps the rest of the line
         # intact so only the temp file survives.
-        names = "rm -f /tmp/gowave-verify-node-mtls.py /tmp/gowave-managed-security.*"
+        names = "rm -f /tmp/gowave-verify-node-mtls.py /tmp/gowave-egress.py /tmp/gowave-managed-security.*"
         broken = _rewritten(
             body,
             names + " " + _TEMP_FILE + " /run/gowave-acme-test-ca.pem 2>/dev/null || true\n",

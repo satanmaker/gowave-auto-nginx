@@ -7,8 +7,8 @@ counts:
   container: 117
   partial: 12
   live_only: 17
-  podman_first: 171
-  total: 317
+  podman_first: 172
+  total: 318
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -10794,6 +10794,38 @@ cases:
       - po_direct_exit_records
       - po_direct_selected_records_served
       - po_direct_subscription_entries
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: PO-CASCADE-AUTO
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: 'On a standalone Panel deployment with two fresh remote nodes, a fresh setup-wizard plan
+    with a planned Cascade and an interactive `cascade add` menu flow run in automatic probe mode with
+    no pre-staged `/opt/gowave-auto-nginx-probe` binaries and no `GOWAVE_PROBE_RECEIVER_HOST`/`GOWAVE_PROBE_EXPECTED_EGRESS`:
+    pinned Xray is staged from the local core copy, remote nodes report `egressIp` through `GOWAVE_NODE_RESULT`,
+    default-user receives exactly the selected Cascade and direct Exit subscription records, and real
+    Xray VLESS/HY2 traffic leaves from the Exit node''s data address.'
+  assertion_sha256: 1df0e0582d8e7133fce209ebedc572dec34129f6872d27ed36bfe74bbc266db4
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - panel-only
+  gate: pr
+  driver_status: implemented
+  drivers:
+    panel-only:
+      driver: cascade_e2e:case_po_cascade_auto
+      evidence:
+      - po_auto_menu_hy2_exit_ip
+      - po_auto_menu_subscription_records
+      - po_auto_menu_vless_exit_ip
+      - po_auto_planned_cascade_id
+      - po_auto_planned_hy2_exit_ip
+      - po_auto_planned_subscription_records
+      - po_auto_planned_vless_exit_ip
+      - po_auto_probe_staged_without_controlled_env
+      - po_auto_remote_egress_forwarded
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: PO-CASCADE-FANOUT
   requirement: Real client data-plane verification

@@ -1002,6 +1002,13 @@ requirements:
 
 cases_by_requirement:
   - requirement: Podman acceptance gate verifies M x N Cascade topologies across 5 transports
+    cases: [PO-CASCADE-AUTO]
+    reason: >-
+      no live scenario states a fresh setup-wizard plan with a planned Cascade and an
+      interactive menu cascade add running in automatic probe mode without pre-staged
+      binaries or controlled receiver variables: this case proves automatic staging,
+      exact default-user subscription records and real Exit-node traffic for both flows
+  - requirement: Podman acceptance gate verifies M x N Cascade topologies across 5 transports
     cases: [PO-CASCADE-DIRECT]
     reason: >-
       the requirement's scenarios state placements, transports, shared quota and

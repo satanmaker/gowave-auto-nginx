@@ -98,6 +98,9 @@ class GoWaveClient:
 
     def provision_internal_squad(self, *args):
         _log("provision_internal_squad", *args)
+        name = str(args[0]) if args else ""
+        if name.startswith("Direct:"):
+            return os.environ.get("STUB_DIRECT_SQUAD", "direct-squad-stub")
         return os.environ.get("STUB_SQUAD", "squad-stub")
 
     def provision_hosts(self, profile_uuid, inbounds, node_uuid, squad_uuid, *args, **kwargs):
@@ -106,19 +109,32 @@ class GoWaveClient:
             _log("provision_hosts_known", *kwargs["known_host_uuids"])
         if kwargs.get("country"):
             _log("provision_hosts_country", kwargs["country"])
+        if kwargs.get("extra_squad_uuids"):
+            _log("provision_hosts_extra_squads", *kwargs["extra_squad_uuids"])
         return ["host-stub"]
+
+    def _record_transaction_entity(self, *args, **kwargs):
+        _log("transaction_entity", *args)
+
+    def request(self, method, endpoint, data=None, **kwargs):
+        _log("request", method, endpoint, data)
+        return {"response": {}}
 
     def provision_user(self, username, squad_uuid, **kwargs):
         _log("provision_user", username, squad_uuid)
         return "short-stub"
 
     def get_user_by_username(self, username):
+        groups = [
+            item for item in (os.environ.get("STUB_USER_SQUADS") or "").split(",") if item
+        ]
         return {
             "id": 1,
+            "uuid": "user-stub",
             "username": username,
             "status": "ACTIVE",
             "shortUuid": "short-stub",
-            "activeInternalSquads": [],
+            "activeInternalSquads": [{"uuid": group} for group in groups],
         }
 
     def attach_squad_to_user(self, username, squad_uuid):
@@ -152,6 +168,65 @@ import os
 def write_journal_atomically(path, data):
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(data, handle)
+'''
+
+STUB_CASCADE = r'''
+import os
+
+
+def direct_node_squad_name(node_name):
+    return f"Direct: {str(node_name).strip()}"
+
+
+def cascade_plan_participant_keys(env=None):
+    environ = os.environ if env is None else env
+    raw = str(environ.get("GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS") or "").strip()
+    return {part for part in raw.replace(",", " ").split() if part}
+
+
+def plan_node_is_cascade_participant(plan_key, env=None):
+    key = str(plan_key or "").strip()
+    return bool(key) and key in cascade_plan_participant_keys(env)
+
+
+def user_squad_uuids(user):
+    if not isinstance(user, dict):
+        return []
+    out = []
+    for item in user.get("activeInternalSquads") or []:
+        uid = item.get("uuid") if isinstance(item, dict) else item
+        if uid and str(uid) not in out:
+            out.append(str(uid))
+    return out
+
+
+def default_user_uses_cascade_groups(default_user, cascades):
+    groups = set(user_squad_uuids(default_user))
+    squads = {
+        str(cdata.get("client_squad_uuid"))
+        for cdata in (cascades or {}).values()
+        if isinstance(cdata, dict) and cdata.get("client_squad_uuid")
+    }
+    return bool(groups & squads)
+
+
+def grant_squad_to_user(client, username, squad_uuid, *, record_journal=None):
+    user = client.get_user_by_username(username)
+    if not isinstance(user, dict):
+        return False
+    current = user_squad_uuids(user)
+    if str(squad_uuid) in current:
+        return False
+    key = user.get("uuid") or user.get("id")
+    client._record_transaction_entity(
+        "user", key, "updated", {"activeInternalSquads": current}
+    )
+    if record_journal is not None:
+        record_journal()
+    client.request("PATCH", f"/api/users/{key}", {
+        "activeInternalSquads": [*current, str(squad_uuid)],
+    })
+    return True
 '''
 
 
@@ -199,6 +274,13 @@ def _prepare_stub_tree(root):
         "from json import dumps as _dumps\n" + reexport + STUB_CLIENT, encoding="utf-8"
     )
     (modules / "recovery.py").write_text(STUB_RECOVERY, encoding="utf-8")
+    (modules / "egress.py").write_text(
+        "import os\n"
+        "def measure_egress_ipv4(env=None, *, fetcher=None):\n"
+        "    return (os.environ.get('GOWAVE_STUB_EGRESS_IP') or '').strip() or None\n",
+        encoding="utf-8",
+    )
+    (modules / "cascade.py").write_text(STUB_CASCADE, encoding="utf-8")
 
 
 def _call_log(path):
@@ -738,6 +820,44 @@ class TestInstallProvisioning(unittest.TestCase):
             "a first install has no recorded Hosts to reconcile",
         )
 
+    def test_a_fresh_cascade_plan_grants_direct_access_for_a_standalone_local_node(self):
+        finished, calls, state, _credentials = self.run_install_heredoc(
+            "all-in-one",
+            env="GOWAVE_CASCADE_PLANNED=1 GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS='node-1' GOWAVE_NODE_PLAN_KEY=local-node ",
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        squads = [call["args"] for call in calls if call["name"] == "provision_internal_squad"]
+        self.assertIn(["'Direct: local-node'", "['inbound-stub-1', 'inbound-stub-2']"], squads)
+        self.assertEqual([call["args"] for call in calls if call["name"] == "provision_hosts_extra_squads"],
+                         [["'direct-squad-stub'"]])
+        grants = [call["args"] for call in calls if call["name"] == "request" and call["args"][0] == "'PATCH'"]
+        self.assertEqual(len(grants), 1)
+        self.assertIn("'direct-squad-stub'", grants[0][2])
+        self.assertEqual(json.loads(state)["nodes"][0]["name"], "local-node")
+
+    def test_a_fresh_cascade_plan_does_not_create_direct_group_for_a_participating_local_node(self):
+        finished, calls, _state, _credentials = self.run_install_heredoc(
+            "all-in-one",
+            env="GOWAVE_CASCADE_PLANNED=1 GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS='local-node node-1' GOWAVE_NODE_PLAN_KEY=local-node ",
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        squads = [call["args"][0] for call in calls if call["name"] == "provision_internal_squad"]
+        self.assertEqual(squads, ["'Default MVP Squad'"])
+        self.assertEqual([call for call in calls if call["name"] == "provision_hosts_extra_squads"], [])
+        self.assertEqual(
+            [call for call in calls if call["name"] == "request" and call["args"][0] == "'PATCH'"], []
+        )
+
+    def test_a_plain_install_keeps_the_single_mvp_squad_without_direct_groups(self):
+        finished, calls, _state, _credentials = self.run_install_heredoc("all-in-one")
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        squads = [call["args"][0] for call in calls if call["name"] == "provision_internal_squad"]
+        self.assertEqual(squads, ["'Default MVP Squad'"])
+        self.assertEqual([call for call in calls if call["name"] == "provision_hosts_extra_squads"], [])
+        self.assertEqual(
+            [call for call in calls if call["name"] == "request" and call["args"][0] == "'PATCH'"], []
+        )
+
     def test_the_confirmed_country_reaches_the_host_labels(self):
         finished, calls, state, _credentials = self.run_install_heredoc(
             "all-in-one", env="GOWAVE_LOCAL_COUNTRY=NL ",
@@ -770,6 +890,42 @@ class TestInstallProvisioning(unittest.TestCase):
         entry = json.loads(state)["nodes"][0]
         self.assertEqual(entry["name"], "NL 1")
         self.assertEqual(entry["country"], "DE")
+
+    def test_the_observed_egress_is_recorded_for_the_local_node(self):
+        finished, _calls, state, _credentials = self.run_install_heredoc(
+            "all-in-one", env="GOWAVE_STUB_EGRESS_IP=198.51.100.77 ",
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        document = json.loads(state)
+        self.assertEqual(document["localEgressIp"], "198.51.100.77")
+        self.assertEqual(document["nodes"][0]["egressIp"], "198.51.100.77")
+
+    def test_a_failed_egress_lookup_warns_without_aborting_the_install(self):
+        finished, _calls, state, _credentials = self.run_install_heredoc("all-in-one")
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        self.assertIn("Warning: could not determine the local node egress IPv4", finished.stderr)
+        document = json.loads(state)
+        self.assertNotIn("localEgressIp", document)
+        self.assertNotIn("egressIp", document["nodes"][0])
+
+    def test_a_rerun_keeps_the_recorded_egress_when_the_lookup_fails(self):
+        seed = {
+            "schemaVersion": 2,
+            "installationMode": "all-in-one",
+            "localEgressIp": "198.51.100.88",
+            "nodes": [{
+                "name": "local-node",
+                "address": "127.0.0.1",
+                "egressIp": "198.51.100.88",
+            }],
+        }
+        finished, _calls, state, _credentials = self.run_install_heredoc(
+            "all-in-one", state_seed=seed,
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        document = json.loads(state)
+        self.assertEqual(document["localEgressIp"], "198.51.100.88")
+        self.assertEqual(document["nodes"][0]["egressIp"], "198.51.100.88")
 
     def test_a_recorded_country_fills_the_record_when_the_rerun_asks_nothing(self):
         # A rerun that never reached the country prompt keeps the answer
@@ -922,6 +1078,77 @@ class TestNodeSquadProvisioning(unittest.TestCase):
         self.assertEqual(finished.returncode, 0, finished.stderr)
         self.assertEqual([call for call in calls if call["name"] == "attach_squad_to_user"], [])
         self.assertEqual(len([call for call in calls if call["name"] == "provision_hosts"]), 1)
+
+    def test_a_planned_cascade_participant_node_gets_no_direct_group(self):
+        finished, calls, _state = self.run_node_add(
+            {"schemaVersion": 2, "installationMode": "panel-only", "nodes": []},
+            "squad-new",
+            name="node-1",
+            env="GOWAVE_CASCADE_PLANNED=1 GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS='local-node node-1' GOWAVE_NODE_PLAN_KEY=node-1 ",
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        squads = [call["args"][0] for call in calls if call["name"] == "provision_internal_squad"]
+        self.assertEqual(squads, ["'Default MVP Squad'"])
+        self.assertEqual([call for call in calls if call["name"] == "provision_hosts_extra_squads"], [])
+        self.assertEqual([call for call in calls if call["name"] == "attach_squad_to_user"], [])
+
+    def test_a_planned_standalone_node_gets_direct_group_without_attach(self):
+        finished, calls, _state = self.run_node_add(
+            {"schemaVersion": 2, "installationMode": "panel-only", "nodes": []},
+            "squad-new",
+            name="node-2",
+            env="GOWAVE_CASCADE_PLANNED=1 GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS='local-node node-1' GOWAVE_NODE_PLAN_KEY=node-2 ",
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        squads = [call["args"][0] for call in calls if call["name"] == "provision_internal_squad"]
+        self.assertIn("'Direct: node-2'", squads)
+        self.assertEqual([call["args"] for call in calls if call["name"] == "provision_hosts_extra_squads"],
+                         [["'direct-squad-stub'"]])
+        grants = [call for call in calls if call["name"] == "request" and call["args"][0] == "'PATCH'"]
+        self.assertEqual(len(grants), 1)
+        self.assertIn("'direct-squad-stub'", grants[0]["args"][2])
+        self.assertEqual([call for call in calls if call["name"] == "attach_squad_to_user"], [])
+
+    def test_a_later_node_add_on_a_cascade_panel_grants_direct_access(self):
+        state = {
+            "schemaVersion": 2,
+            "installationMode": "panel-only",
+            "nodes": [],
+            "cascades": {"c1": {"client_squad_uuid": "sq-client"}},
+        }
+        finished, calls, _state = self.run_node_add(
+            state,
+            "squad-new",
+            name="node-2",
+            env="STUB_USER_SQUADS=sq-client ",
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        squads = [call["args"][0] for call in calls if call["name"] == "provision_internal_squad"]
+        self.assertIn("'Direct: node-2'", squads)
+        self.assertEqual([call["args"] for call in calls if call["name"] == "provision_hosts_extra_squads"],
+                         [["'direct-squad-stub'"]])
+        grants = [call for call in calls if call["name"] == "request" and call["args"][0] == "'PATCH'"]
+        self.assertEqual(len(grants), 1)
+        self.assertEqual([call for call in calls if call["name"] == "attach_squad_to_user"], [])
+
+    def test_a_later_node_add_with_mvp_membership_does_not_create_direct_group(self):
+        state = {
+            "schemaVersion": 2,
+            "installationMode": "panel-only",
+            "nodes": [],
+            "cascades": {"c1": {"client_squad_uuid": "sq-client"}},
+        }
+        finished, calls, _state = self.run_node_add(
+            state,
+            "squad-new",
+            name="node-2",
+            env="STUB_USER_SQUADS=squad-new ",
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        squads = [call["args"][0] for call in calls if call["name"] == "provision_internal_squad"]
+        self.assertEqual(squads, ["'Default MVP Squad'"])
+        self.assertEqual([call for call in calls if call["name"] == "provision_hosts_extra_squads"], [])
+        self.assertEqual([call for call in calls if call["name"] == "attach_squad_to_user"], [])
 
     def test_an_already_assigned_user_does_not_stop_the_node(self):
         # An All-in-One node add finds the user already holding the squad, so the

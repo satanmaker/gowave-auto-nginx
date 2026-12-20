@@ -1181,6 +1181,13 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
     {
+        "id": "PO-CASCADE-AUTO",
+        "requirement": "Real client data-plane verification",
+        "assertion": "On a standalone Panel deployment with two fresh remote nodes, a fresh setup-wizard plan with a planned Cascade and an interactive `cascade add` menu flow run in automatic probe mode with no pre-staged `/opt/gowave-auto-nginx-probe` binaries and no `GOWAVE_PROBE_RECEIVER_HOST`/`GOWAVE_PROBE_EXPECTED_EGRESS`: pinned Xray is staged from the local core copy, remote nodes report `egressIp` through `GOWAVE_NODE_RESULT`, default-user receives exactly the selected Cascade and direct Exit subscription records, and real Xray VLESS/HY2 traffic leaves from the Exit node's data address.",
+        "topology": ["panel-only"],
+        "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
+    },
+    {
         "id": "PO-CASCADE-FANOUT",
         "requirement": "Real client data-plane verification",
         "assertion": "On a 4-server standalone Panel deployment (`panel`, `node-1`, `node-2`, `node-3`), 1 -> 2 fan-out delivers disambiguated routes to distinct Exit IPs (`data_node_ip` vs `data_third_node_ip`) and 2 -> 1 fan-in preserves the surviving link, traffic, and shared Exit Trunk service user when removing one of two inbound links.",
