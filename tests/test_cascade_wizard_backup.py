@@ -839,7 +839,11 @@ source "{REPO_ROOT}/gowave-auto.sh"
 GOWAVE_WIZARD_LANG=en
 STATE_FILE="{state_path}"
 cmd_cascade() {{ printf 'CASCADE_ARGS:%s\n' "$*"; }}
-cascade_menu_targets_json() {{ printf '%s' '{targets_json}'; }}
+cascade_menu_targets_json() {{
+    cat <<'TARGETS_JSON'
+{targets_json}
+TARGETS_JSON
+}}
 menu_cascade_action
 """
 
@@ -865,11 +869,27 @@ _wizard_cascade_participant_keys
         self.assertIn("direct_node_squad_name", auto_src)
 
     def test_install_summary_prints_reapply_reminder_when_cascades_planned(self):
-        source = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
-        start = source.index("install_finish() {")
-        body = source[start:source.index("\n}\n", start)]
-        self.assertIn("GOWAVE_PLAN_CASCADE_COUNT:-0", body)
-        self.assertIn("cascade.reapply_reminder", body)
+        script = f"""
+source "{REPO_ROOT}/gowave-auto.sh"
+GOWAVE_WIZARD_LANG=en
+GOWAVE_PLAN_VARIANT=multi-node
+GOWAVE_DRAFT_RESUMED=0
+GOWAVE_PLAN_CASCADE_COUNT=$1
+for stub in panel_env_base_path panel_login_url reachability_offer wizard_panel_installed_notice \
+            wizard_routing_notice cmd_user_links wizard_onboard_nodes aggregate_node_security_reports \
+            wizard_apply_cascades secure_panel_database verify_panel_install_policy; do
+    eval "$stub() {{ :; }}"
+done
+install_finish panel.example.test admin
+"""
+        for count in (0, 1):
+            with self.subTest(count=count):
+                res = subprocess.run(["bash", "-c", script, "bash", str(count)],
+                                     capture_output=True, text=True, check=False)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                _, banner, summary = res.stdout.partition("GoWave Auto NGINX Installation Complete")
+                self.assertTrue(banner, res.stdout)
+                self.assertEqual(summary.count("gowave-auto.sh cascade reapply"), count, summary)
 
     def test_menu_targets_filters_trunk_squads_and_verifies_default_user(self):
         users = [
@@ -986,7 +1006,7 @@ _wizard_cascade_participant_keys
         self.assertIn("CASCADE_ARGS:add --entry ru-1 --exit nl-1 --composition cascade+direct-exit --default-user-id 7", res.stdout)
         self.assertGreaterEqual(res.stdout.count("gowave-auto.sh cascade reapply"), 2)
 
-    def test_menu_cascade_add_chooses_client_squad_and_hides_trunk_squad(self):
+    def test_menu_formats_squad_names_without_changing_choice_indices(self):
         with tempfile.TemporaryDirectory() as tmp:
             state_p = Path(tmp) / "state.json"
             state_p.write_text(json.dumps({
@@ -997,20 +1017,20 @@ _wizard_cascade_participant_keys
                 "defaultUserId": 7,
                 "defaultUserError": None,
                 "squads": [
+                    {"uuid": "sq-team", "name": "Команда\nA\t|\x1b"},
                     {"uuid": "sq-mvp", "name": "Default MVP Squad"},
-                    {"uuid": "sq-trunk", "name": "GoWave Cascade Trunk Squad (nl-1)"},
                 ],
             })
             script = self._menu_script(state_p, targets)
             res = subprocess.run(
                 ["bash", "-c", script],
-                input="add\nru-1\nnl-1\nc1\n2\nn\n1\n",
+                input="add\nru-1\nnl-1\nc1\n2\nn\n2\n",
                 cwd=str(REPO_ROOT), capture_output=True, text=True, check=False,
             )
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("Client internal squads:", res.stdout)
-        self.assertIn("Default MVP Squad", res.stdout)
-        self.assertNotIn("GoWave Cascade Trunk Squad", res.stdout)
+        self.assertIn(r"  1) Команда\nA\t|\x1b" + "\n  2) Default MVP Squad\n", res.stdout)
+        self.assertNotIn("\x1b", res.stdout)
         self.assertIn(
             "CASCADE_ARGS:add --entry ru-1 --exit nl-1 --id c1 --composition cascade-only --squad sq-mvp",
             res.stdout,

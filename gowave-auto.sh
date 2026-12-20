@@ -3617,11 +3617,27 @@ menu_cascade_action() {
                 printf '%s\n' "$(t menu.cascade.targets_unavailable)" >&2
                 return 1
             fi
-            IFS='|' read -r default_user_id default_user_error < <(
-                python3 -c 'import json, sys
+            # Frame identifiers separately from display text; a Panel label is never a selector.
+            local -a target_fields=() squad_uuids=() squad_names=()
+            mapfile -d '' -t target_fields < <(python3 -c 'import json, sys
+
+def label(text):
+    return "".join(ch if ch.isprintable() and ch != "\\" else
+                   ch.encode("unicode_escape").decode("ascii") for ch in text)
+
 data = json.load(sys.stdin)
-print("%s|%s" % (data.get("defaultUserId") or "", data.get("defaultUserError") or ""))' <<< "$targets_json"
-            )
+fields = [str(data.get("defaultUserId") or ""), label(data.get("defaultUserError") or "")]
+for squad in data["squads"]:
+    fields.extend((squad["uuid"], label(squad["name"])))
+if any("\0" in field for field in fields):
+    sys.exit(1)
+sys.stdout.buffer.write(("\0".join(fields) + "\0").encode())' <<< "$targets_json")
+            if (( ${#target_fields[@]} < 2 || ${#target_fields[@]} % 2 != 0 )); then
+                printf '%s\n' "$(t menu.cascade.targets_unavailable)" >&2
+                return 1
+            fi
+            default_user_id=${target_fields[0]}
+            default_user_error=${target_fields[1]}
             local recipient_label=""
             if [[ -z "$default_user_id" ]]; then
                 printf '%s\n' "$(tf menu.cascade.recipient_default_unavailable "${default_user_error:-unknown error}")" >&2
@@ -3631,20 +3647,11 @@ print("%s|%s" % (data.get("defaultUserId") or "", data.get("defaultUserError") o
                 cas_args+=(--default-user-id "$default_user_id")
                 recipient_label=$(tf menu.cascade.recipient_default_label "$default_user_id")
             else
-                local -a squad_uuids=() squad_names=()
-                while IFS=$'\t' read -r s_uuid s_name; do
-                    [[ -n "$s_uuid" ]] || continue
-                    case "$s_name" in
-                        "GoWave Cascade Trunk Squad ("*")") continue ;;
-                    esac
-                    squad_uuids+=("$s_uuid")
-                    squad_names+=("$s_name")
-                done < <(
-                    python3 -c 'import json, sys
-data = json.load(sys.stdin)
-for item in data.get("squads") or []:
-    print("%s\t%s" % (item.get("uuid", ""), item.get("name", "")))' <<< "$targets_json"
-                )
+                local field
+                for ((field=2; field<${#target_fields[@]}; field+=2)); do
+                    squad_uuids+=("${target_fields[field]}")
+                    squad_names+=("${target_fields[field+1]}")
+                done
                 if (( ${#squad_uuids[@]} == 0 )); then
                     printf '%s\n' "$(t menu.cascade.recipient_no_squads)"
                     return 0
@@ -3665,11 +3672,13 @@ for item in data.get("squads") or []:
                         printf '%s\n' "$(t menu.cascade.cancelled)"
                         return 0
                     fi
-                    if [[ "$sq_choice" =~ ^[0-9]+$ ]] && (( sq_choice >= 1 && sq_choice <= ${#squad_uuids[@]} )); then
-                        cas_args+=(--squad "${squad_uuids[$((sq_choice - 1))]}")
-                        recipient_label=$(tf menu.cascade.recipient_squad_label "${squad_names[$((sq_choice - 1))]}")
-                        break
-                    fi
+                    for idx in "${!squad_uuids[@]}"; do
+                        if [[ "$sq_choice" == "$((idx + 1))" ]]; then
+                            cas_args+=(--squad "${squad_uuids[idx]}")
+                            recipient_label=$(tf menu.cascade.recipient_squad_label "${squad_names[idx]}")
+                            break 2
+                        fi
+                    done
                     printf '%s\n' "$(t wizard.cascade.invalid_choice)" >&2
                 done
             fi

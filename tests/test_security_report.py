@@ -908,9 +908,10 @@ PY
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.aggregate()['nodes']['node-1']['report'], live)
 
-    def test_a_stale_captured_copy_refuses_the_aggregate(self):
-        self._cache_report('node-1', self.node_report('node-1', old_seconds=900))
-        result = self._run_aggregate(names=('node-1',))
+    def test_a_stale_captured_copy_refuses_the_aggregate_even_with_a_fresh_sibling(self):
+        self._cache_report('node-1', self.node_report('node-1', old_seconds=307))
+        result = self._run_aggregate(names=('node-1', 'node-2'),
+                                     readbacks={'node-2': self.node_report('node-2')})
         self.assertEqual(result.returncode, 1)
         self.assertIn('node-1 is stale', result.stderr)
         self.assertIn('seconds old', result.stderr)

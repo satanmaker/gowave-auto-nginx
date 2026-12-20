@@ -50,12 +50,12 @@
 - **THEN** предварительная проверка завершается недоступностью пробы до любых мутаций в Панели и `state.json` и называет сторону.
 
 #### Scenario: Explicit controlled-receiver overrides remain supported
-- **WHEN** в окружении задан `GOWAVE_PROBE_RECEIVER_HOST`
-- **THEN** проба использует режим контролируемого получателя с проверкой TCP и маркированной UDP-нагрузки, `GOWAVE_PROBE_EXPECTED_EGRESS` обязателен и разбирается по контракту скаляра и JSON (скаляр и JSON только с ключами выходной ноды допустимы при `direct_entry == false`; при `direct_entry == true` отсутствие или пустое значение адреса входной ноды отклоняется до мутаций).
+- **WHEN** у каскада есть активный получатель и задана хотя бы одна из переменных `GOWAVE_PROBE_RECEIVER_HOST` и `GOWAVE_PROBE_EXPECTED_EGRESS`
+- **THEN** при полной паре проба использует режим контролируемого получателя с проверкой TCP и маркированной UDP-нагрузки, `GOWAVE_PROBE_EXPECTED_EGRESS` обязателен и разбирается по контракту скаляра и JSON (скаляр и JSON только с ключами выходной ноды допустимы при `direct_entry == false`; при `direct_entry == true` отсутствие или пустое значение адреса входной ноды отклоняется до мутаций).
 - **AND** задание `GOWAVE_PROBE_EXPECTED_EGRESS` без `GOWAVE_PROBE_RECEIVER_HOST` или `GOWAVE_PROBE_RECEIVER_HOST` без `GOWAVE_PROBE_EXPECTED_EGRESS` завершается недоступностью пробы до изменений в Панели и `state.json`.
 
 #### Scenario: Explicit client binary paths do not change the probe mode
-- **WHEN** задан `GOWAVE_PROBE_XRAY_BIN` или `GOWAVE_PROBE_MIHOMO_BIN` без `GOWAVE_PROBE_RECEIVER_HOST`
+- **WHEN** у каскада есть активный получатель и задан `GOWAVE_PROBE_XRAY_BIN` или `GOWAVE_PROBE_MIHOMO_BIN` без `GOWAVE_PROBE_RECEIVER_HOST`
 - **THEN** автоматический режим сохраняется, автоматическая загрузка Xray отключается только для явно заданного пути, а отсутствие или несовпадение SHA-256 явно заданного бинарника завершает операцию до мутаций; `mihomo` проверяется только при явно заданном `GOWAVE_PROBE_MIHOMO_BIN`.
 
 ### Requirement: Explicit recipient decision on Cascade creation
@@ -80,6 +80,7 @@
 #### Scenario: Empty recipients skip the client traffic probe
 - **WHEN** `cascade add` выполняется с `--no-recipients` или выбранная группа `--squad` не содержит активных участников с `shortUuid`
 - **THEN** `compiled_member_ids` пуст, клиентская проверка бинарника, получателя или автоматического зонда и проба трафика не выполняются, интернет и Xray не требуются, а проверка сходимости Панели `/computed-config` сохраняется.
+- **AND** если задана только одна из переменных `GOWAVE_PROBE_RECEIVER_HOST` и `GOWAVE_PROBE_EXPECTED_EGRESS`, неполная пара не препятствует созданию каскада: без получателей `preflight_probe` не вызывается.
 
 ### Requirement: Standalone nodes remain accessible to the default user
 На установках с запланированным или активным каскадом, где `default-user` не состоит в `Default MVP Squad`, ноды вне всех каскадов SHALL выдаваться `default-user` через отдельную группу `Direct: <node-name>` без включения в `Default MVP Squad`. На установках без каскадов поведение `Default MVP Squad` SHALL оставаться неизменным; членство `Direct:` меняется по жизненному циклу.

@@ -710,6 +710,10 @@ verified DNS recovery. Registration, readiness, cleanup and recovery remain sepa
 продолжение с предупреждением только после проверенного восстановления DNS. Регистрация, готовность,
 очистка доступа и восстановление учитываются отдельно.
 
+On a long multi-node install, the first Node's captured report can expire while later Nodes are being installed. If live SSH is no longer available, aggregation names the stale Node and its age and does not replace the previous aggregate. A fresh report from a sibling does not extend this window.
+
+При длительной установке нескольких нод сохранённый отчёт первой ноды может устареть до окончания установки остальных. Если получить новый отчёт по SSH уже нельзя, агрегатор укажет ноду и возраст отчёта и не заменит предыдущий сводный отчёт. Свежий ответ другой ноды этот срок не продлевает.
+
 Files have no automatic expiry or deletion in the storage layer. Retain a failed operation until its
 actual state is reconciled; a stored success is not permission to skip readback. Abandoning a draft
 must never uninstall components or compensate completed nodes. The storage layer intentionally does

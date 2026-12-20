@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 134 | 600 | 4640 |
-| `integration` | 9 | 18 | 171 |
+| `nonroot` | 134 | 600 | 4641 |
+| `integration` | 9 | 18 | 172 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **152** | **642** | **4911** |
+| **total** | **152** | **642** | **4913** |
 
 ## nonroot
 
@@ -359,7 +359,7 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestNodeDeployHookOwnership` | 2 | 4139 | The Node payload must accept the deploy hook an earlier payload installed. |
 | `TestNodeLineageSelection` | 6 | 3639 | A Node adopts the lineage it already serves, and serves the one it checked. |
 | `TestNodeEdgeMigrationGate` | 7 | 3923 | An installed Node keeps the edge it serves until the controller confirms it. |
-| `TestSecurityReportCapture` | 2 | 4387 | Node report is captured during onboarding before the temporary key is revoked. |
+| `TestSecurityReportCapture` | 3 | 4387 | Node report is captured during onboarding before the temporary key is revoked. |
 | `TestNoDeadDeployHookCleanup` | 2 | 176 | The manifest cleanup lives in `modules/nginx.sh`, where its rollback runs. |
 | `TestMtlsVerifierPublishesItsVerdict` | 3 | 148 | `verify_node_mtls` names what it proved and never calls a 401 a pass. |
 | `TestFloatingInstallerTempFile` | 3 | 195 | A failing floating install removes its temporary script. |
@@ -1213,7 +1213,7 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestHostReportWiring` | 5 | 182 | `write_security_report` turns host facts into one request for the helper. |
 | `TestSecurityReport` | 22 | 272 | — (no docstring; methods: `test_report_roundtrip_permissions`, `test_existing_shared_directory_is_preserved`,… |
 | `TestAggregateNodeReports` | 16 | 613 | Tests for the aggregate_node_security_reports function in modules/security.sh. |
-| `TestStoreNodeSecurityReport` | 3 | 920 | The Panel keeps a root-only copy of a Node report during onboarding. |
+| `TestStoreNodeSecurityReport` | 3 | 921 | The Panel keeps a root-only copy of a Node report during onboarding. |
 
 ### `tests/test_ssh_bootstrap.py` — Suite nonroot: temporary-access bootstrap for node onboarding.
 
@@ -1362,7 +1362,7 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestServerRoutingWizard` | 6 | 23 | — (no docstring; methods: `test_deployment_state_contract_preserves_old_digest_and_rejects_panel_only`,… |
+| `TestServerRoutingWizard` | 7 | 42 | — (no docstring; methods: `test_deployment_state_contract_preserves_old_digest_and_rejects_panel_only`,… |
 
 
 ## services

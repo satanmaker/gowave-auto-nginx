@@ -8522,7 +8522,7 @@ remote_security_report() {
         ssh_cmd+=(-i "$ssh_key")
     fi
     ssh_cmd+=(-p "$port" "${ssh_user}@${host}" "cat /var/lib/gowave-auto-nginx/security-report.json")
-    "${ssh_cmd[@]}"
+    timeout --kill-after=5 45 "${ssh_cmd[@]}" </dev/null
 }
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
