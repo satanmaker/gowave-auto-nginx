@@ -166,8 +166,15 @@ def check_live_status() -> List[str]:
          "--artifact-root", str(Path(tempfile.gettempdir()) / "gowave-empty-status-audit"), "--json"],
         cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=30,
     )
-    if empty.returncode != 3:
-        problems.append(f"status CLI with nothing to report exited {empty.returncode}, not 3")
+    try:
+        empty_entries = json.loads(empty.stdout or "[]")
+    except json.JSONDecodeError:
+        empty_entries = None
+    expected_code = 0 if empty_entries else 3
+    if empty_entries is None or empty.returncode != expected_code:
+        problems.append(
+            f"status CLI empty-root contract: exit={empty.returncode}, entries={empty_entries!r}"
+        )
     return problems
 
 
@@ -257,6 +264,69 @@ def check_image_cache() -> List[str]:
     return problems
 
 
+
+def check_result_v2_refusals() -> List[str]:
+    """A v2 PASS cannot survive a missing/blocked/selected/incomplete cell."""
+    problems: List[str] = []
+    with tempfile.TemporaryDirectory(prefix="gowave-harness-refusal-") as raw:
+        root = Path(raw)
+        context = RunContext("aio", root, budget_seconds=60,
+                             run_id="podman-aio-audit-refusal", distribution="debian-13")
+        runner = Runner(context)
+        runner.add(Case("AIO-INSTALL", "aio", lambda ctx: {}))
+        if runner.execute() != 0:
+            return ["the reference v2 run did not pass"]
+        result_path = context.artifact_dir / "result.json"
+        expected_path = context.artifact_dir / result_v2.EXPECTED_FILE_NAME
+        if not expected_path.is_file():
+            return ["the reference v2 run wrote no expected-execution.json"]
+        result = json.loads(result_path.read_text(encoding="utf-8"))
+        expected = json.loads(expected_path.read_text(encoding="utf-8"))
+        if result.get("overall") != PASS:
+            return [f"reference overall is {result.get('overall')!r}"]
+
+        def mutate(name: str, changes) -> None:
+            mutated_result = json.loads(json.dumps(result))
+            mutated_expected = json.loads(json.dumps(expected))
+            changes(mutated_result, mutated_expected)
+            result_file = root / f"{name}-result.json"
+            expected_file = root / f"{name}-expected.json"
+            result_file.write_text(json.dumps(mutated_result), encoding="utf-8")
+            expected_file.write_text(json.dumps(mutated_expected), encoding="utf-8")
+            finished = subprocess.run(
+                [sys.executable, "-m", "tools.podman_e2e.result_v2", "validate",
+                 "--result", str(result_file), "--expected", str(expected_file)],
+                cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=60,
+            )
+            if finished.returncode == 0:
+                problems.append(f"result_v2 accepted a PASS with {name}")
+
+        def missing_journey(res, _exp):
+            res["journeys"] = []
+
+        def blocked_step(res, _exp):
+            step = res["journeys"][0]["steps"][0]
+            step["status"] = BLOCKED
+            step["executed"] = False
+
+        def selected_mode(res, exp):
+            res["plan"]["selection_mode"] = "selected"
+            exp["plan"]["selection_mode"] = "selected"
+
+        def incomplete(res, _exp):
+            res["execution"]["completed"] = False
+
+        def best_effort_journey(res, _exp):
+            res["journeys"][0]["status"] = BLOCKED
+
+        mutate("missing", missing_journey)
+        mutate("blocked", blocked_step)
+        mutate("selected", selected_mode)
+        mutate("incomplete", incomplete)
+        mutate("blocked_journey", best_effort_journey)
+    return problems
+
+
 def check_pre_push_cli() -> List[str]:
     problems: List[str] = []
     with tempfile.TemporaryDirectory(prefix="gowave-prepush-cli-") as raw:
@@ -320,6 +390,7 @@ def main(argv: List[str] | None = None) -> int:
     parser.parse_args(argv)
     problems: List[str] = []
     problems.extend(check_result_v2_blocked_and_summary())
+    problems.extend(check_result_v2_refusals())
     problems.extend(check_live_status())
     problems.extend(check_only_and_reuse())
     problems.extend(check_heavy_timeouts())
