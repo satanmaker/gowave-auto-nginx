@@ -1092,6 +1092,28 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
             f"{(install.stdout or '')[-3000:]}\n{(install.stderr or '')[-3000:]}",
         )
         wait_for_node_sync(product)
+        aggregate = podman.exec_bash(
+            panel,
+            "python3 - <<'PY'\n"
+            "import json\n"
+            "doc = json.load(open('/var/lib/gowave-auto-nginx/security-report-aggregate.json', encoding='utf-8'))\n"
+            "print(json.dumps({'readiness': doc.get('readiness'), 'nodes': {k: v.get('status') for k, v in (doc.get('nodes') or {}).items()}}))\n"
+            "PY",
+            check=False,
+            timeout=30,
+        )
+        require(
+            case_id,
+            aggregate.returncode == 0
+            and json.loads(aggregate.stdout or "{}").get("nodes") == {
+                topology.NODE2_DOMAIN: "ok",
+                topology.NODE3_DOMAIN: "ok",
+            }
+            and json.loads(aggregate.stdout or "{}").get("readiness") != "failed"
+            and "failed to fetch a security report" not in (install.stdout or "")
+            and "failed to fetch a security report" not in (install.stderr or ""),
+            f"wizard install did not aggregate fresh Node security reports: {aggregate.stdout!r} {aggregate.stderr!r}",
+        )
         state = _panel_state(product)
         nodes = {str(node.get("name") or ""): node for node in (state.get("nodes") or []) if isinstance(node, dict)}
         node2_rec = next((n for n in nodes.values() if str(n.get("address") or "") == str(host.plan.second_node_ip)), {})

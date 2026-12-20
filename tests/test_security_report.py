@@ -880,3 +880,118 @@ PY
         self.assertEqual(agg['nodes']['node-1']['status'], 'invalid')
         self.assertEqual(agg['nodes']['node-1']['reason_code'], 'REPORT_INVALID')
         self.assertNotIn('hunter2', result.stdout + result.stderr)
+
+    def _cache_report(self, host, report):
+        cache_dir = self.state_dir / 'node-security-reports'
+        cache_dir.mkdir(mode=0o700, exist_ok=True)
+        cache_dir.chmod(0o700)
+        path = cache_dir / f'{host}.json'
+        path.write_text(json.dumps(report) + '\n', encoding='utf-8')
+        path.chmod(0o600)
+        return path
+
+    def test_a_captured_node_report_fills_the_row_when_live_ssh_fails(self):
+        node = self.node_report('node-1')
+        self._cache_report('node-1', node)
+        result = self._run_aggregate(names=('node-1',))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('failed to fetch a security report', result.stderr)
+        agg = self.aggregate()
+        self.assertEqual(agg['readiness'], 'ready')
+        self.assertEqual(agg['nodes']['node-1']['status'], 'ok')
+        self.assertEqual(agg['nodes']['node-1']['report'], node)
+
+    def test_a_live_ssh_readback_wins_over_a_captured_copy(self):
+        self._cache_report('node-1', self.node_report('node-cached'))
+        live = self.node_report('node-1')
+        result = self._run_aggregate(names=('node-1',), readbacks={'node-1': live})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.aggregate()['nodes']['node-1']['report'], live)
+
+    def test_a_stale_captured_copy_refuses_the_aggregate(self):
+        self._cache_report('node-1', self.node_report('node-1', old_seconds=900))
+        result = self._run_aggregate(names=('node-1',))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('node-1 is stale', result.stderr)
+        self.assertIn('seconds old', result.stderr)
+        self.assertFalse((self.state_dir / 'security-report-aggregate.json').exists())
+
+
+class TestStoreNodeSecurityReport(unittest.TestCase):
+    """The Panel keeps a root-only copy of a Node report during onboarding."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.repo = Path(__file__).resolve().parents[1]
+        self.security_sh = self.repo / 'modules' / 'security.sh'
+        self.state_dir = self.root / 'var' / 'lib' / 'gowave-auto-nginx'
+        self.state_dir.mkdir(parents=True)
+        self.state_dir.chmod(0o700)
+        self.report_path = self.root / 'report.json'
+        self.report = {
+            'schema_version': 1,
+            'host_id': 'node.example.com',
+            'role': 'node',
+            'installer_revision': 'test-1',
+            'observed_at': datetime.now(timezone.utc).isoformat(),
+            'controls': {
+                name: {'policy': 'best-effort' if name == 'dot' else 'required',
+                       'status': 'verified', 'reason_code': 'VERIFIED',
+                       'recovery': 'not-needed', 'evidence_codes': ['EFFECTIVE_STATE_READBACK']}
+                for name in reports.CONTROLS
+            },
+        }
+        self._write_report(self.report)
+
+    def _write_report(self, document):
+        self.report_path.write_text(json.dumps(document) + '\n', encoding='utf-8')
+
+    def _store(self, domain='node.example.com'):
+        script = (
+            f'source "{self.security_sh}"\n'
+            f'SCRIPT_DIR="{self.repo}"\n'
+            f'store_node_security_report "{self.report_path}" "{domain}"\n'
+        )
+        return subprocess.run(
+            ['bash', '-c', script],
+            capture_output=True,
+            text=True,
+            env={**os.environ, 'GOWAVE_STATE_DIR': str(self.state_dir)},
+            timeout=120,
+        )
+
+    def test_stores_the_report_atomically_with_root_only_modes(self):
+        result = self._store()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        cache_dir = self.state_dir / 'node-security-reports'
+        target = cache_dir / 'node.example.com.json'
+        self.assertEqual(cache_dir.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(json.loads(target.read_text(encoding='utf-8')), self.report)
+        self.assertFalse(list(cache_dir.glob('.node-report-*')))
+
+    def test_rejects_a_wrong_role_invalid_json_and_secret_material(self):
+        cases = (
+            {**self.report, 'role': 'aio'},
+            {**self.report, 'controls': {**self.report['controls'], 'dot': {
+                **self.report['controls']['dot'], 'evidence_codes': ['PASSWORD=hunter2']}}},
+        )
+        for document in cases:
+            self._write_report(document)
+            result = self._store()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((self.state_dir / 'node-security-reports' / 'node.example.com.json').exists())
+        self.report_path.write_text('{broken', encoding='utf-8')
+        self.assertNotEqual(self._store().returncode, 0)
+
+    def test_rejects_an_unsafe_node_domain_and_a_symlinked_cache_directory(self):
+        result = self._store(domain='../escape')
+        self.assertNotEqual(result.returncode, 0)
+        outside = self.root / 'outside'
+        outside.mkdir()
+        (self.state_dir / 'node-security-reports').symlink_to(outside, target_is_directory=True)
+        result = self._store()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((outside / 'node.example.com.json').exists())

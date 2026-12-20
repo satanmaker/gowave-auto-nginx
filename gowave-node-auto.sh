@@ -8506,6 +8506,25 @@ REMOTE_REFRESH_SCRIPT
     } | "${ssh_cmd[@]}"
 }
 
+remote_security_report() {
+    local host="${1:?Node host is required}"
+    local port="${2:-22}"
+    local ssh_user="${3:-root}"
+    local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
+    local ssh_key="${GOWAVE_SSH_KEY:-}"
+
+    _validate_remote_ssh_target "$host" "$port" "$ssh_user" "$known_hosts" "$ssh_key" || return $?
+
+    local -a ssh_cmd=("${GOWAVE_SSH_BIN:-ssh}" -T -o BatchMode=yes -o StrictHostKeyChecking=yes \
+        -o "UserKnownHostsFile=$known_hosts" -o ConnectTimeout=15 -o LogLevel=ERROR \
+        -o ClearAllForwardings=yes -o ForwardAgent=no -o UpdateHostKeys=no)
+    if [[ -n "$ssh_key" ]]; then
+        ssh_cmd+=(-i "$ssh_key")
+    fi
+    ssh_cmd+=(-p "$port" "${ssh_user}@${host}" "cat /var/lib/gowave-auto-nginx/security-report.json")
+    "${ssh_cmd[@]}"
+}
+
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     case "${1:-}" in
         pack-cover)
@@ -8543,8 +8562,12 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
             shift
             remote_refresh_geodata "$@"
             ;;
+        remote_security_report)
+            shift
+            remote_security_report "$@"
+            ;;
         *)
-            echo "Usage: gowave-node-auto.sh <pack-cover|remote_payload|remote_rollback|remote_finalize|remote_verify_candidate|remote_readback_config|remote_manage_timer|remote_refresh_geodata> [args]"
+            echo "Usage: gowave-node-auto.sh <pack-cover|remote_payload|remote_rollback|remote_finalize|remote_verify_candidate|remote_readback_config|remote_manage_timer|remote_refresh_geodata|remote_security_report> [args]"
             exit 1
             ;;
     esac

@@ -4384,5 +4384,56 @@ ufw() {
         self.assertIn("not ready for deployment", result.stderr)
 
 
+class TestSecurityReportCapture(unittest.TestCase):
+    """Node report is captured during onboarding before the temporary key is revoked."""
+
+    def test_remote_security_report_reads_the_node_file_over_pinned_ssh(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            known_hosts = root / "known_hosts"
+            report = root / "report.json"
+            report.write_text('{"schema_version": 1, "role": "node"}\n', encoding="utf-8")
+            args_log = root / "args.log"
+            stub = root / "fake-ssh"
+            stub.write_text(
+                f'#!/usr/bin/env bash\nprintf "%s\\n" "$@" > "{args_log}"\ncat "{report}"\n',
+                encoding="utf-8",
+            )
+            stub.chmod(0o755)
+            base_env = {**os.environ, "SSH_KNOWN_HOSTS": str(known_hosts),
+                        "GOWAVE_SSH_BIN": str(stub), "GOWAVE_SSH_KEY": ""}
+            known_hosts.write_text("", encoding="utf-8")
+            unpinned = subprocess.run(
+                ["bash", str(NODE_AUTO_SH), "remote_security_report", "203.0.113.10", "22", "root"],
+                capture_output=True, text=True, env=base_env, check=False,
+            )
+            self.assertNotEqual(unpinned.returncode, 0)
+            self.assertIn("not pre-pinned", unpinned.stderr)
+            self.assertFalse(args_log.exists())
+
+            known_hosts.write_text(
+                "203.0.113.10 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKey\n",
+                encoding="utf-8",
+            )
+            ok = subprocess.run(
+                ["bash", str(NODE_AUTO_SH), "remote_security_report", "203.0.113.10", "22", "root"],
+                capture_output=True, text=True, env=base_env, check=False,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            self.assertEqual(ok.stdout, report.read_text(encoding="utf-8"))
+            args = args_log.read_text(encoding="utf-8")
+            self.assertIn("BatchMode=yes", args)
+            self.assertIn("StrictHostKeyChecking=yes", args)
+            self.assertIn("/var/lib/gowave-auto-nginx/security-report.json", args)
+
+    def test_node_add_captures_the_report_after_phase_two_and_before_commit(self):
+        source = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
+        branch = source.split("        add)", 1)[1].split("        list)", 1)[0]
+        capture = branch.index("remote_security_report")
+        self.assertLess(branch.index("converge_node_standard_profile"), capture)
+        self.assertLess(capture, branch.index("parse_node_result"))
+        self.assertLess(branch.index("store_node_security_report"), branch.index("NODE_ADD_COMMITTED"))
+
+
 if __name__ == "__main__":
     unittest.main()

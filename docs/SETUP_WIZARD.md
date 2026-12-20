@@ -609,10 +609,14 @@ whose verdict is `failed`, stops the installation.
 
 After a successful multi-node deployment, the Panel server aggregates all Node reports into
 `/var/lib/gowave-auto-nginx/security-report-aggregate.json`. The aggregate contains the Panel server's own
-report under `panel` and one entry per Node under `nodes`, keyed by the planned host name. A
-Node whose report could not be fetched or is invalid is recorded with `status: "fetch_failed"` or
-`"invalid"` so the operator sees the gap. The aggregate is written atomically (tmp → sync → rename
-→ sync) at mode 0600 and is produced only after all requested Nodes have been onboarded.
+report under `panel` and one entry per Node under `nodes`, keyed by the planned host name. During
+onboarding the Panel captures each Node report while the temporary SSH key is still authorized and keeps
+a root-only copy under `/var/lib/gowave-auto-nginx/node-security-reports/<host>.json`; aggregation prefers
+a live SSH readback and falls back to that copy when SSH is unavailable, so revoking the temporary key
+does not turn a verified Node into a missing row. A Node whose report could not be fetched or is invalid
+is recorded with `status: "fetch_failed"` or `"invalid"` so the operator sees the gap. The aggregate is
+written atomically (tmp → sync → rename → sync) at mode 0600 and is produced only after all requested
+Nodes have been onboarded.
 
 A Node derives its ingress from the same helper as the Panel server: the rules are the role policy, not a
 hand-written set, so a Node that would expose an internal port or an unrestricted Node API port is
@@ -639,9 +643,13 @@ Panel-only пишет его после того, как файрвол прим
 После успешного развёртывания в режиме multi-node Мастер настройки агрегирует все отчёты нод в
 `/var/lib/gowave-auto-nginx/security-report-aggregate.json`. Агрегат содержит собственный отчёт
 сервера панели под `panel` и по одной записи на ноду под `nodes`, ключ — запланированное имя сервера.
-Нода, чей отчёт не удалось получить или он невалиден, записывается со статусом `fetch_failed`
-или `invalid`, чтобы оператор увидел пробел. Агрегат пишется атомарно (tmp → sync → rename → sync)
-с правом 0600 и создаётся только после того, как все запрошенные ноды подключены.
+Во время онбординга панель забирает отчёт каждой ноды, пока временный ключ SSH ещё авторизован, и
+хранит копию только для root в `/var/lib/gowave-auto-nginx/node-security-reports/<host>.json`;
+агрегация предпочитает живой SSH-отбор и при его недоступности берёт эту копию, поэтому отзыв
+временного ключа не превращает подтверждённую ноду в пропущенную строку. Нода, чей отчёт не удалось
+получить или он невалиден, записывается со статусом `fetch_failed` или `invalid`, чтобы оператор
+увидел пробел. Агрегат пишется атомарно (tmp → sync → rename → sync) с правом 0600 и создаётся только
+после того, как все запрошенные ноды подключены.
 
 Нода выводит входящий трафик тем же хелпером, что и сервер панели: правила — это ролевая политика, а не
 написанный вручную набор, поэтому нода, которая открыла бы внутренний порт или Node API без

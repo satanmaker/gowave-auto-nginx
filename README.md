@@ -1075,7 +1075,10 @@ from scanning or blocking.
 
 Every hardened host writes `/var/lib/gowave-auto-nginx/security-report.json`; after a multi-node
 deployment the Panel server combines those documents into
-`/var/lib/gowave-auto-nginx/security-report-aggregate.json`. Both are built from effective state — the
+`/var/lib/gowave-auto-nginx/security-report-aggregate.json`. During onboarding the Panel captures each
+Node report before the temporary SSH key is revoked and keeps a root-only copy under
+`/var/lib/gowave-auto-nginx/node-security-reports/<host>.json`; aggregation prefers a live SSH readback
+and falls back to that copy. Both are built from effective state — the
 live ruleset, the SSH jail, the update timers and the resolver are read back, not restated from the step
 that configured them — and both appear by atomic replacement (private temporary file, `fsync`, rename,
 directory `fsync`) at mode `0600`. Reading an existing report is read-only; a rerun produces a new

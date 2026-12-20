@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 134 | 598 | 4632 |
+| `nonroot` | 134 | 598 | 4635 |
 | `integration` | 9 | 18 | 171 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **152** | **640** | **4903** |
+| **total** | **152** | **640** | **4906** |
 
 ## nonroot
 
@@ -1211,7 +1211,7 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestHostReport` | 10 | 27 | The host-side producer against the Panel-side schema and readiness. |
 | `TestHostReportWiring` | 5 | 182 | `write_security_report` turns host facts into one request for the helper. |
 | `TestSecurityReport` | 22 | 272 | — (no docstring; methods: `test_report_roundtrip_permissions`, `test_existing_shared_directory_is_preserved`,… |
-| `TestAggregateNodeReports` | 13 | 613 | Tests for the aggregate_node_security_reports function in modules/security.sh. |
+| `TestAggregateNodeReports` | 16 | 613 | Tests for the aggregate_node_security_reports function in modules/security.sh. |
 
 ### `tests/test_ssh_bootstrap.py` — Suite nonroot: temporary-access bootstrap for node onboarding.
 

@@ -2830,6 +2830,19 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
                 return 1
             fi
 
+            # Capture the Node's own security report while the onboarding
+            # session still has SSH access to it. Onboarding revokes the
+            # temporary key before aggregation runs, so without this copy a
+            # verified Node would be recorded as an unreadable gap.
+            local node_report_capture="$node_result_dir/security-report.json"
+            if ! SSH_KNOWN_HOSTS="$known_hosts" GOWAVE_SSH_KEY="${GOWAVE_SSH_KEY:-}" \
+                "$SCRIPT_DIR/gowave-node-auto.sh" remote_security_report "$ip" "$ssh_port" "$ssh_user" \
+                > "$node_report_capture"; then
+                echo "Warning: could not fetch the security report from Node '$name'; aggregation will record the gap." >&2
+            elif ! store_node_security_report "$node_report_capture" "$node_domain"; then
+                echo "Warning: could not store the security report from Node '$name'; aggregation will record the gap." >&2
+            fi
+
             # The Node reports the IPv4 it leaves from after its deployment is
             # verified. Recording it here, after both remote phases succeeded
             # and before the commit journal, keeps a rolled-back registration
