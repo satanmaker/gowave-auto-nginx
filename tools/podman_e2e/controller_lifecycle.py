@@ -21,11 +21,13 @@ import contextlib
 import ipaddress
 import json
 import os
+import platform
 import secrets
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
+from modules import cascade_live_probe as live_probe
 from tools.podman_e2e import environment_gate, target_image
 from tools.podman_e2e.runner import CaseBlocked, require
 from tools.podman_e2e.worktree_copy import copy_worktree, install_packages
@@ -429,6 +431,143 @@ def bootstrap_answers(payload, override=None):
     return answers
 
 
+def _operator_answers(payload, overrides=None):
+    values = {
+        "panel_ip": payload["panel_ip"],
+        "panel_port": "22",
+        "panel_user": "root",
+        "panel_domain": payload["domains"]["panel"],
+        "panel_reality": payload["domains"]["panel_reality"],
+        "panel_vision": "",
+        "node_ip": payload["node_ip"],
+        "node_port": "22",
+        "node_user": "root",
+        "node_domain": payload["domains"]["node"],
+        "node_reality": payload["domains"]["node_reality"],
+        "node_vision": "",
+        "admin_email": "ops@example.test",
+    }
+    values.update(overrides or {})
+    return [
+        ("Panel public IPv4: ", values["panel_ip"]),
+        ("Panel SSH port [22]: ", values["panel_port"]),
+        ("Panel SSH login [root]: ", values["panel_user"]),
+        ("Panel subdomain: ", values["panel_domain"]),
+        ("Panel REALITY subdomain: ", values["panel_reality"]),
+        ("Panel Vision domain (optional; Enter to disable): ", values["panel_vision"]),
+        ("Node public IPv4: ", values["node_ip"]),
+        ("Node SSH port [22]: ", values["node_port"]),
+        ("Node SSH login [root]: ", values["node_user"]),
+        ("Node NGINX subdomain: ", values["node_domain"]),
+        ("Node REALITY subdomain: ", values["node_reality"]),
+        ("Node Vision domain (optional; Enter to disable): ", values["node_vision"]),
+        ("ACME registration email (optional for preflight): ", values["admin_email"]),
+    ]
+
+
+def run_operator_pty(answers, timeout=120.0):
+    parent_fd, child_fd = pty.openpty()
+
+    def set_ctty():
+        os.setsid()
+        fcntl.ioctl(child_fd, termios.TIOCSCTTY, 0)
+
+    env = {
+        "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "HOME": os.environ["HOME"],
+        "LANG": os.environ.get("LANG", "C.UTF-8"),
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    process = subprocess.Popen(
+        [
+            sys.executable, str(PRODUCT / "tools" / "live_vps" / "operator.py"),
+            "--acme-mode", "staging", "--mode", "preflight",
+        ],
+        stdin=child_fd, stdout=child_fd, stderr=child_fd, env=env,
+        cwd=str(PRODUCT), preexec_fn=set_ctty, close_fds=True,
+    )
+    os.close(child_fd)
+    transcript = b""
+    index = 0
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            if time.monotonic() > deadline:
+                process.kill()
+                raise TimeoutError("interactive operator did not finish in time")
+            ready, _, _ = select.select([parent_fd], [], [], 0.2)
+            if ready:
+                try:
+                    chunk = os.read(parent_fd, 4096)
+                except OSError:
+                    chunk = b""
+                if chunk:
+                    transcript += chunk
+                    text = transcript.decode("utf-8", "replace")
+                    while index < len(answers) and answers[index][0] in text:
+                        os.write(parent_fd, (answers[index][1] + "\n").encode("utf-8"))
+                        index += 1
+            if process.poll() is not None:
+                while True:
+                    ready, _, _ = select.select([parent_fd], [], [], 0.05)
+                    if not ready:
+                        break
+                    try:
+                        chunk = os.read(parent_fd, 4096)
+                    except OSError:
+                        break
+                    if not chunk:
+                        break
+                    transcript += chunk
+                break
+        returncode = process.wait(timeout=10)
+    except BaseException:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=5)
+        try:
+            os.close(parent_fd)
+        except OSError:
+            pass
+        raise
+    os.close(parent_fd)
+    return returncode, transcript.decode("utf-8", "replace")
+
+
+def interactive_invalid(payload):
+    cases = (
+        ("invalid-ip", {"panel_ip": "999.1.1.1"}, "Invalid IP address for PANEL_IP"),
+        (
+            "duplicate-domains",
+            {"panel_reality": payload["domains"]["panel"]},
+            "PANEL_DOMAIN and PANEL_REALITY_DOMAIN must be different.",
+        ),
+        ("malformed-fqdn", {"panel_domain": "bad_domain"}, "Invalid domain format for PANEL_DOMAIN"),
+        (
+            "unsupported-ssh-user",
+            {"panel_user": "ubuntu"},
+            "E2E v1 requires PANEL_SSH_USER=root",
+        ),
+    )
+    runs = []
+    for name, overrides, expected in cases:
+        returncode, output = run_operator_pty(_operator_answers(payload, overrides))
+        runs.append({
+            "name": name,
+            "returncode": returncode,
+            "expected": expected,
+            "matched": expected in output,
+            "output": output[-1200:],
+        })
+    return {
+        "runs": runs,
+        "scripted_answers": len(_operator_answers(payload)),
+        "all_refused": all(
+            run["returncode"] == 1 and run["matched"] for run in runs
+        ),
+    }
+
+
 def bootstrap(payload, override_fingerprint=None, cleanup_on_error=False):
     facts = validation(payload)
     if not facts["config_parsed"] or not facts["dns_preflight_passed"]:
@@ -565,6 +704,8 @@ def main():
     elif mode == "signal-revoke":
         payload["signal_during_revocation"] = True
         facts = revoke(payload)
+    elif mode == "interactive-invalid":
+        facts = interactive_invalid(payload)
     else:
         raise SystemExit(f"unknown driver mode: {mode}")
     print(json.dumps(facts, sort_keys=True))
@@ -750,9 +891,44 @@ def _baseline(target: Target, controller_ip: str) -> Dict[str, Any]:
     return target.facts()
 
 
+def _install_controller_client_tools(host: Any, controller_gate: Any, case_id: str) -> None:
+    engine = host.engine_client()
+    for name in ("xray", "mihomo"):
+        host.podman.copy(
+            f"{engine}:/usr/local/bin/{name}",
+            f"{controller_gate.name}:/usr/local/bin/{name}",
+            timeout=180,
+        )
+    host.podman.exec_bash(
+        controller_gate.name,
+        "chmod 0755 /usr/local/bin/xray /usr/local/bin/mihomo",
+        timeout=60,
+    )
+    machine = platform.machine().lower()
+    arch = {"amd64": "x86_64", "x86_64": "x86_64",
+            "arm64": "aarch64", "aarch64": "aarch64"}.get(machine)
+    pins = live_probe.PINNED_CLIENT_SHA256.get(arch or "", {})
+    require(case_id, bool(pins.get("xray") and pins.get("mihomo")),
+            f"client binaries are not pinned for architecture {machine!r}")
+    digest = controller_gate.podman.exec(
+        controller_gate.name,
+        ["sha256sum", "/usr/local/bin/xray", "/usr/local/bin/mihomo"],
+        timeout=60,
+    )
+    observed = {
+        path.rsplit("/", 1)[-1]: value
+        for value, path in (
+            line.split(None, 1) for line in (digest.stdout or "").splitlines() if line.strip()
+        )
+    }
+    require(case_id, observed == pins,
+            f"controller client binaries differ from the pinned digests: {observed!r}")
+
+
 @contextlib.contextmanager
 def controller_lab(product: Any, case_id: str, label: str,
-                   *, target_labels: List[str] = None) -> Iterator[ControllerLab]:
+                   *, target_labels: List[str] = None,
+                   client_tools: bool = False) -> Iterator[ControllerLab]:
     host = environment_gate._host_of(product, case_id)
     podman = host.podman
     data_network = getattr(host, "data_network", None)
@@ -804,6 +980,8 @@ def controller_lab(product: Any, case_id: str, label: str,
             target._controller_ip = controller_ip
             target.baseline = _baseline(target, controller_ip)
             targets.append(target)
+        if client_tools:
+            _install_controller_client_tools(host, controller_gate, case_id)
         controller_gate.podman.network_connect(
             controller_gate.name, data_network, ip=controller_ip,
         )
@@ -877,7 +1055,7 @@ def _podman_target_facts(target: Target, marker: str, timer: str) -> Dict[str, A
 
 def case_controller_access_lifecycle(product: Any, context: Any = None) -> Dict[str, Any]:
     """``LOCAL-03``: real sshd/systemd prove the controller access lifecycle."""
-    with controller_lab(product, LIFECYCLE_CASE_ID, "local03") as lab:
+    with controller_lab(product, LIFECYCLE_CASE_ID, "local03", client_tools=True) as lab:
         payload = payload_for(lab)
         boot = lab.run_driver("bootstrap", payload)
         targets = boot.get("targets") or []
@@ -958,6 +1136,30 @@ def case_controller_access_lifecycle(product: Any, context: Any = None) -> Dict[
         report_clean = all(
             target.password not in (signal_revoke.get("report_text") or "")
             for target in lab.targets
+        )
+
+        before_interactive = {
+            target.label: target.facts() for target in lab.targets
+        }
+        interactive = lab.run_driver("interactive-invalid", payload)
+        after_interactive = {target.label: target.facts() for target in lab.targets}
+        interactive_runs = interactive.get("runs") or []
+        interactive_ok = (
+            interactive.get("all_refused") is True
+            and interactive.get("scripted_answers") == 13
+            and len(interactive_runs) == 4
+            and all(
+                run.get("returncode") == 1 and run.get("matched") is True
+                for run in interactive_runs
+            )
+            and all(
+                after_interactive[target.label]["ssh_log_from_controller"]
+                == before_interactive[target.label]["ssh_log_from_controller"]
+                and after_interactive[target.label]["authorized_digest"]
+                == target.baseline["authorized_digest"]
+                and after_interactive[target.label]["timer_files"] == []
+                for target in lab.targets
+            )
         )
 
         before_wrong = {target.label: target.facts()["ssh_log_from_controller"] for target in lab.targets}
@@ -1065,6 +1267,7 @@ def case_controller_access_lifecycle(product: Any, context: Any = None) -> Dict[
             "expiry_timer_bounded_and_active": success_ok,
             "signals_during_revocation_cleaned_both_hosts": signal_ok,
             "signal_handlers_restored": signal_revoke.get("signal_handlers_restored") is True,
+            "interactive_invalid_inputs_refused_before_ssh": interactive_ok,
             "real_handshake_but_wrong_fingerprint_refused": wrong_ok,
             "second_host_error_revoked_first_host": error_ok,
             "unverifiable_revocation_is_incomplete": unverifiable_ok,

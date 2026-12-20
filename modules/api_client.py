@@ -2663,6 +2663,15 @@ class GoWaveClient:
         self.request("PATCH", f"/api/users/{user_id}", {"activeInternalSquads": [squad_uuid]})
         return True
 
+    def set_user_active_squads(self, user_identifier, squads):
+        """Replace a user's active internal squads, accepting objects or identifiers."""
+        groups = []
+        for item in squads or []:
+            value = item.get("uuid") if isinstance(item, dict) else item
+            if value:
+                groups.append(str(value))
+        self.request("PATCH", f"/api/users/{user_identifier}", {"activeInternalSquads": groups})
+
     def issue_api_token(self, token_name="gowave-auto-sub-token"):
         scopes = [
             "subscription-page-configs:list",

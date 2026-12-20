@@ -42,10 +42,18 @@ cleanup() {
         ip addr del "${ECHO_ALIAS}/32" dev lo >/dev/null 2>&1
     fi
     hosts_remove "$hosts_marker"
+    local unmount_failed=0
     for mount_point in "${MOUNTS[@]:-}"; do
-        [[ -n "$mount_point" ]] && umount "$mount_point" 2>/dev/null
+        [[ -n "$mount_point" ]] || continue
+        if ! awk -v target="$mount_point" '$2 == target { found = 1 } END { exit(found ? 0 : 1) }' /proc/mounts; then
+            continue
+        fi
+        if ! umount "$mount_point" 2>/dev/null && ! umount -l "$mount_point" 2>/dev/null; then
+            unmount_failed=1
+            echo "cleanup: could not unmount $mount_point; keeping $WORK_DIR_CUR" >&2
+        fi
     done
-    if [[ -n "${WORK_DIR_CUR:-}" && "$KEEP_WORK" != "1" ]]; then
+    if [[ "$unmount_failed" == "0" && -n "${WORK_DIR_CUR:-}" && "$KEEP_WORK" != "1" ]]; then
         if [[ "$WORK_DIR_CUR" == /tmp/gowave-qemu-cold-* && "$WORK_DIR_CUR" != "/tmp" ]]; then
             rm -rf -- "$WORK_DIR_CUR"
         fi
@@ -186,6 +194,17 @@ PY
     if ! "$ENGINE" image inspect "$PEBBLE_IMAGE" >/dev/null 2>&1; then
         "$ENGINE" pull -q "$PEBBLE_IMAGE" >/dev/null
     fi
+    python3 - "$fixture/pebble-config.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+data = json.loads(path.read_text(encoding="utf-8"))
+data["pebble"]["listenAddress"] = "127.0.0.1:14000"
+data["pebble"]["managementListenAddress"] = "127.0.0.1:15000"
+path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+PY
     "$ENGINE" run -d --name "$PEBBLE_NAME" --network host \
         --add-host panel.qemu.testbed.internal:127.0.0.1 \
         --add-host reality.qemu.testbed.internal:127.0.0.1 \

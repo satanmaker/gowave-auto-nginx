@@ -6,14 +6,11 @@ them run inside a container, and which topologies they are accepted in. It is
 written for the reader who has to decide whether a case is missing because the
 product cannot do the thing or because no one wrote the case yet.
 
-The page is checked by the standalone documentation audit (`readme_audit`, `test_map`, catalog/trace),
-which parses the usage lines out of `gowave-auto.sh`, the topologies and
-representations out of `tests/cases/matrix.yaml`, the case ids out of
-`tests/cases/catalog.yaml`, the endpoints the product calls out of
-`modules/api_client.py` and the route declarations out of the vendored Panel.
-A subcommand renamed in the product, a topology dropped from the manifest, a
-case id this page invents or an endpoint no one declares fails the nonroot
-suite rather than being discovered by a reader.
+The page is maintained against `gowave-auto.sh`, `tests/cases/matrix.yaml`,
+`tests/cases/catalog.yaml`, `modules/api_client.py` and the vendored Panel
+routes. The standalone commands (`readme_audit`, `test_map`, catalog/trace)
+check their own artifacts, not this page; update it together with the surface
+it describes.
 
 ## Operator entrypoints
 
@@ -1010,8 +1007,8 @@ provisions cannot mint; the two `reality_fingerprint` defaults in
 representations (`/v2ray-json`, `/clash`, `/mihomo`); the container matrix
 declares five, and `base64` and `singbox` are driven only by this contour —
 `singbox` with no pinned client, as recorded above. That is a superset, not a
-divergence: both name the same paths for the three they share, which is what
-the standalone documentation audit checks rather than comparing counts.
+divergence: both name the same paths for the three they share; this page records
+that contract, and no static audit parses this comparison.
 
 **The engine pinning names the same builds on both sides.** Both suites validate
 with the real Xray and Mihomo and neither substitutes a parser, and both name

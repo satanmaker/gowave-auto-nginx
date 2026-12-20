@@ -27,7 +27,7 @@ conn.close()
 PY
 qrestore_require_absent() {
     local path="$1"
-    if [[ -e "$path" ]]; then
+    if [[ -e "$path" || -L "$path" ]]; then
         printf 'QRESTORE_WIPE_INCOMPLETE: %s still exists\n' "$path" >&2
         exit 1
     fi

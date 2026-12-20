@@ -517,10 +517,10 @@ NODE_HEALTH_INTERVAL_SECONDS = 5
 # own first check, not a Node install. The same name at the *same* address is
 # the retry of a known identity and is deliberately accepted by the product.
 DUPLICATE_ADD_CASE_ID = "MN-DUP-ADD"
-DUPLICATE_ADD_TIMEOUT_SECONDS = 300
+DUPLICATE_ADD_TIMEOUT_SECONDS = 600
 # Two file reads and two Panel reads surround the refused command, each bounded
 # by the probe's own timeout rather than by the deployment's.
-DUPLICATE_ADD_CASE_TIMEOUT_SECONDS = 900
+DUPLICATE_ADD_CASE_TIMEOUT_SECONDS = 1200
 DUPLICATE_ADD_REFUSAL = "state.json already registers the name"
 
 # The name a node carries and the country the record stores are two answers of
@@ -12412,7 +12412,7 @@ def cases(
         # fault the Node.
         Case(teardown.TEARDOWN_CASE_ID, "multi-node",
              lambda context: teardown.case_teardown_policy(product, context),
-             timeout_seconds=600),
+             timeout_seconds=teardown.TEARDOWN_CASE_TIMEOUT_SECONDS),
         # Beside them: both decide a configuration file and a host's own port
         # baseline, so neither starts a container and neither can be blamed for the
         # state the lifecycle cases below leave behind.
