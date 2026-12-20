@@ -203,7 +203,7 @@ behaviors:
       step's status; a step that succeeds prints no report.
     topology: [aio]
     gate: pre-push
-    cases: [VERIFIED-ARTIFACT-FETCH, PINNED-INSTALLER-HOSTS, PANEL-ASSET-VERIFICATION]
+    cases: [VERIFIED-ARTIFACT-FETCH, PINNED-INSTALLER-HOSTS, HOSTS-BLOCK-QUOTE, HOSTS-BLOCK-ROUNDTRIP, PANEL-ASSET-VERIFICATION]
     error_paths: [FAIL-STEP]
 
     # ---------------------------------------------------------------- provisioning
@@ -215,7 +215,7 @@ behaviors:
       objects whose identity and digest still match what it created.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [OWN-01, OWN-02, OWN-03]
+    cases: [OWN-01, OWN-02, OWN-03, CLEANUP-GUARD, PANEL-ENV-ATOMIC]
     error_paths: [OWN-04]
 
   - name: The interactive entrypoint validates its inputs before the network

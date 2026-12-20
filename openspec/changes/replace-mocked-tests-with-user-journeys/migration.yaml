@@ -84,7 +84,7 @@ sources:
   replacement: pending
 - path: tests/run_ci.py
   baseline:
-    sha256: 60b236f9cab17492413d9668019de30e581057beb6183198fe05faf106205a10
+    sha256: 8623276abbc970ea77bbe58086c621adb964357ff16affb0c9fe3c3e28c918c3
     checks: []
   promise: 'Опорный исполняемый компонент run_ci.py: Не требуется сохранять class-dispatch пяти старых suites. Нужные
     static commands извлечь в 1.2; реестр SUITES и параллельные исполнители удалить по 7.2.'
@@ -270,47 +270,6 @@ sources:
     v2 podman-aio-20261220T014443-e08aa607 PASS). Оставшиеся mock-server rollback/journal/idempotency/hybrid проверки
     ждут 6.1/7.1.'
   replacement: pending
-- path: tests/test_apt_updates.py
-  baseline:
-    sha256: 9bb63c7b7e45270d6f9723762dadd4f232fba82607e74dd6a073926038eea463
-    checks:
-    - TestUnattendedUpdates.test_a_symlinked_policy_is_refused_before_a_package_is_touched
-    - TestUnattendedUpdates.test_an_administrator_origin_stays_in_the_effective_policy
-    - TestUnattendedUpdates.test_an_automatic_reboot_policy_is_not_verified
-    - TestUnattendedUpdates.test_an_inactive_timer_is_not_verified_and_the_files_are_undone
-    - TestUnattendedUpdates.test_both_installers_run_the_shared_step
-    - TestUnattendedUpdates.test_the_package_policy_and_both_timers_are_applied_and_read_back
-    - TestUnattendedUpdates.test_the_policy_file_sorts_after_a_disabling_drop_in
-  promise: 'Исходные проверки test_apt_updates.py: Два таймера обновлений, эффективная policy, запрет auto reboot
-    и сохранение чужих origins. '
-  substitution: Подставные systemd/package/verification и scratch paths.
-  decision: journey
-  successor: 'Задачи 6.3; реальный APT/systemd, неверная ссылка как внешний вход. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_apt_updates.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Два таймера обновлений, эффективная policy, запрет auto reboot и сохранение чужих origins». Требуемый
-    прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
-- path: tests/test_argv_probe_short_secret.py
-  baseline:
-    sha256: e666972aa843d5ad742cceaae8e3f0fe31b2b01f890c48a5cf1dd22956772e7f
-    checks:
-    - TestShortSecretEncodingsAreScanned.test_an_absent_secret_is_not_reported
-    - TestShortSecretEncodingsAreScanned.test_the_base64_form_of_a_fifteen_byte_secret_is_found
-    - TestShortSecretEncodingsAreScanned.test_the_base64url_form_without_padding_is_found
-    - TestShortSecretEncodingsAreScanned.test_the_raw_secret_is_still_found
-  promise: 'Исходные проверки test_argv_probe_short_secret.py: Короткие секреты обнаруживаются в raw/base64/base64url,
-    пропуск сканирования не считается чистотой. '
-  substitution: Синтетические trace/log строки.
-  decision: journey
-  successor: 'Задачи 6.3; MN-ARGV-OBSERVER, NODE-01..03, RED-01..03 с настоящим strace. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_argv_probe_short_secret.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Короткие секреты обнаруживаются в raw/base64/base64url, пропуск сканирования не считается чистотой».
-    Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
 - path: tests/test_artifact_fetch.py
   baseline:
     sha256: 3e1c548a1505dd8f71d191aae4df7a00901136523c1005834c2f1ecf11a00c7e
@@ -483,30 +442,25 @@ sources:
     через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Draft без секретов, допустимая двудольная топология, безопасный restore без воскрешения retired
-    label». Предупреждение о локальной входной ноде подтверждено в MN-CASCADE-INITIAL на Debian 12,
-    podman-multi-node-20261218T234428-d8fa488d: после выбора входа, до выбора выхода, с успешным
-    завершением установки. Повторный выборочный прогон на Debian 12 podman-multi-node-20261219T000607-4ecffb95
-    (проверяющий код 1392f84) подтвердил отказ install без аргументов и терминала с кодом 2, отсутствие
-    состояния, черновика и журнала и успешную дальнейшую установку. Выборочный прогон Debian 12
-    podman-multi-node-20261219T001315-02575ccc с изменённым проверяющим кодом подтвердил итоговый экран
-    для состава по умолчанию и custom с прямым входом без прямого выхода. Применён только cascade-only;
-    следующий выборочный прогон Debian 12 podman-multi-node-20261219T113519-7ce0a3ca с runtime 1335b7b
-    и незакоммиченным проверяющим кодом подтвердил действующий состав по умолчанию: 18 доставок
-    через Xray и Mihomo, включая четыре помеченные UDP-доставки. Выборочный прогон Debian 13
-    podman-multi-node-20261219T115526-36a082e2 на том же runtime подтвердил три применённых состава
-    (8/18/18 доставок, 10 помеченных UDP-доставок суммарно) и код 2 без создания каскада при логическом
-    defaultUserId. Проверяющий код использовался из рабочего дерева. Прогон Debian 12
-    podman-multi-node-20261219T012403-bc6674f4 с runtime 1335b7b и изменённым проверяющим кодом подтвердил
-    custom с каскадом и прямым входом по подпискам Xray и Mihomo и независимым источникам у получателя.
-    Прогон Debian 12 podman-multi-node-20261219T003417-802aeb91
-    с изменённым проверяющим кодом подтвердил отказ install с кодом 2 при логическом defaultUserId после
-    регистрации обеих нод, без создания каскада и без прав штатного пользователя. Чистый runtime и
-    проверяющий код e5a8cf2946141bed376362a01b3c4ed4f587d9de, SHA-256 runtime
-    6a05a3cf2c25d2d118843179c8bdb6ee0f6f38c2e66f50c698756ac94b8d67e4: Debian 13,
-    podman-multi-node-20261219T123320-79aa33dc, MN-CASCADE-INITIAL PASS после удаления APPLIED.
-    Cascade-only, default direct Exit и custom direct Entry дали 8, 18 и 18 доставок соответственно,
-    из них 10 с UDP; неправильный defaultUserId дал код 2 и не создал каскад. Pending относится
-    к оставшимся обещаниям о черновике, SSH-регистрации и восстановлении.'
+    label». Предупреждение о локальной входной ноде подтверждено в MN-CASCADE-INITIAL на Debian 12, podman-multi-node-20261218T234428-d8fa488d:
+    после выбора входа, до выбора выхода, с успешным завершением установки. Повторный выборочный прогон на Debian
+    12 podman-multi-node-20261219T000607-4ecffb95 (проверяющий код 1392f84) подтвердил отказ install без аргументов
+    и терминала с кодом 2, отсутствие состояния, черновика и журнала и успешную дальнейшую установку. Выборочный
+    прогон Debian 12 podman-multi-node-20261219T001315-02575ccc с изменённым проверяющим кодом подтвердил итоговый
+    экран для состава по умолчанию и custom с прямым входом без прямого выхода. Применён только cascade-only; следующий
+    выборочный прогон Debian 12 podman-multi-node-20261219T113519-7ce0a3ca с runtime 1335b7b и незакоммиченным проверяющим
+    кодом подтвердил действующий состав по умолчанию: 18 доставок через Xray и Mihomo, включая четыре помеченные
+    UDP-доставки. Выборочный прогон Debian 13 podman-multi-node-20261219T115526-36a082e2 на том же runtime подтвердил
+    три применённых состава (8/18/18 доставок, 10 помеченных UDP-доставок суммарно) и код 2 без создания каскада
+    при логическом defaultUserId. Проверяющий код использовался из рабочего дерева. Прогон Debian 12 podman-multi-node-20261219T012403-bc6674f4
+    с runtime 1335b7b и изменённым проверяющим кодом подтвердил custom с каскадом и прямым входом по подпискам Xray
+    и Mihomo и независимым источникам у получателя. Прогон Debian 12 podman-multi-node-20261219T003417-802aeb91
+    с изменённым проверяющим кодом подтвердил отказ install с кодом 2 при логическом defaultUserId после регистрации
+    обеих нод, без создания каскада и без прав штатного пользователя. Чистый runtime и проверяющий код e5a8cf2946141bed376362a01b3c4ed4f587d9de,
+    SHA-256 runtime 6a05a3cf2c25d2d118843179c8bdb6ee0f6f38c2e66f50c698756ac94b8d67e4: Debian 13, podman-multi-node-20261219T123320-79aa33dc,
+    MN-CASCADE-INITIAL PASS после удаления APPLIED. Cascade-only, default direct Exit и custom direct Entry дали
+    8, 18 и 18 доставок соответственно, из них 10 с UDP; неправильный defaultUserId дал код 2 и не создал каскад.
+    Pending относится к оставшимся обещаниям о черновике, SSH-регистрации и восстановлении.'
   replacement: pending
 - path: tests/test_ci_isolation.py
   baseline:
@@ -1008,22 +962,6 @@ sources:
     stdout/stderr и привязку к commit/digest. Обязанность: Будущие test/module файлы не скрываются словами review/audit,
     отчёты игнорируются. Смешанные поведенческие исключения требуют собственных реальных историй; результаты ещё
     не получены.'
-  replacement: pending
-- path: tests/test_hosts_block_json.py
-  baseline:
-    sha256: 996df601fa3a0fd8397891e6c3ec3d690d1ff7f20b4832b09744e6f4106420db
-    checks:
-    - TestHostsBlockReportIsJSON.test_a_newline_and_a_backslash_are_escaped_not_emitted_raw
-    - TestHostsBlockReportIsJSON.test_a_quoted_address_still_parses_and_is_carried_verbatim
-  promise: 'Исходные проверки test_hosts_block_json.py: Кавычки, backslash и newline в адресе не ломают JSON отчёта. '
-  substitution: Прямой helper вместо реального CLI-report.
-  decision: journey
-  successor: 'Задачи 6.3; реальный процесс CLI с hostile address и JSON readback. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_hosts_block_json.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Кавычки, backslash и newline в адресе не ломают JSON отчёта». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
   replacement: pending
 - path: tests/test_install_mode.py
   baseline:
@@ -1924,7 +1862,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_aio.py
   baseline:
-    sha256: f817149a68f0811682960ff5cddf44aa85f4fdf8aa095f88e08765818b165e53
+    sha256: 1c0bba0360163284eac6d3782533ab2e1ee51a2dab2cdd1b4edad2be6d4708d0
     checks:
     - TestAcmeOutageCase.test_a_directory_left_unreachable_fails_the_case
     - TestAcmeOutageCase.test_a_directory_that_stayed_reachable_fails_the_case
@@ -2028,30 +1966,6 @@ sources:
     - TestBackupStoreFullCase.test_a_fault_window_above_the_ceiling_fails_the_case
     - TestBackupStoreFullCase.test_the_case_keeps_every_row_the_panel_had_and_the_bytes_it_served
     - TestBackupStoreFullCase.test_the_case_will_not_measure_a_host_that_served_no_client_before_the_fault
-    - TestChannelCases.test_a_lock_the_killed_operator_kept_fails_the_interrupt_case
-    - TestChannelCases.test_a_recovery_of_another_snapshot_fails_the_interrupt_case
-    - TestChannelCases.test_a_same_channel_call_that_restarted_the_panel_fails_the_noop_case
-    - TestChannelCases.test_a_same_channel_call_that_took_a_snapshot_fails_the_noop_case
-    - TestChannelCases.test_a_snapshot_that_kept_the_new_channel_fails_the_switch_case
-    - TestChannelCases.test_a_switch_that_committed_before_the_kill_fails_the_interrupt_case
-    - TestChannelCases.test_a_switch_that_left_the_journal_uncommitted_fails_the_dev_case
-    - TestChannelCases.test_a_switch_that_lost_the_client_fails_the_dev_case
-    - TestChannelCases.test_the_dev_case_proves_a_committed_switch_on_the_same_client_surface
-    - TestChannelCases.test_the_dev_case_will_not_measure_a_host_that_is_not_on_stable
-    - TestChannelCases.test_the_injected_switch_and_its_cleanup_are_valid_bash
-    - TestChannelCases.test_the_interrupt_case_proves_an_applying_journal_and_the_rollback_of_it
-    - TestChannelCases.test_the_interrupt_case_sits_between_the_failed_and_the_dev_switch
-    - TestChannelCases.test_the_interrupt_payload_holds_the_restart_and_kills_the_group
-    - TestChannelCases.test_the_noop_case_accepts_a_host_the_call_did_not_touch
-    - TestChannelCases.test_the_rollback_case_fails_when_an_area_the_hook_hit_stayed_damaged
-    - TestChannelCases.test_the_rollback_case_fails_when_the_injected_fault_never_fired
-    - TestChannelCases.test_the_rollback_case_proves_every_area_came_back_from_the_snapshot
-    - TestChannelCases.test_the_sabotage_damages_the_chain_the_probe_reads
-    - TestChannelCases.test_the_start_hook_damages_files_outside_the_unit_sandbox
-    - TestChannelCases.test_the_state_probe_counts_the_rows_of_every_table
-    - TestChannelCases.test_the_state_probe_digests_a_snapshot_tree_and_its_database
-    - TestChannelCases.test_the_state_probe_reads_the_document_only_from_the_shipped_layout
-    - TestChannelCases.test_the_state_probe_reports_a_file_that_is_not_a_database
     - TestCoverCase.test_a_404_page_that_is_the_front_page_is_refused
     - TestCoverCase.test_a_management_path_that_answers_is_refused
     - TestCoverCase.test_a_management_surface_that_stops_authenticating_fails_the_case
@@ -2093,22 +2007,6 @@ sources:
     - TestDiagnosticFailureCase.test_marker_text_copied_into_a_facts_file_fails_the_case
     - TestDiagnosticFailureCase.test_the_allow_list_keeps_the_values_it_describes
     - TestDiagnosticFailureCase.test_the_marker_never_reaches_the_bundle
-    - TestDomainChangeCase.test_a_failed_panel_named_by_the_next_check_is_accepted
-    - TestDomainChangeCase.test_a_host_record_still_naming_the_old_domain_fails_the_case
-    - TestDomainChangeCase.test_a_host_that_kept_the_old_domain_fails_the_case
-    - TestDomainChangeCase.test_a_profile_that_still_compiles_the_old_name_fails_the_case
-    - TestDomainChangeCase.test_a_reason_that_only_the_stream_head_carries_is_still_found
-    - TestDomainChangeCase.test_a_refusal_that_does_not_say_nothing_changed_fails_the_negative_case
-    - TestDomainChangeCase.test_a_refused_rename_that_reported_success_fails_the_negative_case
-    - TestDomainChangeCase.test_a_rename_still_printing_success_after_a_failed_restart_fails_the_negative_case
-    - TestDomainChangeCase.test_a_rename_that_did_not_commit_fails_the_case
-    - TestDomainChangeCase.test_a_rollback_that_could_not_restore_the_records_fails_the_negative_case
-    - TestDomainChangeCase.test_a_rollback_that_did_not_finish_fails_the_negative_case
-    - TestDomainChangeCase.test_a_snapshot_without_the_previous_identity_fails_the_case
-    - TestDomainChangeCase.test_an_attempted_domain_left_in_a_node_record_fails_the_negative_case
-    - TestDomainChangeCase.test_the_case_reports_the_pair_the_host_now_serves
-    - TestDomainChangeCase.test_the_negative_case_proves_both_refusal_and_rollback
-    - TestDomainChangeCase.test_user_links_on_the_old_domain_fail_the_case
     - TestFaultCases.test_a_latency_fault_that_fails_on_a_later_interface_removes_the_earlier_one
     - TestFaultCases.test_a_probe_that_reports_no_elapsed_time_cannot_time_the_fault
     - TestFaultCases.test_clearing_the_latency_leaves_no_qdisc_behind
@@ -2163,29 +2061,6 @@ sources:
     - TestHygieneCase.test_scanner_case_rejects_a_control_that_was_not_the_panels_refusal
     - TestHygieneCase.test_scanner_case_rejects_a_target_that_was_answered
     - TestHygieneCase.test_scanner_case_rejects_a_target_that_was_answered_by_nginx
-    - TestIdempotentCase.test_a_duplicate_host_fails_the_case
-    - TestIdempotentCase.test_a_duplicate_token_fails_the_case
-    - TestIdempotentCase.test_a_failed_repeated_install_fails_the_case
-    - TestIdempotentCase.test_a_rewritten_nginx_config_fails_the_case
-    - TestIdempotentCase.test_a_rotated_subscription_credential_fails_the_case
-    - TestIdempotentCase.test_a_world_readable_credentials_file_fails_the_case
-    - TestIdempotentCase.test_an_unchanged_install_is_accepted
-    - TestIdempotentCase.test_delayed_readiness_retries_then_runs_final_transfer
-    - TestIdempotentCase.test_final_probe_and_pause_are_clamped_and_no_probe_dispatches_at_deadline
-    - TestIdempotentCase.test_harness_limit_reports_incomplete_and_links_evidence
-    - TestIdempotentCase.test_immediate_readiness_records_summary_and_runs_final_transfer
-    - TestIdempotentCase.test_late_ready_result_received_out_of_budget_cannot_pass
-    - TestIdempotentCase.test_malformed_and_missing_tuple_probes_report_incomplete
-    - TestIdempotentCase.test_negative_observation_followed_by_broken_probe_is_incomplete_with_prior_context
-    - TestIdempotentCase.test_outer_case_timeout_outside_readiness_keeps_generic_fail_and_abort_is_not_swallowed
-    - TestIdempotentCase.test_runner_outer_case_timeout_during_readiness_reports_incomplete_without_budget_cap
-    - TestIdempotentCase.test_runner_reports_fail_for_conclusive_pending_and_skips_final_transfer
-    - TestIdempotentCase.test_runner_reports_incomplete_for_broken_probe_without_raw_output
-    - TestIdempotentCase.test_shorter_case_and_run_limits_cap_readiness_independently
-    - TestIdempotentCase.test_the_cases_are_registered_with_their_own_budgets
-    - TestIdempotentCase.test_the_inventory_is_split_into_sorted_sections
-    - TestIdempotentCase.test_traffic_that_stopped_working_fails_the_case
-    - TestIdempotentCase.test_zero_remaining_budget_dispatches_no_probe
     - TestInstalledVersionCases.test_a_component_that_prints_no_version_fails_the_install
     - TestInstalledVersionCases.test_a_component_with_no_binary_fails_the_install
     - TestInstalledVersionCases.test_a_core_that_differs_from_the_pin_fails_the_install
@@ -2434,66 +2309,6 @@ sources:
     before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «AIO устанавливает
     пакеты/Panel/Node, выдаёт auth/subscription и восстанавливает ошибки». Требуемый прогон ещё не выполнен; существующий
     ID и этот перечень не evidence замены.'
-  replacement: pending
-- path: tests/test_podman_argv_observer.py
-  baseline:
-    sha256: bb29712b64ee790e3ed7732aa1c84af04bbf355c70ecbf7bff6e3321753a4a1f
-    checks:
-    - TestAcceptanceFixtures.test_a_complete_set_of_legs_passes
-    - TestAcceptanceFixtures.test_a_control_that_keeps_the_sentinel_fails
-    - TestAcceptanceFixtures.test_a_control_without_a_truncation_marker_fails
-    - TestAcceptanceFixtures.test_a_long_argument_that_was_cut_fails_its_leg
-    - TestAcceptanceFixtures.test_a_missing_execveat_leg_fails
-    - TestAcceptanceFixtures.test_an_abbreviated_many_element_leg_fails
-    - TestAcceptanceFixtures.test_elements_out_of_order_fail_even_when_the_sentinel_is_last
-    - TestAcceptanceFixtures.test_the_limit_is_32_pages
-    - TestArgvObserverCase.test_a_complete_observation_returns_the_counts_and_no_secret
-    - TestArgvObserverCase.test_a_panel_that_cannot_print_its_secret_is_refused
-    - TestArgvObserverCase.test_a_secret_that_reached_argv_is_refused
-    - TestArgvObserverCase.test_a_trace_left_on_the_panel_is_refused
-    - TestArgvObserverCase.test_a_trace_without_the_ssh_client_is_refused
-    - TestArgvObserverCase.test_an_incomplete_scan_is_refused
-    - TestArgvObserverCase.test_an_unusable_observer_is_refused
-    - TestArgvObserverCase.test_fixtures_that_fail_are_refused_before_the_trace_is_read
-    - TestNodeAddIsTraced.test_an_unusable_observer_still_runs_the_deployment_untraced
-    - TestNodeAddIsTraced.test_the_dispatch_runs_under_the_observer
-    - TestObserverDocumentation.test_every_case_the_observer_answers_is_named_by_the_page
-    - TestObserverDocumentation.test_the_catalogued_assertion_is_the_one_the_probe_implements
-    - TestObserverDocumentation.test_the_page_names_what_the_observation_cannot_reach
-    - TestObserverDocumentation.test_the_page_says_an_unobserved_deployment_is_still_a_deployment
-    - TestObserverDocumentation.test_the_page_states_the_limit_the_probe_computes
-    - TestObserverWiring.test_a_panel_that_cannot_print_its_secret_reports_why
-    - TestObserverWiring.test_a_panel_that_resolves_no_client_is_reported_rather_than_raised
-    - TestObserverWiring.test_an_absent_strace_is_installed_and_the_limit_read_from_the_panel
-    - TestObserverWiring.test_an_install_that_fails_is_reported_rather_than_raised
-    - TestObserverWiring.test_delivering_the_probe_leaves_the_dispatch_trace_alone
-    - TestObserverWiring.test_the_observer_source_travels_over_stdin
-    - TestObserverWiring.test_the_secret_is_read_through_the_products_own_extractor
-    - TestObserverWiring.test_the_secret_reaches_the_scanner_over_stdin_only
-    - TestObserverWiring.test_the_trace_command_is_the_one_the_live_runner_uses
-    - TestStraceParsing.test_a_base64_encoded_secret_in_argv_is_a_finding
-    - TestStraceParsing.test_a_complete_record_reports_its_exec_and_no_omission
-    - TestStraceParsing.test_a_missing_trace_file_is_incomplete_and_not_removed
-    - TestStraceParsing.test_a_record_split_by_interleaving_is_rejoined
-    - TestStraceParsing.test_a_scan_without_a_known_client_is_incomplete
-    - TestStraceParsing.test_a_secret_only_in_envp_is_not_a_finding
-    - TestStraceParsing.test_a_string_cut_at_the_limit_is_reported
-    - TestStraceParsing.test_a_trace_ending_inside_a_record_is_incomplete
-    - TestStraceParsing.test_a_trace_with_no_exec_record_is_incomplete
-    - TestStraceParsing.test_absence_without_a_secret_is_incomplete
-    - TestStraceParsing.test_an_abbreviated_array_is_reported
-    - TestStraceParsing.test_an_unpadded_urlsafe_encoding_is_a_finding
-    - TestStraceParsing.test_both_syscalls_are_counted_separately
-    - TestStraceParsing.test_escaped_argv_bytes_are_decoded_before_the_scan
-  promise: 'Исходные проверки test_podman_argv_observer.py: Наблюдатель покрывает argv и отмечает пропуск сканирования. '
-  substitution: Synthetic strace lines/_FakePodman.
-  decision: journey
-  successor: 'Задачи 6.3; MN-ARGV-OBSERVER, NODE-01..03 с настоящим execve. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_argv_observer.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Наблюдатель покрывает argv и отмечает пропуск сканирования». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
   replacement: pending
 - path: tests/test_podman_behaviors.py
   baseline:
@@ -2988,7 +2803,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_docs.py
   baseline:
-    sha256: 95d25b28848a182e6db61951912cd2f6e36e0257fe6dacf191d9248c2c4c0e18
+    sha256: 3cea30eea5a889699e6a591ff0d5fd0ad1e07e9a2d901fdae31fe3dfc49458a0
     checks:
     - TestContourBoundary.test_the_design_scope_names_the_same_three_contours
     - TestContourBoundary.test_the_environment_table_counts_are_the_catalog_counts
@@ -3094,34 +2909,6 @@ sources:
     к commit/digest. Обязанность: Документы каталога описывают реальный scope/status. Смешанные поведенческие исключения
     требуют собственных реальных историй; результаты ещё не получены.'
   replacement: pending
-- path: tests/test_podman_dot_policy.py
-  baseline:
-    sha256: 04d9b43024b1114f899de0a023b21ea4e3a8e5649d24f1a742a34a263edb2218
-    checks:
-    - TestBlockedEncryptedPath.test_a_blocked_path_degrades_the_optional_policy_without_claiming_it
-    - TestBlockedEncryptedPath.test_a_report_that_conflates_the_control_with_its_recovery_is_refused
-    - TestBlockedEncryptedPath.test_a_rule_left_behind_is_refused
-    - TestBlockedEncryptedPath.test_a_silent_degradation_is_refused
-    - TestBlockedEncryptedPath.test_each_policy_starts_without_the_package_and_with_working_dns
-    - TestBlockedEncryptedPath.test_moving_counters_are_not_a_rule_change
-    - TestBlockedEncryptedPath.test_required_that_does_not_block_readiness_is_refused
-    - TestChainIsClosedWhenOpeningFails.test_a_failed_open_still_removes_the_chain
-    - TestRefusedStepCarriesItsStderr.test_a_refused_step_reports_the_products_stderr
-    - TestRefusedStepCarriesItsStderr.test_the_step_script_keeps_stderr
-    - TestUnverifiableRestoration.test_a_report_that_stays_ready_is_refused
-    - TestUnverifiableRestoration.test_a_rounded_rollback_is_refused
-    - TestUnverifiableRestoration.test_an_unproven_restoration_blocks_every_policy
-  promise: 'Исходные проверки test_podman_dot_policy.py: Best-effort/required/off различимы, сбой 853 и переход
-    policy восстанавливают прежнее состояние. '
-  substitution: В тесте fake verifier/systemctl/resolved; драйвер использует настоящие network chain failures.
-  decision: journey
-  successor: 'Задачи 6.3; DOT-853, DOT-RESTORE, DOT-TRANSITION, MN-DOT-TRANSITION. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_dot_policy.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Best-effort/required/off различимы, сбой 853 и переход policy восстанавливают прежнее состояние».
-    Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
 - path: tests/test_podman_environment_gate.py
   baseline:
     sha256: a4b6a91ec6269b720e8fcee1cc30a03b4533b6307436ed40e13e4094aa3b5f78
@@ -3168,40 +2955,6 @@ sources:
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Dirty service/path/port/tools отказывают до мутации». Требуемый прогон ещё не выполнен; существующий
     ID и этот перечень не evidence замены.'
-  replacement: pending
-- path: tests/test_podman_firewall_image.py
-  baseline:
-    sha256: 3b45bac9504d95cbdeae7ab1390418aa62842a5f1ff397037ae46f494d623fe7
-    checks:
-    - TestFirewallImageCase.test_a_contour_without_a_node_is_blocked_not_passed
-    - TestFirewallImageCase.test_all_three_copies_of_the_image_program_agree
-    - TestFirewallImageCase.test_both_rollbacks_restore_the_image
-    - TestFirewallImageCase.test_the_before_image_holds_on_both_contours
-    - TestFirewallImageCase.test_the_evidence_set_is_what_the_catalog_records
-    - TestFirewallImageCase.test_the_image_is_taken_before_the_first_rule_changes
-    - TestFirewallImageDamage.test_a_capture_readable_by_every_user_is_refused
-    - TestFirewallImageDamage.test_a_capture_that_forgets_ipv6_is_refused
-    - TestFirewallImageDamage.test_a_capture_that_overwrites_an_image_is_refused
-    - TestFirewallImageDamage.test_a_capture_that_records_no_default_policies_is_refused
-    - TestFirewallImageDamage.test_a_capture_that_refuses_an_inactive_baseline_is_refused
-    - TestFirewallImageDamage.test_a_capture_that_trusts_an_unrestorable_baseline_is_refused
-    - TestFirewallImageDamage.test_a_read_back_that_compares_the_raw_dump_is_refused
-    - TestFirewallImageDamage.test_a_restore_that_leaves_the_enabled_state_is_refused
-    - TestFirewallImageDamage.test_a_restore_that_never_applies_the_dump_is_refused
-    - TestFirewallImageDamage.test_a_restore_that_trusts_a_missing_image_is_refused
-    - TestFirewallImageRegistration.test_the_catalog_entry_is_what_the_registry_derives
-    - TestFirewallImageRegistration.test_the_id_is_registered_on_both_contours
-    - TestFirewallImageTraceability.test_the_row_states_the_number_of_facts_the_case_reads
-  promise: 'Исходные проверки test_podman_firewall_image.py: Firewall before-image восстанавливает rules/defaults
-    IPv4/IPv6. '
-  substitution: Ufw/save/restore shims с состоянием в файлах.
-  decision: journey
-  successor: 'Задачи 6.3; OWN-03 с настоящими UFW/kernel rules. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_firewall_image.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Firewall before-image восстанавливает rules/defaults IPv4/IPv6». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
   replacement: pending
 - path: tests/test_podman_firewall_runtime.py
   baseline:
@@ -3406,46 +3159,6 @@ sources:
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Свой timeout даёт FAIL, budget cap даёт INCOMPLETE и сигнал ребёнку». Требуемый прогон ещё не выполнен;
     существующий ID и этот перечень не evidence замены.'
-  replacement: pending
-- path: tests/test_podman_hook_ownership.py
-  baseline:
-    sha256: 8602241e0813f0cbc4fd3aceeec7b7ac5e6cf32447fbe96e64cc66ca47a83265
-    checks:
-    - TestHookOwnershipCase.test_a_modified_hook_is_preserved_and_the_rollback_says_so
-    - TestHookOwnershipCase.test_an_untouched_hook_and_its_record_are_both_removed
-    - TestHookOwnershipCase.test_every_case_holds_on_both_contours
-    - TestHookOwnershipCase.test_preserve_claims_no_baseline_and_the_snapshot_path_says_incomplete
-    - TestHookOwnershipCase.test_the_evidence_set_is_what_the_catalog_records
-    - TestHookOwnershipCase.test_the_installed_hook_is_owned_and_recognised_again
-    - TestHookOwnershipCase.test_the_unowned_hook_blocks_the_install_before_mutation
-    - TestHookOwnershipDamage.test_a_manifest_that_denies_creating_the_hook_is_refused
-    - TestHookOwnershipDamage.test_a_preflight_that_accepts_an_unowned_hook_is_refused
-    - TestHookOwnershipDamage.test_a_preserve_answer_that_claims_a_baseline_is_refused
-    - TestHookOwnershipDamage.test_a_preserve_answer_with_an_extra_field_is_refused
-    - TestHookOwnershipDamage.test_a_record_that_outlives_the_hook_is_refused
-    - TestHookOwnershipDamage.test_a_rollback_that_ignores_the_digest_is_refused
-    - TestHookOwnershipDamage.test_a_snapshot_verdict_of_pass_is_refused
-    - TestHookOwnershipRegistration.test_the_catalog_entry_is_what_the_registry_derives
-    - TestHookOwnershipRegistration.test_the_id_is_registered_on_both_contours
-    - TestHookShapeCase.test_every_refused_shape_survives_with_its_bytes_and_metadata
-    - TestHookShapeCase.test_no_shape_but_the_recorded_file_is_adopted
-    - TestHookShapeCase.test_the_refusal_names_the_unmanaged_resource
-    - TestHookShapeDamage.test_a_manifest_that_adopts_a_symlink_is_refused
-    - TestHookShapeDamage.test_a_manifest_that_adopts_another_path_is_refused
-    - TestHookShapeDamage.test_a_manifest_that_adopts_any_bytes_is_refused
-    - TestHookShapeDamage.test_a_preflight_that_accepts_a_symlinked_directory_is_refused
-    - TestHookShapeDamage.test_a_preflight_that_accepts_any_existing_path_is_refused
-    - TestHookShapeDamage.test_a_verification_whose_failure_adopts_is_refused
-  promise: 'Исходные проверки test_podman_hook_ownership.py: Чужой hook/inode/digest сохраняется, временный sibling
-    не executable. '
-  substitution: Sourced hooks и teardown baseline mocks.
-  decision: journey
-  successor: 'Задачи 6.3; HOOK-01/02 с реальным deployment и interruption. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_hook_ownership.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Чужой hook/inode/digest сохраняется, временный sibling не executable». Требуемый прогон ещё не
-    выполнен; существующий ID и этот перечень не evidence замены.'
   replacement: pending
 - path: tests/test_podman_image_cache.py
   baseline:
@@ -3792,7 +3505,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_multi_node.py
   baseline:
-    sha256: ea966450aeac3b7f72f03a95bd5e875081866bde0436914ba5a1d78f23a61264
+    sha256: 60d38218714fceae6bc4d2e61abc226003f1610b06dcdd9f7b99c2c32eeb18c6
     checks:
     - TestAcme80Case.test_a_challenge_that_answers_with_a_redirect_is_rejected
     - TestAcme80Case.test_a_failed_domain_change_fails_the_case
@@ -3808,12 +3521,6 @@ sources:
     - TestAcme80Case.test_the_domain_change_re_renders_the_cover_and_drops_the_old_name
     - TestAcme80Case.test_the_scripts_name_the_shipped_vhosts_and_the_operator_command
     - TestAcme80Case.test_the_vhost_parser_reads_every_directive_it_checks
-    - TestAddNodeRefusedCase.test_a_changed_panel_node_list_fails_the_case
-    - TestAddNodeRefusedCase.test_a_reached_mutation_boundary_fails_the_case
-    - TestAddNodeRefusedCase.test_a_refusal_without_its_sentence_fails_the_case
-    - TestAddNodeRefusedCase.test_a_refused_attempt_names_the_missing_panel_and_leaves_it_alone
-    - TestAddNodeRefusedCase.test_a_wizard_that_accepts_the_request_fails_the_case
-    - TestAddNodeRefusedCase.test_the_case_feeds_empty_input_and_stubs_only_the_detection
     - TestArtifactLeaks.test_a_file_named_after_the_archive_is_found
     - TestArtifactLeaks.test_a_gzip_stream_is_found_whatever_it_is_called
     - TestArtifactLeaks.test_a_protected_value_written_by_a_probe_is_found
@@ -3995,17 +3702,6 @@ sources:
     - TestEgressCase.test_the_case_is_blocked_when_no_install_has_run
     - TestEgressCase.test_the_run_attributes_every_case_to_its_node_and_refuses_both_vantages
     - TestEgressCase.test_the_vision_combination_does_not_change_the_attribution
-    - TestEnvContractCase.test_a_compensation_that_refuses_the_undo_fails_the_case
-    - TestEnvContractCase.test_a_disabled_vision_domain_is_exported_empty_not_as_none
-    - TestEnvContractCase.test_a_failed_node_add_fails_the_case_after_undoing_what_it_left
-    - TestEnvContractCase.test_a_node_that_is_not_connected_fails_the_case
-    - TestEnvContractCase.test_a_panel_that_does_not_register_the_node_fails_the_case
-    - TestEnvContractCase.test_a_record_the_case_could_not_restore_fails_the_case
-    - TestEnvContractCase.test_the_case_puts_the_pair_back_the_way_it_found_it
-    - TestEnvContractCase.test_the_environment_contract_is_what_node_add_receives
-    - TestEnvContractCase.test_the_registration_does_not_borrow_the_nodes_own_address
-    - TestEnvContractCase.test_the_second_address_must_answer_for_the_second_names
-    - TestEnvContractCase.test_the_second_node_is_its_own_host_for_its_own_names
     - TestHttpProbeReportsRatherThanRaises.test_a_bad_status_line_is_reported_as_json
     - TestHttpProbeReportsRatherThanRaises.test_an_incomplete_read_is_reported_as_json
     - TestInsecurePeerSan.test_a_peer_certificate_is_decoded_when_verification_is_off
@@ -4234,31 +3930,6 @@ sources:
     - TestPanelAddressCase.test_the_run_address_is_accepted_when_the_node_uses_it
     - TestPodmanExecAttachesStdin.test_a_command_without_input_does_not_attach_stdin
     - TestPodmanExecAttachesStdin.test_an_append_travels_over_attached_stdin
-    - TestRestoreCase.test_a_backup_that_failed_fails_the_case_before_anything_is_destroyed
-    - TestRestoreCase.test_a_backup_that_named_no_archive_fails_the_case
-    - TestRestoreCase.test_a_capture_that_did_not_create_the_client_fails_the_case
-    - TestRestoreCase.test_a_capture_the_panel_did_not_read_back_fails_the_case
-    - TestRestoreCase.test_a_client_served_no_representation_fails_the_case
-    - TestRestoreCase.test_a_client_that_did_not_come_back_fails_the_case
-    - TestRestoreCase.test_a_client_the_panel_still_lists_after_the_delete_fails_the_case
-    - TestRestoreCase.test_a_delete_that_was_not_a_success_fails_the_case
-    - TestRestoreCase.test_a_marker_that_could_not_be_written_fails_the_case
-    - TestRestoreCase.test_a_marker_that_did_not_change_the_environment_fails_the_case
-    - TestRestoreCase.test_a_node_environment_still_carrying_the_marker_fails_the_case
-    - TestRestoreCase.test_a_node_environment_that_was_not_restored_fails_the_case
-    - TestRestoreCase.test_a_node_that_is_not_active_after_the_restore_fails_the_case
-    - TestRestoreCase.test_a_restore_that_did_not_report_its_own_success_fails_the_case
-    - TestRestoreCase.test_a_restore_that_exited_unsuccessfully_fails_the_case
-    - TestRestoreCase.test_a_restored_client_with_another_identity_fails_the_case
-    - TestRestoreCase.test_a_subscription_that_survives_the_delete_fails_the_case
-    - TestRestoreCase.test_an_inventory_that_was_not_restored_fails_the_case
-    - TestRestoreCase.test_bytes_that_differ_after_the_restore_fail_the_case
-    - TestRestoreCase.test_each_role_runs_the_archive_and_the_restore_type_it_owns
-    - TestRestoreCase.test_it_captures_before_the_archive_and_verifies_after_the_restore
-    - TestRestoreCase.test_it_records_both_roles_and_the_restored_panel_state
-    - TestRestoreCase.test_the_case_is_registered_after_the_backup_it_depends_on
-    - TestRestoreCase.test_the_node_probe_reports_a_fingerprint_rather_than_the_file
-    - TestRestoreCase.test_the_panel_steps_run_where_the_loopback_api_lives
     - TestRestoreScope.test_a_state_file_without_a_client_id_is_refused
     - TestRestoreScope.test_a_step_without_the_capture_state_names_the_step_to_run_first
     - TestRestoreScope.test_capture_records_the_inventory_and_every_served_representation
@@ -4660,33 +4331,6 @@ sources:
     обязанности «Hidden password/fingerprint/temp-key bootstrap выполняется настоящим SSH consumer». Требуемый прогон
     ещё не выполнен; существующий ID и этот перечень не evidence замены.'
   replacement: pending
-- path: tests/test_podman_ownership.py
-  baseline:
-    sha256: 44f57cb808b0b652fff192c89d7336e054eb3390ed4e8cde26772c129250b2ee
-    checks:
-    - TestOwnershipCase.test_a_contour_without_a_node_is_blocked_not_passed
-    - TestOwnershipCase.test_the_evidence_set_is_what_the_catalog_records
-    - TestOwnershipCase.test_the_node_half_holds
-    - TestOwnershipCase.test_the_panel_half_holds
-    - TestOwnershipDamage.test_a_guard_that_adopts_a_symlink_is_refused
-    - TestOwnershipDamage.test_a_guard_that_adopts_an_empty_file_is_refused
-    - TestOwnershipDamage.test_a_guard_that_refuses_the_products_own_file_is_refused
-    - TestOwnershipDamage.test_a_node_that_forgets_it_created_the_file_is_refused
-    - TestOwnershipDamage.test_a_node_that_marks_a_foreign_file_as_its_own_is_refused
-    - TestOwnershipDamage.test_a_refusal_that_does_not_name_the_path_is_refused
-    - TestOwnershipDamage.test_a_writer_that_drops_its_marker_is_refused
-    - TestOwnershipRegistration.test_the_catalog_entry_is_what_the_registry_derives
-    - TestOwnershipRegistration.test_the_id_is_registered_on_both_contours
-  promise: 'Исходные проверки test_podman_ownership.py: Чужой файл/ссылка не усыновляются установщиком. '
-  substitution: Extracted writer/functions и local scratch tree.
-  decision: journey
-  successor: 'Задачи 6.3; OWN-01/02, настоящая CLI с planted foreign sentinel. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_ownership.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Чужой файл/ссылка не усыновляются установщиком». Требуемый прогон ещё не выполнен; существующий
-    ID и этот перечень не evidence замены.'
-  replacement: pending
 - path: tests/test_podman_ownership_targets.py
   baseline:
     sha256: ddf2d3ae2d4df5fd7d5f236f55542b46aac26d127208ba06d1a12675a2992954
@@ -4719,61 +4363,13 @@ sources:
     обязанности «Чужой каталог и target path не становятся owned ресурсами». Требуемый прогон ещё не выполнен; существующий
     ID и этот перечень не evidence замены.'
   replacement: pending
-- path: tests/test_podman_package_residual.py
-  baseline:
-    sha256: 3482e8f1d292df24f5d7a443955c2b17f2ae639b65ef6a2966a33935a9f425b3
-    checks:
-    - TestPackageResidualCase.test_a_compensation_records_the_residue_before_it_restores_paths
-    - TestPackageResidualCase.test_a_contour_without_a_node_is_blocked_not_passed
-    - TestPackageResidualCase.test_all_three_copies_of_the_block_agree
-    - TestPackageResidualCase.test_every_evidence_key_has_a_sentence
-    - TestPackageResidualCase.test_the_baseline_is_written_after_the_journal_and_before_the_first_mutation
-    - TestPackageResidualCase.test_the_changes_are_written_before_the_install_claims_its_paths
-    - TestPackageResidualCase.test_the_evidence_set_is_what_the_catalog_records
-    - TestPackageResidualCase.test_the_record_belongs_to_its_transaction
-    - TestPackageResidualCase.test_the_record_holds_on_both_contours
-    - TestPackageResidualDamage.test_a_baseline_outside_its_journal_is_refused
-    - TestPackageResidualDamage.test_a_baseline_readable_by_every_user_is_refused
-    - TestPackageResidualDamage.test_a_package_manager_that_could_not_answer_is_refused
-    - TestPackageResidualDamage.test_a_preserve_that_claims_a_restored_baseline_is_refused
-    - TestPackageResidualDamage.test_a_preserve_that_drops_the_packages_is_refused
-    - TestPackageResidualDamage.test_a_preserve_that_invents_a_clean_record_is_refused
-    - TestPackageResidualDamage.test_a_preserve_that_leaves_the_host_eligible_is_refused
-    - TestPackageResidualDamage.test_a_reader_that_accepts_a_foreign_field_is_refused
-    - TestPackageResidualDamage.test_a_reader_that_accepts_a_short_row_is_refused
-    - TestPackageResidualDamage.test_a_reader_that_accepts_an_unknown_kind_is_refused
-    - TestPackageResidualDamage.test_changes_readable_by_every_user_are_refused
-    - TestPackageResidualDamage.test_changes_that_ignore_an_upgrade_are_refused
-    - TestPackageResidualDamage.test_changes_that_miss_a_removal_are_refused
-    - TestPackageResidualDamage.test_changes_that_miss_an_install_are_refused
-    - TestPackageResidualDamage.test_changes_without_a_baseline_are_refused
-    - TestPackageResidualRegistration.test_the_catalog_entry_is_what_the_registry_derives
-    - TestPackageResidualRegistration.test_the_id_is_registered_on_both_contours
-  promise: 'Исходные проверки test_podman_package_residual.py: Private package ledger не удаляет предсуществующие
-    residual packages. '
-  substitution: Dpkg-query heredoc stub.
-  decision: journey
-  successor: 'Задачи 6.3; HOOK-04 с настоящей dpkg inventory до/после. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_package_residual.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Private package ledger не удаляет предсуществующие residual packages». Требуемый прогон ещё не
-    выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
 - path: tests/test_podman_panel_only.py
   baseline:
-    sha256: fca7271ee2ad10e7a1ccc72b31a75c406de89c85d56887d4e0179d521d56a513
+    sha256: 536d7e57e3b8ec204c2887cb3e3a092907519c48d1f5ed8444382358a6a18294
     checks:
     - TestCredentialKeyCountScript.test_a_file_with_no_keys_reports_a_single_zero
     - TestCredentialKeyCountScript.test_a_file_with_two_keys_reports_two_lines_once
     - TestCredentialKeyCountScript.test_a_missing_file_reports_a_single_zero
-    - TestPanelOnlyAddNodeRefusedCase.test_a_changed_panel_node_list_fails_the_case
-    - TestPanelOnlyAddNodeRefusedCase.test_a_reached_mutation_boundary_fails_the_case
-    - TestPanelOnlyAddNodeRefusedCase.test_a_refusal_without_its_sentence_fails_the_case
-    - TestPanelOnlyAddNodeRefusedCase.test_a_refused_attempt_names_the_missing_panel_and_leaves_it_alone
-    - TestPanelOnlyAddNodeRefusedCase.test_a_wizard_that_accepts_the_request_fails_the_case
-    - TestPanelOnlyAddNodeRefusedCase.test_the_case_feeds_empty_input_and_stubs_only_the_detection
-    - TestPanelOnlyAddNodeRefusedCase.test_the_case_is_declared_in_the_suite
     - TestPanelOnlyApiCase.test_a_default_user_without_a_short_uuid_is_refused
     - TestPanelOnlyApiCase.test_a_panel_that_left_a_config_profile_is_refused
     - TestPanelOnlyApiCase.test_a_panel_without_a_scoped_token_is_refused
@@ -4900,45 +4496,6 @@ sources:
     обязанности «Rootless selfcheck не считается продуктовой приёмкой». Требуемый прогон ещё не выполнен; существующий
     ID и этот перечень не evidence замены.'
   replacement: pending
-- path: tests/test_podman_preflight_cases.py
-  baseline:
-    sha256: ae5bf661622f3e5aae82b0414eff0a04e25f907bce309a2cef71f3b3a366c418
-    checks:
-    - TestPreflightDnsCases.test_a_firewall_record_that_passes_without_an_ipv6_target_is_refused
-    - TestPreflightDnsCases.test_a_resolver_answer_swallowed_is_refused
-    - TestPreflightDnsCases.test_the_cases_hold_on_both_contours
-    - TestPreflightDnsCases.test_the_evidence_is_exactly_what_the_catalog_records
-    - TestPreflightLocalCases.test_a_configuration_that_accepts_a_private_target_is_refused
-    - TestPreflightLocalCases.test_a_configuration_that_accepts_every_target_is_refused
-    - TestPreflightLocalCases.test_a_domain_check_that_opens_a_client_first_is_refused
-    - TestPreflightLocalCases.test_a_harness_that_addresses_private_hosts_is_refused
-    - TestPreflightLocalCases.test_a_runner_that_opens_a_client_before_validating_is_refused
-    - TestPreflightLocalCases.test_a_runner_that_reads_the_host_before_trusting_the_key_is_refused
-    - TestPreflightLocalCases.test_a_trust_check_that_accepts_an_unpinned_host_is_refused
-    - TestPreflightLocalCases.test_a_trust_check_that_appends_the_key_is_refused
-    - TestPreflightLocalCases.test_a_validator_with_a_relaxing_switch_is_refused
-    - TestPreflightLocalCases.test_an_identity_check_that_takes_the_lock_first_is_refused
-    - TestPreflightLocalCases.test_an_operator_that_bootstraps_before_validating_is_refused
-    - TestPreflightLocalCases.test_an_operator_that_bootstraps_before_validating_the_address_is_refused
-    - TestPreflightLocalCases.test_concurrent_resolvers_serialize_through_lock
-    - TestPreflightLocalCases.test_the_cases_hold_on_both_contours
-    - TestPreflightLocalCases.test_the_evidence_is_exactly_what_the_catalog_records
-    - TestPreflightLocalCases.test_the_non_global_address_is_refused_and_the_harness_claims_no_exemption
-    - TestPreflightRegistration.test_every_id_is_mapped_to_a_requirement
-    - TestPreflightRegistration.test_every_id_is_registered_on_both_contours_with_its_own_callable
-    - TestPreflightRegistration.test_the_catalog_entry_is_what_the_registry_derives
-  promise: 'Исходные проверки test_podman_preflight_cases.py: PRE/ADDR/TLS lineage отказы используют реальные DNS/SSH/certs
-    до мутации. '
-  substitution: DNS subprocess реален; _StubSSH выдаёт firewall/listeners; fake getent и sourced preflight/nginx
-    selectors.
-  decision: journey
-  successor: 'Задачи 4.2, 6.3–6.4; PRE-INPUTS, PRE-PROXY-CIDR, PRE-PROXY-CIDR-OVERRIDE и real certificate inputs. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_preflight_cases.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «PRE/ADDR/TLS lineage отказы используют реальные DNS/SSH/certs до мутации». Требуемый прогон ещё
-    не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
 - path: tests/test_podman_readiness.py
   baseline:
     sha256: 8dc1e07cb11d7d9e44b728ae44ea2d26c1718342b9d04557b2733048742c8a60
@@ -5000,12 +4557,13 @@ sources:
     ID и этот перечень не evidence замены.'
   replacement: pending
 - path: tests/test_podman_result_v2.py
-  promise: result/v2 и независимый expected-execution проверены реальными процессами таймаута и blocked-потомков, безопасной
-    сериализацией и отказом общего PASS при неполном запуске.
+  promise: result/v2 и независимый expected-execution проверены реальными процессами таймаута и blocked-потомков,
+    безопасной сериализацией и отказом общего PASS при неполном запуске.
   substitution: Новый самостоятельный источник перехода; продуктовые заглушки не используются.
   decision: journey
   successor: Задачи 2.5; настоящий CLI валидатора v2 и реальный прогон кандидата.
-  evidence: 'Требуется будущее доказательство: прогон настоящего CLI валидатора и реального кандидата; пока замена не доказана.'
+  evidence: 'Требуется будущее доказательство: прогон настоящего CLI валидатора и реального кандидата; пока замена
+    не доказана.'
   replacement: pending
   baseline:
     sha256: 3f770d6fa36ade173ce7f191460ed88cc245e2b4b7cf4cb5a518c2a47203df40
@@ -5068,40 +4626,6 @@ sources:
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Временный доступ отзывается на успехе и ошибке». Требуемый прогон ещё не выполнен; существующий
     ID и этот перечень не evidence замены.'
-  replacement: pending
-- path: tests/test_podman_rollback_sides.py
-  baseline:
-    sha256: 0f2b8dbbdcf1c8a60f94a116a79704730a2d67239afe3b0d87297948b9407825
-    checks:
-    - TestRollbackSideRecord.test_a_committed_transaction_is_not_rewritten_as_a_rollback
-    - TestRollbackSideRecord.test_an_unknown_side_status_is_refused
-    - TestRollbackSideRecord.test_both_verified_finalizes_and_one_side_does_not
-    - TestRollbackSidesCase.test_both_failure_paths_go_through_one_finalizer
-    - TestRollbackSidesCase.test_the_evidence_set_is_what_the_catalog_records
-    - TestRollbackSidesCase.test_the_two_sides_hold_on_both_contours
-    - TestRollbackSidesDamage.test_a_finalizer_that_drops_the_aggregate_refusal_is_refused
-    - TestRollbackSidesDamage.test_a_finalizer_that_forgets_the_transaction_is_refused
-    - TestRollbackSidesDamage.test_a_finalizer_that_removes_the_journal_is_refused
-    - TestRollbackSidesDamage.test_a_finalizer_that_reports_nothing_is_refused
-    - TestRollbackSidesDamage.test_a_finalizer_that_reports_success_is_refused
-    - TestRollbackSidesDamage.test_a_finalizer_that_skips_the_api_side_is_refused
-    - TestRollbackSidesDamage.test_a_finalizer_that_skips_the_node_side_is_refused
-    - TestRollbackSidesDamage.test_a_writer_that_drops_the_api_refusal_is_refused
-    - TestRollbackSidesDamage.test_a_writer_that_keeps_no_record_is_refused
-    - TestRollbackSidesDamage.test_a_writer_that_marks_the_rollback_anyway_is_refused
-    - TestRollbackSidesDamage.test_a_writer_that_records_no_sides_is_refused
-    - TestRollbackSidesRegistration.test_the_catalog_entry_is_what_the_registry_derives
-    - TestRollbackSidesRegistration.test_the_id_is_registered_on_both_contours
-  promise: 'Исходные проверки test_podman_rollback_sides.py: Обе стороны откатываются прежде finalized и сохраняют
-    чужие ресурсы. '
-  substitution: Extracted finalize_failed_node_add, stub node script с exit code, API journal без сущностей.
-  decision: journey
-  successor: 'Задачи 6.3; TXN-03, настоящие local/remote entities и readback. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_rollback_sides.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Обе стороны откатываются прежде finalized и сохраняют чужие ресурсы». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
   replacement: pending
 - path: tests/test_podman_run_options.py
   baseline:
@@ -5336,43 +4860,6 @@ sources:
     Оставшиеся helper-тесты (protobuf builders, subnet fixture, dual config, registry, script/convergence helpers)
     ждут 7.1.'
   replacement: pending
-- path: tests/test_podman_signal_compensation.py
-  baseline:
-    sha256: 4763c6ae05646f38b757c3633d84b224c976c74e89b926927349d2fd10718ca6
-    checks:
-    - TestSignalCompensationCase.test_a_contour_without_a_node_is_blocked_not_passed
-    - TestSignalCompensationCase.test_the_compensator_takes_the_two_roots_and_names_the_image
-    - TestSignalCompensationCase.test_the_error_trap_routes_through_the_handler
-    - TestSignalCompensationCase.test_the_evidence_set_is_what_the_catalog_records
-    - TestSignalCompensationCase.test_the_handlers_share_one_compensation
-    - TestSignalCompensationCase.test_the_interruption_holds_on_both_contours
-    - TestSignalCompensationCase.test_the_library_renames_the_compensator_once
-    - TestSignalCompensationDamage.test_a_cleanup_that_keeps_the_temp_file_is_refused
-    - TestSignalCompensationDamage.test_a_compensation_that_removes_the_journal_is_refused
-    - TestSignalCompensationDamage.test_a_handler_that_compensates_outside_the_guard_is_refused
-    - TestSignalCompensationDamage.test_a_hup_handler_that_skips_the_compensator_is_refused
-    - TestSignalCompensationDamage.test_a_hup_run_that_keeps_its_temp_file_is_refused
-    - TestSignalCompensationDamage.test_a_journal_that_is_never_written_is_refused
-    - TestSignalCompensationDamage.test_a_restore_that_skips_pre_existing_paths_is_refused
-    - TestSignalCompensationDamage.test_a_restore_that_trusts_a_changed_copy_is_refused
-    - TestSignalCompensationDamage.test_a_restore_that_trusts_a_write_it_did_not_read_back_is_refused
-    - TestSignalCompensationDamage.test_a_restore_that_writes_a_fixed_mode_is_refused
-    - TestSignalCompensationDamage.test_a_signal_that_stops_nothing_is_refused
-    - TestSignalCompensationDamage.test_a_term_handler_that_skips_the_compensator_is_refused
-    - TestSignalCompensationDamage.test_an_int_handler_that_skips_the_compensator_is_refused
-    - TestSignalCompensationDamage.test_an_interruption_that_exits_zero_is_refused
-    - TestSignalCompensationRegistration.test_the_catalog_entry_is_what_the_registry_derives
-    - TestSignalCompensationRegistration.test_the_id_is_registered_on_both_contours
-  promise: 'Исходные проверки test_podman_signal_compensation.py: Сигнал вызывает ровно одну законченную компенсацию. '
-  substitution: Compensator вырезан/переименован/обёрнут счётчиком, service manager подставлен.
-  decision: journey
-  successor: 'Задачи 6.3; TXN-01 при настоящем сигнале процессу CLI. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_signal_compensation.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Сигнал вызывает ровно одну законченную компенсацию». Требуемый прогон ещё не выполнен; существующий
-    ID и этот перечень не evidence замены.'
-  replacement: pending
 - path: tests/test_podman_skip_policy.py
   baseline:
     sha256: 172f5ca0d871c1f6215ad9340f65c2ff5e0bb2eed0de1c4a32f84e50bcd65795
@@ -5462,7 +4949,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_subscriptions.py
   baseline:
-    sha256: 76ff1ada58e731602e24140316ece0232dea21dd031583be014cbb5f57474719
+    sha256: baaecef16f5c2c21346a05342ab3c4f651164d9452ff5805cae1096b8bec63ef
     checks:
     - TestChannelClientSurface.test_a_client_the_switch_lost_is_not_an_identical_inventory
     - TestChannelClientSurface.test_a_representation_that_serves_different_bytes_is_reported
@@ -5995,37 +5482,6 @@ sources:
     обязанности «Трафик выбранного подключения достигает receiver без fallback и отзыв прекращает доставку». Требуемый
     прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
   replacement: pending
-- path: tests/test_podman_transaction_recovery.py
-  baseline:
-    sha256: 8a3f1eb480623a5231cf8868eec6595fa643776b19ae2d219b51ac11ba6ee4ac
-    checks:
-    - TestTransactionRecoveryCase.test_every_case_holds_on_both_contours
-    - TestTransactionRecoveryCase.test_every_unrecoverable_journal_is_refused_without_rewriting_it
-    - TestTransactionRecoveryCase.test_the_boot_recovery_rolls_the_named_snapshot_back
-    - TestTransactionRecoveryCase.test_the_evidence_set_is_what_the_catalog_records
-    - TestTransactionRecoveryCase.test_the_journal_is_validated_named_and_private
-    - TestTransactionRecoveryCase.test_the_recovery_holds_the_mutation_lock_before_it_reads
-    - TestTransactionRecoveryDamage.test_a_journal_nobody_validated_is_refused
-    - TestTransactionRecoveryDamage.test_a_journal_that_forgets_its_snapshot_is_refused
-    - TestTransactionRecoveryDamage.test_a_missing_snapshot_reported_as_recovered_is_refused
-    - TestTransactionRecoveryDamage.test_a_recovery_that_skips_the_lock_is_refused
-    - TestTransactionRecoveryDamage.test_a_snapshot_outside_the_root_is_refused
-    - TestTransactionRecoveryDamage.test_a_state_left_unrewritten_is_refused
-    - TestTransactionRecoveryDamage.test_a_world_readable_journal_is_refused
-    - TestTransactionRecoveryRegistration.test_the_catalog_entry_is_what_the_registry_derives
-    - TestTransactionRecoveryRegistration.test_the_id_is_registered_on_both_contours
-  promise: 'Исходные проверки test_podman_transaction_recovery.py: Boot recovery не объявляет восстановление без
-    file rollback и lock. '
-  substitution: Прямое подключение recover_boot_files; acquire_mutation_lock/execute_file_rollback заменены функциями
-    без реального действия.
-  decision: journey
-  successor: 'Задачи 6.3, 6.5; TXN-02, реальный lock/file rollback после прерывания. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_transaction_recovery.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Boot recovery не объявляет восстановление без file rollback и lock». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
 - path: tests/test_podman_trust_bundle.py
   baseline:
     sha256: b2e45b69ec2214e75d8b7354a1d219b9889407d84381cd8c896589c58438efc0
@@ -6224,24 +5680,6 @@ sources:
     ASCII IDs, CLI/cascade и версии. Смешанные поведенческие исключения требуют собственных реальных историй; результаты
     ещё не получены.'
   replacement: pending
-- path: tests/test_redacted_writer_link.py
-  baseline:
-    sha256: a5f09948008775fbf2c5d36e36e5b9d868c26a304f7f20a878dbec790b83c6bb
-    checks:
-    - TestRedactedWriterRefusesALink.test_a_stale_regular_temporary_is_replaced
-    - TestRedactedWriterRefusesALink.test_a_symlink_at_the_temporary_path_is_refused_and_left_alone
-    - TestRedactedWriterRefusesALink.test_the_written_file_is_private_and_the_temporary_is_gone
-  promise: 'Исходные проверки test_redacted_writer_link.py: Подложенная symlink у временного пути не перезаписывает
-    чужой файл. '
-  substitution: Реальная ссылка в scratch tree; нужен вызов реального consumer.
-  decision: journey
-  successor: 'Задачи 6.3; REDWRITE-01, REDWRITE-02 через CLI и внешний FS sentinel. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_redacted_writer_link.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Подложенная symlink у временного пути не перезаписывает чужой файл». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
 - path: tests/test_release_artifacts.py
   baseline:
     sha256: 5f49be59948f68684503fec058faf6251a812ac016279bc8c1c971e270ce92be
@@ -6374,25 +5812,6 @@ sources:
     stdout/stderr и привязку к commit/digest. Обязанность: Allow-list всех runtime файлов, gitlink/symlink/missing/dirty/target
     selection/no overwrite и SOURCE_DATE_EPOCH соблюдены. Смешанные поведенческие исключения требуют собственных
     реальных историй; результаты ещё не получены.'
-  replacement: pending
-- path: tests/test_secret_scan_coverage.py
-  baseline:
-    sha256: c7d100d506c97386aa73b158da43cd1104cd34b93f8e7dd995850e3cde47cb07
-    checks:
-    - TestShortPasswordIsScanned.test_a_long_password_is_scanned_once_and_nothing_is_skipped
-    - TestShortPasswordIsScanned.test_a_short_environment_value_is_counted_instead_of_dropped_silently
-    - TestShortPasswordIsScanned.test_a_six_character_password_is_a_needle
-    - TestShortPasswordIsScanned.test_a_subscription_carrying_the_password_reports_a_hit
-  promise: 'Исходные проверки test_secret_scan_coverage.py: Raw/base64/base64url коротких секретов и пропущенные
-    участки сканирования видны. '
-  substitution: Синтетические trace/log строки.
-  decision: journey
-  successor: 'Задачи 6.3; RED-01..03, MN-ARGV-OBSERVER с намеренно плохим процессом. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_secret_scan_coverage.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Raw/base64/base64url коротких секретов и пропущенные участки сканирования видны». Требуемый прогон
-    ещё не выполнен; существующий ID и этот перечень не evidence замены.'
   replacement: pending
 - path: tests/test_security.py
   baseline:
@@ -6860,12 +6279,13 @@ sources:
     - TestTerminalDriver.test_interruption_after_a_prompt_is_recorded_in_the_result
     - TestTerminalDriver.test_the_driver_runs_from_an_isolated_harness_copy
     - TestTerminalDriver.test_the_environment_is_passed_without_exposing_it_in_the_result
-  promise: Терминальный водитель настоящего PTY отвечает только на объявленные вопросы с пределами времени и приватным вводом.
+  promise: Терминальный водитель настоящего PTY отвечает только на объявленные вопросы с пределами времени и приватным
+    вводом.
   substitution: Новый самостоятельный источник перехода; продуктовые заглушки не используются.
   decision: journey
   successor: Задачи 3.1, 4.1; bootstrap/Мастер настройки через /harness.
-  evidence: 'Требуется будущее доказательство замены: прогон истории с этим источником на настоящем терминале/кандидате и
-    сохранение разрешённых фактов без секретов.'
+  evidence: 'Требуется будущее доказательство замены: прогон истории с этим источником на настоящем терминале/кандидате
+    и сохранение разрешённых фактов без секретов.'
   replacement: pending
 - path: tests/test_terminology_guard.py
   baseline:
@@ -7181,13 +6601,13 @@ sources:
     harness f38331a. Остальные mock-проверки resume/identity/collect-plan ждут 6.1/7.1.'
   replacement: pending
 - path: tools/podman_e2e/result_v2.py
-  promise: Ожидаемый запуск строится до историй независимо от результата, а result/v2 содержит обязательные поля, кандидата,
-    план, инструменты, истории, шаги и кортежи.
+  promise: Ожидаемый запуск строится до историй независимо от результата, а result/v2 содержит обязательные поля,
+    кандидата, план, инструменты, истории, шаги и кортежи.
   substitution: Новый самостоятельный источник перехода; продуктовые заглушки не используются.
   decision: journey
   successor: Задачи 2.5; единый валидатор v2 и подключение к gate, --verify-group, trace --verify-run и release/pre-push.
-  evidence: 'Требуется будущее доказательство: настоящий CLI валидатора v2 на корректном документе и копиях с одним неверным
-    свойством; пока замена не доказана.'
+  evidence: 'Требуется будущее доказательство: настоящий CLI валидатора v2 на корректном документе и копиях с одним
+    неверным свойством; пока замена не доказана.'
   replacement: pending
   baseline:
     sha256: f655c795ae5382cd17d380df3daae73eb43823988a55a6d4c0ebad9044f7f9ec
@@ -7196,12 +6616,13 @@ sources:
   baseline:
     sha256: 8118b9f758e3ee4938f71bcbcd3268b69af1cd9bb9ed5938582722b53f098e2b
     checks: []
-  promise: Терминальный водитель настоящего PTY отвечает только на объявленные вопросы с пределами времени и приватным вводом.
+  promise: Терминальный водитель настоящего PTY отвечает только на объявленные вопросы с пределами времени и приватным
+    вводом.
   substitution: Новый самостоятельный источник перехода; продуктовые заглушки не используются.
   decision: journey
   successor: Задачи 3.1, 4.1; bootstrap/Мастер настройки через /harness.
-  evidence: 'Требуется будущее доказательство замены: прогон истории с этим источником на настоящем терминале/кандидате и
-    сохранение разрешённых фактов без секретов.'
+  evidence: 'Требуется будущее доказательство замены: прогон истории с этим источником на настоящем терминале/кандидате
+    и сохранение разрешённых фактов без секретов.'
   replacement: pending
 - path: tools/tests/test_acceptance_gate.py
   baseline:
@@ -7809,7 +7230,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/acme_mode.py
   baseline:
-    sha256: be80909c74e86ef97ee6dc8e04b83203cb3628de8128864951c29a64fa59121d
+    sha256: b27923329d017ea3efc447bf370f0d5e704378d450f3cd15d14420c5f7e34a86
     checks: []
   promise: 'Реализация tools/podman_e2e/acme_mode.py: Произвольная CA отвергается, три payload copies согласованы. '
   substitution: Sourced validate function и source duplicate checks.
@@ -7823,7 +7244,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/aio.py
   baseline:
-    sha256: c0e173229c1f0edff2d55e34024eba9ab8b7b50aa91140c10a29e5d7daea6fe9
+    sha256: 5767072b0ec1c66f1dcad5a4b8f598877e3129ab8dbb863045f0d473ed7442e5
     checks: []
   promise: 'Реализация tools/podman_e2e/aio.py: AIO устанавливает пакеты/Panel/Node, выдаёт auth/subscription и
     восстанавливает ошибки.  Исключения: Исключения: detect_local_panel/cmd_node substitutes (~3519), PANEL-ASSET-VERIFICATION
@@ -7846,7 +7267,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/argv_probe.py
   baseline:
-    sha256: f92099ee956afcb8585a3ccaa465296abd5730eb1a5d9590119dab8c376220a0
+    sha256: 0ee5efc2b3c382d959a9bc389b77ac47176e4297cda2deec0272d07039913599
     checks: []
   promise: 'Реализация tools/podman_e2e/argv_probe.py: Strace execve/execveat и encoded secrets читаются полно,
     не по self-report продукта. '
@@ -7921,7 +7342,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: 39e16f3884b6dc93e41d5f576922f833ce07ee553437bd83584aa16d811e4c47
+    sha256: 610b1e3fd37ad8bd1a16b386833aaf801e6d47cbe6cf118a9bd00cca92407fdd
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup
     registry полны. '
@@ -7997,7 +7418,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/distribution_bootstrap_probe.py
   baseline:
-    sha256: f1f6fc7901e4a6ff2e01e3082b8bbdc1c3709444852e4fb66cc5bb63f939b752
+    sha256: a1b6aa80dcd5a83f3fe2e355dc173a35fc5e25949b8622593984234f3a8d4ecb
     checks: []
   promise: 'Реализация tools/podman_e2e/distribution_bootstrap_probe.py: HTTPS/CONNECT и буквальная доставка argv/stdin/cache
     целостны.  Исключения: HTTPS/CONNECT сохранить; install payload read/printf/exit 23 и metadata/archive драйвера
@@ -8049,7 +7470,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/dot_policy.py
   baseline:
-    sha256: d929231f97d47c8a5828fa9c955c77edb4a5fa7c9b0434fe8439f42079bea093
+    sha256: 839e438d1b2a7066ca2fe464afe334186ee90a74ccb1263b3e83db1f2395e5ab
     checks: []
   promise: 'Реализация tools/podman_e2e/dot_policy.py: Best-effort/required/off различимы, сбой 853 и переход policy
     восстанавливают прежнее состояние. '
@@ -8094,7 +7515,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/firewall_image.py
   baseline:
-    sha256: 39a4fa160fb6d75c22ce8b659dc948d421289b4205ded32152ded316a53c6998
+    sha256: f214b8947d3bb6235c044e2f2a7dff6851ddfce2af6966a3e974c01c011f9999
     checks: []
   promise: 'Реализация tools/podman_e2e/firewall_image.py: Firewall before-image восстанавливает rules/defaults
     IPv4/IPv6. '
@@ -8166,7 +7587,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/hook_ownership.py
   baseline:
-    sha256: 8abc3a572bad8e44adcaad307609fbe40d6e457ee9058509190fa063b7b75a4a
+    sha256: 97bc455d07df609f00ca358a96982625d028aff9726399015fcb9c68a2c6baa5
     checks: []
   promise: 'Реализация tools/podman_e2e/hook_ownership.py: Чужой hook/inode/digest сохраняется, временный sibling
     не executable. '
@@ -8181,7 +7602,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/hosts_block.py
   baseline:
-    sha256: f629537181811fdc6be80040351394cdf108285066e5e97ddeef0fc3ddf72202
+    sha256: 9ac7d13485244b2cc3c546d36c112b6fddb80cf188af77f64ab93192123b403f
     checks: []
   promise: 'Реализация tools/podman_e2e/hosts_block.py: JSON/readback адресов topology не ломается на hostile input. '
   substitution: Настоящий report helper; прямой вызов не полный CLI.
@@ -8360,7 +7781,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/mtls.py
   baseline:
-    sha256: f5ea80217109348f8d29a128726eb6666b3dadbd1376ef47b5d8b7a0ad818460
+    sha256: 607327ed5ea60a3ef89255e5836b42068c8aa7be7b6c95711d6098d91ebb0fe7
     checks: []
   promise: 'Реализация tools/podman_e2e/mtls.py: Реальный Node принимает только допустимую TLS identity. '
   substitution: Podman driver опирается на sourced verify_node_mtls_health/extractor/crypto helper; это диагностика.
@@ -8374,7 +7795,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/multi_node.py
   baseline:
-    sha256: cdad5ac41501571ed63bf0eec2763cd1c3ffce4defe21c197e7503b4bf00dcde
+    sha256: 9f7a93ac709956c05e2833075b3e6e3e50d251c9e335d92994b8bda587148cdd
     checks: []
   promise: 'Реализация tools/podman_e2e/multi_node.py: SSH deployment, wizard partial success и selective retry
     сохраняют UUID/identity.  Исключения: resume переписывает machine-id; MN-ADD-NODE-REFUSED использует aio.add_node_refusal_script
@@ -8395,7 +7816,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/mutation_baseline.py
   baseline:
-    sha256: 961fd48391fd442fe0e623e1225b95105904c653bbd2c4d4d94e9eeb17e87a04
+    sha256: f715a955406eea35544633d75dd764be7e34c031f012e5f2d7a789c57bb47e52
     checks: []
   promise: 'Реализация tools/podman_e2e/mutation_baseline.py: Метаданные и содержимое до мутации восстанавливаются
     полностью. '
@@ -8410,7 +7831,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/negative_journal.py
   baseline:
-    sha256: 1dadc84aa605f2e66f3a6b39a9ef01cdbaefd0c00d200a0efd82353d48af1bfd
+    sha256: 470e2dd3dadf0504194a6d3ca9682a0306e3ae25e08c1a2dde0757cd5e512546
     checks: []
   promise: 'Реализация tools/podman_e2e/negative_journal.py: Прерванный SSH не оставляет COMMITTED. '
   substitution: В тесте fake driver; драйвер настоящий node add к silent sshd/closed port, payload ещё не стартует.
@@ -8469,7 +7890,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/ownership.py
   baseline:
-    sha256: 2e53d1a90aa832b58ae60bdcba767f0b201c6a2b34f2107a0af3114e73ceb34c
+    sha256: 36406d762b0738047a82e8a3ea2674d47cfd67551788112600c0831677a444ef
     checks: []
   promise: 'Реализация tools/podman_e2e/ownership.py: Чужой файл/ссылка не усыновляются установщиком. '
   substitution: Extracted writer/functions и local scratch tree.
@@ -8497,7 +7918,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/package_residual.py
   baseline:
-    sha256: 429f287c7fba759b63b0d2fe0292c049c71ce8a019712fd24691221456872ef5
+    sha256: 8be2e9c838eb7c7ded3fac4c85a7069068771f9f933874eba24e9e252189c726
     checks: []
   promise: 'Реализация tools/podman_e2e/package_residual.py: Private package ledger не удаляет предсуществующие
     residual packages. '
@@ -8512,7 +7933,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/panel_only.py
   baseline:
-    sha256: 00f93e3e6fe228f29a3e0b453e884641323b60fee0d596f6ea3ed56534d293c5
+    sha256: 7d60c47992988f23be868a8482bc48c5100e87259787a1f36020b4dc8ba3b3b0
     checks: []
   promise: 'Реализация tools/podman_e2e/panel_only.py: Panel-only не создаёт local node и корректно связывает Host/API/группы. '
   substitution: В тесте StubHost/probes; драйвер реальный, отсутствие слова mock ещё не полный semantic audit.
@@ -8526,7 +7947,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/panel_surface.py
   baseline:
-    sha256: 014efaf792bc428c476fb72accd8c1a171de2dbe9cf7dd8daba646be67bdff58
+    sha256: 34a877218c602adad94662d7b89e1cd260da6dcc1036cfcfd6f66cca4aff8de3
     checks: []
   promise: 'Реализация tools/podman_e2e/panel_surface.py: Credentials и актуальный Panel API surface читаются с
     установленной стороны. '
@@ -8570,7 +7991,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/preflight_cases.py
   baseline:
-    sha256: e5baf961ed6235af241f0e93412e0dd85299f34559118cb67c600a3854dc0650
+    sha256: 7f497d873cda057da81f0ffaf37b75011bdf8e0002dfac686db0cbbe56a16acf
     checks: []
   promise: 'Реализация tools/podman_e2e/preflight_cases.py: PRE/ADDR/TLS lineage отказы используют реальные DNS/SSH/certs
     до мутации.  Исключения: Сохранить настоящие DNS servers/verify_all_domains; _StubSSH (~673) подставляет firewall/listener;
@@ -8605,7 +8026,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/rollback_sides.py
   baseline:
-    sha256: 1e6d5870b22e08fca52de873388e4106934062cc248b916f35b21fa5ee97dfcc
+    sha256: 31bee857ca7749a7409d183894c28269ce76b1642df343813b99d708c4da7902
     checks: []
   promise: 'Реализация tools/podman_e2e/rollback_sides.py: Обе стороны откатываются прежде finalized и сохраняют
     чужие ресурсы. '
@@ -8708,7 +8129,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/signal_compensation.py
   baseline:
-    sha256: f46526728051e634e8e26dd4b16de86e85e83223c6e967aae4eabd1e4c845a26
+    sha256: b0b84443b6a26e6af16771c82974087d387380c65103ba2d1673f66a3b7ba599
     checks: []
   promise: 'Реализация tools/podman_e2e/signal_compensation.py: Сигнал вызывает ровно одну законченную компенсацию. '
   substitution: Compensator вырезан/переименован/обёрнут счётчиком, service manager подставлен.
@@ -8737,7 +8158,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/staging_trust.py
   baseline:
-    sha256: 1c58636b47a9cf6bb62c9b61c5bc6e11f566ddf015ade93a31c64045132d9efb
+    sha256: b8de341602171f64dabba23c2603fb36d8e0ce0c0dde17a4f15bd5a743af767d
     checks: []
   promise: 'Реализация tools/podman_e2e/staging_trust.py: Staging roots ограничены pin/manifest и не импортируются
     глобально. '
@@ -8765,7 +8186,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/subscription_probe.py
   baseline:
-    sha256: 253afcd2915ab3aee87e1bde560da8b6fdc93bafdf7bc503cdecde490da9246c
+    sha256: 7121c24e011b163fd89a693cc8cac5e0de019b8990718887adb0606a11e062c5
     checks: []
   promise: 'Реализация tools/podman_e2e/subscription_probe.py: Реальная URL/UA подписка даёт наблюдаемый endpoint
     inventory. '
@@ -8827,7 +8248,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/tls_anchors.py
   baseline:
-    sha256: 79ca168594dbe8b34d943d8414ac8291594a5df1f649305f65efef37d208860e
+    sha256: 0c0cbd3d2acfec9743e7f92654f99072b14fe4c647c85f516e647d60890db3fc
     checks: []
   promise: 'Реализация tools/podman_e2e/tls_anchors.py: Leaf chain/anchor contents и pin отказ проверяются без global
     import. '
@@ -8886,7 +8307,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/transaction_recovery.py
   baseline:
-    sha256: 2cdf1eca281b6ac696c0dd9957371b61bd2acb9eda59dc579287dba11bafdb3a
+    sha256: 9a20db9916fbecb747ac89333a3d3a44f70f8aabe5c96002c2f0323d66daaaaa
     checks: []
   promise: 'Реализация tools/podman_e2e/transaction_recovery.py: Boot recovery не объявляет восстановление без file
     rollback и lock. '
@@ -9178,7 +8599,7 @@ sources:
   replacement: pending
 - path: tools/live_vps/redaction.py
   baseline:
-    sha256: 83e068b149fd1e8c3acfd4cff2e8c2e22555034337d1b2613b47e4b8e6c4e6ec
+    sha256: c9f243ae11a7c517720f65cc8ba02d1937c759be9fe40abeebb0b74208113fc4
     checks: []
   promise: 'Реализация tools/live_vps/redaction.py: Всё retained artifact tree очищено от raw/encoded secrets. '
   substitution: Настоящая реализация контроллера; подмены в старых caller-тестах не относятся автоматически к этому
@@ -9317,21 +8738,24 @@ sources:
     указанных задач и diff удаления. Само удаление и наличие ID не являются доказательством. Удаление пока не выполнено.'
   replacement: pending
 - path: tools/podman_e2e/preparation.py
-  promise: 'Подготовка проверяет закреплённых клиентов, кэшированные архивы, получателя и образы до первой истории.'
+  promise: Подготовка проверяет закреплённых клиентов, кэшированные архивы, получателя и образы до первой истории.
   substitution: Новый самостоятельный источник перехода; продуктовые заглушки не используются.
   decision: journey
   successor: Задачи 2.6; подготовка клиентских артефактов и идентичности получателя до первой истории.
-  evidence: 'Требуется будущее доказательство: прогон настоящей подготовки на исправном и испорченном SHA-256 и сохранение ожидаемой идентичности в result/v2.'
+  evidence: 'Требуется будущее доказательство: прогон настоящей подготовки на исправном и испорченном SHA-256 и
+    сохранение ожидаемой идентичности в result/v2.'
   replacement: pending
   baseline:
     sha256: d5e6826849151760af76c79ec1de2b744220b89a26d46ddae38cd2c9f81671dd
     checks: []
 - path: tests/test_podman_preparation.py
-  promise: 'Подготовка клиентских движков и получателя проверена настоящими процессами: верный SHA-256, испорченный кэш и отказ до первой истории.'
+  promise: 'Подготовка клиентских движков и получателя проверена настоящими процессами: верный SHA-256, испорченный
+    кэш и отказ до первой истории.'
   substitution: Новый самостоятельный источник перехода; продуктовые заглушки не используются.
   decision: journey
   successor: Задачи 2.6; реальная подготовка закреплённых клиентов и получателя до первой истории.
-  evidence: 'Требуется будущее доказательство: прогон настоящего CLI подготовки на верном и неверном SHA-256 и подтверждение, что истории не стартуют при отказе.'
+  evidence: 'Требуется будущее доказательство: прогон настоящего CLI подготовки на верном и неверном SHA-256 и подтверждение,
+    что истории не стартуют при отказе.'
   replacement: pending
   baseline:
     sha256: c7847edc47c6d85dafaaa5246fd999ca648d2c3002da8e74e906853bcffa401d
@@ -9365,59 +8789,566 @@ sources:
   baseline:
     sha256: 6a199e9a7e35e239251db1fb8cb35466011432f0248b27494337ab554c2b3452
     checks: []
-  promise: Чистая установка из доставленного комплекта, трафик штатного пользователя при обоих состояниях Vision и отсутствие локальной ноды в Panel-only.
+  promise: Чистая установка из доставленного комплекта, трафик штатного пользователя при обоих состояниях Vision
+    и отсутствие локальной ноды в Panel-only.
   substitution: Изолированный источник раздаёт проверенный runtime; установщик, Панель и клиенты не подменяются.
   decision: journey
   successor: AIO-INSTALL-WIZARD и PO-INSTALL-WIZARD (задача 4.1).
-  evidence: >-
-    Debian 13, podman-aio-20261219T124927-5035e6b1, runtime e5a8cf2, проверяющий код
-    5e734fd: вход в Панель 200 в обоих режимах, Xray и Mihomo выполнили 10 доставок без
-    Vision и 12 с Vision, обе установки прошли из доставленного архива.
-    podman-panel-only-20261219T130030-0e4ab29d, Debian 13, тот же runtime, изменённое
-    рабочее дерево проверяющего кода: вход 200, одна удалённая нода и 10 доставок от её
-    адреса, без локальной ноды. Повтор из чистого снимка: Debian 13,
-    podman-panel-only-20261219T130701-8e6c9d0b, коммиты runtime и стенда 23bcd54,
-    SHA-256 архива ddd93ec425dd5b2d320e1eda8a42e694fdb9c96d8172b9f4f26ac48ed4698bf8;
-    PO-INSTALL, PO-INSTALL-WIZARD, PO-HOST и PO-API — PASS. На том же чистом снимке
-    podman-aio-20261219T131311-456448cf: AIO-INSTALL и AIO-INSTALL-WIZARD — PASS;
-    вход в Панель 200 в обоих режимах, получатель подтвердил 10 доставок без Vision и
-    12 с Vision. Дополнительный PO-INSTALL-WIZARD, podman-panel-only-20261219T133357-099d2025,
-    runtime 23bcd54 и рабочее дерево с проверкой слушателей (затем 0842132): PASS,
-    HTTP 200, одна удалённая нода, нет слушателей плоскости трафика и UDP/443 на Панели.
-    Отрицательный контроль AIO, podman-aio-20261219T133550-52e0a39b, runtime 62b9488,
-    SHA-256 3f5a374f0c650044b923b7e645537a544e84a36e33d5c70e2c824351bd384002:
-    убрано назначение группы default-user, установка завершилась, но SUB-SERVED получил
-    отказ реального Xray загрузить выданную конфигурацию; AIO-INSTALL-WIZARD — FAIL.
-    podman-panel-only-20261219T134520-a1e4aa7b, Debian 13, runtime 23bcd54 и чистый стенд
-    7136ce7: PO-INSTALL-WIZARD — PASS, повторён только вопрос о дублирующемся домене,
-    затем штатные регистрация, доставка и отзыв временного SSH-доступа. Это часть 4.2,
-    не замена проверки частичного успеха и выборочного повтора MN-WIZARD-FLOW.
-    podman-aio-20261219T165039-05410d64, Debian 13, runtime 23bcd54 и чистый стенд 04deebe:
-    AIO-INSTALL-WIZARD — PASS, в обоих режимах Vision конфликт cover-домена исправлен
-    без повторного сбора прежних ответов; вход и реальные доставки подтверждены.
-    На подсетях /26 первый PO-INSTALL-WIZARD (podman-panel-only-20261219T163541-e20dcab7)
-    не вышел из терминала после последнего ответа; повтор на том же runtime 23bcd54
-    и стенде 2e5e232 (podman-panel-only-20261219T164920-d262b574) — PASS, причина первого
-    таймаута не установлена.
-    Задача 4.2, Debian 13, runtime 23bcd54, SHA-256 архива
-    ddd93ec425dd5b2d320e1eda8a42e694fdb9c96d8172b9f4f26ac48ed4698bf8.
-    podman-multi-node-20261219T184248-af0ec9bb: MN-PARTIAL-SUCCESS — PASS, реальные SSH-регистрации
-    двух удалённых нод через терминальный мастер, вторая нода отказана по отпечатку с фазой
-    confirm_fingerprint, код частичного успеха 2, Panel содержит только успешную соседнюю ноду
-    Remote Exit с UUID 6604bf53-357e-4907-929f-103fcd81041b и SSH-доменом node.testbed.internal,
-    временный ключ и каталог этапа отозваны, секрет не попал в стенограмму, 10 доставок прошли.
-    podman-multi-node-20261219T192745-863a3953: MN-WIZARD-FLOW — PASS, свежий мастер multi-node
-    через меню: дублирующийся cover-домен второй ноды переспрошен дважды без повтора прежних
-    ответов, прежняя локальная нода Local Exit (UUID 3d12654e-1416-4fc7-b58d-fa833ba03b7a)
-    и её трафик сохранены до, после частичного успеха и после повтора; первая новая нода
-    Remote Exit (UUID 4585b690-f155-4844-b7b5-2be22d671b2f) зарегистрирована, вторая нода
-    node2.testbed.internal отказана на фазе authorise, выборочный повтор после внешнего
-    исправления зарегистрировал Retry Exit (UUID 6852ce68-551c-4e85-b148-65242f2b65ec),
-    мастер вернулся в меню; доставки Xray и Mihomo прошли через прежнюю ноду, первую новую
-    и повторённую ноду с источником адреса узла, дублей нет, временные ключи отозваны,
-    секреты не попали в стенограмму. После правки 803e77c повторно подтверждён
-    PO-INSTALL-WIZARD, podman-panel-only-20261219T193838-205af424, Debian 13, runtime 23bcd54:
-    PASS, вход 200, одна удалённая нода 54137f0b-0746-4762-956e-c715e6b3f275 по адресу
-    10.89.0.11:3002, временный доступ отозван.
+  evidence: 'Debian 13, podman-aio-20261219T124927-5035e6b1, runtime e5a8cf2, проверяющий код 5e734fd: вход в Панель
+    200 в обоих режимах, Xray и Mihomo выполнили 10 доставок без Vision и 12 с Vision, обе установки прошли из доставленного
+    архива. podman-panel-only-20261219T130030-0e4ab29d, Debian 13, тот же runtime, изменённое рабочее дерево проверяющего
+    кода: вход 200, одна удалённая нода и 10 доставок от её адреса, без локальной ноды. Повтор из чистого снимка:
+    Debian 13, podman-panel-only-20261219T130701-8e6c9d0b, коммиты runtime и стенда 23bcd54, SHA-256 архива ddd93ec425dd5b2d320e1eda8a42e694fdb9c96d8172b9f4f26ac48ed4698bf8;
+    PO-INSTALL, PO-INSTALL-WIZARD, PO-HOST и PO-API — PASS. На том же чистом снимке podman-aio-20261219T131311-456448cf:
+    AIO-INSTALL и AIO-INSTALL-WIZARD — PASS; вход в Панель 200 в обоих режимах, получатель подтвердил 10 доставок
+    без Vision и 12 с Vision. Дополнительный PO-INSTALL-WIZARD, podman-panel-only-20261219T133357-099d2025, runtime
+    23bcd54 и рабочее дерево с проверкой слушателей (затем 0842132): PASS, HTTP 200, одна удалённая нода, нет слушателей
+    плоскости трафика и UDP/443 на Панели. Отрицательный контроль AIO, podman-aio-20261219T133550-52e0a39b, runtime
+    62b9488, SHA-256 3f5a374f0c650044b923b7e645537a544e84a36e33d5c70e2c824351bd384002: убрано назначение группы
+    default-user, установка завершилась, но SUB-SERVED получил отказ реального Xray загрузить выданную конфигурацию;
+    AIO-INSTALL-WIZARD — FAIL. podman-panel-only-20261219T134520-a1e4aa7b, Debian 13, runtime 23bcd54 и чистый стенд
+    7136ce7: PO-INSTALL-WIZARD — PASS, повторён только вопрос о дублирующемся домене, затем штатные регистрация,
+    доставка и отзыв временного SSH-доступа. Это часть 4.2, не замена проверки частичного успеха и выборочного повтора
+    MN-WIZARD-FLOW. podman-aio-20261219T165039-05410d64, Debian 13, runtime 23bcd54 и чистый стенд 04deebe: AIO-INSTALL-WIZARD
+    — PASS, в обоих режимах Vision конфликт cover-домена исправлен без повторного сбора прежних ответов; вход и
+    реальные доставки подтверждены. На подсетях /26 первый PO-INSTALL-WIZARD (podman-panel-only-20261219T163541-e20dcab7)
+    не вышел из терминала после последнего ответа; повтор на том же runtime 23bcd54 и стенде 2e5e232 (podman-panel-only-20261219T164920-d262b574)
+    — PASS, причина первого таймаута не установлена. Задача 4.2, Debian 13, runtime 23bcd54, SHA-256 архива ddd93ec425dd5b2d320e1eda8a42e694fdb9c96d8172b9f4f26ac48ed4698bf8.
+    podman-multi-node-20261219T184248-af0ec9bb: MN-PARTIAL-SUCCESS — PASS, реальные SSH-регистрации двух удалённых
+    нод через терминальный мастер, вторая нода отказана по отпечатку с фазой confirm_fingerprint, код частичного
+    успеха 2, Panel содержит только успешную соседнюю ноду Remote Exit с UUID 6604bf53-357e-4907-929f-103fcd81041b
+    и SSH-доменом node.testbed.internal, временный ключ и каталог этапа отозваны, секрет не попал в стенограмму,
+    10 доставок прошли. podman-multi-node-20261219T192745-863a3953: MN-WIZARD-FLOW — PASS, свежий мастер multi-node
+    через меню: дублирующийся cover-домен второй ноды переспрошен дважды без повтора прежних ответов, прежняя локальная
+    нода Local Exit (UUID 3d12654e-1416-4fc7-b58d-fa833ba03b7a) и её трафик сохранены до, после частичного успеха
+    и после повтора; первая новая нода Remote Exit (UUID 4585b690-f155-4844-b7b5-2be22d671b2f) зарегистрирована,
+    вторая нода node2.testbed.internal отказана на фазе authorise, выборочный повтор после внешнего исправления
+    зарегистрировал Retry Exit (UUID 6852ce68-551c-4e85-b148-65242f2b65ec), мастер вернулся в меню; доставки Xray
+    и Mihomo прошли через прежнюю ноду, первую новую и повторённую ноду с источником адреса узла, дублей нет, временные
+    ключи отозваны, секреты не попали в стенограмму. После правки 803e77c повторно подтверждён PO-INSTALL-WIZARD,
+    podman-panel-only-20261219T193838-205af424, Debian 13, runtime 23bcd54: PASS, вход 200, одна удалённая нода
+    54137f0b-0746-4762-956e-c715e6b3f275 по адресу 10.89.0.11:3002, временный доступ отозван.'
   replacement: proven
-closed_sources: []
+- path: tools/podman_e2e/redaction_writer.py
+  baseline:
+    sha256: bd5c170f75581a16f2bbd337d40aee39b1ce9188233cbd8e914cd65c4f81f870
+    checks: []
+  promise: 'Реализация tools/podman_e2e/redaction_writer.py: REDWRITE-01/02 запускают настоящий CLI redaction.py
+    над реальными файлами; symlink в предсказуемом временном пути отвергается без записи через ссылку, а редакция
+    атомарно публикует текст с режимом 0600 без временного соседа.'
+  substitution: Прежний tests/test_redacted_writer_link.py вызывал функции модуля напрямую; новый драйвер запускает
+    CLI процессом и проверяет внешний файл-свидетель.
+  decision: journey
+  successor: Задачи 6.3; REDWRITE-01, REDWRITE-02 в AIO и multi-node.
+  evidence: 'Задача 6.3: кейсы REDWRITE-01/REDWRITE-02 добавлены в AIO и multi-node; положительный прогон и внешние
+    файловые наблюдения фиксируются в evidence кейсов.'
+  replacement: pending
+- path: tools/podman_e2e/cleanup_guard.py
+  baseline:
+    sha256: 5e926a2188e98428c42cd017d6ff315e9f7a53c34336d5521516c7a9442fd486
+    checks: []
+  promise: 'Реализация tools/podman_e2e/cleanup_guard.py: CLEANUP-GUARD запускает настоящий gowave-cleanup.sh на
+    одноразовом хосте; чужое дерево, traversal и credentials-ссылка вне /root отвергаются до подтверждения, отказ
+    подтверждения ничего не удаляет, owned override удаляет только своё дерево.'
+  substitution: Прежние tests/test_cleanup_guard.py и test_cleanup_guard_root.py подменяли rm/systemctl/crontab;
+    новый кейс использует настоящие файлы и процесс CLI на одноразовом хосте.
+  decision: journey
+  successor: Задачи 6.3; CLEANUP-GUARD в AIO и multi-node.
+  evidence: 'Задача 6.3: кейс добавлен в AIO и multi-node; положительный прогон и внешние файловые наблюдения фиксируются
+    в evidence кейса.'
+  replacement: pending
+- path: tools/podman_e2e/panel_env_atomic.py
+  baseline:
+    sha256: 9ae52a9595e6d2ad97e9bc6545404d4ecd63a76c7377b0612d7808a8c3f88214
+    checks: []
+  promise: 'Реализация tools/podman_e2e/panel_env_atomic.py: PANEL-ENV-ATOMIC запускает настоящий generate_panel_env;
+    read-only bind mount даёт внешний отказ записи, старые APP_SECRET/PANEL_BASE_PATH сохраняются побайтно и по
+    режиму, успешная запись публикует .env 0640 без временного соседа.'
+  substitution: Прежний tests/test_panel_env_atomic.py вызывал функцию в локальном temp-каталоге; новый кейс использует
+    настоящий отказ файловой системы на одноразовом хосте.
+  decision: journey
+  successor: Задачи 6.1, 6.3; PANEL-ENV-ATOMIC в AIO и multi-node.
+  evidence: 'Задача 6.3: кейс добавлен в AIO и multi-node; положительный прогон и внешние файловые наблюдения фиксируются
+    в evidence кейса.'
+  replacement: pending
+closed_sources:
+- path: tests/test_apt_updates.py
+  baseline:
+    sha256: 9bb63c7b7e45270d6f9723762dadd4f232fba82607e74dd6a073926038eea463
+    checks:
+    - TestUnattendedUpdates.test_a_symlinked_policy_is_refused_before_a_package_is_touched
+    - TestUnattendedUpdates.test_an_administrator_origin_stays_in_the_effective_policy
+    - TestUnattendedUpdates.test_an_automatic_reboot_policy_is_not_verified
+    - TestUnattendedUpdates.test_an_inactive_timer_is_not_verified_and_the_files_are_undone
+    - TestUnattendedUpdates.test_both_installers_run_the_shared_step
+    - TestUnattendedUpdates.test_the_package_policy_and_both_timers_are_applied_and_read_back
+    - TestUnattendedUpdates.test_the_policy_file_sorts_after_a_disabling_drop_in
+  promise: 'Исходные проверки test_apt_updates.py: Два таймера обновлений, эффективная policy, запрет auto reboot
+    и сохранение чужих origins. '
+  substitution: Подставные systemd/package/verification и scratch paths.
+  decision: journey
+  successor: 'Задачи 6.3; реальный APT/systemd, неверная ссылка как внешний вход. '
+  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_apt_updates.py через
+    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
+    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
+    обязанности «Два таймера обновлений, эффективная policy, запрет auto reboot и сохранение чужих origins». Требуемый
+    прогон ещё не выполнен; существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест
+    удалён после переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов.'
+  replacement: proven
+- path: tests/test_argv_probe_short_secret.py
+  baseline:
+    sha256: e666972aa843d5ad742cceaae8e3f0fe31b2b01f890c48a5cf1dd22956772e7f
+    checks:
+    - TestShortSecretEncodingsAreScanned.test_an_absent_secret_is_not_reported
+    - TestShortSecretEncodingsAreScanned.test_the_base64_form_of_a_fifteen_byte_secret_is_found
+    - TestShortSecretEncodingsAreScanned.test_the_base64url_form_without_padding_is_found
+    - TestShortSecretEncodingsAreScanned.test_the_raw_secret_is_still_found
+  promise: 'Исходные проверки test_argv_probe_short_secret.py: Короткие секреты обнаруживаются в raw/base64/base64url,
+    пропуск сканирования не считается чистотой. '
+  substitution: Синтетические trace/log строки.
+  decision: journey
+  successor: 'Задачи 6.3; MN-ARGV-OBSERVER, NODE-01..03, RED-01..03 с настоящим strace. '
+  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_argv_probe_short_secret.py
+    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
+    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
+    обязанности «Короткие секреты обнаруживаются в raw/base64/base64url, пропуск сканирования не считается чистотой».
+    Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый
+    тест удалён после переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов.'
+  replacement: proven
+- path: tests/test_hosts_block_json.py
+  baseline:
+    sha256: 996df601fa3a0fd8397891e6c3ec3d690d1ff7f20b4832b09744e6f4106420db
+    checks:
+    - TestHostsBlockReportIsJSON.test_a_newline_and_a_backslash_are_escaped_not_emitted_raw
+    - TestHostsBlockReportIsJSON.test_a_quoted_address_still_parses_and_is_carried_verbatim
+  promise: 'Исходные проверки test_hosts_block_json.py: Кавычки, backslash и newline в адресе не ломают JSON отчёта. '
+  substitution: Прямой helper вместо реального CLI-report.
+  decision: journey
+  successor: 'Задачи 6.3; реальный процесс CLI с hostile address и JSON readback. '
+  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_hosts_block_json.py через
+    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
+    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
+    обязанности «Кавычки, backslash и newline в адресе не ломают JSON отчёта». Требуемый прогон ещё не выполнен;
+    существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после переноса обещания
+    в реальные Podman-истории; см. записи соответствующих кейсов.'
+  replacement: proven
+- path: tests/test_podman_argv_observer.py
+  baseline:
+    sha256: bb29712b64ee790e3ed7732aa1c84af04bbf355c70ecbf7bff6e3321753a4a1f
+    checks:
+    - TestAcceptanceFixtures.test_a_complete_set_of_legs_passes
+    - TestAcceptanceFixtures.test_a_control_that_keeps_the_sentinel_fails
+    - TestAcceptanceFixtures.test_a_control_without_a_truncation_marker_fails
+    - TestAcceptanceFixtures.test_a_long_argument_that_was_cut_fails_its_leg
+    - TestAcceptanceFixtures.test_a_missing_execveat_leg_fails
+    - TestAcceptanceFixtures.test_an_abbreviated_many_element_leg_fails
+    - TestAcceptanceFixtures.test_elements_out_of_order_fail_even_when_the_sentinel_is_last
+    - TestAcceptanceFixtures.test_the_limit_is_32_pages
+    - TestArgvObserverCase.test_a_complete_observation_returns_the_counts_and_no_secret
+    - TestArgvObserverCase.test_a_panel_that_cannot_print_its_secret_is_refused
+    - TestArgvObserverCase.test_a_secret_that_reached_argv_is_refused
+    - TestArgvObserverCase.test_a_trace_left_on_the_panel_is_refused
+    - TestArgvObserverCase.test_a_trace_without_the_ssh_client_is_refused
+    - TestArgvObserverCase.test_an_incomplete_scan_is_refused
+    - TestArgvObserverCase.test_an_unusable_observer_is_refused
+    - TestArgvObserverCase.test_fixtures_that_fail_are_refused_before_the_trace_is_read
+    - TestNodeAddIsTraced.test_an_unusable_observer_still_runs_the_deployment_untraced
+    - TestNodeAddIsTraced.test_the_dispatch_runs_under_the_observer
+    - TestObserverDocumentation.test_every_case_the_observer_answers_is_named_by_the_page
+    - TestObserverDocumentation.test_the_catalogued_assertion_is_the_one_the_probe_implements
+    - TestObserverDocumentation.test_the_page_names_what_the_observation_cannot_reach
+    - TestObserverDocumentation.test_the_page_says_an_unobserved_deployment_is_still_a_deployment
+    - TestObserverDocumentation.test_the_page_states_the_limit_the_probe_computes
+    - TestObserverWiring.test_a_panel_that_cannot_print_its_secret_reports_why
+    - TestObserverWiring.test_a_panel_that_resolves_no_client_is_reported_rather_than_raised
+    - TestObserverWiring.test_an_absent_strace_is_installed_and_the_limit_read_from_the_panel
+    - TestObserverWiring.test_an_install_that_fails_is_reported_rather_than_raised
+    - TestObserverWiring.test_delivering_the_probe_leaves_the_dispatch_trace_alone
+    - TestObserverWiring.test_the_observer_source_travels_over_stdin
+    - TestObserverWiring.test_the_secret_is_read_through_the_products_own_extractor
+    - TestObserverWiring.test_the_secret_reaches_the_scanner_over_stdin_only
+    - TestObserverWiring.test_the_trace_command_is_the_one_the_live_runner_uses
+    - TestStraceParsing.test_a_base64_encoded_secret_in_argv_is_a_finding
+    - TestStraceParsing.test_a_complete_record_reports_its_exec_and_no_omission
+    - TestStraceParsing.test_a_missing_trace_file_is_incomplete_and_not_removed
+    - TestStraceParsing.test_a_record_split_by_interleaving_is_rejoined
+    - TestStraceParsing.test_a_scan_without_a_known_client_is_incomplete
+    - TestStraceParsing.test_a_secret_only_in_envp_is_not_a_finding
+    - TestStraceParsing.test_a_string_cut_at_the_limit_is_reported
+    - TestStraceParsing.test_a_trace_ending_inside_a_record_is_incomplete
+    - TestStraceParsing.test_a_trace_with_no_exec_record_is_incomplete
+    - TestStraceParsing.test_absence_without_a_secret_is_incomplete
+    - TestStraceParsing.test_an_abbreviated_array_is_reported
+    - TestStraceParsing.test_an_unpadded_urlsafe_encoding_is_a_finding
+    - TestStraceParsing.test_both_syscalls_are_counted_separately
+    - TestStraceParsing.test_escaped_argv_bytes_are_decoded_before_the_scan
+  promise: 'Исходные проверки test_podman_argv_observer.py: Наблюдатель покрывает argv и отмечает пропуск сканирования. '
+  substitution: Synthetic strace lines/_FakePodman.
+  decision: journey
+  successor: 'Задачи 6.3; MN-ARGV-OBSERVER, NODE-01..03 с настоящим execve. '
+  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_argv_observer.py
+    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
+    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
+    обязанности «Наблюдатель покрывает argv и отмечает пропуск сканирования». Требуемый прогон ещё не выполнен;
+    существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после переноса обещания
+    в реальные Podman-истории; см. записи соответствующих кейсов.'
+  replacement: proven
+- path: tests/test_podman_dot_policy.py
+  baseline:
+    sha256: 04d9b43024b1114f899de0a023b21ea4e3a8e5649d24f1a742a34a263edb2218
+    checks:
+    - TestBlockedEncryptedPath.test_a_blocked_path_degrades_the_optional_policy_without_claiming_it
+    - TestBlockedEncryptedPath.test_a_report_that_conflates_the_control_with_its_recovery_is_refused
+    - TestBlockedEncryptedPath.test_a_rule_left_behind_is_refused
+    - TestBlockedEncryptedPath.test_a_silent_degradation_is_refused
+    - TestBlockedEncryptedPath.test_each_policy_starts_without_the_package_and_with_working_dns
+    - TestBlockedEncryptedPath.test_moving_counters_are_not_a_rule_change
+    - TestBlockedEncryptedPath.test_required_that_does_not_block_readiness_is_refused
+    - TestChainIsClosedWhenOpeningFails.test_a_failed_open_still_removes_the_chain
+    - TestRefusedStepCarriesItsStderr.test_a_refused_step_reports_the_products_stderr
+    - TestRefusedStepCarriesItsStderr.test_the_step_script_keeps_stderr
+    - TestUnverifiableRestoration.test_a_report_that_stays_ready_is_refused
+    - TestUnverifiableRestoration.test_a_rounded_rollback_is_refused
+    - TestUnverifiableRestoration.test_an_unproven_restoration_blocks_every_policy
+  promise: 'Исходные проверки test_podman_dot_policy.py: Best-effort/required/off различимы, сбой 853 и переход
+    policy восстанавливают прежнее состояние. '
+  substitution: В тесте fake verifier/systemctl/resolved; драйвер использует настоящие network chain failures.
+  decision: journey
+  successor: 'Задачи 6.3; DOT-853, DOT-RESTORE, DOT-TRANSITION, MN-DOT-TRANSITION. '
+  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_dot_policy.py
+    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
+    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
+    обязанности «Best-effort/required/off различимы, сбой 853 и переход policy восстанавливают прежнее состояние».
+    Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый
+    тест удалён после переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов.'
+  replacement: proven
+- path: tests/test_podman_firewall_image.py
+  baseline:
+    sha256: 3b45bac9504d95cbdeae7ab1390418aa62842a5f1ff397037ae46f494d623fe7
+    checks:
+    - TestFirewallImageCase.test_a_contour_without_a_node_is_blocked_not_passed
+    - TestFirewallImageCase.test_all_three_copies_of_the_image_program_agree
+    - TestFirewallImageCase.test_both_rollbacks_restore_the_image
+    - TestFirewallImageCase.test_the_before_image_holds_on_both_contours
+    - TestFirewallImageCase.test_the_evidence_set_is_what_the_catalog_records
+    - TestFirewallImageCase.test_the_image_is_taken_before_the_first_rule_changes
+    - TestFirewallImageDamage.test_a_capture_readable_by_every_user_is_refused
+    - TestFirewallImageDamage.test_a_capture_that_forgets_ipv6_is_refused
+    - TestFirewallImageDamage.test_a_capture_that_overwrites_an_image_is_refused
+    - TestFirewallImageDamage.test_a_capture_that_records_no_default_policies_is_refused
+    - TestFirewallImageDamage.test_a_capture_that_refuses_an_inactive_baseline_is_refused
+    - TestFirewallImageDamage.test_a_capture_that_trusts_an_unrestorable_baseline_is_refused
+    - TestFirewallImageDamage.test_a_read_back_that_compares_the_raw_dump_is_refused
+    - TestFirewallImageDamage.test_a_restore_that_leaves_the_enabled_state_is_refused
+    - TestFirewallImageDamage.test_a_restore_that_never_applies_the_dump_is_refused
+    - TestFirewallImageDamage.test_a_restore_that_trusts_a_missing_image_is_refused
+    - TestFirewallImageRegistration.test_the_catalog_entry_is_what_the_registry_derives
+    - TestFirewallImageRegistration.test_the_id_is_registered_on_both_contours
+    - TestFirewallImageTraceability.test_the_row_states_the_number_of_facts_the_case_reads
+  promise: 'Исходные проверки test_podman_firewall_image.py: Firewall before-image восстанавливает rules/defaults
+    IPv4/IPv6. '
+  substitution: Ufw/save/restore shims с состоянием в файлах.
+  decision: journey
+  successor: 'Задачи 6.3; OWN-03 с настоящими UFW/kernel rules. '
+  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_firewall_image.py
+    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
+    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
+    обязанности «Firewall before-image восстанавливает rules/defaults IPv4/IPv6». Требуемый прогон ещё не выполнен;
+    существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после переноса обещания
+    в реальные Podman-истории; см. записи соответствующих кейсов.'
+  replacement: proven
+- path: tests/test_podman_hook_ownership.py
+  baseline:
+    sha256: 8602241e0813f0cbc4fd3aceeec7b7ac5e6cf32447fbe96e64cc66ca47a83265
+    checks:
+    - TestHookOwnershipCase.test_a_modified_hook_is_preserved_and_the_rollback_says_so
+    - TestHookOwnershipCase.test_an_untouched_hook_and_its_record_are_both_removed
+    - TestHookOwnershipCase.test_every_case_holds_on_both_contours
+    - TestHookOwnershipCase.test_preserve_claims_no_baseline_and_the_snapshot_path_says_incomplete
+    - TestHookOwnershipCase.test_the_evidence_set_is_what_the_catalog_records
+    - TestHookOwnershipCase.test_the_installed_hook_is_owned_and_recognised_again
+    - TestHookOwnershipCase.test_the_unowned_hook_blocks_the_install_before_mutation
+    - TestHookOwnershipDamage.test_a_manifest_that_denies_creating_the_hook_is_refused
+    - TestHookOwnershipDamage.test_a_preflight_that_accepts_an_unowned_hook_is_refused
+    - TestHookOwnershipDamage.test_a_preserve_answer_that_claims_a_baseline_is_refused
+    - TestHookOwnershipDamage.test_a_preserve_answer_with_an_extra_field_is_refused
+    - TestHookOwnershipDamage.test_a_record_that_outlives_the_hook_is_refused
+    - TestHookOwnershipDamage.test_a_rollback_that_ignores_the_digest_is_refused
+    - TestHookOwnershipDamage.test_a_snapshot_verdict_of_pass_is_refused
+    - TestHookOwnershipRegistration.test_the_catalog_entry_is_what_the_registry_derives
+    - TestHookOwnershipRegistration.test_the_id_is_registered_on_both_contours
+    - TestHookShapeCase.test_every_refused_shape_survives_with_its_bytes_and_metadata
+    - TestHookShapeCase.test_no_shape_but_the_recorded_file_is_adopted
+    - TestHookShapeCase.test_the_refusal_names_the_unmanaged_resource
+    - TestHookShapeDamage.test_a_manifest_that_adopts_a_symlink_is_refused
+    - TestHookShapeDamage.test_a_manifest_that_adopts_another_path_is_refused
+    - TestHookShapeDamage.test_a_manifest_that_adopts_any_bytes_is_refused
+    - TestHookShapeDamage.test_a_preflight_that_accepts_a_symlinked_directory_is_refused
+    - TestHookShapeDamage.test_a_preflight_that_accepts_any_existing_path_is_refused
+    - TestHookShapeDamage.test_a_verification_whose_failure_adopts_is_refused
+  promise: 'Исходные проверки test_podman_hook_ownership.py: Чужой hook/inode/digest сохраняется, временный sibling
+    не executable. '
+  substitution: Sourced hooks и teardown baseline mocks.
+  decision: journey
+  successor: 'Задачи 6.3; HOOK-01/02 с реальным deployment и interruption. '
+  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_hook_ownership.py
+    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
+    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
+    обязанности «Чужой hook/inode/digest сохраняется, временный sibling не executable». Требуемый прогон ещё не
+    выполнен; существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после
+    переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов.'
+  replacement: proven
+- path: tests/test_podman_ownership.py
+  baseline:
+    sha256: 44f57cb808b0b652fff192c89d7336e054eb3390ed4e8cde26772c129250b2ee
+    checks:
+    - TestOwnershipCase.test_a_contour_without_a_node_is_blocked_not_passed
+    - TestOwnershipCase.test_the_evidence_set_is_what_the_catalog_records
+    - TestOwnershipCase.test_the_node_half_holds
+    - TestOwnershipCase.test_the_panel_half_holds
+    - TestOwnershipDamage.test_a_guard_that_adopts_a_symlink_is_refused
+    - TestOwnershipDamage.test_a_guard_that_adopts_an_empty_file_is_refused
+    - TestOwnershipDamage.test_a_guard_that_refuses_the_products_own_file_is_refused
+    - TestOwnershipDamage.test_a_node_that_forgets_it_created_the_file_is_refused
+    - TestOwnershipDamage.test_a_node_that_marks_a_foreign_file_as_its_own_is_refused
+    - TestOwnershipDamage.test_a_refusal_that_does_not_name_the_path_is_refused
+    - TestOwnershipDamage.test_a_writer_that_drops_its_marker_is_refused
+    - TestOwnershipRegistration.test_the_catalog_entry_is_what_the_registry_derives
+    - TestOwnershipRegistration.test_the_id_is_registered_on_both_contours
+  promise: 'Исходные проверки test_podman_ownership.py: Чужой файл/ссылка не усыновляются установщиком. '
+  substitution: Extracted writer/functions и local scratch tree.
+  decision: journey
+  successor: 'Задачи 6.3; OWN-01/02, настоящая CLI с planted foreign sentinel. '
+  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_ownership.py через
+    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
+    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
+    обязанности «Чужой файл/ссылка не усыновляются установщиком». Требуемый прогон ещё не выполнен; существующий
+    ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после переноса обещания в реальные
+    Podman-истории; см. записи соответствующих кейсов.'
+  replacement: proven
+- path: tests/test_podman_package_residual.py
+  baseline:
+    sha256: 3482e8f1d292df24f5d7a443955c2b17f2ae639b65ef6a2966a33935a9f425b3
+    checks:
+    - TestPackageResidualCase.test_a_compensation_records_the_residue_before_it_restores_paths
+    - TestPackageResidualCase.test_a_contour_without_a_node_is_blocked_not_passed
+    - TestPackageResidualCase.test_all_three_copies_of_the_block_agree
+    - TestPackageResidualCase.test_every_evidence_key_has_a_sentence
+    - TestPackageResidualCase.test_the_baseline_is_written_after_the_journal_and_before_the_first_mutation
+    - TestPackageResidualCase.test_the_changes_are_written_before_the_install_claims_its_paths
+    - TestPackageResidualCase.test_the_evidence_set_is_what_the_catalog_records
+    - TestPackageResidualCase.test_the_record_belongs_to_its_transaction
+    - TestPackageResidualCase.test_the_record_holds_on_both_contours
+    - TestPackageResidualDamage.test_a_baseline_outside_its_journal_is_refused
+    - TestPackageResidualDamage.test_a_baseline_readable_by_every_user_is_refused
+    - TestPackageResidualDamage.test_a_package_manager_that_could_not_answer_is_refused
+    - TestPackageResidualDamage.test_a_preserve_that_claims_a_restored_baseline_is_refused
+    - TestPackageResidualDamage.test_a_preserve_that_drops_the_packages_is_refused
+    - TestPackageResidualDamage.test_a_preserve_that_invents_a_clean_record_is_refused
+    - TestPackageResidualDamage.test_a_preserve_that_leaves_the_host_eligible_is_refused
+    - TestPackageResidualDamage.test_a_reader_that_accepts_a_foreign_field_is_refused
+    - TestPackageResidualDamage.test_a_reader_that_accepts_a_short_row_is_refused
+    - TestPackageResidualDamage.test_a_reader_that_accepts_an_unknown_kind_is_refused
+    - TestPackageResidualDamage.test_changes_readable_by_every_user_are_refused
+    - TestPackageResidualDamage.test_changes_that_ignore_an_upgrade_are_refused
+    - TestPackageResidualDamage.test_changes_that_miss_a_removal_are_refused
+    - TestPackageResidualDamage.test_changes_that_miss_an_install_are_refused
+    - TestPackageResidualDamage.test_changes_without_a_baseline_are_refused
+    - TestPackageResidualRegistration.test_the_catalog_entry_is_what_the_registry_derives
+    - TestPackageResidualRegistration.test_the_id_is_registered_on_both_contours
+  promise: 'Исходные проверки test_podman_package_residual.py: Private package ledger не удаляет предсуществующие
+    residual packages. '
+  substitution: Dpkg-query heredoc stub.
+  decision: journey
+  successor: 'Задачи 6.3; HOOK-04 с настоящей dpkg inventory до/после. '
+  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_package_residual.py
+    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
+    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
+    обязанности «Private package ledger не удаляет предсуществующие residual packages». Требуемый прогон ещё не
+    выполнен; существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после
+    переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов.'
+  replacement: proven
+- path: tests/test_podman_preflight_cases.py
+  baseline:
+    sha256: ae5bf661622f3e5aae82b0414eff0a04e25f907bce309a2cef71f3b3a366c418
+    checks:
+    - TestPreflightDnsCases.test_a_firewall_record_that_passes_without_an_ipv6_target_is_refused
+    - TestPreflightDnsCases.test_a_resolver_answer_swallowed_is_refused
+    - TestPreflightDnsCases.test_the_cases_hold_on_both_contours
+    - TestPreflightDnsCases.test_the_evidence_is_exactly_what_the_catalog_records
+    - TestPreflightLocalCases.test_a_configuration_that_accepts_a_private_target_is_refused
+    - TestPreflightLocalCases.test_a_configuration_that_accepts_every_target_is_refused
+    - TestPreflightLocalCases.test_a_domain_check_that_opens_a_client_first_is_refused
+    - TestPreflightLocalCases.test_a_harness_that_addresses_private_hosts_is_refused
+    - TestPreflightLocalCases.test_a_runner_that_opens_a_client_before_validating_is_refused
+    - TestPreflightLocalCases.test_a_runner_that_reads_the_host_before_trusting_the_key_is_refused
+    - TestPreflightLocalCases.test_a_trust_check_that_accepts_an_unpinned_host_is_refused
+    - TestPreflightLocalCases.test_a_trust_check_that_appends_the_key_is_refused
+    - TestPreflightLocalCases.test_a_validator_with_a_relaxing_switch_is_refused
+    - TestPreflightLocalCases.test_an_identity_check_that_takes_the_lock_first_is_refused
+    - TestPreflightLocalCases.test_an_operator_that_bootstraps_before_validating_is_refused
+    - TestPreflightLocalCases.test_an_operator_that_bootstraps_before_validating_the_address_is_refused
+    - TestPreflightLocalCases.test_concurrent_resolvers_serialize_through_lock
+    - TestPreflightLocalCases.test_the_cases_hold_on_both_contours
+    - TestPreflightLocalCases.test_the_evidence_is_exactly_what_the_catalog_records
+    - TestPreflightLocalCases.test_the_non_global_address_is_refused_and_the_harness_claims_no_exemption
+    - TestPreflightRegistration.test_every_id_is_mapped_to_a_requirement
+    - TestPreflightRegistration.test_every_id_is_registered_on_both_contours_with_its_own_callable
+    - TestPreflightRegistration.test_the_catalog_entry_is_what_the_registry_derives
+  promise: 'Исходные проверки test_podman_preflight_cases.py: PRE/ADDR/TLS lineage отказы используют реальные DNS/SSH/certs
+    до мутации. '
+  substitution: DNS subprocess реален; _StubSSH выдаёт firewall/listeners; fake getent и sourced preflight/nginx
+    selectors.
+  decision: journey
+  successor: 'Задачи 4.2, 6.3–6.4; PRE-INPUTS, PRE-PROXY-CIDR, PRE-PROXY-CIDR-OVERRIDE и real certificate inputs. '
+  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_preflight_cases.py
+    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
+    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
+    обязанности «PRE/ADDR/TLS lineage отказы используют реальные DNS/SSH/certs до мутации». Требуемый прогон ещё
+    не выполнен; существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после
+    переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов.'
+  replacement: proven
+- path: tests/test_podman_rollback_sides.py
+  baseline:
+    sha256: 0f2b8dbbdcf1c8a60f94a116a79704730a2d67239afe3b0d87297948b9407825
+    checks:
+    - TestRollbackSideRecord.test_a_committed_transaction_is_not_rewritten_as_a_rollback
+    - TestRollbackSideRecord.test_an_unknown_side_status_is_refused
+    - TestRollbackSideRecord.test_both_verified_finalizes_and_one_side_does_not
+    - TestRollbackSidesCase.test_both_failure_paths_go_through_one_finalizer
+    - TestRollbackSidesCase.test_the_evidence_set_is_what_the_catalog_records
+    - TestRollbackSidesCase.test_the_two_sides_hold_on_both_contours
+    - TestRollbackSidesDamage.test_a_finalizer_that_drops_the_aggregate_refusal_is_refused
+    - TestRollbackSidesDamage.test_a_finalizer_that_forgets_the_transaction_is_refused
+    - TestRollbackSidesDamage.test_a_finalizer_that_removes_the_journal_is_refused
+    - TestRollbackSidesDamage.test_a_finalizer_that_reports_nothing_is_refused
+    - TestRollbackSidesDamage.test_a_finalizer_that_reports_success_is_refused
+    - TestRollbackSidesDamage.test_a_finalizer_that_skips_the_api_side_is_refused
+    - TestRollbackSidesDamage.test_a_finalizer_that_skips_the_node_side_is_refused
+    - TestRollbackSidesDamage.test_a_writer_that_drops_the_api_refusal_is_refused
+    - TestRollbackSidesDamage.test_a_writer_that_keeps_no_record_is_refused
+    - TestRollbackSidesDamage.test_a_writer_that_marks_the_rollback_anyway_is_refused
+    - TestRollbackSidesDamage.test_a_writer_that_records_no_sides_is_refused
+    - TestRollbackSidesRegistration.test_the_catalog_entry_is_what_the_registry_derives
+    - TestRollbackSidesRegistration.test_the_id_is_registered_on_both_contours
+  promise: 'Исходные проверки test_podman_rollback_sides.py: Обе стороны откатываются прежде finalized и сохраняют
+    чужие ресурсы. '
+  substitution: Extracted finalize_failed_node_add, stub node script с exit code, API journal без сущностей.
+  decision: journey
+  successor: 'Задачи 6.3; TXN-03, настоящие local/remote entities и readback. '
+  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_rollback_sides.py
+    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
+    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
+    обязанности «Обе стороны откатываются прежде finalized и сохраняют чужие ресурсы». Требуемый прогон ещё не выполнен;
+    существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после переноса обещания
+    в реальные Podman-истории; см. записи соответствующих кейсов.'
+  replacement: proven
+- path: tests/test_podman_signal_compensation.py
+  baseline:
+    sha256: 4763c6ae05646f38b757c3633d84b224c976c74e89b926927349d2fd10718ca6
+    checks:
+    - TestSignalCompensationCase.test_a_contour_without_a_node_is_blocked_not_passed
+    - TestSignalCompensationCase.test_the_compensator_takes_the_two_roots_and_names_the_image
+    - TestSignalCompensationCase.test_the_error_trap_routes_through_the_handler
+    - TestSignalCompensationCase.test_the_evidence_set_is_what_the_catalog_records
+    - TestSignalCompensationCase.test_the_handlers_share_one_compensation
+    - TestSignalCompensationCase.test_the_interruption_holds_on_both_contours
+    - TestSignalCompensationCase.test_the_library_renames_the_compensator_once
+    - TestSignalCompensationDamage.test_a_cleanup_that_keeps_the_temp_file_is_refused
+    - TestSignalCompensationDamage.test_a_compensation_that_removes_the_journal_is_refused
+    - TestSignalCompensationDamage.test_a_handler_that_compensates_outside_the_guard_is_refused
+    - TestSignalCompensationDamage.test_a_hup_handler_that_skips_the_compensator_is_refused
+    - TestSignalCompensationDamage.test_a_hup_run_that_keeps_its_temp_file_is_refused
+    - TestSignalCompensationDamage.test_a_journal_that_is_never_written_is_refused
+    - TestSignalCompensationDamage.test_a_restore_that_skips_pre_existing_paths_is_refused
+    - TestSignalCompensationDamage.test_a_restore_that_trusts_a_changed_copy_is_refused
+    - TestSignalCompensationDamage.test_a_restore_that_trusts_a_write_it_did_not_read_back_is_refused
+    - TestSignalCompensationDamage.test_a_restore_that_writes_a_fixed_mode_is_refused
+    - TestSignalCompensationDamage.test_a_signal_that_stops_nothing_is_refused
+    - TestSignalCompensationDamage.test_a_term_handler_that_skips_the_compensator_is_refused
+    - TestSignalCompensationDamage.test_an_int_handler_that_skips_the_compensator_is_refused
+    - TestSignalCompensationDamage.test_an_interruption_that_exits_zero_is_refused
+    - TestSignalCompensationRegistration.test_the_catalog_entry_is_what_the_registry_derives
+    - TestSignalCompensationRegistration.test_the_id_is_registered_on_both_contours
+  promise: 'Исходные проверки test_podman_signal_compensation.py: Сигнал вызывает ровно одну законченную компенсацию. '
+  substitution: Compensator вырезан/переименован/обёрнут счётчиком, service manager подставлен.
+  decision: journey
+  successor: 'Задачи 6.3; TXN-01 при настоящем сигнале процессу CLI. '
+  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_signal_compensation.py
+    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
+    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
+    обязанности «Сигнал вызывает ровно одну законченную компенсацию». Требуемый прогон ещё не выполнен; существующий
+    ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после переноса обещания в реальные
+    Podman-истории; см. записи соответствующих кейсов.'
+  replacement: proven
+- path: tests/test_podman_transaction_recovery.py
+  baseline:
+    sha256: 8a3f1eb480623a5231cf8868eec6595fa643776b19ae2d219b51ac11ba6ee4ac
+    checks:
+    - TestTransactionRecoveryCase.test_every_case_holds_on_both_contours
+    - TestTransactionRecoveryCase.test_every_unrecoverable_journal_is_refused_without_rewriting_it
+    - TestTransactionRecoveryCase.test_the_boot_recovery_rolls_the_named_snapshot_back
+    - TestTransactionRecoveryCase.test_the_evidence_set_is_what_the_catalog_records
+    - TestTransactionRecoveryCase.test_the_journal_is_validated_named_and_private
+    - TestTransactionRecoveryCase.test_the_recovery_holds_the_mutation_lock_before_it_reads
+    - TestTransactionRecoveryDamage.test_a_journal_nobody_validated_is_refused
+    - TestTransactionRecoveryDamage.test_a_journal_that_forgets_its_snapshot_is_refused
+    - TestTransactionRecoveryDamage.test_a_missing_snapshot_reported_as_recovered_is_refused
+    - TestTransactionRecoveryDamage.test_a_recovery_that_skips_the_lock_is_refused
+    - TestTransactionRecoveryDamage.test_a_snapshot_outside_the_root_is_refused
+    - TestTransactionRecoveryDamage.test_a_state_left_unrewritten_is_refused
+    - TestTransactionRecoveryDamage.test_a_world_readable_journal_is_refused
+    - TestTransactionRecoveryRegistration.test_the_catalog_entry_is_what_the_registry_derives
+    - TestTransactionRecoveryRegistration.test_the_id_is_registered_on_both_contours
+  promise: 'Исходные проверки test_podman_transaction_recovery.py: Boot recovery не объявляет восстановление без
+    file rollback и lock. '
+  substitution: Прямое подключение recover_boot_files; acquire_mutation_lock/execute_file_rollback заменены функциями
+    без реального действия.
+  decision: journey
+  successor: 'Задачи 6.3, 6.5; TXN-02, реальный lock/file rollback после прерывания. '
+  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_transaction_recovery.py
+    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
+    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
+    обязанности «Boot recovery не объявляет восстановление без file rollback и lock». Требуемый прогон ещё не выполнен;
+    существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после переноса обещания
+    в реальные Podman-истории; см. записи соответствующих кейсов.'
+  replacement: proven
+- path: tests/test_redacted_writer_link.py
+  baseline:
+    sha256: a5f09948008775fbf2c5d36e36e5b9d868c26a304f7f20a878dbec790b83c6bb
+    checks:
+    - TestRedactedWriterRefusesALink.test_a_stale_regular_temporary_is_replaced
+    - TestRedactedWriterRefusesALink.test_a_symlink_at_the_temporary_path_is_refused_and_left_alone
+    - TestRedactedWriterRefusesALink.test_the_written_file_is_private_and_the_temporary_is_gone
+  promise: 'Исходные проверки test_redacted_writer_link.py: Подложенная symlink у временного пути не перезаписывает
+    чужой файл. '
+  substitution: Реальная ссылка в scratch tree; нужен вызов реального consumer.
+  decision: journey
+  successor: 'Задачи 6.3; REDWRITE-01, REDWRITE-02 через CLI и внешний FS sentinel. '
+  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_redacted_writer_link.py
+    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
+    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
+    обязанности «Подложенная symlink у временного пути не перезаписывает чужой файл». Требуемый прогон ещё не выполнен;
+    существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после переноса обещания
+    в реальные Podman-истории; см. записи соответствующих кейсов.'
+  replacement: proven
+- path: tests/test_secret_scan_coverage.py
+  baseline:
+    sha256: c7d100d506c97386aa73b158da43cd1104cd34b93f8e7dd995850e3cde47cb07
+    checks:
+    - TestShortPasswordIsScanned.test_a_long_password_is_scanned_once_and_nothing_is_skipped
+    - TestShortPasswordIsScanned.test_a_short_environment_value_is_counted_instead_of_dropped_silently
+    - TestShortPasswordIsScanned.test_a_six_character_password_is_a_needle
+    - TestShortPasswordIsScanned.test_a_subscription_carrying_the_password_reports_a_hit
+  promise: 'Исходные проверки test_secret_scan_coverage.py: Raw/base64/base64url коротких секретов и пропущенные
+    участки сканирования видны. '
+  substitution: Синтетические trace/log строки.
+  decision: journey
+  successor: 'Задачи 6.3; RED-01..03, MN-ARGV-OBSERVER с намеренно плохим процессом. '
+  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_secret_scan_coverage.py
+    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
+    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
+    обязанности «Raw/base64/base64url коротких секретов и пропущенные участки сканирования видны». Требуемый прогон
+    ещё не выполнен; существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён
+    после переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов.'
+  replacement: proven

@@ -919,38 +919,31 @@ def case_add_node_refused(product: PanelOnlyProduct) -> Dict[str, Any]:
     before = aio.panel_probe(product, ADD_NODE_REFUSED_CASE_ID, "surface")
     nodes_before = (before.get("surface") or {}).get("nodes") or {}
 
-    script = aio.add_node_refusal_script()
-    started = time.monotonic()
-    proc = product.podman.exec_bash(
-        host.target_name, script, check=False, timeout=PROBE_TIMEOUT_SECONDS,
+    facts = aio.clean_host_add_node_refusal(
+        product, ADD_NODE_REFUSED_CASE_ID, "po-add-node-refused",
     )
-    outcome = topology.InstallOutcome(
-        returncode=proc.returncode,
-        stdout=proc.stdout or "",
-        stderr=proc.stderr or "",
-        duration=time.monotonic() - started,
-        command=script,
-    )
-    output = f"{outcome.stdout}\n{outcome.stderr}"
-
     require(
         ADD_NODE_REFUSED_CASE_ID,
-        not outcome.ok,
+        facts["wizard_returncode"] != 0,
         f"the wizard accepted an add-node request where no Panel is managed and exited "
-        f"{outcome.returncode}:\n{output[-4000:]}",
+        f"{facts['wizard_returncode']}",
     )
-    refusal_reported = aio.ADD_NODE_NO_PANEL_REFUSAL in output
     require(
         ADD_NODE_REFUSED_CASE_ID,
-        refusal_reported,
+        facts["refusal_reported"],
         "the refusal did not name the missing Panel, so it stopped for some other reason "
-        f"(expected {aio.ADD_NODE_NO_PANEL_REFUSAL!r}):\n{output[-4000:]}",
+        f"(expected {aio.ADD_NODE_NO_PANEL_REFUSAL!r})",
     )
     require(
         ADD_NODE_REFUSED_CASE_ID,
-        "GOWAVE_CMD_NODE_CALLED" not in output,
+        not facts["mutation_boundary_reached"],
         "the refused attempt reached the Node deployment boundary, so a mutation began "
-        f"before the flow refused:\n{output[-4000:]}",
+        "before the flow refused",
+    )
+    require(
+        ADD_NODE_REFUSED_CASE_ID,
+        facts["clean_host_untouched"],
+        "the refused attempt left GoWave paths or a Node unit on the clean host",
     )
 
     after = aio.panel_probe(product, ADD_NODE_REFUSED_CASE_ID, "surface")
@@ -963,12 +956,12 @@ def case_add_node_refused(product: PanelOnlyProduct) -> Dict[str, Any]:
     )
 
     return {
-        "refusal_reported": refusal_reported,
-        "wizard_returncode": outcome.returncode,
-        "mutation_boundary_reached": "GOWAVE_CMD_NODE_CALLED" in output,
+        "refusal_reported": facts["refusal_reported"],
+        "wizard_returncode": facts["wizard_returncode"],
+        "mutation_boundary_reached": facts["mutation_boundary_reached"],
         "panel_node_names_before": nodes_before.get("names"),
         "panel_node_names_after": nodes_after.get("names"),
-        "output_tail": outcome.tail(2000),
+        "output_tail": facts["output_tail"],
     }
 
 

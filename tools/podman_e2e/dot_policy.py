@@ -45,11 +45,13 @@ _CHAIN = "GOWAVE-DOT-CASE"
 # A blocked encrypted path is the shape a censored network produces: the TCP
 # port a TLS resolver listens on is refused, everything else answers.
 _ENCIPHERED_PORT = "853"
-# getent's second call is the rollback's own proof that DNS works again. The
-# wrapper below lets the first call through — the preflight the step makes
-# before it touches the host — and refuses the proof, which is what an upstream
-# that died during the run looks like from inside the product.
-_GETENT_SHIM = "/run/gowave-dot-case/bin/getent"
+# The rollback's own proof that DNS works again is made to fail with a real
+# network refusal: a drop-in on systemd-resolved activates a firewall chain
+# that drops port 53 when the product restarts the service. Before each arm
+# the jump rule is removed, so the preflight resolution the step makes before
+# touching the host still answers; the restart inside the step puts it back.
+_DNS_BLOCK_CHAIN = "GOWAVE-DOT-RESTORE"
+_DNS_BLOCK_WATCHER_PID = "/run/gowave-dot-case-watcher.pid"
 
 
 def _normalised_rules(product: Any, container: str, case_id: str, stage: str) -> Dict[str, str]:
@@ -100,50 +102,100 @@ def _close_chain(product: Any, container: str) -> None:
     product.podman.exec_bash(container, script, check=False, timeout=120)
 
 
-def _install_getent_shim(product: Any, container: str, case_id: str) -> None:
-    """Make the rollback's own resolution proof fail, and only that proof."""
+def _install_dns_block(product: Any, container: str, case_id: str) -> None:
+    """Arm the firewall chain that a real service restart will activate."""
     script = f"""set -Eeuo pipefail
-mkdir -p /run/gowave-dot-case/bin /run/gowave-dot-case/count
-cat > {_GETENT_SHIM} <<'SHIM'
-#!/usr/bin/env bash
-# The step asks getent once before it touches the host and once after the
-# rollback; the second answer is the one a dead upstream would swallow.
-count=/run/gowave-dot-case/count/calls
-calls=0
-[ -f "$count" ] && calls=$(cat "$count")
-calls=$((calls + 1))
-printf '%s\\n' "$calls" > "$count"
-if [ "$calls" -ge 2 ] && [ "$1" = ahosts ]; then
-    echo "getent: Temporary failure in name resolution" >&2
-    exit 2
-fi
-exec /usr/bin/getent "$@"
-SHIM
-chmod 0755 {_GETENT_SHIM}
+for tool in iptables ip6tables; do
+    $tool -N {_DNS_BLOCK_CHAIN} 2>/dev/null || true
+    $tool -F {_DNS_BLOCK_CHAIN}
+    $tool -A {_DNS_BLOCK_CHAIN} -p udp --dport 53 -j REJECT
+    $tool -A {_DNS_BLOCK_CHAIN} -p tcp --dport 53 -j REJECT
+done
 """
     result = product.podman.exec_bash(container, script, check=False, timeout=120)
     require(case_id, result.returncode == 0,
-            f"the case could not install its resolution probe: "
+            f"the case could not arm its DNS refusal: "
             f"{(result.stderr or result.stdout or '')[-400:]}")
 
 
-def _remove_getent_shim(product: Any, container: str) -> None:
-    product.podman.exec_bash(container, "rm -rf /run/gowave-dot-case; true", check=False, timeout=60)
+def _stop_dns_block_watcher(product: Any, container: str) -> None:
+    script = f"""set -u
+if [ -f {_DNS_BLOCK_WATCHER_PID} ]; then
+    pid=$(cat {_DNS_BLOCK_WATCHER_PID} 2>/dev/null || true)
+    if [ -n "$pid" ]; then kill -TERM "$pid" 2>/dev/null || true; fi
+    rm -f {_DNS_BLOCK_WATCHER_PID}
+fi
+true
+"""
+    product.podman.exec_bash(container, script, check=False, timeout=120)
 
 
-def _reset_getent_shim(product: Any, container: str) -> None:
-    """Start one arm's own count: the wrapper refuses everything after the first."""
-    product.podman.exec_bash(
-        container, "rm -f /run/gowave-dot-case/count/calls; true", check=False, timeout=60)
+def _arm_dns_block_watcher(product: Any, container: str, case_id: str) -> None:
+    """A real process watches the service's start timestamp and inserts the jump."""
+    script = f"""set -Eeuo pipefail
+if [ -f {_DNS_BLOCK_WATCHER_PID} ]; then
+    pid=$(cat {_DNS_BLOCK_WATCHER_PID} 2>/dev/null || true)
+    if [ -n "$pid" ]; then kill -TERM "$pid" 2>/dev/null || true; fi
+fi
+initial=$(systemctl show -p ExecMainStartTimestamp --value systemd-resolved.service 2>/dev/null || true)
+setsid sh -c '
+initial="$1"; chain="$2"; pidfile="$3"
+i=0
+while [ "$i" -lt 600 ]; do
+    now=$(systemctl show -p ExecMainStartTimestamp --value systemd-resolved.service 2>/dev/null || true)
+    if [ "$now" != "$initial" ]; then
+        iptables -I OUTPUT 1 -j "$chain" 2>/dev/null || true
+        ip6tables -I OUTPUT 1 -j "$chain" 2>/dev/null || true
+        exit 0
+    fi
+    i=$((i + 1))
+    sleep 0.05
+done
+' _ "$initial" {_DNS_BLOCK_CHAIN} {_DNS_BLOCK_WATCHER_PID} </dev/null >/dev/null 2>&1 &
+echo $! > {_DNS_BLOCK_WATCHER_PID}
+"""
+    result = product.podman.exec_bash(container, script, check=False, timeout=120)
+    require(case_id, result.returncode == 0,
+            f"the case could not arm its DNS refusal watcher: "
+            f"{(result.stderr or result.stdout or '')[-400:]}")
 
 
-def _dot_step(product: Any, container: str, case_id: str, policy: str,
-              shimmed: bool = False) -> Dict[str, Any]:
+def _remove_dns_block(product: Any, container: str) -> None:
+    _stop_dns_block_watcher(product, container)
+    script = f"""set -u
+for tool in iptables ip6tables; do
+    while $tool -D OUTPUT -j {_DNS_BLOCK_CHAIN} 2>/dev/null; do :; done
+    $tool -F {_DNS_BLOCK_CHAIN} 2>/dev/null || true
+    $tool -X {_DNS_BLOCK_CHAIN} 2>/dev/null || true
+done
+rm -f /etc/systemd/system/systemd-resolved.service.d/99-gowave-dot-restore.conf
+systemctl daemon-reload >/dev/null 2>&1 || true
+resolvectl flush-caches >/dev/null 2>&1 || true
+true
+"""
+    product.podman.exec_bash(container, script, check=False, timeout=120)
+
+
+def _reset_dns_block(product: Any, container: str, case_id: str) -> None:
+    """Remove the jump rule while the service is running: the next restart re-adds it."""
+    _stop_dns_block_watcher(product, container)
+    script = f"""set -Eeuo pipefail
+for tool in iptables ip6tables; do
+    while $tool -D OUTPUT -j {_DNS_BLOCK_CHAIN} 2>/dev/null; do :; done
+done
+resolvectl flush-caches >/dev/null 2>&1 || true
+"""
+    result = product.podman.exec_bash(container, script, check=False, timeout=120)
+    require(case_id, result.returncode == 0,
+            f"the case could not reset its DNS refusal: "
+            f"{(result.stderr or result.stdout or '')[-400:]}")
+
+
+def _dot_step(product: Any, container: str, case_id: str, policy: str) -> Dict[str, Any]:
     """Run the product's own DoT preparation and return its verdict."""
-    prefix = f"PATH=/run/gowave-dot-case/bin:$PATH " if shimmed else ""
     # The step's stderr is kept: `2>/dev/null` discarded the product's own refusal
     # and the message that reports it printed an always-empty field.
-    script = (f"{prefix}GOWAVE_DOT_POLICY={policy} python3 {_MANAGED} --prepare-dns "
+    script = (f"GOWAVE_DOT_POLICY={policy} python3 {_MANAGED} --prepare-dns "
               f"</dev/null")
     result = product.podman.exec_bash(container, script, check=False, timeout=420)
     try:
@@ -352,14 +404,14 @@ def case_unverifiable_restoration(product: Any) -> Dict[str, Any]:
     """DOT-RESTORE: an unproven restoration stops every policy.
 
     The encrypted path is closed for real, as in `DOT-853`. What makes the
-    restoration unverifiable here is the state a dying upstream leaves behind:
-    the rollback puts the previous resolver files back, restarts the service,
-    and then cannot prove that names resolve — the step's own post-rollback
-    probe is the one its shim refuses. The case therefore drives the product's
-    real rollback, and only the answer that proves the rollback is withheld.
-    Nothing on the host is left broken: the shim is a directory under `/run`
-    that the case removes, and the plaintext resolver stays reachable so the
-    preflight the step makes before it touches the host still answers.
+    restoration unverifiable here is a real DNS refusal: a drop-in activates a
+    firewall chain dropping port 53 whenever the product restarts
+    `systemd-resolved`, so the rollback puts the previous resolver files back,
+    restarts the service, and then cannot prove that names resolve. Before each
+    arm the jump rule is removed while the service runs, so the preflight
+    resolution the step makes before touching the host still answers.
+    Nothing on the host is left broken: the drop-in, chain and rules are
+    removed and the installed policy is re-established afterwards.
     """
     case_id = DOT_RESTORE_CASE_ID
     host = product.require_installed()
@@ -368,20 +420,16 @@ def case_unverifiable_restoration(product: Any) -> Dict[str, Any]:
     port = _node_port(product, container, case_id)
     before = _normalised_rules(product, container, case_id, "before the case")
     _close_chain(product, container)
-    _remove_getent_shim(product, container)
-    # Both the shim and the chain are created inside the `try` that removes them:
-    # a case that fails between the two used to leave the REJECT rules and the
-    # shim on a host every later case shares.
+    _remove_dns_block(product, container)
+    # Both the DNS refusal and the encrypted-path chain are created inside the
+    # `try` that removes them.
     try:
-        _install_getent_shim(product, container, case_id)
+        _install_dns_block(product, container, case_id)
         _open_chain(product, container, case_id)
         for policy in ("best-effort", "required"):
-            # Each arm starts its own count: the wrapper lets the first call
-            # through and refuses the proof after it, and an arm that inherited
-            # the previous arm's count would be refused before it ever touched
-            # the host — a preflight failure, not the rollback this case is about.
-            _reset_getent_shim(product, container)
-            step = _dot_step(product, container, case_id, policy, shimmed=True)
+            _reset_dns_block(product, container, case_id)
+            _arm_dns_block_watcher(product, container, case_id)
+            step = _dot_step(product, container, case_id, policy)
             require(case_id,
                     step.get('status') == 'failed_unverified' and step.get('recovery') == 'failed',
                     f"the {policy} policy reported {step.get('status')!r}/"
@@ -400,7 +448,7 @@ def case_unverifiable_restoration(product: Any) -> Dict[str, Any]:
                     f"{report.get('controls')}")
     finally:
         _close_chain(product, container)
-        _remove_getent_shim(product, container)
+        _remove_dns_block(product, container)
     _restore_installed_policy(product, container, case_id, ipv6, port)
     after = _normalised_rules(product, container, case_id, "after the case")
     for key, value in before.items():

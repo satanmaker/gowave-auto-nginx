@@ -90,6 +90,7 @@ def _mint_ca(directory: Path, name: str) -> Tuple[Path, str]:
         created.returncode == 0 and certificate.is_file(),
         f"the probe could not mint the pinned CA it needs: {created.stderr[-400:]!r}",
     )
+    key.chmod(0o600)
     digest = hashlib.sha256(certificate.read_bytes()).hexdigest()
     return certificate, digest
 

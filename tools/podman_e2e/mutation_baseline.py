@@ -304,6 +304,199 @@ EVIDENCE = (
 )
 
 
+REAL_ACCIDENT_EVIDENCE = (
+    "real_installer_failed",
+    "real_compensation_completed",
+    "real_created_target_removed",
+    "real_created_sysctl_removed",
+    "real_pre_existing_file_restored",
+    "real_pre_existing_file_mode_restored",
+    "real_pre_existing_stream_preserved",
+    "real_pre_existing_log_preserved",
+    "real_pre_existing_directory_preserved",
+    "real_foreign_resource_preserved",
+    "real_firewall_restored",
+    "real_secret_not_in_output",
+)
+
+_REAL_ACME_CONF_PATH = "/etc/nginx/conf.d/00-node-acme-challenge.conf"
+_REAL_STREAM_PATH = "/etc/nginx/stream-enabled/gowave-node-stream.conf"
+_REAL_LOG_PATH = "/etc/nginx/conf.d/00-gowave-node-log-formats.conf"
+_REAL_XRAY_PATH = "/usr/local/bin/xray"
+_REAL_FOREIGN_PATH = "/etc/nginx/foreign-keep.conf"
+_REAL_RECORD_PATH = "/var/lib/gowave-auto-nginx/node-install-ownership.json"
+_REAL_ACME_SENTINEL = "# old node acme challenge sentinel\n"
+_REAL_STREAM_SENTINEL = "# old node stream sentinel\n"
+_REAL_LOG_SENTINEL = "# old node log formats sentinel\n"
+_REAL_XRAY_SENTINEL = "#!/bin/sh\necho old-xray-sentinel\n"
+_REAL_FOREIGN_SENTINEL = "# foreign keep sentinel\n"
+
+
+def _plant_real_accident_script() -> str:
+    import hashlib
+    import json
+    import shlex
+
+    def digest(text: str) -> str:
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    record = {
+        "created_by_tx": True,
+        "targets": {
+            _REAL_ACME_CONF_PATH: {"kind": "file", "sha256": digest(_REAL_ACME_SENTINEL)},
+            _REAL_STREAM_PATH: {"kind": "file", "sha256": digest(_REAL_STREAM_SENTINEL)},
+            _REAL_LOG_PATH: {"kind": "file", "sha256": digest(_REAL_LOG_SENTINEL)},
+            "/opt/remnanode": {"kind": "directory"},
+            _REAL_XRAY_PATH: {"kind": "file", "sha256": digest(_REAL_XRAY_SENTINEL)},
+        },
+    }
+    return (
+        "set -Eeuo pipefail\n"
+        "mkdir -p /etc/nginx/conf.d /etc/nginx/stream-enabled /usr/local/bin "
+        "/var/lib/gowave-auto-nginx\n"
+        f"printf '%s' {shlex.quote(_REAL_ACME_SENTINEL)} > {_REAL_ACME_CONF_PATH}\n"
+        f"chmod 0640 {_REAL_ACME_CONF_PATH}\n"
+        f"printf '%s' {shlex.quote(_REAL_STREAM_SENTINEL)} > {_REAL_STREAM_PATH}\n"
+        f"chmod 0640 {_REAL_STREAM_PATH}\n"
+        f"printf '%s' {shlex.quote(_REAL_LOG_SENTINEL)} > {_REAL_LOG_PATH}\n"
+        f"chmod 0640 {_REAL_LOG_PATH}\n"
+        "mkdir -p /opt/remnanode\n"
+        "printf '127.0.0.2 acme-staging-v02.api.letsencrypt.org\\n' >> /etc/hosts\n"
+        f"printf '%s' {shlex.quote(_REAL_XRAY_SENTINEL)} > {_REAL_XRAY_PATH}\n"
+        f"chmod 0750 {_REAL_XRAY_PATH}\n"
+        f"printf '%s' {shlex.quote(_REAL_FOREIGN_SENTINEL)} > {_REAL_FOREIGN_PATH}\n"
+        f"chmod 0644 {_REAL_FOREIGN_PATH}\n"
+        f"cat > {_REAL_RECORD_PATH} <<'RECORD'\n"
+        f"{json.dumps(record, sort_keys=True)}\n"
+        "RECORD\n"
+        f"chmod 0600 {_REAL_RECORD_PATH}\n"
+    )
+
+
+def _read_real_accident_script() -> str:
+    return (
+        "set -u\n"
+        "emit() { printf '%s=%s\\n' \"$1\" \"$2\"; }\n"
+        "emit pre_existing_file_restored \"$(grep -qxF '# old node acme challenge sentinel' "
+        f"{_REAL_ACME_CONF_PATH} && echo 1 || echo 0)\"\n"
+        "emit pre_existing_file_mode_restored \"$([[ \"$(stat -c '%a' "
+        f"{_REAL_ACME_CONF_PATH} 2>/dev/null)\" == 640 ]] && echo 1 || echo 0)\"\n"
+        "emit pre_existing_stream_preserved \"$(grep -qxF '# old node stream sentinel' "
+        f"{_REAL_STREAM_PATH} && echo 1 || echo 0)\"\n"
+        "emit pre_existing_directory_preserved \"$([[ -d /opt/remnanode ]] && echo 1 || echo 0)\"\n"
+        "emit pre_existing_stream_log_preserved \"$(grep -qxF '# old node log formats sentinel' "
+        f"{_REAL_LOG_PATH} && echo 1 || echo 0)\"\n"
+        "emit foreign_resource_preserved \"$(grep -qxF '# foreign keep sentinel' "
+        f"{_REAL_FOREIGN_PATH} && echo 1 || echo 0)\"\n"
+        "emit created_target_removed \"$([[ ! -e /var/www/gowave-auto-nginx/cover-reality ]] "
+        "&& echo 1 || echo 0)\"\n"
+        "emit created_sysctl_removed \"$([[ ! -e /etc/sysctl.d/99-gowave-node.conf ]] "
+        "&& echo 1 || echo 0)\"\n"
+        "emit firewall_restored \"$(ufw status 2>&1 | grep -qi 'Status: inactive' "
+        "&& echo 1 || echo 0)\"\n"
+        "exit 0\n"
+    )
+
+
+def _run_real_installer_accident(product: Any, case_id: str) -> Dict[str, Any]:
+    import os
+    import shutil
+    import subprocess
+    import tempfile
+    from tools.podman_e2e import environment_gate
+
+    topology = environment_gate._host_of(product, case_id)
+    panel_ip = topology.podman.address(topology.target_name, topology.network)
+    with environment_gate._gate_host(product, case_id, "own04-accident") as gate:
+        planted = gate.ssh.run("bash -s", input_data=_plant_real_accident_script(), timeout=120)
+        require(
+            case_id,
+            planted.returncode == 0,
+            "the accident host could not be prepared: "
+            f"{(planted.stderr or planted.stdout or '').strip()[-500:]}",
+        )
+        agent = subprocess.run(
+            ["ssh-agent", "-s"], capture_output=True, text=True, timeout=30,
+        )
+        require(case_id, agent.returncode == 0,
+                f"ssh-agent could not start: {(agent.stderr or agent.stdout or '')[-300:]}")
+        agent_sock = ""
+        for token in (agent.stdout or "").split(";"):
+            if token.strip().startswith("SSH_AUTH_SOCK="):
+                agent_sock = token.strip().split("=", 1)[1]
+        require(case_id, bool(agent_sock), "ssh-agent printed no socket path")
+        added = subprocess.run(
+            ["ssh-add", gate.ssh.key_path], capture_output=True, text=True, timeout=30,
+            env={**os.environ, "SSH_AUTH_SOCK": agent_sock},
+        )
+        require(case_id, added.returncode == 0,
+                f"the accident key could not be added to ssh-agent: "
+                f"{(added.stderr or added.stdout or '')[-300:]}")
+        env = os.environ.copy()
+        env.update({
+                "SSH_AUTH_SOCK": agent_sock,
+                "SSH_KNOWN_HOSTS": gate.ssh.known_hosts,
+                "PANEL_IP": panel_ip,
+                "PANEL_IPV6": "",
+                "NODE_PORT": "3002",
+                "SSH_PORT": "22",
+                "NODE_DOMAIN": "node-own04.testbed.internal",
+                "REALITY_DOMAIN": "reality-own04.testbed.internal",
+                "ADMIN_EMAIL": "own04@testbed.internal",
+                "SECRET_KEY": "U0VDUkVU",
+                "GOWAVE_ACME_SERVER": "https://acme-staging-v02.api.letsencrypt.org/directory",
+                "GOWAVE_ACME_TEST_MODE": "0",
+                "GOWAVE_NODE_INTERACTIVE_DEPLOYMENT": "0",
+                "GOWAVE_PODMAN_TEST_MODE": "0",
+            })
+        try:
+            completed = subprocess.run(
+                [
+                    "bash", str(REPO_ROOT / "gowave-node-auto.sh"), "remote_payload",
+                    gate.address, "22",
+                    env["NODE_DOMAIN"], env["REALITY_DOMAIN"], "root",
+                ],
+                cwd=str(REPO_ROOT), env=env, capture_output=True, text=True, timeout=1800,
+            )
+        finally:
+            subprocess.run(
+                ["ssh-agent", "-k"], capture_output=True, text=True, timeout=30,
+                env={**os.environ, "SSH_AUTH_SOCK": agent_sock},
+            )
+        output = (completed.stdout or "") + "\n" + (completed.stderr or "")
+        readback = gate.ssh.run("bash -s", input_data=_read_real_accident_script(), timeout=120)
+        require(
+            case_id,
+            readback.returncode == 0,
+            f"the accident host could not be read back: {(readback.stderr or '').strip()[-500:]}",
+        )
+        values: Dict[str, bool] = {}
+        for line in (readback.stdout or "").splitlines():
+            key, separator, value = line.partition("=")
+            if separator:
+                values[key.strip()] = value.strip() == "1"
+        return {
+            "real_installer_failed": completed.returncode != 0,
+            "real_compensation_completed": (
+                "[ROLLBACK] Compensating rollback actions completed on node host." in output
+            ),
+            "real_created_target_removed": values.get("created_target_removed", False),
+            "real_created_sysctl_removed": values.get("created_sysctl_removed", False),
+            "real_pre_existing_file_restored": values.get("pre_existing_file_restored", False),
+            "real_pre_existing_file_mode_restored": values.get(
+                "pre_existing_file_mode_restored", False),
+            "real_pre_existing_stream_preserved": values.get(
+                "pre_existing_stream_preserved", False),
+            "real_pre_existing_log_preserved": values.get(
+                "pre_existing_stream_log_preserved", False),
+            "real_pre_existing_directory_preserved": values.get(
+                "pre_existing_directory_preserved", False),
+            "real_foreign_resource_preserved": values.get("foreign_resource_preserved", False),
+            "real_firewall_restored": values.get("firewall_restored", False),
+            "real_secret_not_in_output": "U0VDUkVU" not in output,
+        }
+
+
 def case_panel_mutation_targets_are_restored(product: Any, run: Any) -> Dict[str, Any]:
     """OWN-04 on the AIO contour: the inventory functions run on the host they installed."""
     host_script = getattr(product, "host_script", None)
@@ -336,6 +529,14 @@ def case_panel_mutation_targets_are_restored(product: Any, run: Any) -> Dict[str
         "incomplete_is_reported": facts["incomplete_is_reported"],
     }
     _refuse(evidence)
+    accident = _run_real_installer_accident(product, CASE_ID)
+    refused_accident = [key for key, fact in accident.items() if not fact]
+    if refused_accident:
+        raise AssertionError(
+            f"{CASE_ID}: real installer accident did not restore the host: "
+            + ", ".join(refused_accident)
+        )
+    evidence.update(accident)
     return evidence
 
 
@@ -371,4 +572,12 @@ def case_node_mutation_targets_are_restored(product: Any, run: Any) -> Dict[str,
         "incomplete_is_reported": facts["incomplete_is_reported"],
     }
     _refuse(evidence)
+    accident = _run_real_installer_accident(product, CASE_ID)
+    refused_accident = [key for key, fact in accident.items() if not fact]
+    if refused_accident:
+        raise AssertionError(
+            f"{CASE_ID}: real installer accident did not restore the host: "
+            + ", ".join(refused_accident)
+        )
+    evidence.update(accident)
     return evidence

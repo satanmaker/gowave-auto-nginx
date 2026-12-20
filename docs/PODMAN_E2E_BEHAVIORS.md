@@ -13,12 +13,12 @@ behaviour with no case, a behaviour covered only on its happy path, an
 area the delta spec names but no entry covers, and a case no behaviour
 names (an orphan) or two behaviours claim.
 
-Behaviours: 53 across 9 areas, naming 320 of 320 catalog cases.
+Behaviours: 53 across 9 areas, naming 324 of 324 catalog cases.
 
 | Area | Behaviours | Cases | Error-path cases |
 |---|---:|---:|---:|
-| installation | 12 | 35 | 17 |
-| provisioning | 8 | 29 | 19 |
+| installation | 12 | 37 | 17 |
+| provisioning | 8 | 31 | 19 |
 | subscription-representations | 2 | 8 | 4 |
 | data-plane | 10 | 64 | 21 |
 | cover | 2 | 9 | 2 |
@@ -42,13 +42,13 @@ Behaviours: 53 across 9 areas, naming 320 of 320 catalog cases.
 | An incomplete install request is refused before the installed host is touched | aio | pre-push | `PRE-INPUTS` | `PRE-INPUTS-BAD` |
 | A Cloudflare-proxied name is refused before any certificate request | aio | pre-push | `PRE-PROXY-CIDR` | `PRE-PROXY-CIDR-OVERRIDE` |
 | A repeated install adopts an existing suffixed ACME lineage | aio | pre-push | `TLS-LINEAGE` | `TLS-LINEAGE-BAD` |
-| The pinned artifact chain fetches with digest verification and stops on mismatch | aio | pre-push | `VERIFIED-ARTIFACT-FETCH`, `PINNED-INSTALLER-HOSTS`, `PANEL-ASSET-VERIFICATION` | `FAIL-STEP` |
+| The pinned artifact chain fetches with digest verification and stops on mismatch | aio | pre-push | `VERIFIED-ARTIFACT-FETCH`, `PINNED-INSTALLER-HOSTS`, `HOSTS-BLOCK-QUOTE`, `HOSTS-BLOCK-ROUNDTRIP`, `PANEL-ASSET-VERIFICATION` | `FAIL-STEP` |
 
 ## provisioning
 
 | Behaviour | Topologies | Gate | Cases | Error paths |
 |---|---|---|---|---|
-| An install owns only what it created | aio, multi-node | pre-push | `OWN-01`, `OWN-02`, `OWN-03` | `OWN-04` |
+| An install owns only what it created | aio, multi-node | pre-push | `OWN-01`, `OWN-02`, `OWN-03`, `CLEANUP-GUARD`, `PANEL-ENV-ATOMIC` | `OWN-04` |
 | The interactive entrypoint validates its inputs before the network | aio, multi-node | pre-push | `OP-01`, `OP-02` | `ADDR-01`, `ADDR-02`, `ADDR-03` |
 | The controller runs only against a host key it was given | multi-node | pre-push | `MN-SSHKEY` | `PRE-01` |
 | Host identity is confirmed out of band before a password is sent | aio, multi-node | pre-push | `SSHID-01` | `SSHID-02`, `BOOT-01` |

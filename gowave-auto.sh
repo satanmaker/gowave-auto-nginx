@@ -4040,9 +4040,20 @@ cmd_user_links() {
 # Returns 1 if no local Panel or ambiguous (multiple).
 # Returns 2 if Panel service is not active.
 detect_local_panel() {
+    # An inactive service is a stopped Panel only when an installation is
+    # actually present; a clean host has no Panel at all and must not be told
+    # its Panel is stopped.
+    local installed=0
+    if [[ -e /opt/gowave || -e /etc/systemd/system/gowave.service ||
+          -e /etc/nginx/conf.d/gowave-panel.conf ]]; then
+        installed=1
+    fi
     # Check if Panel service is active
     if ! systemctl is-active --quiet gowave.service 2>/dev/null; then
-        return 2
+        if [[ "$installed" -eq 1 ]]; then
+            return 2
+        fi
+        return 1
     fi
 
     # Try to get Panel domain from NGINX config

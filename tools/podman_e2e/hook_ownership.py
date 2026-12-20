@@ -20,6 +20,7 @@ recovery root and the restore hook are all inside one temporary directory.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -30,7 +31,6 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Dict, List
-from unittest import mock
 
 from tools.live_vps import teardown
 
@@ -156,15 +156,31 @@ def case_hook_is_removed_only_while_the_journal_owns_it(
         preserve = teardown.execute_teardown(
             SimpleNamespace(test_teardown_policy="PRESERVE"), run_id="run-hook-02")
 
-        # The snapshot path compares baselines and still refuses to say PASS.
-        with mock.patch.object(teardown, "collect_remote_baseline", lambda _ssh: dict(_BASELINE)), \
-                mock.patch.object(teardown, "check_disposable_gate", lambda _baseline: (True, [])), \
-                mock.patch.object(teardown.time, "sleep", lambda _seconds: None):
+        # The snapshot path compares real baselines collected over real SSH
+        # from two disposable clean hosts and still refuses to say PASS.
+        from tools.podman_e2e import environment_gate
+
+        with contextlib.ExitStack() as stack:
+            panel_gate = stack.enter_context(
+                environment_gate._gate_host(context, CASE_ID, "hook02-panel"))
+            node_gate = stack.enter_context(
+                environment_gate._gate_host(context, CASE_ID, "hook02-node"))
+            for gate in (panel_gate, node_gate):
+                prepared = gate.ssh.run(
+                    "DEBIAN_FRONTEND=noninteractive apt-get update -qq && "
+                    "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq tcpdump iproute2",
+                    timeout=600,
+                )
+                if prepared.returncode != 0:
+                    raise AssertionError(
+                        f"HOOK-02: the disposable host could not install tcpdump/iproute2: "
+                        f"{(prepared.stderr or prepared.stdout or '')[-400:]}")
+            pre_panel = teardown.collect_remote_baseline(panel_gate.ssh)
+            pre_node = teardown.collect_remote_baseline(node_gate.ssh)
             snapshot = teardown.execute_teardown(
                 _restore_hook(workdir), run_id="run-hook-02",
-                panel_ssh=object(), node_ssh=object(),
-                pre_baseline_panel=dict(_BASELINE),
-                pre_baseline_node=dict(_BASELINE),
+                panel_ssh=panel_gate.ssh, node_ssh=node_gate.ssh,
+                pre_baseline_panel=pre_panel, pre_baseline_node=pre_node,
             )
 
         evidence = {

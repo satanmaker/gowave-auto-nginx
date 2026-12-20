@@ -1692,6 +1692,15 @@ class ScriptedPodman:
         otherwise leave a literal here naming a build the case no longer expects.
         """
         self.execs.append((name, list(argv)))
+        if "--scope" in argv and "secret-scan" in argv:
+            return subprocess.CompletedProcess(
+                list(argv), 0,
+                json.dumps({"secret_scan": {
+                    "short_password_included": True, "short_hit": 1, "clean_hit": 0,
+                    "short_env_value_skipped": 1, "cleanup_removed": True,
+                    "forms_searched": 3, "env_mode": "0o600", "directory_mode": "0o700",
+                }}), "",
+            )
         binary = list(argv)[0]
         pinned = next(
             (item["contains"] for item in client_image.engine_list(matrix.load())
@@ -1716,6 +1725,14 @@ class StubEngineHost:
     def subscription_facts(self, scope, timeout=300):
         self.scopes.append(scope)
         self.timeouts.append(timeout)
+        if scope == "redaction":
+            return subprocess.CompletedProcess(
+                ["python3", "subscription_probe.py"], 0,
+                json.dumps({
+                    "credential_values_checked": 2, "credential_hits": 0,
+                    "unknown_credential_field_masked": True, "probe_output_clean": True,
+                }), "",
+            )
         return self.results.pop(0)
 
     def install_environment(self):
@@ -1815,7 +1832,7 @@ class TestSubscriptionCases(unittest.TestCase):
                          f"--payload-dir {topology.PAYLOAD_MOUNT} "
                          f"--edge-base https://{aio.PANEL_DOMAIN} "
                          f"--ca {topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}")
-        self.assertEqual(product.host.scopes, ["representations"])
+        self.assertEqual(product.host.scopes, ["representations", "redaction"])
         for value in evidence.values():
             self.assertIsInstance(
                 value, (str, int, float, bool, type(None)),
