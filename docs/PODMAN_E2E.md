@@ -282,13 +282,40 @@ Panel. `MN-ARGV-OBSERVER` сканирует короткие секреты в 
 в raw/base64/base64url и подтверждает отсутствие в чистом следе; `SUB-SERVED`
 проверяет, что вывод probe не содержит учётных данных, а неизвестное поле с
 именем секрета маскируется по ключу. `REDWRITE-01`/`REDWRITE-02` запускают
-настоящий CLI redaction над реальными файлами: symlink в временном пути
+настоящий CLI redaction над реальными файлами: symlink во временном пути
 отвергается, а редакция публикуется с режимом `0600` без временного соседа.
 
-Попутно исправлен дефект продукта: при пустом выводе `iptables-save` на чистом
-хосте возврат UFW оставлял её цепочки, и сверка объявляла откат неполным;
-`firewall_image` теперь применяет каноническую пустую таблицу filter, которая
-удаляет созданные цепочки и совпадает с контрольным чтением.
+Попутно исправлены два дефекта продукта: при пустом выводе `iptables-save` на
+чистом хосте возврат UFW оставлял её цепочки, и сверка объявляла откат
+неполным — `firewall_image` теперь применяет каноническую пустую таблицу
+filter, которая удаляет созданные цепочки и совпадает с контрольным чтением;
+`detect_local_panel` на хосте без установленной Panel возвращал 2 («панель
+остановлена»), теперь он различает отсутствие установки и остановленную
+службу.
+
+На Debian 13 с runtime коммита `050606d` (`a84db2e9…`) выборочные финальные
+прогоны прошли: `podman-aio-20261220T055100-0b060630` — 38/38 PASS
+(`AIO-INSTALL`, `AIO-PACKAGES`, `ACME-01`, `ACME-02`, `SUB-SERVED`,
+`PRE-INPUTS`, `PRE-INPUTS-BAD`, `TLS-VERIFY-ANCHORS`, `AIO-NEG-ACME`, `FW-08`,
+`DOT-853`, `DOT-RESTORE`, `DOT-TRANSITION`, `CLEANUP-GUARD`,
+`PANEL-ENV-ATOMIC`, `REDWRITE-01`, `REDWRITE-02`, `PRE-05`, `PRE-06`,
+`PRE-PROXY-CIDR`, `PRE-PROXY-CIDR-OVERRIDE`, `HOOK-02`, `HOOK-01`, `OWN-01`,
+`OWN-02`, `OWN-03`, `FW-05`, `OWN-04`, `HOOK-04`, `TXN-01`, `TXN-02`, `TXN-03`,
+`VERIFIED-ARTIFACT-FETCH`, `PINNED-INSTALLER-HOSTS`, `HOSTS-BLOCK-QUOTE`,
+`HOSTS-BLOCK-ROUNDTRIP`, `PANEL-ASSET-VERIFICATION`, `FAIL-STEP`);
+`podman-multi-node-20261220T055146-ee140244` — 35/36 PASS (`MN-INSTALL`,
+`NODE-04`, `MN-DOT-TRANSITION`, `MN-ADD-NODE-REFUSED`, `MN-ARGV-OBSERVER`,
+`MN-LOCK`, `MN-LOCK-LOSS`, `MTLS-01`–`MTLS-08`, `FW-01`–`FW-04`, `FW-06`,
+`FW-07`, `CLEANUP-GUARD`, `PANEL-ENV-ATOMIC`, `REDWRITE-01/02`, `HOOK-02/03/04`,
+`OWN-01`–`OWN-04`, `TXN-01`–`TXN-03`, `NEG-13`), при этом `TXN-01` отдельно
+прошёл в `podman-multi-node-20261220T060130-d8b66bc9` (`MN-INSTALL`, `TXN-01`
+PASS) после инфраструктурного таймаута SSH; `podman-panel-only-20261220T055813-bba75b12`
+— 2/2 PASS (`PO-INSTALL`, `MN-ADD-NODE-REFUSED`). В `migration.yaml` закрыто
+101 из 107 строк с задачей 6.3; оставшиеся шесть относятся к live-only PROBE
+(`test_live_vps_pathprobe.py`, `tools/live_vps/pathprobe.py`), harness-контракту
+privilege scope (`test_podman_preconditions.py`, `tools/podman_e2e/preconditions.py`),
+очистке run-label (`test_podman_cleanup.py`) и opt-in reachability
+(`test_reachability.py`) и закрываются в 6.4/7.1.
 
 ## What a run builds
 
