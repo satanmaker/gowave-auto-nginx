@@ -828,6 +828,7 @@ def _prepare_auto_wizard_node(
         check=True,
         timeout=60,
     )
+    podman.wait_tcp(container, "127.0.0.1", 22, timeout_seconds=60)
     podman.exec_bash(
         container,
         f"grep -q ' echo.testbed.internal' /etc/hosts || "
@@ -864,6 +865,7 @@ def _sync_host_keys(podman: Any, source: str, target: str) -> None:
             timeout=30,
         )
     podman.exec_bash(target, "systemctl restart ssh", check=True, timeout=60)
+    podman.wait_tcp(target, "127.0.0.1", 22, timeout_seconds=60)
 
 
 def _auto_wizard_install_script(host: Any, password: str, node_ip: str) -> str:
@@ -888,14 +890,38 @@ def _auto_wizard_install_script(host: Any, password: str, node_ip: str) -> str:
     )
     return f"""set -Eeuo pipefail
 {exports}
-source {topology.REPO_IN_CONTAINER}/gowave-auto.sh
+echo "AUTO-WIZARD-BEGIN"
+source {topology.REPO_IN_CONTAINER}/gowave-auto.sh || {{ echo "AUTO-WIZARD-SOURCE-FAILED"; exit 1; }}
 trap - ERR
+trap 'rc=$?; echo "AUTO-WIZARD-ERROR line=$LINENO cmd=$BASH_COMMAND rc=$rc"; exit $rc' ERR
+echo "AUTO-WIZARD-SOURCE-OK"
 rm -f "$GOWAVE_DRAFT_PATH"
 unset GOWAVE_PROBE_RECEIVER_HOST GOWAVE_PROBE_EXPECTED_EGRESS GOWAVE_PROBE_XRAY_BIN
 unset GOWAVE_PROBE_MIHOMO_BIN GOWAVE_PROBE_RELEASE_MIRROR GOWAVE_PROBE_CA_FILE
-scanned=$(ssh-keyscan -T 10 -p 22 -t ed25519 {shlex.quote(node_ip)} 2>/dev/null | awk '!/^[[:space:]]*#/ && NF > 0 {{ print; exit }}')
-GOWAVE_SSH_FINGERPRINT=$(ssh_bootstrap_fingerprint <<<"$scanned")
+keyscan_rc=0
+keyscan_output=""
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    keyscan_rc=0
+    keyscan_output=$(ssh-keyscan -T 10 -p 22 -t ed25519 {shlex.quote(node_ip)} 2>&1) || keyscan_rc=$?
+    if [[ "$keyscan_rc" -eq 0 ]] && grep -qE '^[^#[:space:]]' <<<"$keyscan_output"; then
+        break
+    fi
+    echo "AUTO-WIZARD-KEYSCAN-RETRY attempt=$attempt rc=$keyscan_rc output=$keyscan_output"
+    sleep 1
+done
+if [[ "$keyscan_rc" -ne 0 ]]; then
+    echo "AUTO-WIZARD-KEYSCAN-FAILED rc=$keyscan_rc output=$keyscan_output"
+    exit 1
+fi
+scanned=$(awk '!/^[[:space:]]*#/ && NF > 0 {{ print; exit }}' <<<"$keyscan_output")
+if [[ -z "$scanned" ]]; then
+    echo "AUTO-WIZARD-KEYSCAN-EMPTY output=$keyscan_output"
+    exit 1
+fi
+echo "AUTO-WIZARD-KEYSCAN-OK"
+GOWAVE_SSH_FINGERPRINT=$(ssh_bootstrap_fingerprint <<<"$scanned") || {{ echo "AUTO-WIZARD-FINGERPRINT-FAILED"; exit 1; }}
 export GOWAVE_SSH_FINGERPRINT
+echo "AUTO-WIZARD-PLAN"
 wizard_collect_plan <<'PLAN' || {{ echo "WIZARD-PLAN-FAILED"; exit 1; }}
 2
 {host.panel_domain}
@@ -915,9 +941,12 @@ y
 
 PLAN
 GOWAVE_PLAN_NODE_LABELS=("node-two" "node-three")
+echo "AUTO-WIZARD-REVIEW"
 printf '1\\n' | wizard_review_plan || {{ echo "WIZARD-REVIEW-FAILED"; exit 1; }}
+echo "AUTO-WIZARD-APPLY"
 wizard_apply_plan || {{ echo "WIZARD-APPLY-FAILED"; exit 1; }}
-cmd_install --panel-only {shlex.quote(host.panel_domain)} {shlex.quote(host.reality_domain)} {shlex.quote(host.admin_email)}
+echo "AUTO-WIZARD-INSTALL"
+cmd_install --panel-only {shlex.quote(host.panel_domain)} {shlex.quote(host.reality_domain)} {shlex.quote(host.admin_email)} || {{ rc=$?; echo "AUTO-WIZARD-INSTALL-FAILED rc=$rc"; exit "$rc"; }}
 echo "WIZARD-INSTALL-RC=$?"
 """
 
