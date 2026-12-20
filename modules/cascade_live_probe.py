@@ -1164,6 +1164,7 @@ def _auto_probe_attempt(
             "delivered": False,
             "retryable": True,
             "service_unavailable": True,
+            "transport_error": True,
             "error": str(exc) or "echo service transport failed",
         }
     if status != 200:
@@ -1635,6 +1636,7 @@ def run_probe(client, state: dict, entry: dict, config: dict, *, env=None) -> di
                 raise ProbeUnavailable("no IP echo service is configured for the negative probe")
             last_negative_error = ""
             while negative_result is None:
+                transport_candidates: list[dict] = []
                 for service in services:
                     if time.monotonic() >= deadline:
                         raise ProbeUnavailable(
@@ -1656,15 +1658,17 @@ def run_probe(client, state: dict, entry: dict, config: dict, *, env=None) -> di
                             f"client engine did not start for the {label_kind} label negative: "
                             f"{result.get('error')}"
                         )
-                    if result.get("service_unavailable"):
-                        last_negative_error = str(result.get("error") or "")
-                        continue
                     if result.get("ok") or result.get("delivered"):
                         source = result.get("source_ip") or "an unknown source"
                         raise ProbeRouteFailure(
                             f"Cascade accepted a {label_kind} route label {negative_label} without "
                             f"entitlement (response delivered from {source})"
                         )
+                    if result.get("service_unavailable"):
+                        last_negative_error = str(result.get("error") or "")
+                        if result.get("transport_error"):
+                            transport_candidates.append(service)
+                        continue
                     if not result.get("route_failure"):
                         last_negative_error = str(
                             result.get("error") or "negative probe result was incomplete"
@@ -1672,6 +1676,38 @@ def run_probe(client, state: dict, entry: dict, config: dict, *, env=None) -> di
                         continue
                     negative_result = {"kind": label_kind, "label": negative_label, "delivered": False}
                     break
+                if negative_result is None and transport_candidates:
+                    service = transport_candidates[0]
+                    if time.monotonic() >= deadline:
+                        raise ProbeUnavailable(
+                            f"probe budget exhausted while checking the {label_kind} negative label"
+                        )
+                    control_started, control = _run_xray_probe(
+                        config,
+                        vless_negative,
+                        path=str(service.get("path") or "/"),
+                        udp_marker=None,
+                        expected_egress=side_expected("exit"),
+                        side="exit",
+                        timeout=DEFAULT_REQUEST_TIMEOUT,
+                        deadline=deadline,
+                        target={"kind": "echo", **service},
+                    )
+                    if not control_started:
+                        raise ProbeUnavailable(
+                            f"client engine did not start for the {label_kind} label negative control: "
+                            f"{control.get('error')}"
+                        )
+                    if control.get("ok") or control.get("delivered"):
+                        negative_result = {
+                            "kind": label_kind,
+                            "label": negative_label,
+                            "delivered": False,
+                        }
+                        break
+                    last_negative_error = str(
+                        control.get("error") or last_negative_error or "negative control unavailable"
+                    )
                 if negative_result is not None:
                     break
                 if time.monotonic() >= readiness_deadline:
