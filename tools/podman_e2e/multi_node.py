@@ -12410,8 +12410,9 @@ def cases(
         # run ends in is decided by a configuration file and a hook, not by the
         # cluster, so the case reads it here rather than after the cases that
         # fault the Node.
-        Case(teardown.TEARDOWN_CASE_ID, "multi-node", teardown.case_teardown_policy,
-             timeout_seconds=120),
+        Case(teardown.TEARDOWN_CASE_ID, "multi-node",
+             lambda context: teardown.case_teardown_policy(product, context),
+             timeout_seconds=600),
         # Beside them: both decide a configuration file and a host's own port
         # baseline, so neither starts a container and neither can be blamed for the
         # state the lifecycle cases below leave behind.

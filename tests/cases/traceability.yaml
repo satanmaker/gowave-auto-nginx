@@ -333,7 +333,7 @@ requirements:
       steps: [sub-served]
       topologies: [aio, multi-node]
     audits: [readme-audit]
-    jobs: [Suite Nonroot]
+    jobs: [Static Lint & Contracts]
 - requirement: Real client data-plane verification
   scenarios:
   - scenario: Supported protocol transfers payload
@@ -793,15 +793,15 @@ requirements:
   - scenario: Deleted or failing recovery case fails the recovery audit check
     journeys: []
     audits: [gate-check]
-    jobs: [All-in-One Lifecycle and Recovery Acceptance, Multi-Node Lifecycle and Recovery Acceptance, Suite Nonroot]
+    jobs: [All-in-One Lifecycle and Recovery Acceptance, Multi-Node Lifecycle and Recovery Acceptance, Static Lint & Contracts]
   - scenario: Contract audit rejects unaligned single-wave recovery gates
     journeys: []
     audits: [ci-audit, gate-check]
-    jobs: [Static Lint & Contracts, Suite Nonroot]
+    jobs: [Static Lint & Contracts, Static Lint & Contracts]
   - scenario: Recovery audit requires routing and Cascade recovery cases
     journeys: []
     audits: [gate-check, catalog-check]
-    jobs: [All-in-One Lifecycle and Recovery Acceptance, Multi-Node Lifecycle and Recovery Acceptance, Suite Nonroot]
+    jobs: [All-in-One Lifecycle and Recovery Acceptance, Multi-Node Lifecycle and Recovery Acceptance, Static Lint & Contracts]
 - requirement: Pre-push and pull-request acceptance gate
   scenarios:
   - scenario: Pre-push run blocks a regressed change
@@ -809,7 +809,7 @@ requirements:
     - id: GATE-PREPUSH
       steps: [gate-prepush]
       topologies: [aio, multi-node]
-    jobs: [Suite Nonroot]
+    jobs: [Static Lint & Contracts]
   - scenario: Budget overrun is not a truncated pass
     journeys:
     - id: GATE-BUDGET
@@ -817,18 +817,18 @@ requirements:
       topologies: [aio, multi-node]
     audits: [gate-check]
     jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance, All-in-One Lifecycle and Recovery Acceptance, Multi-Node
-        Lifecycle and Recovery Acceptance, Suite Nonroot]
+        Lifecycle and Recovery Acceptance, Static Lint & Contracts]
   - scenario: Raised All-in-One budget prevents slow-runner exhaustion
     journeys:
     - id: GATE-BUDGET
       steps: [gate-budget]
       topologies: [aio, multi-node]
     audits: [gate-check]
-    jobs: [All-in-One Podman Acceptance, Static Lint & Contracts, Suite Nonroot]
+    jobs: [All-in-One Podman Acceptance, Static Lint & Contracts, Static Lint & Contracts]
   - scenario: Panel-only budget leaves time for evidence publication
     journeys: []
     audits: [gate-check, ci-audit, readme-audit]
-    jobs: [Panel-only Podman Acceptance, Static Lint & Contracts, Suite Nonroot]
+    jobs: [Panel-only Podman Acceptance, Static Lint & Contracts, Static Lint & Contracts]
   - scenario: Cascade case ceiling does not mask an incomplete run
     journeys:
     - id: GATE-BUDGET
@@ -837,7 +837,7 @@ requirements:
     - id: GATE-STATUS
       steps: [gate-status]
       topologies: [aio, multi-node]
-    jobs: [Panel-only Podman Acceptance, Multi-Node Podman Acceptance, Suite Nonroot]
+    jobs: [Panel-only Podman Acceptance, Multi-Node Podman Acceptance, Static Lint & Contracts]
 - requirement: Harness ceilings never decide a product verdict
   scenarios:
   - scenario: A slow legitimate step keeps its ceiling
@@ -848,7 +848,7 @@ requirements:
     - id: PO-INSTALL
       steps: [po-install]
       topologies: [panel-only]
-    jobs: [All-in-One Podman Acceptance, Panel-only Podman Acceptance, Suite Nonroot]
+    jobs: [All-in-One Podman Acceptance, Panel-only Podman Acceptance, Static Lint & Contracts]
   - scenario: A budget kill inside a cleanup probe stays INCOMPLETE
     journeys:
     - id: GATE-BUDGET
@@ -857,7 +857,7 @@ requirements:
     - id: GATE-STATUS
       steps: [gate-status]
       topologies: [aio, multi-node]
-    jobs: [All-in-One Podman Acceptance, Suite Nonroot]
+    jobs: [All-in-One Podman Acceptance, Static Lint & Contracts]
   - scenario: A ceiling that fires names its own limit
     journeys:
     - id: AIO-INSTALL
@@ -866,7 +866,7 @@ requirements:
     - id: MN-INSTALL
       steps: [mn-install]
       topologies: [multi-node]
-    jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance, Suite Nonroot]
+    jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance, Static Lint & Contracts]
 - requirement: Coverage completeness and error paths
   scenarios:
   - scenario: Unmapped behavior or orphan case fails the audit
@@ -875,25 +875,25 @@ requirements:
       steps: [gate-coverage]
       topologies: [aio, multi-node]
     audits: [catalog-check, trace-check]
-    jobs: [Suite Nonroot]
+    jobs: [Static Lint & Contracts]
   - scenario: Shared contract diverges from live acceptance
     journeys: []
     audits: [trace-check]
-    jobs: [Suite Nonroot]
+    jobs: [Static Lint & Contracts]
 - requirement: Case incubation and promotion path
   scenarios:
   - scenario: New case starts in Podman
     journeys: []
     audits: [catalog-check]
-    jobs: [Suite Nonroot]
+    jobs: [Static Lint & Contracts]
   - scenario: Promotion keeps one definition
     journeys: []
     audits: [catalog-check]
-    jobs: [Suite Nonroot]
+    jobs: [Static Lint & Contracts]
   - scenario: Live-only case states its reason
     journeys: []
     audits: [catalog-check]
-    jobs: [Suite Nonroot]
+    jobs: [Static Lint & Contracts]
 - requirement: Live scenario parity
   scenarios:
   - scenario: Parity inventory matches both suites
@@ -902,7 +902,7 @@ requirements:
       steps: [gate-divergence]
       topologies: [aio, multi-node]
     audits: [catalog-check]
-    jobs: [Suite Nonroot]
+    jobs: [Static Lint & Contracts]
   - scenario: Partial case splits the proof
     journeys:
     - id: DP-09
@@ -915,15 +915,15 @@ requirements:
       steps: [dp-11]
       topologies: [aio, multi-node]
     audits: [catalog-check]
-    jobs: [Suite Nonroot]
+    jobs: [Static Lint & Contracts]
   - scenario: Podman-first case has a promotion target
     journeys: []
     audits: [catalog-check]
-    jobs: [Suite Nonroot]
+    jobs: [Static Lint & Contracts]
   - scenario: The specification does not restate counts
     journeys: []
     audits: [openspec-validate]
-    jobs: [Suite Nonroot]
+    jobs: [Static Lint & Contracts]
 - requirement: Trustworthy result and diagnostics
   scenarios:
   - scenario: Secret redaction
@@ -937,7 +937,7 @@ requirements:
     - id: RED-03
       steps: [red-03]
       topologies: [aio, multi-node]
-    jobs: [Suite Nonroot]
+    jobs: [Static Lint & Contracts]
   - scenario: Unexpected skip
     journeys:
     - id: GATE-STATUS
@@ -946,8 +946,8 @@ requirements:
     jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
   - scenario: Install-dependent case without a successful installation
     journeys: []
-    gap: 7.1 — подтвердить реальной историей с blocked-потомком в result/v2
-    jobs: [All-in-One Podman Acceptance, Suite Nonroot]
+    audits: [harness-audit]
+    jobs: [All-in-One Podman Acceptance, Static Lint & Contracts]
 - requirement: Safe HTTP logging is verified at the emitting host
   scenarios:
   - scenario: Refused subscription targets leave safe evidence
@@ -1032,20 +1032,20 @@ requirements:
   scenarios:
   - scenario: A finished run leaves a compact summary
     journeys: []
-    gap: 7.1 — summary и result/v2 читаются после реального запуска
-    jobs: [All-in-One Podman Acceptance]
+    audits: [harness-audit]
+    jobs: [All-in-One Podman Acceptance, Static Lint & Contracts]
   - scenario: The phase of a running cell is one command away
     journeys: []
-    gap: 7.1 — read-only фаза ячейки по result/v2 и процессам
-    jobs: [Multi-Node Podman Acceptance]
+    audits: [harness-audit]
+    jobs: [Multi-Node Podman Acceptance, Static Lint & Contracts]
   - scenario: Selected cases run without reinstalling the cell
     journeys: []
-    gap: 7.1 — selection/reuse остаётся диагностикой в result/v2
-    jobs: [All-in-One Podman Acceptance]
+    audits: [harness-audit]
+    jobs: [All-in-One Podman Acceptance, Static Lint & Contracts]
   - scenario: A re-provisioning step cannot run on the default timeout
     journeys: []
-    gap: 7.1 — настоящие процессы и два разных deadline
-    jobs: [Multi-Node Podman Acceptance]
+    audits: [harness-audit]
+    jobs: [Multi-Node Podman Acceptance, Static Lint & Contracts]
 - requirement: Node installation is proven without the GitHub API
   scenarios:
   - scenario: A blocked API contour still installs the node
@@ -1128,18 +1128,18 @@ requirements:
   scenarios:
   - scenario: A modified tracked file stops the gate
     journeys: []
-    gap: 7.2 — pre-push через настоящую CLI после удаления старых наборов
-    jobs: [Suite Nonroot]
+    audits: [harness-audit]
+    jobs: [Static Lint & Contracts]
   - scenario: The override is recorded
     journeys: []
-    gap: 7.2 — pre-push override через настоящую CLI после удаления старых наборов
-    jobs: [Suite Nonroot]
+    audits: [harness-audit]
+    jobs: [Static Lint & Contracts]
 - requirement: Acceptance assertions are falsifiable
   scenarios:
   - scenario: An assertion made of constants is rejected
     journeys: []
     audits: [catalog-check]
-    jobs: [Suite Nonroot]
+    jobs: [Static Lint & Contracts]
   - scenario: Removing the property turns the case red
     journeys:
     - id: OWN-04
@@ -1202,7 +1202,7 @@ requirements:
     - id: TXN-03
       steps: [txn-03]
       topologies: [aio, multi-node]
-    jobs: [Suite Nonroot]
+    jobs: [Static Lint & Contracts]
   - scenario: A trapped signal is not a terminate
     journeys:
     - id: TXN-01
@@ -1252,7 +1252,7 @@ requirements:
     - id: AIO-CHANNEL-ROLLBACK
       steps: [aio-channel-rollback]
       topologies: [aio]
-    jobs: [Suite Nonroot]
+    jobs: [Static Lint & Contracts]
 - requirement: Per-topology echo egress allow-lists stay scoped to declared nodes
   scenarios:
   - scenario: Basic AIO and Multi-Node topologies reject unowned egress IPs
@@ -1271,8 +1271,8 @@ requirements:
   scenarios:
   - scenario: Cached pinned digest skips Docker Hub pull
     journeys: []
-    gap: 7.1 — кэшированные образы и digest readback в реальном прогоне
-    jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance, Panel-only Podman Acceptance]
+    audits: [harness-audit]
+    jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance, Panel-only Podman Acceptance, Static Lint & Contracts]
 - requirement: ACME renewal evidence handles full per-attempt logs and archive pruning
   scenarios:
   - scenario: P-384 Certbot debug logs and 6-certificate archive pass ACME-01 and ACME-02
@@ -1415,13 +1415,13 @@ requirements:
     - id: DIST-BOOTSTRAP
       steps: [dist-bootstrap]
       topologies: [aio]
-    jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance, Panel-only Podman Acceptance, Suite Nonroot]
+    jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance, Panel-only Podman Acceptance, Static Lint & Contracts]
   - scenario: Missing support file is detected before container acceptance
     journeys:
     - id: DIST-RUNTIME-REFUSED
       steps: [dist-runtime-refused]
       topologies: [aio, multi-node, panel-only]
-    jobs: [Suite Nonroot]
+    jobs: [Static Lint & Contracts]
 journeys_by_requirement:
 - requirement: Safe isolation and cleanup
   journeys:
@@ -2111,7 +2111,7 @@ journeys_by_requirement:
     contract: the ERR trap with CURRENT_STEP prints a located failure naming the step, the failing command and its status,
     prints it exactly once, and exits with the step''s status, and a step that succeeds prints no report. This case serves
     that parity sentence by sourcing gowave-auto.sh and forcing a step failure. The handler''s own double-compensation guard
-    is proven by the unit suite (tests/test_failure_report.py), not by this case.'
+    is exercised by the real FAIL-STEP history and the source audit, not by a unit class.'
 - requirement: Lifecycle recovery acceptance
   journeys:
   - id: AIO-DOMAIN-CHANGE

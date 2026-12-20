@@ -228,12 +228,10 @@ class Audit:
     def topology(self, path: Path, jobs: dict) -> None:
         """Keep independent real testbeds/matrices, not the retiring unit suites."""
         if path.stem == "systemd-acceptance":
-            for job_id, command in (("multi-node-podman", "tests/podman_testbed.sh multi-node"), ("qemu-cold-boot", "tests/systemd/boot.sh")):
-                job = jobs.get(job_id, {})
-                text = "\n".join(script(step) for step in job.get("steps", []) if isinstance(step, dict))
-                if command not in text:
-                    self.fail(path, f"job {job_id}: must retain independent testbed command {command}")
             qemu = jobs.get("qemu-cold-boot", {})
+            text = "\n".join(script(step) for step in qemu.get("steps", []) if isinstance(step, dict))
+            if "tests/systemd/cold_boot.sh" not in text:
+                self.fail(path, "job qemu-cold-boot: must retain independent cold-boot command tests/systemd/cold_boot.sh")
             entries = qemu.get("strategy", {}).get("matrix", {}).get("include", [])
             expected = {"docker.io/library/ubuntu:24.04", "docker.io/library/ubuntu:26.04", "docker.io/library/debian:12", "docker.io/library/debian:13"}
             if {entry.get("distro") for entry in entries if isinstance(entry, dict)} != expected or len(entries) != 4:

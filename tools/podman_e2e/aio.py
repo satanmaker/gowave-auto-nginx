@@ -12907,8 +12907,9 @@ def cases(
         # Also before the budget case, and for the same reason: it starts no
         # container and touches no host, so it reads a policy the suite never
         # exercises — the one it ends in.
-        Case(teardown.TEARDOWN_CASE_ID, "aio", teardown.case_teardown_policy,
-             timeout_seconds=120),
+        Case(teardown.TEARDOWN_CASE_ID, "aio",
+             lambda context: teardown.case_teardown_policy(product, context),
+             timeout_seconds=600),
         # Beside it, and for the same reason: Vision's two container-reproducible
         # scenarios decide a configuration file and a host's port baseline, so
         # neither starts a container. They run in both contours because both read

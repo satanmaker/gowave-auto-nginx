@@ -3,7 +3,7 @@
 # Three places decide whether a change may merge into a protected branch: this
 # contract, the workflow that publishes the status checks, and the repository
 # ruleset GitHub actually evaluates. They are kept equal by
-# `python3 -m tools.podman_e2e.gate --check` (offline, in the nonroot suite) and
+# `python3 -m tools.podman_e2e.gate --check` (offline, in the static-lint CI job) and
 # `--live` (the ruleset read back). Editing a name here without editing the job
 # is refused, which is the point: a required check nothing publishes sits
 # `Expected` forever and blocks everybody but the bypass actor.
@@ -110,4 +110,3 @@ lifecycle_paths:
   - assets/backup/
   - modules/
   - tools/podman_e2e/
-  - tests/podman_testbed.sh

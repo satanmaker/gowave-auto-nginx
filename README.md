@@ -1149,29 +1149,32 @@ Tests are for development/acceptance, **not a post-install checklist to execute 
 Supported targets, declared scenarios, CI jobs and a specific measured PASS are different claims.
 This README does not claim a current runtime PASS or convert specification counts into results.
 
-### Five privilege-separated Python suites
+### Standalone static contracts and real user-journey acceptance
 
-The suite registry is [tests/run_ci.py](tests/run_ci.py). Run from the repository root in the prepared
-Python/test environment described in [CONTRIBUTING.md](CONTRIBUTING.md).
-
-| Suite | Run as | Scope / safety boundary |
-| --- | --- | --- |
-| `nonroot` | Ordinary user | Source/lint/documentation, contracts, helpers and isolated/fake-runner tests; not real deployment acceptance |
-| `integration` | Ordinary user | Panel API client/provisioning integration with test fixtures; distinct from Podman topology runs |
-| `services` | Ordinary user | Service/network fixture tests; needs its declared test environment |
-| `root` | Root, disposable isolated host only | Privileged lifecycle/firewall/recovery tests that can modify host state |
-| `systemd` | Root, disposable systemd host only | Service-manager/boot runner behavior, not safe on an installed server |
-
-Cheap development checks, **on a development checkout as an ordinary user**:
+The old privilege-separated unittest suites and their class registry were removed
+during the user-journey migration. The fast checks are standalone commands that
+read real files, the checked-in case catalog and the CI chain:
 
 ```bash
-python3 tests/run_ci.py --check-completeness
-python3 tests/run_ci.py --suite nonroot
+python3 -m tools.source_syntax --self-check
+python3 -m tools.terminology_guard --self-check
+python3 -m tools.readme_audit --self-check
+python3 -m tools.ci_audit --self-check
+python3 -m tools.mock_audit --self-check
+python3 -m tools.runtime_inventory --self-check
+openspec validate --all --strict
+python3 -m tools.verification_migration check
+python3 -m tools.podman_e2e.catalog check
+python3 -m tools.podman_e2e.trace --strict
+python3 -m tools.podman_e2e.gate --check
+python3 -m tools.podman_e2e.harness_audit --self-check
+python3 -m tools.test_map check
 ```
 
-Completeness checks that TestCase classes are assigned; it does not run acceptance traffic. The root
-and nonroot suite names are **not** Podman scopes. Do not prefix a whole nonroot suite with `sudo` to
-bypass a fixture/permission problem.
+[test_map / the user-history map](docs/TEST_MAP.md) is generated from the case
+catalog, behaviors and traceability (`python3 -m tools.test_map generate`); it is
+not a registry of unittest classes. Behavioral claims are proved only by real
+Podman and QEMU journeys below; a static command never claims product acceptance.
 
 ### Rootful Podman product acceptance
 
