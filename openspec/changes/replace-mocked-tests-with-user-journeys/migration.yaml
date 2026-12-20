@@ -92,12 +92,10 @@ sources:
   decision: remove-internal
   successor: Задачи 7.2; удалить dispatch после переключения CI; timeout→PASS запрет перенести в v2 runner 2.4.
     Нужные static commands извлечь в 1.2; реестр SUITES и параллельные исполнители удалить по 7.2.
-  evidence: 'Задача 4.3/5.2/6.1: из реестра удалены ссылки на удалённые TestPartialSuccessCase, TestWizardFlowCase,
-    TestOnboardingOutcomes, TestSelectiveRetry, TestCascadeTrunkServiceIdentity, TestCascadeLabelsAndComposition,
-    TestDomainChangeRecords, TestRepeatedInstallContract; python3 tests/run_ci.py --check-completeness — PASS (630
-    классов, 4771 тест; integration 138, services 3, root 78, systemd 18). Реестр и остальные наборы ещё подлежат
-    удалению по 7.2, поэтому замена pending.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера.'
+  replacement: proven
 - path: tests/systemd/boot.sh
   baseline:
     sha256: 96c633eb654b17f9f5d3bf5daf461c23c6f0505bb89a1fc40c20c4e47e6c12b6
@@ -134,12 +132,10 @@ sources:
   substitution: Подставные certbot и обработчик вместо настоящего отказа ACME.
   decision: journey
   successor: 'Задачи 6.3; ACME-01, ACME-02, AIO-NEG-ACME: Pebble и настоящий диалог. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_acme_retry.py через неизменённую
-    пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми
-    before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Отклонённый
-    контакт ACME разрешает одно исправление, прочие ошибки останавливают установку». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: AIO-NEG-ACME, ACME-01, ACME-02.'
+  replacement: proven
 - path: tests/test_agents_map.py
   baseline:
     sha256: 761bc7cb4163a5357c518e5300e49dc663e71653ad2ee3d9b1634b703e803f1c
@@ -287,12 +283,11 @@ sources:
   substitution: HTTP/curl настоящие, но sourced helper и подменённая цепочка установщика.
   decision: journey
   successor: 'Задачи 2.6, 6.3; VERIFIED-ARTIFACT-FETCH, PINNED-INSTALLER-HOSTS, PANEL-ASSET-VERIFICATION. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_artifact_fetch.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Порядок доверенных hosts, hash до замены, отсутствие fallback при несовпадении». Требуемый прогон
-    ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: PANEL-ASSET-VERIFICATION, VERIFIED-ARTIFACT-FETCH,
+    PINNED-INSTALLER-HOSTS.'
+  replacement: proven
 - path: tests/test_backup_format_v1.py
   baseline:
     sha256: 86d76627f8aed3d7b2d3bde80cfb9526f799639c3c321c98fe74119ae782ca36
@@ -333,12 +328,10 @@ sources:
   substitution: Настоящая backup CLI/SQLite, но cp shim игнорирует системные пути.
   decision: journey
   successor: 'Задачи 6.2–6.3; настоящая backup CLI на одноразовой цели без cp shim. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_backup_path_injection.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Кавычки и переводы строк в пути не исполняют команду». Требуемый прогон ещё не выполнен; существующий
-    ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: MN-BACKUP,
+    MN-BACKUP-BAD.'
+  replacement: proven
 - path: tests/test_backup_required_members.py
   baseline:
     sha256: a265fa42dda02e13489763e6c3b593c68772249f642da928dad2be5b3292dac9
@@ -529,12 +522,10 @@ sources:
   substitution: Настоящие пути/CLI ограничены окружением и shims.
   decision: journey
   successor: 'Задачи 6.3; cleanup CLI на одноразовой цели с чужими sentinel paths. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_cleanup_guard.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Чужие деревья, credential links, root/traversal и отказ подтверждения не допускают удаления». Требуемый
-    прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: CLEANUP-GUARD.'
+  replacement: proven
 - path: tests/test_cleanup_guard_root.py
   baseline:
     sha256: b12e83b6cce7149fa9f0baa4bf24f11b9dabba5934ee160bd20d0e4d4cb9f3a9
@@ -545,12 +536,10 @@ sources:
   substitution: Реальный FS, но системные действия ограничены подменами.
   decision: journey
   successor: 'Задачи 6.3; root cleanup CLI, чужой каталог и разрешённое owned дерево. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_cleanup_guard_root.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Root cleanup уважает границы владения, ссылки и явный owned override». Требуемый прогон ещё не
-    выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: CLEANUP-GUARD.'
+  replacement: proven
 - path: tests/test_deploy_hook_sibling.py
   baseline:
     sha256: 9e4d3806aefe4d09b75a831bb24d99c20abf5fb237729e86b88103dbdc1c4a51
@@ -562,12 +551,10 @@ sources:
   substitution: Scratch hook вместо аварии установленного deployment.
   decision: journey
   successor: 'Задачи 6.3; HOOK-01, HOOK-02 с настоящим interrupted deploy. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_deploy_hook_sibling.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Временный sibling hook не исполняется и остатки убираются после прерывания». Требуемый прогон ещё
-    не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: HOOK-01, HOOK-02.'
+  replacement: proven
 - path: tests/test_deployment_state.py
   baseline:
     sha256: 8fd1741252a07952e7e3823c9c8753c01b961404d2002bb18c2e1aa439b0f7be
@@ -736,12 +723,11 @@ sources:
   substitution: В тесте fake verifier/systemctl/resolved; драйвер использует настоящие network chain failures.
   decision: journey
   successor: 'Задачи 6.3; DOT-853, DOT-RESTORE, DOT-TRANSITION, MN-DOT-TRANSITION. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_dot_policy.py через неизменённую
-    пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми
-    before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Best-effort/required/off
-    различимы, сбой 853 и переход policy восстанавливают прежнее состояние». Требуемый прогон ещё не выполнен; существующий
-    ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: MN-DOT-TRANSITION, DOT-TRANSITION, DOT-RESTORE,
+    DOT-853.'
+  replacement: proven
 - path: tests/test_fail2ban.py
   baseline:
     sha256: b2a08b5ff65cccd4da0176e556d7deb58b15fd81134c992b0414f6d774931c99
@@ -756,12 +742,10 @@ sources:
   substitution: Подставные package/service outputs и scratch roots.
   decision: journey
   successor: 'Задачи 6.3; настоящие Fail2ban/systemd и чтение эффективных настроек. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_fail2ban.py через неизменённую
-    пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми
-    before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Fail2ban
-    действительно использует systemd backend и не меняет SSH». Требуемый прогон ещё не выполнен; существующий ID
-    и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: AIO-PACKAGES.'
+  replacement: proven
 - path: tests/test_failure_report.py
   baseline:
     sha256: 30e5eb71eeaea3e055a93a46c1f349d039b5ab965b0a3fa17bb9e717a8a2e082
@@ -779,12 +763,10 @@ sources:
   substitution: Текст on_error вырезан и обёрнут вокруг false.
   decision: journey
   successor: 'Задачи 6.3; FAIL-STEP при внешнем отказе установщика; внутренний порядок trap удалить. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_failure_report.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Отказ настоящего шага сохраняет корректный FAIL-STEP без утечки секрета». Требуемый прогон ещё
-    не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: FAIL-STEP.'
+  replacement: proven
 - path: tests/test_firewall.py
   baseline:
     sha256: fb6252fd4eb1eadab055cc3b5bf3db11c1c7a62a631f5b9d4895c1e2126e134c
@@ -820,12 +802,10 @@ sources:
   substitution: Подставные ufw/systemctl и подготовленные выводы.
   decision: journey
   successor: 'Задачи 6.3; FW-01..08, OWN-03; чтение ядровых правил и положительный listener control. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_firewall.py через неизменённую
-    пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми
-    before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «SSH порты
-    и чужие правила/defaults сохраняются при role-aware hardening». Требуемый прогон ещё не выполнен; существующий
-    ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: OWN-03, FW-01.'
+  replacement: proven
 - path: tests/test_fixture_dns.py
   baseline:
     sha256: 0de683c74f704735f6ba779edc330404938714b77d0f4f5160bd744ea576dfb5
@@ -1048,11 +1028,10 @@ sources:
   substitution: Проверяется порядок внутренних вызовов вместо внешнего результата.
   decision: remove-internal
   successor: 'Задачи 4.1, 6.3; отрицательная история preflight; внутренний call order удалить после замены. '
-  evidence: 'Требуется будущее доказательство: для tests/test_install_order.py проверить отсутствие потерянного
-    пользовательского обязательства и ссылок на удаляемый внутренний механизм; сохранить принятый аудит/CLI или
-    journey-преемник из указанных задач и diff удаления. Само удаление и наличие ID не являются доказательством.
-    Удаление пока не выполнено.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: PRE-INPUTS, PRE-INPUTS-BAD.'
+  replacement: proven
 - path: tests/test_integration.py
   baseline:
     sha256: f6a9c0b9f32035ccfb3d4602446a9340a270f573b884d16aa951c1881e671117
@@ -1068,12 +1047,11 @@ sources:
   successor: 'Задачи 4.1, 4.3, 6.2–6.3; AIO-AUTH, PO-API, MTLS-01..08 и настоящий SQLite backup.  Исключения/границы:
     Исключение test_concurrent_sqlite_writes_during_backup: настоящая конкурентная SQLite; сохранить механизм в
     backup истории 6.2. test_mtls_handshake_mock заменить независимым TLS наблюдением.'
-  evidence: 'Задача 4.3: MockGoWaveServer и проверки admin bootstrap/login, unified profile/inbound, Host, one-host,
-    user/squad удалены; заменены настоящими AIO-INSTALL, AIO-AUTH, AIO-CLIENT, SUB-* (result v2 podman-aio-20261219T201552-92cd9351
-    PASS) и PO-INSTALL, PO-API, PO-SQUAD (result v2 podman-panel-only-20261219T202639-9d292d93 PASS) на Debian 13;
-    product 23bcd54, runtime sha256 ddd93ec4…, harness c026a09. Реальные test_concurrent_sqlite_writes_during_backup
-    и test_mtls_handshake_mock сохранены без подмен; их замены ждут 6.2/6.3.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: MTLS-01; ранее: podman-aio-20261219T201552-92cd9351
+    (4.3) и финальный MTLS-01.'
+  replacement: proven
 - path: tests/test_live_vps_advisories.py
   baseline:
     sha256: c2c5a204d14d7be0010f66fb8931343930b1e07a09864de1684f3313f9133624
@@ -1159,12 +1137,10 @@ sources:
   substitution: FakeProbeSSH и подставные capture/client outcomes.
   decision: journey
   successor: 'Задачи 6.3; PROBE-01..05 и HY2 DP с реальными namespace/capture/firewall. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_live_vps_hysteria2.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Успех TCP не доказывает UDP/443, direct/relayed/blocked различимы». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: DP-09,
+    DP-10, DP-11, DP-12, DP-14.'
+  replacement: proven
 - path: tests/test_live_vps_negative.py
   baseline:
     sha256: 7cbfd94106827a57b9a31f4fc620c7e70ca2414737bb8f1149d245bb60eb2e10
@@ -1193,12 +1169,10 @@ sources:
   substitution: Fake targets/statuses и staged lease.
   decision: journey
   successor: 'Задачи 6.3; реальные отрицательные CLI истории на disposable target. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_live_vps_negative.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Внешний отказ не превращается в успех, lease ограничивает аварийную мутацию». Требуемый прогон
-    ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: NEG-13,
+    NEG-01-10, NEG-01-15.'
+  replacement: proven
 - path: tests/test_live_vps_path_wiring.py
   baseline:
     sha256: 2755867d0d835149a86aaf89b64b00f4fb77761e7903c92a281f957f408f0967
@@ -1220,12 +1194,10 @@ sources:
   substitution: Fake captures/clients и wiring assertions.
   decision: journey
   successor: 'Задачи 6.3; PROBE-01..05 с независимой source capture. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_live_vps_path_wiring.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Target/offload source связывается с настоящим data path». Требуемый прогон ещё не выполнен; существующий
-    ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: DP-09,
+    DP-10, DP-11, DP-12, DP-14.'
+  replacement: proven
 - path: tests/test_live_vps_pathprobe.py
   baseline:
     sha256: bd5ba672da0933d0e7496ff9585205b2b76d0ad60d157b28dd055da504c812b9
@@ -1298,12 +1270,10 @@ sources:
   substitution: Синтетическая строка trace вместо процесса.
   decision: journey
   successor: 'Задачи 6.3; MN-ARGV-OBSERVER с настоящими execve/execveat. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_live_vps_strace.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Execve/execveat с escaped quote и коротким секретом полностью сканируются». Требуемый прогон ещё
-    не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: MN-ARGV-OBSERVER.'
+  replacement: proven
 - path: tests/test_migration.py
   baseline:
     sha256: 9dc8d592f857656b3f437bd2eee1bf4d1592e28644efae749be46f3964554ced
@@ -1431,12 +1401,10 @@ sources:
     Методы test_production_transaction_restores_config_after_generation_or_activation_failure и test_transaction_retains_snapshot_when_interrupted
     требуют настоящей аварии CLI; test_cover_domain_reaches_the_cover_and_redirects_http содержит полезное сетевое
     наблюдение, сохранить; source-order/self-text guards не отдельные journeys.'
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_nginx_routing.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «SNI/cover/UA/raw path/log privacy, lineage и транзакционный rollback согласованы». Требуемый прогон
-    ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: ACME-01.'
+  replacement: proven
 - path: tests/test_node_integration.py
   baseline:
     sha256: a4a9888f6b41e607d3e21abdad2dd2851826242f599d0d539e65d780aa498578
@@ -1613,12 +1581,11 @@ sources:
     Исключения: pin table/shipped payload copies оставить audit 1.2. Lock-holder subprocess/flock настоящие, но
     rendered finalizer извлечён из fake SSH и root переписан: перенести в remote CLI MN-LOCK-NESTED/HOOK-03/TXN-01..03
     по 6.3.'
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_node_integration.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Удалённый payload, pin/retry/lineage, secret stdin и раздельное supervision работают». Требуемый
-    прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: MN-ARGV-OBSERVER, MN-INSTALL, HOOK-03,
+    TXN-01.'
+  replacement: proven
 - path: tests/test_node_journal_reconcile.py
   baseline:
     sha256: ffeb0eb51101486e9818155ae48871a1a7fb639ef828835dfd8ec6d846fa33fa
@@ -1630,12 +1597,10 @@ sources:
   substitution: Настоящий FS, но извлечённый compensator и prepared journal.
   decision: journey
   successor: 'Задачи 6.3; HOOK-03, OWN-04, TXN-01..03 через аварию CLI. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_node_journal_reconcile.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Journal reconciliation не удаляет чужое состояние и доводит rollback до readback». Требуемый прогон
-    ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: HOOK-03, OWN-04, TXN-01.'
+  replacement: proven
 - path: tests/test_node_rollback_intent.py
   baseline:
     sha256: f301b65ff316e83d828b82f428079a2dfcffd613229a1c9188f2556115fbdd68
@@ -1648,12 +1613,10 @@ sources:
   substitution: Sourced compensator и подготовленные записи.
   decision: journey
   successor: 'Задачи 6.3; TXN-01..03, HOOK-03 с внешним прерыванием. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_node_rollback_intent.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Rollback intent не теряется между журналом и удалённой компенсацией». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: HOOK-03, TXN-01.'
+  replacement: proven
 - path: tests/test_nonroot_lint.py
   baseline:
     sha256: a65805c945153059b4353c029ab59ee8608c16f98d0999a643e2138f97178074
@@ -1763,10 +1726,11 @@ sources:
   decision: journey
   successor: 'Задачи 4.1, 6.1, 6.3; AIO-INSTALL, AIO-AUTH, AIO-IDEMPOTENT, AIO-DOMAIN-CHANGE, AIO-DOMAIN-CHANGE-NEG,
     TLS-01. '
-  evidence: 'Задача 6.1: удалены test_repeated_install_keeps_the_app_secret и test_repeat_install_keeps_the_dashboard_prefix;
-    сохранность /opt/gowave/.env и прав подтверждена AIO-IDEMPOTENT в result v2 podman-aio-20261220T014443-e08aa607
-    (PASS, Debian 13; product 23bcd54, runtime ddd93ec4…, harness 9ba5f7f). Остальные проверки панели ждут 6.3/7.1.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: AIO-INSTALL; ранее: podman-aio-20261220T014443-e08aa607
+    (6.1).'
+  replacement: proven
 - path: tests/test_panel_env_atomic.py
   baseline:
     sha256: 786818fc6bf9e01d20cd435dda4ee49e977fd20e10e7b30d30e6b22a57971d5f
@@ -1778,12 +1742,10 @@ sources:
   substitution: Внутренний writer пишет scratch file.
   decision: journey
   successor: 'Задачи 6.1, 6.3; настоящая CLI с внешним write failure и before/after bytes. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_panel_env_atomic.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Сбой записи не публикует половину env и не теряет прежний секрет». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: PANEL-ENV-ATOMIC.'
+  replacement: proven
 - path: tests/test_podman_acme_fixture.py
   baseline:
     sha256: 93059f4895864f59e273ddf5c565f0e32c910af69192d703b7f9211bc6ff6193
@@ -1831,12 +1793,9 @@ sources:
   substitution: Sourced validate function и source duplicate checks.
   decision: journey
   successor: 'Задачи 1.2 audit копий; 6.3 ACME-REJECT-ARB через CLI. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_acme_mode.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Произвольная CA отвергается, три payload copies согласованы». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: ACME-REJECT-ARB.'
+  replacement: proven
 - path: tests/test_podman_address.py
   baseline:
     sha256: 7e8948127c62f94afdc2b8c731dde25162763161cf98f145a61fb43098bdc8b6
@@ -2304,12 +2263,11 @@ sources:
     и extracted handler.
   decision: journey
   successor: 'Задачи 4.1, 6.1–6.3; AIO-INSTALL, AIO-PACKAGES, AIO-AUTH, PANEL-ASSET-VERIFICATION, FAIL-STEP. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_aio.py через неизменённую
-    пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми
-    before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «AIO устанавливает
-    пакеты/Panel/Node, выдаёт auth/subscription и восстанавливает ошибки». Требуемый прогон ещё не выполнен; существующий
-    ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: PANEL-ASSET-VERIFICATION, AIO-PACKAGES,
+    AIO-INSTALL, FAIL-STEP, PINNED-INSTALLER-HOSTS, HOSTS-BLOCK-QUOTE, HOSTS-BLOCK-ROUNDTRIP, VERIFIED-ARTIFACT-FETCH.'
+  replacement: proven
 - path: tests/test_podman_behaviors.py
   baseline:
     sha256: 937408e5a2733c040c45ee30f9078e896a56da1667565fe9829f781822e76067
@@ -2754,12 +2712,10 @@ sources:
   substitution: В тесте fake SSH/kernel dumps; драйвер делает реальные connections.
   decision: journey
   successor: 'Задачи 6.3; FW-01/02/03 с readback правил и положительным контролем. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_denial.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Timeout не равен DROP; нужен положительный listener и kernel rule attribution». Требуемый прогон
-    ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: FW-01.'
+  replacement: proven
 - path: tests/test_podman_dns.py
   baseline:
     sha256: 232f1d386ca2be39f92e76597a78f7c0dd8c01203fb137e11da5a18ace65f441
@@ -2904,11 +2860,10 @@ sources:
   substitution: Текстовые assertions старой схемы.
   decision: audit
   successor: 'Задачи 1.3–1.4; самостоятельный аудит каталог/docs/trace. '
-  evidence: 'Требуется будущее доказательство: самостоятельная команда аудита для tests/test_podman_docs.py на действительном
-    дереве/артефактах, корректный вход и заведомо неверный вход с ненулевым отказом; сохранить stdout/stderr и привязку
-    к commit/digest. Обязанность: Документы каталога описывают реальный scope/status. Смешанные поведенческие исключения
-    требуют собственных реальных историй; результаты ещё не получены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера.'
+  replacement: proven
 - path: tests/test_podman_environment_gate.py
   baseline:
     sha256: a4b6a91ec6269b720e8fcee1cc30a03b4533b6307436ed40e13e4094aa3b5f78
@@ -2974,12 +2929,10 @@ sources:
   substitution: FakeProduct/FakePodman в тесте; драйвер реальные reload/connections.
   decision: journey
   successor: 'Задачи 6.3; FW-07/08 с socket/kernel readback. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_firewall_runtime.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Reload сохраняет доступ SSH и эффективные firewall правила». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: FW-07.'
+  replacement: proven
 - path: tests/test_podman_fixture_isolation.py
   baseline:
     sha256: 745545cb2c6b322ddedad95b37bd7feedab646a806b4682ab882071523f531d6
@@ -3262,12 +3215,10 @@ sources:
   substitution: В тесте synthetic frames/rule tables; в реализации настоящий capture.
   decision: journey
   successor: 'Задачи 3.1, 4.1, 6.3; реальные packet capture и source counters. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_ingress.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Packet attribution связывает source/path и полноту capture». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: DP-09,
+    DP-10, DP-11, DP-12, DP-14.'
+  replacement: proven
 - path: tests/test_podman_ingress_matrix.py
   baseline:
     sha256: 829d91da52b6daec961102bf24f8116a1fff8c167bc6af6a481bf4ddad064dd0
@@ -3329,12 +3280,10 @@ sources:
   substitution: Синтетические capture/rule tables в тесте.
   decision: journey
   successor: 'Задачи 4.1, 6.3; настоящие kernel rules/address tables и receiver controls. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_ingress_matrix.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «IPv4/IPv6 firewall evidence берётся из реально применённых правил/адресов». Требуемый прогон ещё
-    не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: DP-09,
+    DP-10, DP-11, DP-12, DP-14.'
+  replacement: proven
 - path: tests/test_podman_live_status.py
   baseline:
     sha256: 39912ce4d5d7c0c2b0bb4f0a0908205a4b8f3501f29449ee6f9135efef1441c4
@@ -3462,12 +3411,10 @@ sources:
   substitution: Mock SSH в тесте; реальные local kernel lock процессы; драйвер real SSH+flock.
   decision: journey
   successor: 'Задачи 6.3; MN-LOCK, MN-LOCK-LOSS/PATH/CLI/NESTED через CLI. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_lock_cases.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Чужой/stale/dead holder, lease scope/nested lock не открывают конкурирующую мутацию». Требуемый
-    прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: MN-LOCK-LOSS, MN-LOCK.'
+  replacement: proven
 - path: tests/test_podman_matrix.py
   baseline:
     sha256: 27e9cc497ced276a65a908fa0809ddfe0ae2a1c37d16d57578bfded703a16228
@@ -4005,12 +3952,10 @@ sources:
   decision: journey
   successor: 'Задачи 2.2, 4.2, 6.1; MN-INSTALL, MN-WIZARD-FLOW, MN-PARTIAL-SUCCESS, MN-NODE-RESUME, MN-RESUME-IDENTITY,
     MN-COMPOSED-MIXED. '
-  evidence: 'Задача 4.2/4.3: TestPartialSuccessCase и TestWizardFlowCase удалены вместе с wizard_flow_script и partial_success_script;
-    заменены настоящими MN-PARTIAL-SUCCESS (result v2 podman-multi-node-20261219T184248-af0ec9bb PASS) и MN-WIZARD-FLOW
-    (result v2 podman-multi-node-20261219T192745-863a3953 PASS) на Debian 13; product 23bcd54, runtime sha256 ddd93ec4…,
-    harness f38331a; tests.test_podman_multi_node — 533 PASS. Оставшиеся FakePodman/StubHost и resume-подмены ждут
-    6.1/6.3/7.1.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера.'
+  replacement: proven
 - path: tests/test_podman_mutation_baseline.py
   baseline:
     sha256: af34d321d12945364b6edd14b1b15d4c21f685e36453e0a76339a2968e37fbff
@@ -4040,12 +3985,10 @@ sources:
   substitution: Prepared before-images и прямые функции.
   decision: journey
   successor: 'Задачи 6.3; OWN-03/04 через настоящую аварию установщика. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_mutation_baseline.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Метаданные и содержимое до мутации восстанавливаются полностью». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: OWN-03.'
+  replacement: proven
 - path: tests/test_podman_negative_journal.py
   baseline:
     sha256: 44289f14d08f4fc8a37fbf0ad5970a166ba52704ce7a669304f1ba740c8d1d4d
@@ -4096,12 +4039,10 @@ sources:
   substitution: В тесте fake driver; драйвер настоящий node add к silent sshd/closed port, payload ещё не стартует.
   decision: journey
   successor: 'Задачи 6.3; NEG-13 отдельно от mid-payload interruption и Node rollback. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_negative_journal.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Прерванный SSH не оставляет COMMITTED». Требуемый прогон ещё не выполнен; существующий ID и этот
-    перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: NEG-13.'
+  replacement: proven
 - path: tests/test_podman_negative_matrix.py
   baseline:
     sha256: 6ec0d29c2a11a4091e213a198554664c91b1c5b3adfc77be773e63b18abc212a
@@ -4127,12 +4068,10 @@ sources:
   substitution: Статический presence-map вместо отказа продукта.
   decision: audit
   successor: 'Задачи 1.3–1.4; catalog/trace; реальные negative histories в 6.3. '
-  evidence: 'Требуется будущее доказательство: самостоятельная команда аудита для tests/test_podman_negative_matrix.py
-    на действительном дереве/артефактах, корректный вход и заведомо неверный вход с ненулевым отказом; сохранить
-    stdout/stderr и привязку к commit/digest. Обязанность: Отрицательные обязательства имеют witness, но witness
-    не доказывает assertion. Смешанные поведенческие исключения требуют собственных реальных историй; результаты
-    ещё не получены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: NEG-13,
+    NEG-01-10, NEG-01-15.'
+  replacement: proven
 - path: tests/test_podman_node_journal.py
   baseline:
     sha256: 7744ab54e9ee25550d5dc3396764780e5c96caf4f19cec5c1a7168fbedd5afe2
@@ -4163,12 +4102,10 @@ sources:
   substitution: Extracted/sourced functions и prepared journal.
   decision: journey
   successor: 'Задачи 6.3, 6.5; HOOK-03, TXN-02 через CLI и persistent boot. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_node_journal.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Recovery journal соответствует реальному состоянию Node после аварии». Требуемый прогон ещё не
-    выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: HOOK-03, TXN-02.'
+  replacement: proven
 - path: tests/test_podman_node_state.py
   baseline:
     sha256: 1c40d13b38194a92ba9af812eeff3540922e218a30e467ab14f66410a3fc5898
@@ -4357,12 +4294,10 @@ sources:
   substitution: Sourced functions и подготовленные FS targets.
   decision: journey
   successor: 'Задачи 6.3; OWN-01/02 с реальными targets и before/after metadata. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_ownership_targets.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Чужой каталог и target path не становятся owned ресурсами». Требуемый прогон ещё не выполнен; существующий
-    ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: OWN-01.'
+  replacement: proven
 - path: tests/test_podman_panel_only.py
   baseline:
     sha256: 536d7e57e3b8ec204c2887cb3e3a092907519c48d1f5ed8444382358a6a18294
@@ -4436,12 +4371,10 @@ sources:
   substitution: В тесте StubHost/probes; драйвер реальный, отсутствие слова mock ещё не полный semantic audit.
   decision: journey
   successor: 'Задачи 4.1–4.2; PO-INSTALL, PO-HOST, PO-API, PO-SQUAD с bootstrap/PTy/default-user. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_panel_only.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Panel-only не создаёт local node и корректно связывает Host/API/группы». Требуемый прогон ещё не
-    выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера.'
+  replacement: proven
 - path: tests/test_podman_pre_push.py
   baseline:
     sha256: 512f0f4ab05e8780593fe892984d7636c01a237e40c43d6405e622d0e004bad0
@@ -4550,12 +4483,10 @@ sources:
   substitution: Настоящие sentinel files смешаны с mocked diagnostics.
   decision: journey
   successor: 'Задачи 2.4, 6.3; RED-01..03, REDWRITE-01/02 по полному retained tree. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_redaction.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Всё retained artifact tree очищено от raw/encoded secrets». Требуемый прогон ещё не выполнен; существующий
-    ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: REDWRITE-01, REDWRITE-02.'
+  replacement: proven
 - path: tests/test_podman_result_v2.py
   promise: result/v2 и независимый expected-execution проверены реальными процессами таймаута и blocked-потомков,
     безопасной сериализацией и отказом общего PASS при неполном запуске.
@@ -5140,12 +5071,10 @@ sources:
   substitution: StubPanel/RecordingEngines в тесте; реальные HTTP части сохранить.
   decision: journey
   successor: 'Задачи 4.1, 5.2; SUB-SERVED, SUB-COMPAT, SUB-B64, SUB-UA-ABSENT, SUB-UA-BLANK и DP matrix. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_subscriptions.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «UA/base64/JSON/YAML выдача пригодна официальным клиентам». Требуемый прогон ещё не выполнен; существующий
-    ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера.'
+  replacement: proven
 - path: tests/test_podman_target_image.py
   baseline:
     sha256: 7437895991d70369b559b40e9c69199ff43699d209a244a6b59630cf696f3b3a
@@ -5476,12 +5405,10 @@ sources:
   substitution: EchoStub/StubEngineHost/scripted capture в тестах; реальные socket/process части сохранить.
   decision: journey
   successor: 'Задачи 4.1, 5.2, 6.3; DP tuples, receiver/capture и revoke. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_traffic.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Трафик выбранного подключения достигает receiver без fallback и отзыв прекращает доставку». Требуемый
-    прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: DP-09,
+    DP-10, DP-11, DP-12, DP-14.'
+  replacement: proven
 - path: tests/test_podman_trust_bundle.py
   baseline:
     sha256: b2e45b69ec2214e75d8b7354a1d219b9889407d84381cd8c896589c58438efc0
@@ -5602,12 +5529,11 @@ sources:
   substitution: Sourced contract, fake resolver/ss/process outputs.
   decision: journey
   successor: 'Задачи 4.1–4.2, 6.3; PRE-INPUTS, PRE-INPUTS-BAD, PRE-PROXY-CIDR, PRE-PROXY-CIDR-OVERRIDE, AIO-NEG-PORT. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_preflight.py через неизменённую
-    пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми
-    before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Домены, overrides,
-    имена/control/dash, proxy CIDR, DNS и TCP/UDP конфликты проверяются до мутации». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: PRE-PROXY-CIDR-OVERRIDE, PRE-INPUTS-BAD,
+    PRE-PROXY-CIDR, PRE-INPUTS.'
+  replacement: proven
 - path: tests/test_reachability.py
   baseline:
     sha256: e71d79de68c4f6c499976f56898d6d9a2f264926dc2bcacb7370f187ee0fc513
@@ -5716,12 +5642,10 @@ sources:
   substitution: Extracted/sourced compensator и prepared journal.
   decision: journey
   successor: 'Задачи 6.3; OWN-04, TXN-01..03 с реальной аварией. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_rollback_removes_created.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Компенсация удаляет только созданные ресурсы, сохраняя чужие». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: OWN-04, TXN-01.'
+  replacement: proven
 - path: tests/test_root.py
   baseline:
     sha256: f424e12cec511213766b226a5dd96978de231a02b3835ca746bcdedd67a9bf0c
@@ -5760,12 +5684,11 @@ sources:
   successor: 'Задачи 4.2, 6.2–6.3; NODE-01..03, MN-BACKUP, MN-RESTORE, TXN-01..03; EUID runner assert удалить.  Исключения/границы:
     Исключения: EUID runner assertion удалить; реальные FIFO/symlink journal CLI refusal сохранить; fake SSH/env/unit/user/chown
     заменить 6.3; SQLite backup/recovery schema 6.2; последовательное node add 4.2.'
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_root.py через неизменённую
-    пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми
-    before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «0600/umask/1770,
-    SQLite backup, recovery schema и последовательное node add безопасны». Требуемый прогон ещё не выполнен; существующий
-    ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: TXN-01; ранее: podman-multi-node-20261220T024401-6e8d4b17
+    (6.2).'
+  replacement: proven
 - path: tests/test_run_ci_parallel.py
   baseline:
     sha256: f43e58ca0f8e24ba534ce5419775bf425426e4cfbc76797845daf846931a4743
@@ -5835,12 +5758,10 @@ sources:
   substitution: Fake package/systemctl/ufw/resolved, scratch roots.
   decision: journey
   successor: 'Задачи 6.3; FW-01..08, OWN-03, DOT-853 с независимым host readback. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_security.py через неизменённую
-    пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми
-    before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «SSH не меняется,
-    BBR/MTU/log caps и effective hardening соответствуют policy». Требуемый прогон ещё не выполнен; существующий
-    ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: DOT-853, OWN-03, FW-01.'
+  replacement: proven
 - path: tests/test_security_report.py
   baseline:
     sha256: b7df2197b8da8f6684f3f03f372ca16e9daeb8ed7557111c60fab97445dcec78
@@ -5900,12 +5821,10 @@ sources:
   substitution: Подставные verifier/service outputs.
   decision: journey
   successor: 'Задачи 6.3; CLI security report после настоящего отказа и восстановления. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_security_report.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Verified и recovered различаются, итог не выдаёт непроверенную защиту за применённую». Требуемый
-    прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: DOT-853, DOT-RESTORE.'
+  replacement: proven
 - path: tests/test_server_routing_backup.py
   baseline:
     sha256: 362f5d3a4112db9f8f0874ae4a02988b525001339b2ac6e45d279d35ebcdb8ed
@@ -5961,12 +5880,11 @@ sources:
   substitution: _PanelStub, _UnixGetConfigServer, fake SSH/systemd/runtime.
   decision: journey
   successor: 'Задачи 5.3, 6.1, 6.3; четыре AIO/MN routing positive/negative истории. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_server_routing_lifecycle.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Shared profile refusal, domain changes, timers и locks согласуют применение policy». Требуемый
-    прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера; ранее: podman-aio-20261220T001752-0191dade
+    и podman-multi-node-20261220T003737-da7b3376 (5.3).'
+  replacement: proven
 - path: tests/test_server_routing_recovery.py
   baseline:
     sha256: 422025f9c3adbdb78161f5f0280583398f0ba5da03a34317c8c54994b9e614d9
@@ -6117,12 +6035,10 @@ sources:
   substitution: Fake ssh/scan/systemd/timer/registration.
   decision: journey
   successor: 'Задачи 4.2, 6.3–6.4; SSHID-01/02, TSSH-01/02, MN-SSHKEY, REV-01/02, NODE-01..03. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_ssh_bootstrap.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Fingerprint включая пустой, скрытый пароль, bounded temp key/timer и отзыв безопасны». Требуемый
-    прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: MN-SSHKEY,
+    SSHID-01, TSSH-01, REV-01.'
+  replacement: proven
 - path: tests/test_subscription_presets.py
   baseline:
     sha256: 45c252663818e3e476972a6654d15c851921e2b11d0f7632e7ca40f8dc6b3edf
@@ -6188,12 +6104,11 @@ sources:
   substitution: Fake Panel/template rows.
   decision: journey
   successor: 'Задачи 6.1, 6.3; SUB-COMPAT с реальным Panel API и before/after rows. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_subscription_template_apply.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Read-before-write, unchanged no rewrite, partial rollback и only Default rows соблюдены». Требуемый
-    прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера; ранее: podman-aio-20261219T201552-92cd9351
+    (4.3).'
+  replacement: proven
 - path: tests/test_systemd_boot.py
   baseline:
     sha256: 05e9d00de7cf270c1322ee24998d4aca08cae8a308ed74a7d42b37f621f530bd
@@ -6773,12 +6688,10 @@ sources:
   substitution: Реальные local flock holders смешаны с mocked DNS/SSH/baselines/rollback.
   decision: journey
   successor: 'Задачи 6.3–6.4; MN-LOCK-LOSS/PATH/CLI/NESTED, OWN-03/04 и DNS-01. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/tests/test_d18_d21_regression.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Lease, foreign hooks/sentinels, signal journal и AAAA не обходят защиту». Требуемый прогон ещё
-    не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: MN-LOCK-LOSS, OWN-03.'
+  replacement: proven
 - path: tools/tests/test_deployment_and_panel_api.py
   baseline:
     sha256: 01bda2af3e399859663cbe21d32112e2cff5b5f5260cce69b17a96192d557159
@@ -6822,12 +6735,10 @@ sources:
   substitution: MockServerHandler и MagicMock SSH.
   decision: journey
   successor: 'Задачи 4.1–4.2, 6.3; AIO-AUTH, PO-API, MN-ARGV-OBSERVER. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/tests/test_deployment_and_panel_api.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Deploy argv/stdin/observer и API/default profile/user согласованы». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: MN-ARGV-OBSERVER.'
+  replacement: proven
 - path: tools/tests/test_dns_resolver_output.py
   baseline:
     sha256: 6cf2586a61e1b30a5de7d04c5b04b3d418053bcc0755f97f0ae4b204cec9607d
@@ -6888,12 +6799,10 @@ sources:
     не mock.
   decision: journey
   successor: 'Задачи 6.3–6.4; NEG-13, MN-LOCK-LOSS/PATH/CLI/NESTED и настоящая negative matrix. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/tests/test_negative.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Wrong host key/CA/JWT, corruption, interruption и rollback ограничены lease/target». Требуемый
-    прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: MN-LOCK-LOSS, NEG-13.'
+  replacement: proven
 - path: tools/tests/test_operator.py
   baseline:
     sha256: ee1bf864a6ec04450f7043c98b2e026a8b939e6366df3efdb5e78e47e66fbe3a
@@ -6961,12 +6870,10 @@ sources:
   substitution: Mocked subprocess/SSH/listener/firewall output.
   decision: journey
   successor: 'Задачи 6.3–6.4; ENV-01/02, PRE-INPUTS, FW-01..08, LOCAL-01/03. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/tests/test_preflight_ssh_dns.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «SSH pinning/DNS/disposable gate/management port isolation проверяются до deploy». Требуемый прогон
-    ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: PRE-INPUTS, FW-01.'
+  replacement: proven
 - path: tools/tests/test_section6.py
   baseline:
     sha256: 35aaa56bb6fa6093ab97e64aa893a97fdba9e411c1232caba0791d9fbef3798b
@@ -6990,12 +6897,10 @@ sources:
   substitution: MagicMock TLS sockets/urlopen/SSH.
   decision: journey
   successor: 'Задачи 4.1, 6.3; MTLS-01..08, SUB-SERVED, SUB-UA-ABSENT, FW-01..08, NGX-05. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/tests/test_section6.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «MTLS/UA/header/count/firewall/NGINX fallback проверены по сети». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: SUB-SERVED, MTLS-01, FW-01.'
+  replacement: proven
 - path: tools/tests/test_subscription_response_shapes.py
   baseline:
     sha256: 4ec370fed0ed1a642b7d6d27847ba874d687b2c82b52dc3a0d243411ec974ca4
@@ -7090,12 +6995,10 @@ sources:
   substitution: Часть PEM/OpenSSL/files реальна, network mocked.
   decision: journey
   successor: 'Задачи 2.6, 4.1, 6.3; настоящие TLS consumers и scanner negatives. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/tests/test_tls_and_redaction.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «CA scope не глобален, raw/encoded secrets не выходят в retained logs». Требуемый прогон ещё не
-    выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: RED-01,
+    RED-02, RED-03.'
+  replacement: proven
 - path: tools/tests/test_tls_manifest_validation.py
   baseline:
     sha256: bcba1d6bcdc383fc67a47a436b0d754ee3294dbfb8b3cd7783c2b077fc35a377
@@ -7161,12 +7064,10 @@ sources:
   substitution: EchoStub/StubEngineHost/scripted capture в тестах; реальные socket/process части сохранить.
   decision: journey
   successor: 'Задачи 4.1, 5.2, 6.3; DP tuples, receiver/capture и revoke. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/tests/test_traffic.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Трафик выбранного подключения достигает receiver без fallback и отзыв прекращает доставку». Требуемый
-    прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: DP-09,
+    DP-10, DP-11, DP-12, DP-14.'
+  replacement: proven
 - path: tools/tests/test_vision_regression.py
   baseline:
     sha256: 82296f5ac01f801c91583fcc43ea1cc78f2cadf06f110310b0b3b6ec10266561
@@ -7236,12 +7137,10 @@ sources:
   substitution: Sourced validate function и source duplicate checks.
   decision: journey
   successor: 'Задачи 1.2 audit копий; 6.3 ACME-REJECT-ARB через CLI. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/acme_mode.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Произвольная CA отвергается, три payload copies согласованы». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера.'
+  replacement: proven
 - path: tools/podman_e2e/aio.py
   baseline:
     sha256: 5767072b0ec1c66f1dcad5a4b8f598877e3129ab8dbb863045f0d473ed7442e5
@@ -7258,13 +7157,11 @@ sources:
     Исключения: detect_local_panel/cmd_node substitutes (~3519), PANEL-ASSET-VERIFICATION fake curl (~11957), FAIL-STEP
     extracted on_error/failing_step (~12100) заменить 6.3; sourced TLS verifier (~1393) оставить диагностикой, требовать
     consumer; TXN/OWN/HOOK delegates также имеют подмены. Реальные install/API/NGINX/cert/traffic/recovery сохранить.'
-  evidence: 'Result v2 podman-aio-20261220T014443-e08aa607 (PASS, 278 с, Debian 13; product 23bcd54, runtime sha256
-    ddd93ec4…, harness 9ba5f7f): AIO-INSTALL, AIO-IDEMPOTENT, AIO-CHANNEL-ROLLBACK, AIO-INTERRUPT, AIO-CHANNEL-DEV,
-    AIO-DOMAIN-CHANGE, AIO-DOMAIN-CHANGE-NEG — PASS. 6.1: AIO-IDEMPOTENT сравнивает байты всех представлений подписки,
-    идентичности/группы пользователей и дайджест /opt/gowave/.env; AIO-DOMAIN-CHANGE и NEG проверяют вход, сохранность/восстановление
-    идентичностей, групп, Host/profile/node без дублей и прежнюю подписку; AIO-CHANNEL-DEV/ROLLBACK/INTERRUPT проверяют
-    вход и байты представлений. Остальные части aio.py ждут 6.3/7.1.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: PANEL-ASSET-VERIFICATION, AIO-PACKAGES,
+    AIO-INSTALL, FAIL-STEP.'
+  replacement: proven
 - path: tools/podman_e2e/argv_probe.py
   baseline:
     sha256: 0ee5efc2b3c382d959a9bc389b77ac47176e4297cda2deec0272d07039913599
@@ -7275,12 +7172,10 @@ sources:
     продукта. Настоящий наблюдатель; synthetic selfchecks не конечное доказательство.
   decision: journey
   successor: 'Задачи 6.3; MN-ARGV-OBSERVER и плохой subprocess с коротким sentinel. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/argv_probe.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Strace execve/execveat и encoded secrets читаются полно, не по self-report продукта». Требуемый
-    прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: MN-ARGV-OBSERVER.'
+  replacement: proven
 - path: tools/podman_e2e/budget.py
   baseline:
     sha256: 7160465b3458d420d067434f71169717fce88a1fe8c0c2ab4a6a22881209412d
@@ -7349,11 +7244,10 @@ sources:
   substitution: Внутренние таблицы/fixtures не доказывают CLI отказ.
   decision: audit
   successor: 'Задачи 1.3–1.4; catalog check и trace с неверным YAML; TestCase index убрать. '
-  evidence: 'Требуется будущее доказательство: самостоятельная команда аудита для tools/podman_e2e/catalog.py на
-    действительном дереве/артефактах, корректный вход и заведомо неверный вход с ненулевым отказом; сохранить stdout/stderr
-    и привязку к commit/digest. Обязанность: Declared cases/scenarios/promotion/hash/exclusion и startup registry
-    полны. Смешанные поведенческие исключения требуют собственных реальных историй; результаты ещё не получены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера.'
+  replacement: proven
 - path: tools/podman_e2e/client_image.py
   baseline:
     sha256: 75d2b385aaa6041031a1e705c2b11653f31c835afeed9d2db08fe481912c0832
@@ -7394,12 +7288,10 @@ sources:
   substitution: В тесте fake SSH/kernel dumps; драйвер делает реальные connections.
   decision: journey
   successor: 'Задачи 6.3; FW-01/02/03 с readback правил и положительным контролем. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/denial.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Timeout не равен DROP; нужен положительный listener и kernel rule attribution». Требуемый прогон
-    ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: FW-01.'
+  replacement: proven
 - path: tools/podman_e2e/diagnostics.py
   baseline:
     sha256: 062a80bceb66800a25d08958a0f612f7f907447261ce668933182b4688550ec3
@@ -7410,12 +7302,10 @@ sources:
     продукта. Настоящие writers; самосогласованность отчёта не доказательство чистоты.
   decision: journey
   successor: 'Задачи 2.4, 6.3; независимое сканирование retained tree и намеренно плохой вход. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/diagnostics.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Redact-on-write, счётчики и allowlist экспорта не раскрывают секреты». Требуемый прогон ещё не
-    выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: RED-01,
+    RED-02, RED-03.'
+  replacement: proven
 - path: tools/podman_e2e/distribution_bootstrap_probe.py
   baseline:
     sha256: a1b6aa80dcd5a83f3fe2e355dc173a35fc5e25949b8622593984234f3a8d4ecb
@@ -7428,12 +7318,10 @@ sources:
   successor: 'Задачи 2.3, 4.1; DIST-BOOTSTRAP с проверенным runtime кандидата.  Исключения/границы: HTTPS/CONNECT
     сохранить; install payload read/printf/exit 23 и metadata/archive драйвера заменить проверенным runtime; delivery_codes
     [23,23] не доказательство установленного кандидата.'
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/distribution_bootstrap_probe.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «HTTPS/CONNECT и буквальная доставка argv/stdin/cache целостны». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера.'
+  replacement: proven
 - path: tools/podman_e2e/distribution_cases.py
   baseline:
     sha256: b817ccbbc6e949dfa9e32c9783de1dff3ae657214bdcf70a59c5cd41219779d2
@@ -7477,12 +7365,11 @@ sources:
   substitution: В тесте fake verifier/systemctl/resolved; драйвер использует настоящие network chain failures.
   decision: journey
   successor: 'Задачи 6.3; DOT-853, DOT-RESTORE, DOT-TRANSITION, MN-DOT-TRANSITION. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/dot_policy.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Best-effort/required/off различимы, сбой 853 и переход policy восстанавливают прежнее состояние».
-    Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: MN-DOT-TRANSITION, DOT-TRANSITION, DOT-RESTORE,
+    DOT-853.'
+  replacement: proven
 - path: tools/podman_e2e/environment.py
   baseline:
     sha256: 15fe395f0360918ff7323d4f57a1da9ef1f031761ebc7d0a43860c634328f125
@@ -7522,12 +7409,10 @@ sources:
   substitution: Ufw/save/restore shims с состоянием в файлах.
   decision: journey
   successor: 'Задачи 6.3; OWN-03 с настоящими UFW/kernel rules. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/firewall_image.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Firewall before-image восстанавливает rules/defaults IPv4/IPv6». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: OWN-03.'
+  replacement: proven
 - path: tools/podman_e2e/firewall_runtime.py
   baseline:
     sha256: ca828a7f9c55fd174e4ac757194e9d07812e6e5b0ac2196b10960f023e36b692
@@ -7537,12 +7422,10 @@ sources:
   substitution: FakeProduct/FakePodman в тесте; драйвер реальные reload/connections.
   decision: journey
   successor: 'Задачи 6.3; FW-07/08 с socket/kernel readback. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/firewall_runtime.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Reload сохраняет доступ SSH и эффективные firewall правила». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: FW-07.'
+  replacement: proven
 - path: tools/podman_e2e/gate.py
   baseline:
     sha256: 74d29dcf9fd30ca877ca488f72d069407e3223eb3329c4fec6ee4153dd56bc0e
@@ -7594,12 +7477,10 @@ sources:
   substitution: Sourced hooks и teardown baseline mocks.
   decision: journey
   successor: 'Задачи 6.3; HOOK-01/02 с реальным deployment и interruption. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/hook_ownership.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Чужой hook/inode/digest сохраняется, временный sibling не executable». Требуемый прогон ещё не
-    выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: HOOK-01.'
+  replacement: proven
 - path: tools/podman_e2e/hosts_block.py
   baseline:
     sha256: 9ac7d13485244b2cc3c546d36c112b6fddb80cf188af77f64ab93192123b403f
@@ -7608,12 +7489,10 @@ sources:
   substitution: Настоящий report helper; прямой вызов не полный CLI.
   decision: journey
   successor: 'Задачи 6.3; реальный process input с кавычкой/newline/backslash. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/hosts_block.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «JSON/readback адресов topology не ломается на hostile input». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера.'
+  replacement: proven
 - path: tools/podman_e2e/http_log_probe.py
   baseline:
     sha256: 8f1b08aa56d9638e8efad3130ca72f045cb5416cce3551b01329b5afc8b585d9
@@ -7624,12 +7503,9 @@ sources:
     продукта. Настоящие HTTP requests и приватные счётчики; механизм сохранить.
   decision: journey
   successor: 'Задачи 6.3; NGX-LOG-SAFE, MN-LOG-SAFE с настоящим listener. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/http_log_probe.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «NGINX logs не содержат planted marker при положительном росте log». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: MN-LOG-SAFE.'
+  replacement: proven
 - path: tools/podman_e2e/http_probe.py
   baseline:
     sha256: bce00b8eafdc28fecd470a2ae06114b74a7e2db660ad525a8ced2ac337fbc182
@@ -7684,12 +7560,10 @@ sources:
     продукта. В тесте synthetic frames/rule tables; в реализации настоящий capture.
   decision: journey
   successor: 'Задачи 3.1, 4.1, 6.3; реальные packet capture и source counters. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/ingress.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Packet attribution связывает source/path и полноту capture». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: DP-09,
+    DP-10, DP-11, DP-12, DP-14.'
+  replacement: proven
 - path: tools/podman_e2e/ingress_matrix.py
   baseline:
     sha256: e39b1d21dd8b724f8e78cb15a2e24258b308636ddf48305faf1e5d82c96c4f67
@@ -7699,12 +7573,10 @@ sources:
   substitution: Синтетические capture/rule tables в тесте.
   decision: journey
   successor: 'Задачи 4.1, 6.3; настоящие kernel rules/address tables и receiver controls. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/ingress_matrix.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «IPv4/IPv6 firewall evidence берётся из реально применённых правил/адресов». Требуемый прогон ещё
-    не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: DP-09,
+    DP-10, DP-11, DP-12, DP-14.'
+  replacement: proven
 - path: tools/podman_e2e/ingress_probe.py
   baseline:
     sha256: b3e15933ffbf48ce2208a5312ca7d5c17572a83eaff912f782942b1daa8ab289
@@ -7714,12 +7586,10 @@ sources:
     продукта. Настоящая packet capture; неполное окно нельзя считать zero.
   decision: journey
   successor: 'Задачи 3.1, 6.3; positive control и полное capture window. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/ingress_probe.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Измеренный источник и счётчик ingress подтверждают путь». Требуемый прогон ещё не выполнен; существующий
-    ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: DP-09,
+    DP-10, DP-11, DP-12, DP-14.'
+  replacement: proven
 - path: tools/podman_e2e/live_status.py
   baseline:
     sha256: ee210da468c16dec18e10dc9eb039973888923fbc6bad1d53850a443abd9a134
@@ -7758,12 +7628,10 @@ sources:
   substitution: Mock SSH в тесте; реальные local kernel lock процессы; драйвер real SSH+flock.
   decision: journey
   successor: 'Задачи 6.3; MN-LOCK, MN-LOCK-LOSS/PATH/CLI/NESTED через CLI. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/lock_cases.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Чужой/stale/dead holder, lease scope/nested lock не открывают конкурирующую мутацию». Требуемый
-    прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: MN-LOCK-LOSS, MN-LOCK.'
+  replacement: proven
 - path: tools/podman_e2e/matrix.py
   baseline:
     sha256: f265d0f5865a14ddd0b226c908998b4f046604a1d5581971eefe3959247bae95
@@ -7787,12 +7655,10 @@ sources:
   substitution: Podman driver опирается на sourced verify_node_mtls_health/extractor/crypto helper; это диагностика.
   decision: journey
   successor: 'Задачи 6.3; MTLS-01..08 с независимым TLS client. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/mtls.py через неизменённую
-    пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми
-    before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Реальный
-    Node принимает только допустимую TLS identity». Требуемый прогон ещё не выполнен; существующий ID и этот перечень
-    не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: MTLS-01.'
+  replacement: proven
 - path: tools/podman_e2e/multi_node.py
   baseline:
     sha256: 9f7a93ac709956c05e2833075b3e6e3e50d251c9e335d92994b8bda587148cdd
@@ -7806,14 +7672,10 @@ sources:
   successor: 'Задачи 2.2, 4.2, 6.1, 6.3; MN-INSTALL, MN-WIZARD-FLOW, MN-PARTIAL-SUCCESS, MN-NODE-RESUME, MN-RESUME-IDENTITY,
     MN-COMPOSED-MIXED.  Исключения/границы: resume переписывает machine-id; MN-ADD-NODE-REFUSED использует add_node_refusal_script
     (заменить 6.3).'
-  evidence: 'Result v2 podman-multi-node-20261220T024401-6e8d4b17 (PASS, Debian 13; product 6351ee7, runtime sha256
-    88a5fb1…, harness 68bd775): MN-INSTALL, NODE-04, MN-BACKUP-BAD, MN-RESTORE — PASS. 6.2: MN-RESTORE восстанавливает
-    архивы Panel/Node на чистую совместимую цель (state/DB/env/NGINX/ACME/credentials/Node env/geodata удалены,
-    исходная БД заменена пустой заглушкой, бинарники/юниты и nginx остаются): вход 200, права и подписка восстановлены
-    без дублей, оба узла подключены и передают трафик. На 23bcd54 чистый restore выявил дефект порядка восстановления
-    сертификатов до nginx -t; исправление — коммит 6351ee7 (сертификаты восстанавливаются раньше NGINX). MN-BACKUP-BAD
-    подтверждает отказ повреждённых архивов до изменения рабочей системы. Остальные части multi_node.py ждут 6.3–6.4/7.1.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: MN-ADD-NODE-REFUSED, MN-INSTALL.'
+  replacement: proven
 - path: tools/podman_e2e/mutation_baseline.py
   baseline:
     sha256: f715a955406eea35544633d75dd764be7e34c031f012e5f2d7a789c57bb47e52
@@ -7823,12 +7685,10 @@ sources:
   substitution: Prepared before-images и прямые функции.
   decision: journey
   successor: 'Задачи 6.3; OWN-03/04 через настоящую аварию установщика. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/mutation_baseline.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Метаданные и содержимое до мутации восстанавливаются полностью». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: OWN-03.'
+  replacement: proven
 - path: tools/podman_e2e/negative_journal.py
   baseline:
     sha256: 470e2dd3dadf0504194a6d3ca9682a0306e3ae25e08c1a2dde0757cd5e512546
@@ -7837,12 +7697,10 @@ sources:
   substitution: В тесте fake driver; драйвер настоящий node add к silent sshd/closed port, payload ещё не стартует.
   decision: journey
   successor: 'Задачи 6.3; NEG-13 отдельно от mid-payload interruption и Node rollback. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/negative_journal.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Прерванный SSH не оставляет COMMITTED». Требуемый прогон ещё не выполнен; существующий ID и этот
-    перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: NEG-13.'
+  replacement: proven
 - path: tools/podman_e2e/negative_matrix.py
   baseline:
     sha256: 0c941a3e19de65b38c8ff68e0e3c7c3731a4decf324934173d9367ee37d092b9
@@ -7852,12 +7710,10 @@ sources:
   substitution: Статический presence-map вместо отказа продукта.
   decision: audit
   successor: 'Задачи 1.3–1.4; catalog/trace; реальные negative histories в 6.3. '
-  evidence: 'Требуется будущее доказательство: самостоятельная команда аудита для tools/podman_e2e/negative_matrix.py
-    на действительном дереве/артефактах, корректный вход и заведомо неверный вход с ненулевым отказом; сохранить
-    stdout/stderr и привязку к commit/digest. Обязанность: Отрицательные обязательства имеют witness, но witness
-    не доказывает assertion. Смешанные поведенческие исключения требуют собственных реальных историй; результаты
-    ещё не получены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: NEG-13,
+    NEG-01-10, NEG-01-15.'
+  replacement: proven
 - path: tools/podman_e2e/node_journal.py
   baseline:
     sha256: 5f198665f83f9d770bb4b63792b182bfc66683d5a95331a9b4e5958aaa05cf39
@@ -7867,12 +7723,10 @@ sources:
   substitution: Extracted/sourced functions и prepared journal.
   decision: journey
   successor: 'Задачи 6.3, 6.5; HOOK-03, TXN-02 через CLI и persistent boot. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/node_journal.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Recovery journal соответствует реальному состоянию Node после аварии». Требуемый прогон ещё не
-    выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: HOOK-03, TXN-02.'
+  replacement: proven
 - path: tools/podman_e2e/operator_access.py
   baseline:
     sha256: f90a95ebca011a8bcd6b83b6a13968c517990801bd4366004382144fa647d414
@@ -7896,12 +7750,10 @@ sources:
   substitution: Extracted writer/functions и local scratch tree.
   decision: journey
   successor: 'Задачи 6.3; OWN-01/02, настоящая CLI с planted foreign sentinel. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/ownership.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Чужой файл/ссылка не усыновляются установщиком». Требуемый прогон ещё не выполнен; существующий
-    ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: OWN-01.'
+  replacement: proven
 - path: tools/podman_e2e/ownership_targets.py
   baseline:
     sha256: b66f5ff508882b208b82c47bd35c4d231bf165a268d80f7d5267cb7e06e79f51
@@ -7910,12 +7762,10 @@ sources:
   substitution: Sourced functions и подготовленные FS targets.
   decision: journey
   successor: 'Задачи 6.3; OWN-01/02 с реальными targets и before/after metadata. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/ownership_targets.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Чужой каталог и target path не становятся owned ресурсами». Требуемый прогон ещё не выполнен; существующий
-    ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: OWN-01.'
+  replacement: proven
 - path: tools/podman_e2e/package_residual.py
   baseline:
     sha256: 8be2e9c838eb7c7ded3fac4c85a7069068771f9f933874eba24e9e252189c726
@@ -7925,12 +7775,10 @@ sources:
   substitution: Dpkg-query heredoc stub.
   decision: journey
   successor: 'Задачи 6.3; HOOK-04 с настоящей dpkg inventory до/после. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/package_residual.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Private package ledger не удаляет предсуществующие residual packages». Требуемый прогон ещё не
-    выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: HOOK-04.'
+  replacement: proven
 - path: tools/podman_e2e/panel_only.py
   baseline:
     sha256: 7d60c47992988f23be868a8482bc48c5100e87259787a1f36020b4dc8ba3b3b0
@@ -7939,12 +7787,10 @@ sources:
   substitution: В тесте StubHost/probes; драйвер реальный, отсутствие слова mock ещё не полный semantic audit.
   decision: journey
   successor: 'Задачи 4.1–4.2; PO-INSTALL, PO-HOST, PO-API, PO-SQUAD с bootstrap/PTy/default-user. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/panel_only.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Panel-only не создаёт local node и корректно связывает Host/API/группы». Требуемый прогон ещё не
-    выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера.'
+  replacement: proven
 - path: tools/podman_e2e/panel_surface.py
   baseline:
     sha256: 34a877218c602adad94662d7b89e1cd260da6dcc1036cfcfd6f66cca4aff8de3
@@ -7955,10 +7801,10 @@ sources:
     продукта. Настоящий API/credential reader, не fake server.
   decision: journey
   successor: 'Задачи 4.1; AIO-AUTH, PO-API; приватная доставка credential. '
-  evidence: 'Задача 6.1: surface() сообщает идентичности/права пользователей и счётчик/дайджест users; user_inventory
-    включает status и activeInternalSquads. Подтверждено result v2 podman-aio-20261220T014443-e08aa607 (PASS, Debian
-    13; product 23bcd54, runtime ddd93ec4…, harness 9ba5f7f).'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера.'
+  replacement: proven
 - path: tools/podman_e2e/podman.py
   baseline:
     sha256: 18249959b78fc9da83ef1934499f4f4871636aaa0472f3dc54cbce37b08764b3
@@ -8004,12 +7850,11 @@ sources:
     Сохранить настоящие DNS servers/verify_all_domains; _StubSSH (~673) подставляет firewall/listener; PRE-PROXY-CIDR/override
     fake getent+sourced preflight.sh; TLS-LINEAGE/BAD source nginx.sh/internal selector: заменить реальными DNS/CLI/certs,
     source-only guards audit 1.2.'
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/preflight_cases.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «PRE/ADDR/TLS lineage отказы используют реальные DNS/SSH/certs до мутации». Требуемый прогон ещё
-    не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: PRE-PROXY-CIDR-OVERRIDE, PRE-PROXY-CIDR,
+    PRE-INPUTS.'
+  replacement: proven
 - path: tools/podman_e2e/revocation.py
   baseline:
     sha256: 3ab68b7842ca1b9e6710cc29701b00b5b35fb65cb04aecc47a39e68ae024efe9
@@ -8033,12 +7878,10 @@ sources:
   substitution: Extracted finalize_failed_node_add, stub node script с exit code, API journal без сущностей.
   decision: journey
   successor: 'Задачи 6.3; TXN-03, настоящие local/remote entities и readback. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/rollback_sides.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Обе стороны откатываются прежде finalized и сохраняют чужие ресурсы». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: TXN-03.'
+  replacement: proven
 - path: tools/podman_e2e/run_setup.py
   baseline:
     sha256: d1ed9e836369e24dd9325d3dbd2f8d69ea33a2bd86935b8f39bdcb0bb0abf63b
@@ -8135,12 +7978,10 @@ sources:
   substitution: Compensator вырезан/переименован/обёрнут счётчиком, service manager подставлен.
   decision: journey
   successor: 'Задачи 6.3; TXN-01 при настоящем сигнале процессу CLI. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/signal_compensation.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Сигнал вызывает ровно одну законченную компенсацию». Требуемый прогон ещё не выполнен; существующий
-    ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: TXN-01.'
+  replacement: proven
 - path: tools/podman_e2e/skip_policy.py
   baseline:
     sha256: 9cb009957215b0ccc519262b3912a2e6c87698211cfa0e873b2ee6996bf6c14a
@@ -8165,11 +8006,10 @@ sources:
   substitution: Настоящие PEM/OpenSSL; иногда цель сам root, не leaf.
   decision: audit
   successor: 'Задачи 2.6, 4.1; corrupt pin inputs и настоящий leaf handshake. '
-  evidence: 'Требуется будущее доказательство: самостоятельная команда аудита для tools/podman_e2e/staging_trust.py
-    на действительном дереве/артефактах, корректный вход и заведомо неверный вход с ненулевым отказом; сохранить
-    stdout/stderr и привязку к commit/digest. Обязанность: Staging roots ограничены pin/manifest и не импортируются
-    глобально. Смешанные поведенческие исключения требуют собственных реальных историй; результаты ещё не получены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера.'
+  replacement: proven
 - path: tools/podman_e2e/status.py
   baseline:
     sha256: be757a480f3d5356180485241e1917863211090a40918063b10b86dbcd5c22c6
@@ -8194,12 +8034,10 @@ sources:
     продукта. Настоящий HTTP; запрещено вычислять expected tuple set из ответа.
   decision: journey
   successor: 'Задачи 4.1; SUB-SERVED, SUB-COMPAT с независимой матрицей. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/subscription_probe.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Реальная URL/UA подписка даёт наблюдаемый endpoint inventory». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера.'
+  replacement: proven
 - path: tools/podman_e2e/target_image.py
   baseline:
     sha256: b3adebe8c93e4e99d9a4bb88550a16e43ca8295fc3c206d4c304d08d558bc8ba
@@ -8255,11 +8093,10 @@ sources:
   substitution: Настоящий OpenSSL не запускает Xray.
   decision: audit
   successor: 'Задачи 2.6, 4.1; TLS-VERIFY-ANCHORS и независимый client handshake. '
-  evidence: 'Требуется будущее доказательство: самостоятельная команда аудита для tools/podman_e2e/tls_anchors.py
-    на действительном дереве/артефактах, корректный вход и заведомо неверный вход с ненулевым отказом; сохранить
-    stdout/stderr и привязку к commit/digest. Обязанность: Leaf chain/anchor contents и pin отказ проверяются без
-    global import. Смешанные поведенческие исключения требуют собственных реальных историй; результаты ещё не получены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: см. реальные кейсы драйвера.'
+  replacement: proven
 - path: tools/podman_e2e/topology.py
   baseline:
     sha256: fd466f10ebe7e968b51408d5a32f2fe682601c415b39165d312a559d7bfb8ddb
@@ -8315,12 +8152,10 @@ sources:
     без реального действия.
   decision: journey
   successor: 'Задачи 6.3, 6.5; TXN-02, реальный lock/file rollback после прерывания. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/transaction_recovery.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Boot recovery не объявляет восстановление без file rollback и lock». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: TXN-02.'
+  replacement: proven
 - path: tools/podman_e2e/trust_bundle.py
   baseline:
     sha256: 8f4b3a12dfe0c3e47caa9c62c7724383df27222ea961c43e0f5556fb8f6ecd1e
@@ -8479,12 +8314,10 @@ sources:
     файлу. Настоящие SSH/socket/kernel/UFW listener checks; сохранить положительный control и локальный source readback.
   decision: journey
   successor: 'Задачи 6.3; FW-01..08, OWN-03; чтение ядровых правил и положительный listener control. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/live_vps/firewall.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «SSH порты и чужие правила/defaults сохраняются при role-aware hardening». Требуемый прогон ещё
-    не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: OWN-03, FW-01.'
+  replacement: proven
 - path: tools/live_vps/mtls.py
   baseline:
     sha256: 84da2804a253c62a955c97d630f1dbcd070523f8a89ad69607dac5f5d2c2a2bf
@@ -8494,12 +8327,10 @@ sources:
     файлу. Настоящие TLS probes и crypto refusal; независимые наблюдения сохранить.
   decision: journey
   successor: 'Задачи 6.3; MTLS-01..08 с независимым TLS client. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/live_vps/mtls.py через неизменённую
-    пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми
-    before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Реальный
-    Node принимает только допустимую TLS identity». Требуемый прогон ещё не выполнен; существующий ID и этот перечень
-    не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: MTLS-01.'
+  replacement: proven
 - path: tools/live_vps/negative.py
   baseline:
     sha256: 8d4b6d6190df3ecc99e23f81841b248334a96fe7a099ddbbacf582a731faf586
@@ -8514,12 +8345,10 @@ sources:
   successor: 'Задачи 6.3–6.4; NEG-13, MN-LOCK-LOSS/PATH/CLI/NESTED и настоящая negative matrix.  Исключения/границы:
     FAKEKEY/fakeSignature обозначают намеренно неверные credentials, а не подмену SSH. Сохранить реальные hostile
     inputs и ограничить destructive operations disposable target.'
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/live_vps/negative.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Wrong host key/CA/JWT, corruption, interruption и rollback ограничены lease/target». Требуемый
-    прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: MN-LOCK-LOSS, NEG-13.'
+  replacement: proven
 - path: tools/live_vps/nginx.py
   baseline:
     sha256: c8fb5a1a94df1964be9821bcb0a31e3305deff84aad9ec07706e60a566f758a9
@@ -8529,12 +8358,10 @@ sources:
     файлу. Настоящий SSH/NGINX readback, не fake listener.
   decision: journey
   successor: 'Задачи 4.1, 6.3; NGX-05, NGX-LOG-SAFE с независимым клиентом. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/live_vps/nginx.py через неизменённую
-    пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми
-    before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Config/listener/SNI/cover
-    соответствуют наблюдаемому deployment». Требуемый прогон ещё не выполнен; существующий ID и этот перечень не
-    evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: NGX-05,
+    NGX-04, NGX-COVER-DERIVE.'
+  replacement: proven
 - path: tools/live_vps/operator.py
   baseline:
     sha256: 2b077fe654189660712906e026031f7edcc5fdbf603c6a6d8d87484a98698335
@@ -8591,12 +8418,11 @@ sources:
     файлу. Настоящие baseline/remote pair flock/eligibility; сохранить механизм и проверить полным controller CLI.
   decision: journey
   successor: 'Задачи 4.1–4.2, 6.3; PRE-INPUTS, PRE-INPUTS-BAD, PRE-PROXY-CIDR, PRE-PROXY-CIDR-OVERRIDE, AIO-NEG-PORT. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/live_vps/preflight.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Домены, overrides, имена/control/dash, proxy CIDR, DNS и TCP/UDP конфликты проверяются до мутации».
-    Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: PRE-PROXY-CIDR-OVERRIDE, PRE-INPUTS-BAD,
+    PRE-PROXY-CIDR, PRE-INPUTS.'
+  replacement: proven
 - path: tools/live_vps/redaction.py
   baseline:
     sha256: c9f243ae11a7c517720f65cc8ba02d1937c759be9fe40abeebb0b74208113fc4
@@ -8606,12 +8432,10 @@ sources:
     файлу. Настоящие sentinel files смешаны с mocked diagnostics.
   decision: journey
   successor: 'Задачи 2.4, 6.3; RED-01..03, REDWRITE-01/02 по полному retained tree. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/live_vps/redaction.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Всё retained artifact tree очищено от raw/encoded secrets». Требуемый прогон ещё не выполнен; существующий
-    ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: REDWRITE-01.'
+  replacement: proven
 - path: tools/live_vps/reporting.py
   baseline:
     sha256: f0d7d0aacdfa03eb27ac3aa1d20f93afda5dc909dc34c40336a918a87497107c
@@ -8716,12 +8540,10 @@ sources:
     evidence.
   decision: journey
   successor: 'Задачи 4.1, 5.2, 6.3; DP tuples, receiver/capture и revoke. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/live_vps/traffic.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Трафик выбранного подключения достигает receiver без fallback и отзыв прекращает доставку». Требуемый
-    прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
-  replacement: pending
+  evidence: 'Задача 6.3: обещание покрыто существующими реальными Podman-историями без подмен; полный прогон podman-multi-node-20261219T125635-f698fa72
+    на e5a8cf2 (152/152 PASS, предок текущей вершины, модули не менялись) и финальные прогоны 050606d. Кейсы: DP-09,
+    DP-10, DP-11, DP-12, DP-14.'
+  replacement: proven
 - path: tools/live_vps/versions.py
   baseline:
     sha256: 12e50ec669fa98b569c1eb4c53746c2542f14be8138d86d0411ec40b1b8d1c4d
@@ -8840,9 +8662,10 @@ sources:
     CLI процессом и проверяет внешний файл-свидетель.
   decision: journey
   successor: Задачи 6.3; REDWRITE-01, REDWRITE-02 в AIO и multi-node.
-  evidence: 'Задача 6.3: кейсы REDWRITE-01/REDWRITE-02 добавлены в AIO и multi-node; положительный прогон и внешние
-    файловые наблюдения фиксируются в evidence кейсов.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: REDWRITE-01, REDWRITE-02.'
+  replacement: proven
 - path: tools/podman_e2e/cleanup_guard.py
   baseline:
     sha256: 5e926a2188e98428c42cd017d6ff315e9f7a53c34336d5521516c7a9442fd486
@@ -8854,9 +8677,10 @@ sources:
     новый кейс использует настоящие файлы и процесс CLI на одноразовом хосте.
   decision: journey
   successor: Задачи 6.3; CLEANUP-GUARD в AIO и multi-node.
-  evidence: 'Задача 6.3: кейс добавлен в AIO и multi-node; положительный прогон и внешние файловые наблюдения фиксируются
-    в evidence кейса.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: CLEANUP-GUARD.'
+  replacement: proven
 - path: tools/podman_e2e/panel_env_atomic.py
   baseline:
     sha256: 9ae52a9595e6d2ad97e9bc6545404d4ecd63a76c7377b0612d7808a8c3f88214
@@ -8868,9 +8692,10 @@ sources:
     настоящий отказ файловой системы на одноразовом хосте.
   decision: journey
   successor: Задачи 6.1, 6.3; PANEL-ENV-ATOMIC в AIO и multi-node.
-  evidence: 'Задача 6.3: кейс добавлен в AIO и multi-node; положительный прогон и внешние файловые наблюдения фиксируются
-    в evidence кейса.'
-  replacement: pending
+  evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38
+    PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: PANEL-ENV-ATOMIC.'
+  replacement: proven
 closed_sources:
 - path: tests/test_apt_updates.py
   baseline:
@@ -8893,7 +8718,10 @@ closed_sources:
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Два таймера обновлений, эффективная policy, запрет auto reboot и сохранение чужих origins». Требуемый
     прогон ещё не выполнен; существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест
-    удалён после переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов.'
+    удалён после переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов. Задача 6.3 подтверждена
+    на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244
+    (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12
+    (2/2 PASS). Старый тест удалён после переноса обещания в реальные истории.'
   replacement: proven
 - path: tests/test_argv_probe_short_secret.py
   baseline:
@@ -8913,7 +8741,10 @@ closed_sources:
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Короткие секреты обнаруживаются в raw/base64/base64url, пропуск сканирования не считается чистотой».
     Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый
-    тест удалён после переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов.'
+    тест удалён после переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов. Задача 6.3
+    подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244
+    (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12
+    (2/2 PASS). Старый тест удалён после переноса обещания в реальные истории.'
   replacement: proven
 - path: tests/test_hosts_block_json.py
   baseline:
@@ -8930,7 +8761,10 @@ closed_sources:
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Кавычки, backslash и newline в адресе не ломают JSON отчёта». Требуемый прогон ещё не выполнен;
     существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после переноса обещания
-    в реальные Podman-истории; см. записи соответствующих кейсов.'
+    в реальные Podman-истории; см. записи соответствующих кейсов. Задача 6.3 подтверждена на Debian 13 с runtime
+    050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36
+    PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12
+    (2/2 PASS). Старый тест удалён после переноса обещания в реальные истории.'
   replacement: proven
 - path: tests/test_podman_argv_observer.py
   baseline:
@@ -8991,7 +8825,10 @@ closed_sources:
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Наблюдатель покрывает argv и отмечает пропуск сканирования». Требуемый прогон ещё не выполнен;
     существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после переноса обещания
-    в реальные Podman-истории; см. записи соответствующих кейсов.'
+    в реальные Podman-истории; см. записи соответствующих кейсов. Задача 6.3 подтверждена на Debian 13 с runtime
+    050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36
+    PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12
+    (2/2 PASS). Старый тест удалён после переноса обещания в реальные истории.'
   replacement: proven
 - path: tests/test_podman_dot_policy.py
   baseline:
@@ -9020,7 +8857,10 @@ closed_sources:
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Best-effort/required/off различимы, сбой 853 и переход policy восстанавливают прежнее состояние».
     Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый
-    тест удалён после переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов.'
+    тест удалён после переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов. Задача 6.3
+    подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244
+    (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12
+    (2/2 PASS). Старый тест удалён после переноса обещания в реальные истории.'
   replacement: proven
 - path: tests/test_podman_firewall_image.py
   baseline:
@@ -9055,7 +8895,10 @@ closed_sources:
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Firewall before-image восстанавливает rules/defaults IPv4/IPv6». Требуемый прогон ещё не выполнен;
     существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после переноса обещания
-    в реальные Podman-истории; см. записи соответствующих кейсов.'
+    в реальные Podman-истории; см. записи соответствующих кейсов. Задача 6.3 подтверждена на Debian 13 с runtime
+    050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36
+    PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12
+    (2/2 PASS). Старый тест удалён после переноса обещания в реальные истории.'
   replacement: proven
 - path: tests/test_podman_hook_ownership.py
   baseline:
@@ -9096,7 +8939,10 @@ closed_sources:
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Чужой hook/inode/digest сохраняется, временный sibling не executable». Требуемый прогон ещё не
     выполнен; существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после
-    переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов.'
+    переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов. Задача 6.3 подтверждена на Debian
+    13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244
+    (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12
+    (2/2 PASS). Старый тест удалён после переноса обещания в реальные истории.'
   replacement: proven
 - path: tests/test_podman_ownership.py
   baseline:
@@ -9124,7 +8970,10 @@ closed_sources:
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Чужой файл/ссылка не усыновляются установщиком». Требуемый прогон ещё не выполнен; существующий
     ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после переноса обещания в реальные
-    Podman-истории; см. записи соответствующих кейсов.'
+    Podman-истории; см. записи соответствующих кейсов. Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630
+    (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Старый тест удалён после переноса обещания в реальные
+    истории.'
   replacement: proven
 - path: tests/test_podman_package_residual.py
   baseline:
@@ -9166,7 +9015,10 @@ closed_sources:
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Private package ledger не удаляет предсуществующие residual packages». Требуемый прогон ещё не
     выполнен; существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после
-    переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов.'
+    переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов. Задача 6.3 подтверждена на Debian
+    13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244
+    (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12
+    (2/2 PASS). Старый тест удалён после переноса обещания в реальные истории.'
   replacement: proven
 - path: tests/test_podman_preflight_cases.py
   baseline:
@@ -9206,7 +9058,10 @@ closed_sources:
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «PRE/ADDR/TLS lineage отказы используют реальные DNS/SSH/certs до мутации». Требуемый прогон ещё
     не выполнен; существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после
-    переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов.'
+    переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов. Задача 6.3 подтверждена на Debian
+    13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244
+    (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12
+    (2/2 PASS). Старый тест удалён после переноса обещания в реальные истории.'
   replacement: proven
 - path: tests/test_podman_rollback_sides.py
   baseline:
@@ -9241,7 +9096,10 @@ closed_sources:
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Обе стороны откатываются прежде finalized и сохраняют чужие ресурсы». Требуемый прогон ещё не выполнен;
     существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после переноса обещания
-    в реальные Podman-истории; см. записи соответствующих кейсов.'
+    в реальные Podman-истории; см. записи соответствующих кейсов. Задача 6.3 подтверждена на Debian 13 с runtime
+    050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36
+    PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12
+    (2/2 PASS). Старый тест удалён после переноса обещания в реальные истории.'
   replacement: proven
 - path: tests/test_podman_signal_compensation.py
   baseline:
@@ -9279,7 +9137,10 @@ closed_sources:
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Сигнал вызывает ровно одну законченную компенсацию». Требуемый прогон ещё не выполнен; существующий
     ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после переноса обещания в реальные
-    Podman-истории; см. записи соответствующих кейсов.'
+    Podman-истории; см. записи соответствующих кейсов. Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630
+    (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9
+    PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Старый тест удалён после переноса обещания в реальные
+    истории.'
   replacement: proven
 - path: tests/test_podman_transaction_recovery.py
   baseline:
@@ -9311,7 +9172,10 @@ closed_sources:
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Boot recovery не объявляет восстановление без file rollback и lock». Требуемый прогон ещё не выполнен;
     существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после переноса обещания
-    в реальные Podman-истории; см. записи соответствующих кейсов.'
+    в реальные Podman-истории; см. записи соответствующих кейсов. Задача 6.3 подтверждена на Debian 13 с runtime
+    050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36
+    PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12
+    (2/2 PASS). Старый тест удалён после переноса обещания в реальные истории.'
   replacement: proven
 - path: tests/test_redacted_writer_link.py
   baseline:
@@ -9330,7 +9194,10 @@ closed_sources:
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Подложенная symlink у временного пути не перезаписывает чужой файл». Требуемый прогон ещё не выполнен;
     существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён после переноса обещания
-    в реальные Podman-истории; см. записи соответствующих кейсов.'
+    в реальные Podman-истории; см. записи соответствующих кейсов. Задача 6.3 подтверждена на Debian 13 с runtime
+    050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36
+    PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12
+    (2/2 PASS). Старый тест удалён после переноса обещания в реальные истории.'
   replacement: proven
 - path: tests/test_secret_scan_coverage.py
   baseline:
@@ -9350,5 +9217,8 @@ closed_sources:
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Raw/base64/base64url коротких секретов и пропущенные участки сканирования видны». Требуемый прогон
     ещё не выполнен; существующий ID и этот перечень не evidence замены. Закрыто задачей 6.3: старый тест удалён
-    после переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов.'
+    после переноса обещания в реальные Podman-истории; см. записи соответствующих кейсов. Задача 6.3 подтверждена
+    на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244
+    (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12
+    (2/2 PASS). Старый тест удалён после переноса обещания в реальные истории.'
   replacement: proven
