@@ -2804,10 +2804,10 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
                 GOWAVE_NODE_INSTALLER_COMMIT="${GOWAVE_NODE_INSTALLER_COMMIT-$GOWAVE_NODE_INSTALLER_PIN_COMMIT}" \
                 GOWAVE_NODE_INSTALLER_SHA256="${GOWAVE_NODE_INSTALLER_SHA256-$GOWAVE_NODE_INSTALLER_PIN_SHA256}" \
                 VISION_DOMAIN="$vision_domain" \
-                GOWAVE_NODE_LEASE_TOKEN="${GOWAVE_NODE_LEASE_TOKEN:-}" \
                 GOWAVE_IP_ECHO_URLS="${GOWAVE_IP_ECHO_URLS:-}" \
                 GOWAVE_TLS_CA_FILE="${GOWAVE_TLS_CA_FILE:-}" \
                 GOWAVE_PROBE_CA_FILE="${GOWAVE_PROBE_CA_FILE:-}" \
+                GOWAVE_NODE_LEASE_TOKEN="${GOWAVE_NODE_LEASE_TOKEN:-}" \
                 SSH_KNOWN_HOSTS="$known_hosts" "$SCRIPT_DIR/gowave-node-auto.sh" remote_payload "$ip" "$ssh_port" "$node_domain" "$reality_domain" "$ssh_user" \
                 | ssh_bootstrap_node_progress "${node_progress_host:-}" \
                 | tee "$node_result_file" || remote_rc=$?

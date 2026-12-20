@@ -594,7 +594,7 @@ class TestJustifiedExclusions(unittest.TestCase):
                 # Standalone Panel 3- and 4-server Cascade cases run here too.
                 "PO-CASCADE-PAIR", "PO-CASCADE-PAIR-NEG",
                 "PO-CASCADE-DIRECT", "PO-CASCADE-FANOUT",
-                "PO-CASCADE-FANOUT-NEG",
+                "PO-CASCADE-FANOUT-NEG", "PO-CASCADE-AUTO",
             },
         )
 

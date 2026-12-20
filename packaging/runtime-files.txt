@@ -43,6 +43,7 @@ modules/cascade_cli.py
 modules/cascade_live_probe.py
 modules/deployment_state.py
 modules/draft.sh
+modules/egress.py
 modules/firewall.sh
 modules/geodata_refresh.py
 modules/geoip.sh

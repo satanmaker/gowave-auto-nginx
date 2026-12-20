@@ -908,15 +908,15 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestCredentialKeyCountScript` | 3 | 922 | One line, always: grep's own 0 and the fallback used to be two. |
+| `TestCredentialKeyCountScript` | 3 | 923 | One line, always: grep's own 0 and the fallback used to be two. |
 | `TestUnreachableDecisionCase` | 5 | 329 | PO-UNREACHABLE / AIO-UNREACHABLE: skipping an unreachable address touches nothing. |
 | `TestPanelOnlySuite` | 8 | 380 | The suite is the declaration: five ids, one install, one registration. |
-| `TestPanelOnlyInstallCase` | 5 | 470 | PO-INSTALL: the install stops after the Panel, and says which Panel it deployed. |
-| `TestPanelOnlyHostCase` | 14 | 543 | PO-HOST: the Panel and the cover site answer; nothing listens for a tunnel. |
-| `TestPanelOnlyApiCase` | 8 | 667 | PO-API: the install stops after the Panel's own bootstrap. |
-| `TestPanelOnlySquadCase` | 10 | 728 | PO-SQUAD: the first registration after a Panel-only install owns a real squad. |
-| `TestPanelOnlyRefusalProbe` | 11 | 802 | PO-SQUAD-REFUSED: a null squad is never turned into a usable grant. |
-| `TestPanelOnlyAddNodeRefusedCase` | 7 | 956 | PO-ADD-NODE-REFUSED (MN-ADD-NODE-REFUSED): refused before any Node mutation. |
+| `TestPanelOnlyInstallCase` | 5 | 471 | PO-INSTALL: the install stops after the Panel, and says which Panel it deployed. |
+| `TestPanelOnlyHostCase` | 14 | 544 | PO-HOST: the Panel and the cover site answer; nothing listens for a tunnel. |
+| `TestPanelOnlyApiCase` | 8 | 668 | PO-API: the install stops after the Panel's own bootstrap. |
+| `TestPanelOnlySquadCase` | 10 | 729 | PO-SQUAD: the first registration after a Panel-only install owns a real squad. |
+| `TestPanelOnlyRefusalProbe` | 11 | 803 | PO-SQUAD-REFUSED: a null squad is never turned into a usable grant. |
+| `TestPanelOnlyAddNodeRefusedCase` | 7 | 957 | PO-ADD-NODE-REFUSED (MN-ADD-NODE-REFUSED): refused before any Node mutation. |
 
 ### `tests/test_podman_pre_push.py` — Suite nonroot: the pre-push gate is a contract, not a convenience.
 
