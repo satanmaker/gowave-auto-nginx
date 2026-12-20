@@ -96,7 +96,7 @@ def case_revocation_cannot_be_verified(product: Any, context: Any = None) -> Dic
         node_record = next(
             (record for record in records if record.get("host") == node.global_ip), {},
         )
-        node.gate.podman.exec_bash(node.gate.name, "systemctl stop ssh.service", timeout=60)
+        lifecycle.stop_target_ssh(node)
         try:
             revoke = lab.run_driver("revoke", {"run_id": lab.run_id})
             results = revoke.get("revocation_results") or {}
@@ -142,9 +142,9 @@ def case_revocation_cannot_be_verified(product: Any, context: Any = None) -> Dic
                 ),
             }
         finally:
+            lifecycle.start_target_ssh(node)
             node.gate.podman.exec_bash(
                 node.gate.name,
-                "systemctl start ssh.service; sleep 1; "
                 "for script in /usr/local/sbin/gowave-e2e-key-expiry-*.sh; do "
                 "[ -x \"$script\" ] && /bin/sh \"$script\" || true; done; "
                 "systemctl daemon-reload || true",

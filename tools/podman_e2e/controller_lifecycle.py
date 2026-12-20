@@ -831,6 +831,25 @@ def controller_lab(product: Any, case_id: str, label: str,
 LIFECYCLE_CASE_ID = "LOCAL-03"
 
 
+def stop_target_ssh(target: Target) -> None:
+    """Close port 22 on both sshd service and Ubuntu's ssh.socket activation."""
+    target.gate.podman.exec_bash(
+        target.gate.name,
+        "systemctl stop ssh.socket 2>/dev/null; "
+        "systemctl stop ssh.service 2>/dev/null; true",
+        timeout=60,
+    )
+
+
+def start_target_ssh(target: Target) -> None:
+    target.gate.podman.exec_bash(
+        target.gate.name,
+        "systemctl start ssh.socket 2>/dev/null; "
+        "systemctl start ssh.service 2>/dev/null; true",
+        timeout=60,
+    )
+
+
 def _podman_target_facts(target: Target, marker: str, timer: str) -> Dict[str, Any]:
     script = (
         "set +e; "
@@ -989,7 +1008,7 @@ def case_controller_access_lifecycle(product: Any, context: Any = None) -> Dict[
             (record.get("timer", "") for record in reboot_targets
              if record.get("host") == node.global_ip), "",
         )
-        node.gate.podman.exec_bash(node.gate.name, "systemctl stop ssh.service", timeout=60)
+        stop_target_ssh(node)
         unverified = lab.run_driver("revoke", {"run_id": lab.run_id})
         results = unverified.get("revocation_results") or {}
         panel_label = "root@" + lab.targets[0].global_ip
@@ -1021,9 +1040,9 @@ def case_controller_access_lifecycle(product: Any, context: Any = None) -> Dict[
             and node_residue["script_file"] is True
             and node_residue["timer_active"] is True
         )
+        start_target_ssh(node)
         node.gate.podman.exec_bash(
             node.gate.name,
-            "systemctl start ssh.service; sleep 1; "
             "for script in /usr/local/sbin/gowave-e2e-key-expiry-*.sh; do "
             "[ -x \"$script\" ] && /bin/sh \"$script\" || true; done; "
             "systemctl daemon-reload || true",
