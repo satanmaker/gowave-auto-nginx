@@ -280,7 +280,7 @@ topologies:
   #
   # Its budget is 3600 s with a 75-minute job timeout (900 s headroom), rather
   # than the 6300 s the Multi-Node cell carries: it installs one Panel host with
-  # no local Node, runs fifteen declared cases (including runtime archive,
+  # no local Node, runs sixteen declared cases (including runtime archive,
   # firewall/API/squad checks, and PO-CASCADE-* tests), and has no
   # `--require-group recovery` contract. Any updated margin statement requires
   # fresh runtime-archive runs.

@@ -12,7 +12,7 @@ sources:
   replacement: proven
 - path: tests/fixtures/echo_server.py
   baseline:
-    sha256: 3aa0b30cb5312f376033ef1bf5a4aa2fe1c24879489d558439908b31e2eba914
+    sha256: 15c8bdb47bdd63d19ee234733e6d4a0764c79a99b45cd40739d815f15735066d
     checks: []
   promise: 'Опорный исполняемый компонент echo_server.py: HTTP/HTTPS receiver выдаёт marker и независимый счётчик доставки/source policy. Сохранить независимый receiver и его счётчики.'
   substitution: Настоящие socket/process части сохранить; искусственный startup не равен доставке.
@@ -92,7 +92,7 @@ sources:
   replacement: proven
 - path: tools/live_vps/cascade.py
   baseline:
-    sha256: a641a21d95aaff9f3702fd499e27a932e8d8364b7a74822d3f45e88fdb6c3507
+    sha256: e7fa15e108f01f45a9c7881d8fda4311a28eb50a9a32a6651c1f925c7ff97c08
     checks: []
   promise: 'Реализация tools/live_vps/cascade.py: User и route ID проверяются вместе; retired/unknown labels не открывают путь, состав и service identity корректны.  Исключения: Создание _create_user_with_squads/_create_ephemeral_user и cascade reapply — административная подготовка, не fresh install. Сохранить quota/revoke/QUIC/client измерения в PO-CASCADE-PAIR/PAIR-NEG, PO-CASCADE-FANOUT/FANOUT-NEG, MN-CASCADE-2SERVER/2SERVER-NEG, CAS-01..03 по 5.1–5.2. Отдельно 3.1 default-user без назначения прав и 3.2 чувствительность без разрешения; существующий ID не доказательство замены.'
   substitution: Настоящая реализация контроллера; подмены в старых caller-тестах не относятся автоматически к этому файлу. Настоящие SSH/Panel/client/capture, но ephemeral users и reapply подготавливают административную историю, не fresh default-user.
@@ -364,7 +364,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/cascade_e2e.py
   baseline:
-    sha256: f44a4759e6dbf322d22f29ceacb07081016dbc40d1ecf0a91fd73dc9ef48d0a4
+    sha256: 82aaae7fc0c9cc4029512bea3e345101f2d6d0713ab8042dfbb49b10f2bf3f72
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_e2e.py: User и route ID проверяются вместе; retired/unknown labels не открывают путь, состав и service identity корректны.  Исключения: Создание _create_user_with_squads/_create_ephemeral_user и cascade reapply — административная подготовка, не fresh install. Сохранить quota/revoke/QUIC/client измерения в PO-CASCADE-PAIR/PAIR-NEG, PO-CASCADE-FANOUT/FANOUT-NEG, MN-CASCADE-2SERVER/2SERVER-NEG, CAS-01..03 по 5.1–5.2. Отдельно 3.1 default-user без назначения прав и 3.2 чувствительность без разрешения; существующий ID не доказательство замены.'
   substitution: Настоящие Panel/SSH/clients; _create_user_with_squads и cascade reapply административно назначают права до измерения. Не доказательство fresh default-user.
@@ -394,7 +394,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: a29af218b99084f7b8637d71bb96b8ede0463597a7559e5ca9f43df216d5cf67
+    sha256: c8e4f2cfde82cef19e5a3258db618c2694518588296a52be721f99afd528b061
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup registry полны. '
   substitution: Внутренние таблицы/fixtures не доказывают CLI отказ.
@@ -838,7 +838,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/panel_only.py
   baseline:
-    sha256: 7d60c47992988f23be868a8482bc48c5100e87259787a1f36020b4dc8ba3b3b0
+    sha256: 0021d550cb80a5a4f3c89d7d345fb706b6bf05bd2d72c283accce74f5d85270a
     checks: []
   promise: 'Реализация tools/podman_e2e/panel_only.py: Panel-only не создаёт local node и корректно связывает Host/API/группы. '
   substitution: В тесте StubHost/probes; драйвер реальный, отсутствие слова mock ещё не полный semantic audit.
@@ -1188,6 +1188,31 @@ sources:
   evidence: 'Задача 6.3 подтверждена на Debian 13 с commit d72b98e157082bd040deaeff32101c7d6749c95c и runtime 953d4123218ba5d7aff7299f71878db6fab52e309d6030c9b536996ce319207b (manifest 26b43fc51fd72769a129db52929b8eff9e68cc671dcb48d4a1239db745ff181a): podman-aio-20261220T140913-ebe801bf, 8/8 PASS (AIO-INSTALL, CLEANUP-RUN-LABEL, CLEANUP-FOREIGN, NONROOT-REFUSAL, REACH-OPT-IN, REACH-PROVIDER, PROBE-CAPTURE, PROBE-DEGRADED). Проверено кейсами: NONROOT-REFUSAL, REACH-OPT-IN, REACH-PROVIDER, PROBE-CAPTURE, PROBE-DEGRADED.'
   replacement: proven
 closed_sources:
+- path: tests/test_egress.py
+  baseline:
+    sha256: 42cbc4177b80e8d8d28426bf6bf6017910e2515dfd0e9cde307c9a884212b00c
+    checks:
+    - TestEgressMeasurement.test_first_failing_service_falls_through_and_first_working_is_kept
+    - TestEgressMeasurement.test_http_error_skips_service_and_keeps_looking
+    - TestEgressMeasurement.test_measurement_records_observed_nat_address_not_registered_address
+    - TestEgressMeasurement.test_missing_ca_file_returns_none_without_raising
+    - TestEgressMeasurement.test_network_failure_returns_none_without_raising
+    - TestEgressParsing.test_ca_file_is_added_to_system_roots
+    - TestEgressParsing.test_ca_file_prefers_probe_variable_then_tls_variable
+    - TestEgressParsing.test_default_urls_are_https_and_override_accepts_commas_and_spaces
+    - TestEgressParsing.test_echo_body_contract_accepts_json_trace_and_bare_ipv4
+    - TestEgressParsing.test_loopback_and_unspecified_answers_are_rejected
+    - TestEgressParsing.test_node_result_marker_round_trips_and_ignores_noise
+    - TestEgressParsing.test_non_https_entry_is_refused
+    - TestEgressStateCompatibility.test_remote_marker_is_recorded_only_after_deployment_phases
+    - TestEgressStateCompatibility.test_state_with_egress_fields_survives_round_trip_and_node_retry
+    - TestEgressStateCompatibility.test_state_without_egress_fields_loads_and_writes_unchanged
+  promise: 'Исходные проверки test_egress.py: разбор адресов echo/CA и маркера исходящего IPv4, измерение фактического адреса через fallback-сервисы, сохранение egressIp в state/backup и фиксация только после реального развёртывания.'
+  substitution: Подменные HTTP-ответы, CA-файлы и state-объекты; измерение и совместимость не проверялись на настоящей Панели, ноде и получателе.
+  decision: journey
+  successor: 'Задачи 7.2, 8.1; PO-CASCADE-AUTO: удалённые ноды сообщают egressIp из deployment result, автоматическая проба измеряет фактический IPv4 через echo-фикстуру с fixture CA без GOWAVE_PROBE_*, а QEMU cold-boot/MN-RESTORE сохраняют состояние при бэкапе и восстановлении.'
+  evidence: 'Слияние develop fe5964a: файл удалён в переходе на пользовательские истории; egressIp и автоматическая проба проверяются PO-CASCADE-AUTO (свежий мастер с каскадом и интерактивное меню), PROBE-CAPTURE/PROBE-DEGRADED, MN-RESTORE и QEMU cold-boot; полное подтверждение — прогон 8.1.'
+  replacement: proven
 - path: tests/test_apt_updates.py
   baseline:
     sha256: 9bb63c7b7e45270d6f9723762dadd4f232fba82607e74dd6a073926038eea463
@@ -2082,10 +2107,10 @@ closed_sources:
     - TestCascadeTransactions.test_production_probe_rejects_empty_selected_direct_side
     - TestCascadeTransactions.test_rules_without_string_user_list_are_never_emitted
     - TestCascadeTransactions.test_run_xray_probe_compares_tcp_and_udp_with_the_side_address
-  promise: 'Исходные проверки test_cascade_lifecycle.py: UUID, профиль и служебный пользователь восстанавливаются при ошибке каскадной транзакции. '
+  promise: 'Исходные проверки test_cascade_lifecycle.py: UUID, профиль и служебный пользователь восстанавливаются при ошибке каскадной транзакции. После слияния develop fe5964a добавлены проверки стажировки/авто-пробы Xray, таблицы режимов, STUN-UDP-маркера и выбора получателя (пустой cascade add=2, отказ служебной группы, --squad, --no-recipients).'
   substitution: _FullPanelFake и подготовленные store/rollback состояния.
   decision: journey
-  successor: 'Задачи 5.1–5.2, 6.1–6.2; административная история каскада и реальное восстановление. '
+  successor: 'Задачи 5.1–5.2, 6.1–6.2, 7.2, 8.1; административная история каскада, PO-CASCADE-AUTO (авто-проба и стажировка без GOWAVE_PROBE_*), PO-CASCADE-PAIR/DIRECT/FANOUT и их отрицательные случаи; внутренние ветви парсера — remove-internal. '
   evidence: 'Задача 7.1/7.2: файл удалён в ходе перехода на пользовательские истории; прежняя обязанность покрыта: Задачи 5.1–5.2, 6.1–6.2; административная история каскада и реальное восстановление. . Подтверждено standalone-аудитами (source_syntax, terminology_guard, ci_audit, mock_audit, catalog/trace/gate/harness_audit) и реальными прогонами Podman/QEMU.'
   replacement: proven
 - path: tests/test_cascade_wizard_backup.py
@@ -2097,10 +2122,10 @@ closed_sources:
     - TestCascadeDeploymentDraft.test_cascade_draft_roundtrip_and_secret_bipartite_validation
     - TestCascadeDeploymentDraft.test_draft_sh_roundtrip_and_legacy_draft_restore
     - TestCascadeDeploymentDraft.test_legacy_plan_digest_unchanged_without_cascades
-  promise: 'Исходные проверки test_cascade_wizard_backup.py: Draft без секретов, допустимая двудольная топология, безопасный restore без воскрешения retired label.  Исключения: Wizard APPLIED заменить 3.1/3.3/4.2; настоящий PTY draft 2.2; SQLite/tar corrupt/schema/retired-route resurrection отказ до остановки сохранить 6.2.'
+  promise: 'Исходные проверки test_cascade_wizard_backup.py: Draft без секретов, допустимая двудольная топология, безопасный restore без воскрешения retired label. После слияния develop fe5964a добавлены проверки restore egress-полей, меню получателей (default-user, клиентская группа, скрытие служебных групп, неоднозначный default-user) и напоминания reapply. Исключения: Wizard APPLIED заменить 3.1/3.3/4.2; настоящий PTY draft 2.2; SQLite/tar corrupt/schema/retired-route resurrection отказ до остановки сохранить 6.2.'
   substitution: Wizard печатает APPLIED; настоящие SQLite/tar смешаны с fake Panel lifecycle.
   decision: journey
-  successor: 'Задачи 2.2, 3.1, 3.3, 4.2, 6.2; реальный терминал, MN-BACKUP-BAD, MN-RESTORE.  Исключения/границы: Wizard APPLIED заменить 3.1/3.3/4.2; настоящий PTY draft 2.2; SQLite/tar corrupt/schema/retired-route resurrection отказ до остановки сохранить 6.2.'
+  successor: 'Задачи 2.2, 3.1, 3.3, 4.2, 6.2, 7.2, 8.1; реальный терминал, MN-BACKUP-BAD, MN-RESTORE, PO-CASCADE-AUTO (меню default-user и напоминание reapply), QEMU cold-boot; restore egress-полей — MN-RESTORE. Исключения/границы: Wizard APPLIED заменить 3.1/3.3/4.2; настоящий PTY draft 2.2; SQLite/tar corrupt/schema/retired-route resurrection отказ до остановки сохранить 6.2.'
   evidence: 'Задача 7.1/7.2: файл удалён в ходе перехода на пользовательские истории; прежняя обязанность покрыта: Задачи 2.2, 3.1, 3.3, 4.2, 6.2; реальный терминал, MN-BACKUP-BAD, MN-RESTORE.  Исключения/границы: Wizard APPLIED заменить 3.1/3.3/4.2; настоящий PTY draft 2.2; SQLite/tar corrupt/schema/retired-route resurrection отказ до остановки сохранить 6.2.. Подтверждено standalone-аудитами (source_syntax, terminology_guard, ci_audit, mock_audit, catalog/trace/gate/harness_audit) и реальными прогонами Podman/QEMU.'
   replacement: proven
 - path: tests/test_ci_isolation.py
@@ -2581,10 +2606,10 @@ closed_sources:
     - TestRouterRefusesUnknownInput.test_an_unknown_user_word_prints_usage_and_fails
     - TestRouterRefusesUnknownInput.test_the_documented_forms_still_run
     - TestSquadReuse.test_the_second_node_reuses_the_squad_without_a_duplicate_post
-  promise: 'Исходные проверки test_install_mode.py: AIO/Panel-only, default-user без broad cascade squad, Host/identity и nonroot refusal корректны. '
+  promise: 'Исходные проверки test_install_mode.py: AIO/Panel-only, default-user без broad cascade squad, Host/identity и nonroot refusal корректны. После слияния develop fe5964a добавлены Direct: <node> для нод вне каскада, поздний node add при активном каскаде и запись egressIp локальной ноды.'
   substitution: Sourced provisioning/health/status, подменённые команды и API.
   decision: journey
-  successor: 'Задачи 3.1, 4.1–4.2, 6.1; AIO-INSTALL, PO-INSTALL, PO-HOST, PO-SQUAD, MN-ADD-NODE-REFUSED, PRE-INPUTS-BAD. '
+  successor: 'Задачи 3.1, 4.1–4.2, 6.1, 7.2, 8.1; AIO-INSTALL, PO-INSTALL, PO-HOST, PO-SQUAD, MN-ADD-NODE-REFUSED, PRE-INPUTS-BAD, PO-CASCADE-AUTO (egressIp и default-user), MN-CASCADE-INITIAL (прямые группы и составы). '
   evidence: 'Задача 7.1/7.2: файл удалён в ходе перехода на пользовательские истории; прежняя обязанность покрыта: Задачи 3.1, 4.1–4.2, 6.1; AIO-INSTALL, PO-INSTALL, PO-HOST, PO-SQUAD, MN-ADD-NODE-REFUSED, PRE-INPUTS-BAD. . Подтверждено standalone-аудитами (source_syntax, terminology_guard, ci_audit, mock_audit, catalog/trace/gate/harness_audit) и реальными прогонами Podman/QEMU.'
   replacement: proven
 - path: tests/test_install_order.py
@@ -3064,7 +3089,7 @@ closed_sources:
     - TestPinnedXrayCore.test_verify_geodata_categories_checks_all_seven_and_reports_failure
     - TestRemoteNodeInstallerRetry.test_a_network_fault_is_retried_inside_the_payload
     - TestRemoteNodeInstallerRetry.test_the_payload_installer_failure_still_reaches_the_rollback
-  promise: 'Исходные проверки test_node_integration.py: Удалённый payload, pin/retry/lineage, secret stdin и раздельное supervision работают.  Исключения: Исключения: pin table/shipped payload copies оставить audit 1.2. Lock-holder subprocess/flock настоящие, но rendered finalizer извлечён из fake SSH и root переписан: перенести в remote CLI MN-LOCK-NESTED/HOOK-03/TXN-01..03 по 6.3.'
+  promise: 'Исходные проверки test_node_integration.py: Удалённый payload, pin/retry/lineage, secret stdin и раздельное supervision работают. После слияния develop fe5964a добавлены захват security-report ноды по временному ключу, таймаут чтения и фиксация до commit. Исключения: pin table/shipped payload copies оставить audit 1.2. Lock-holder subprocess/flock настоящие, но rendered finalizer извлечён из fake SSH и root переписан: перенести в remote CLI MN-LOCK-NESTED/HOOK-03/TXN-01..03 по 6.3.'
   substitution: Fake ssh/download/install; finalizer извлечён из fake payload и recovery root переписан.
   decision: journey
   successor: 'Задачи 1.2, 4.2, 6.3; MN-INSTALL, MN-ARGV-OBSERVER, NODE-01..06, MN-LOCK-NESTED, HOOK-03, TXN-01..03.  Исключения/границы: Исключения: pin table/shipped payload copies оставить audit 1.2. Lock-holder subprocess/flock настоящие, но rendered finalizer извлечён из fake SSH и root переписан: перенести в remote CLI MN-LOCK-NESTED/HOOK-03/TXN-01..03 по 6.3.'
@@ -6830,10 +6855,10 @@ closed_sources:
     - TestSecurityReport.test_the_store_reports_which_host_is_stale_and_how_old_it_is
     - TestSecurityReport.test_warning_readiness_can_complete_and_unknown_states_refused
     - TestSecurityReport.test_writable_shared_directory_is_refused_even_with_sticky_bit
-  promise: 'Исходные проверки test_security_report.py: Verified и recovered различаются, итог не выдаёт непроверенную защиту за применённую. '
+  promise: 'Исходные проверки test_security_report.py: Verified и recovered различаются, итог не выдаёт непроверенную защиту за применённую. После слияния develop fe5964a добавлены захваченный отчёт ноды при недоступном SSH, приоритет живого чтения, отказ устаревшей копии и атомарное root-only хранилище.'
   substitution: Подставные verifier/service outputs.
   decision: journey
-  successor: 'Задачи 6.3; CLI security report после настоящего отказа и восстановления. '
+  successor: 'Задачи 6.3, 7.2, 8.1; CLI security report после настоящего отказа и восстановления, PO-CASCADE-AUTO (сводный отчёт фиксирует обе ноды после онбординга без ошибки получения). '
   evidence: 'Задача 7.1/7.2: файл удалён в ходе перехода на пользовательские истории; прежняя обязанность покрыта: Задачи 6.3; CLI security report после настоящего отказа и восстановления. . Подтверждено standalone-аудитами (source_syntax, terminology_guard, ci_audit, mock_audit, catalog/trace/gate/harness_audit) и реальными прогонами Podman/QEMU.'
   replacement: proven
 - path: tests/test_server_routing_backup.py
@@ -6908,10 +6933,10 @@ closed_sources:
     - TestServerRoutingWizard.test_menu_routing_uses_shared_dialog_without_draft_and_uses_ssh_bootstrap
     - TestServerRoutingWizard.test_remove_and_rollback_clean_only_removed_node_server_routing
     - TestServerRoutingWizard.test_wizard_collection_guard_never_asks_local_panel_only_question
-  promise: 'Исходные проверки test_server_routing_wizard.py: Терминальный выбор on/change/off действительно применяется к выбранной ноде. '
+  promise: 'Исходные проверки test_server_routing_wizard.py: Терминальный выбор on/change/off действительно применяется к выбранной ноде. После слияния develop fe5964a добавлена очистка Direct-группы и компенсация при удалении ноды.'
   substitution: Sourced menu и draft boundary вместо полного пути.
   decision: journey
-  successor: 'Задачи 2.2, 5.3; настоящий терминальный routing CLI. '
+  successor: 'Задачи 2.2, 5.3, 7.2, 8.1; настоящий терминальный routing CLI, MN-CASCADE-INITIAL и PO-CASCADE-AUTO (прямые группы и удаление ноды). '
   evidence: 'Задача 7.1/7.2: файл удалён в ходе перехода на пользовательские истории; прежняя обязанность покрыта: Задачи 2.2, 5.3; настоящий терминальный routing CLI. . Подтверждено standalone-аудитами (source_syntax, terminology_guard, ci_audit, mock_audit, catalog/trace/gate/harness_audit) и реальными прогонами Podman/QEMU.'
   replacement: proven
 - path: tests/test_services.py
@@ -7010,7 +7035,7 @@ closed_sources:
     - TestStartAgentChecksItsOwnLoad.test_a_failed_key_load_returns_non_zero_and_names_the_stage
     - TestStartAgentChecksItsOwnLoad.test_a_successful_load_returns_zero
     - TestTimerGate.test_a_failing_timer_aborts_before_any_key_is_authorised
-  promise: 'Исходные проверки test_ssh_bootstrap.py: Fingerprint включая пустой, скрытый пароль, bounded temp key/timer и отзыв безопасны. '
+  promise: 'Исходные проверки test_ssh_bootstrap.py: Fingerprint включая пустой, скрытый пароль, bounded temp key/timer и отзыв безопасны. После слияния develop fe5964a добавлена передача маркера результата ноды через прогресс-вывод.'
   substitution: Fake ssh/scan/systemd/timer/registration.
   decision: journey
   successor: 'Задачи 4.2, 6.3–6.4; SSHID-01/02, TSSH-01/02, MN-SSHKEY, REV-01/02, NODE-01..03. '
