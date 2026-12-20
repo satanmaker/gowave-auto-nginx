@@ -1738,8 +1738,11 @@ journeys_by_requirement:
     topologies: [aio, multi-node]
   - id: LOCAL-01
     steps: [local-01]
-    topologies: [multi-node]
-  reason: 'all five serve the same parity sentence for four live sentences whose subjects are files and verdicts rather than
+    topologies: [aio]
+  - id: LOCAL-03
+    steps: [local-03]
+    topologies: [aio]
+  reason: 'all six serve the same parity sentence for four live sentences whose subjects are files and verdicts rather than
     a running pair. ENV-01 and ENV-02 are the disposable-environment gate: a container built from the run''s own pinned image,
     given the two target-side tools the gate''s own refusal asks for, passes `check_disposable_gate` with its ten-key manifest
     recorded and `evaluate_preflight_eligibility` reporting PASS while a sentinel file and the package count are byte-identical
@@ -1756,10 +1759,15 @@ journeys_by_requirement:
     is INCOMPLETE at both ends of the 8/10 range where those same cases pass with it on; the JUnit document a CI reader sees
     carries the skip and the traffic phase as an error, `result.json` records INCOMPLETE at mode 0600, the container aggregate
     turns a declared SKIP into FAIL, and the runner''s own phase aggregation is quoted from its source because it is inline
-    in `run_e2e` and has no callable seam. LOCAL-01 is the CI-credential sentence: the workflow that claims it declares read-only
-    repository permission, interpolates no `secrets.` expression, runs in no Environment, installs the repository''s own dependency
-    file in one step and runs the discovery this case then runs with nothing a credential could arrive in — no `GOWAVE_*`,
-    no agent socket, an empty home directory — which passes in seconds'
+    in `run_e2e` and has no callable seam. LOCAL-01 is the CI-credential sentence: the static CI audit reads every workflow and composite action and finds no secret,
+    variable or GitHub Environment, the four-distribution AIO matrix and required status name it, and the real controller runs
+    inside a disposable controller container with no default route, empty HOME and a scrubbed environment against two real
+    sshd/systemd targets reached through two local DNS resolvers; a private address and a wrong answer from one resolver are
+    each refused by the unchanged config and DNS preflight before SSH, while the positive path installs and revokes a restricted
+    key with a two-hour timer and leaves no password in its output or report. LOCAL-03 drives the same real targets through a
+    successful bootstrap, a real handshake with a wrong fingerprint, a second-host failure that revokes the first host, SIGINT
+    and SIGTERM during revocation, and an unreachable target whose cleanup is reported INCOMPLETE with its key and timer still
+    in place'
 - requirement: Live scenario parity
   journeys:
   - id: OP-01

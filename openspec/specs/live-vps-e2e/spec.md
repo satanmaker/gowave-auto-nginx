@@ -1021,17 +1021,26 @@ The controller MUST attempt immediate removal of temporary SSH access after the 
 
 ### Requirement: Local-only live VPS credential handling
 
-The live two-VPS E2E acceptance workflow MUST run from the operator's Linux control machine. GitHub Actions MUST NOT request or store target VPS passwords or permanent SSH private keys for this workflow. GitHub Actions remains responsible for repository CI and automated unit/integration tests.
+Живая приёмка VPS SHALL запускаться с локальной машины оператора; производственные пароли и постоянные SSH-ключи MUST NOT запрашиваться или сохраняться GitHub Actions. CI SHALL проверять контроллер настоящими изолированными интеграционными сценариями на одноразовых целях без производственных доступов, не unit-тестами с подменённым SSH или удалённой системой.
 
 #### Scenario: GitHub CI runs without target credentials
 
-- **WHEN** repository CI executes
-- **THEN** it runs the runner unit tests without requiring VPS target credentials or GitHub Environment secrets
+- **WHEN** запускается обычный CI репозитория
+- **THEN** проверка контроллера использует одноразовые изолированные серверы и временные тестовые ключи, не требуя доступов к VPS или GitHub Environment secrets
+- **AND** сценарий `LOCAL-01` — «Контроллер работает без производственных доступов» — запускается в AIO-матрице `podman-acceptance.yml` на четырёх ОС и обязателен для `All-in-One Podman Acceptance`, без отдельного unit-workflow
+- **AND** HOME пуст, унаследованный SSH-агент и производственные переменные отсутствуют; разрешены только временные тестовые доступы стенда, а отсутствие производственных секретов и GitHub Environment проверяется во всей запускающей цепочке workflow/composite action.
+- **AND** штатные проверки адресов и DNS выполняются до SSH без обхода: две одноразовые цели имеют разные допустимые адреса внутри изолированной сети, оба резолвера отвечают в ней без выхода наружу. Частный адрес цели и неверный ответ одного резолвера проверяются раздельно: каждый вызывает отказ до SSH и не оставляет новых ключей или таймеров на целях.
 
 #### Scenario: Local operator starts a live run
 
-- **WHEN** the operator launches the local controller
-- **THEN** target credentials remain on the local control machine and the existing E2E runner executes with temporary SSH keys and strict host-key verification
+- **WHEN** оператор запускает локальный контроллер настоящих VPS
+- **THEN** производственные доступы остаются на локальной машине, а исполнитель использует временные SSH-ключи со строгой проверкой ключа сервера.
+
+#### Scenario: Controller access lifecycle is exercised against real sshd
+
+- **WHEN** интеграционный сценарий проходит успешный запуск, ошибку и прерывание контроллера на одноразовых целях
+- **THEN** настоящие sshd и systemd подтверждают отказ при неверном отпечатке, ограниченный срок доступа, непосредственный отзыв ключа и таймера и отсутствие тестовых секретов в экспортируемых результатах
+- **AND** невозможность подтвердить отзыв не превращается в PASS; ни один адрес назначения не выходит за разрешённую изолированную топологию.
 
 ### Requirement: Redaction writes never follow symlinks
 

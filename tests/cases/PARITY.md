@@ -2,7 +2,7 @@
 
 Generated from `tests/cases/catalog.yaml`; do not edit by hand.
 
-Live scenarios: 146 — container 117, partial 12, live-only 17.
+Live scenarios: 147 — container 118, partial 12, live-only 17.
 
 | Live requirement group | Scenarios | Container | Partial | Live-only |
 |---|---:|---:|---:|---:|
@@ -37,7 +37,7 @@ Live scenarios: 146 — container 117, partial 12, live-only 17.
 | Out-of-band SSH host identity verification | 2 | 2 | 0 | 0 |
 | Temporary SSH access with remote expiry | 2 | 2 | 0 | 0 |
 | Immediate credential revocation gates overall status | 2 | 2 | 0 | 0 |
-| Local-only live VPS credential handling | 2 | 1 | 0 | 1 |
+| Local-only live VPS credential handling | 3 | 2 | 0 | 1 |
 | Redaction writes never follow symlinks | 2 | 2 | 0 | 0 |
 | Prerequisite and verification failures report their real status | 2 | 2 | 0 | 0 |
 | Startup advisory for a run that cannot measure everything | 4 | 0 | 0 | 4 |
@@ -184,6 +184,7 @@ be published.
 | REV-02 | container | pre-push | Immediate revocation cannot be verified | Immediate credential revocation gates overall status |
 | LOCAL-01 | container | pre-push | GitHub CI runs without target credentials | Local-only live VPS credential handling |
 | LOCAL-02 | live-only | pre-push | Local operator starts a live run | Local-only live VPS credential handling |
+| LOCAL-03 | container | pre-push | Controller access lifecycle is exercised against real sshd | Local-only live VPS credential handling |
 | REDWRITE-01 | container | pre-push | A planted symlink is not followed | Redaction writes never follow symlinks |
 | REDWRITE-02 | container | pre-push | Captured output is written atomically | Redaction writes never follow symlinks |
 | LIVESTATUS-01 | container | pre-push | A missing prerequisite is INCOMPLETE | Prerequisite and verification failures report their real status |

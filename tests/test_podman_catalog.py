@@ -782,8 +782,8 @@ class TestScenarioClassification(unittest.TestCase):
 
     def test_every_live_scenario_is_classified_and_the_counts_agree(self):
         scenarios = catalog.parse_live_spec()
-        self.assertEqual(len(scenarios), 146)
-        self.assertEqual(len(self.table), 146)
+        self.assertEqual(len(scenarios), 147)
+        self.assertEqual(len(self.table), 147)
         counted = {"container": 0, "partial": 0, "live-only": 0}
         for scenario in scenarios:
             environment, note = catalog.classify(scenario.requirement, scenario.title, self.table)

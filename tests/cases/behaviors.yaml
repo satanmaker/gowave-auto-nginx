@@ -269,7 +269,7 @@ behaviors:
       the cleanup phase reports PASS.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [LOCAL-01, LOCAL-02, REV-01]
+    cases: [LOCAL-01, LOCAL-02, LOCAL-03, REV-01]
     error_paths: [REV-02]
 
   - name: Each Vision domain is provisioned per node or refuses the host

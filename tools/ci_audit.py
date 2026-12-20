@@ -115,6 +115,8 @@ class Audit:
             if not isinstance(step, dict):
                 self.fail(path, "step must be a mapping")
                 continue
+            if "environment" in step:
+                self.fail(path, "GitHub Environment is forbidden for credential-free CI")
             if path not in self.inspected:
                 command = script(step)
                 active = "\n".join(line for line in command.splitlines() if not line.lstrip().startswith("#"))
@@ -199,6 +201,8 @@ class Audit:
             if not isinstance(job, dict):
                 self.fail(path, f"job {job_id}: must be a mapping")
                 continue
+            if "environment" in job:
+                self.fail(path, f"job {job_id}: GitHub Environment is forbidden for credential-free CI")
             timeout = job.get("timeout-minutes")
             if type(timeout) is not int or not 0 < timeout <= 360:
                 self.fail(path, f"job {job_id}: timeout-minutes must be an integer in 1..360")
@@ -290,6 +294,11 @@ def self_check() -> None:
         probe.write_text(yaml.safe_dump(workflow), encoding="utf-8")
         invoke(("PASS",), success=True)
         print("SELF-CHECK: safe .yaml baseline PASS")
+        workflow["jobs"]["probe"]["environment"] = "production"
+        probe.write_text(yaml.safe_dump(workflow), encoding="utf-8")
+        invoke(("job probe: GitHub Environment",))
+        print("SELF-CHECK: workflow job with GitHub Environment rejected")
+        del workflow["jobs"]["probe"]["environment"]
         workflow["jobs"]["probe"]["steps"] = [{"run": "echo ${{ secrets.TARGET }}\nssh root@192.0.2.1 true"}]
         del workflow["jobs"]["probe"]["timeout-minutes"]
         probe.write_text(yaml.safe_dump(workflow), encoding="utf-8")

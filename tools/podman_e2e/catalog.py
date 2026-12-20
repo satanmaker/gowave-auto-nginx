@@ -2578,6 +2578,8 @@ def build_catalog(
             runs_in = ["podman", "live"]
             state = "live-parity"
         topologies = ["multi-node"] if scenario.requirement in MULTI_NODE_ONLY else ["aio", "multi-node"]
+        if scenario.requirement == "Local-only live VPS credential handling" and scenario.title != "Local operator starts a live run":
+            topologies = ["aio"]
         case: Dict[str, Any] = {
             "id": case_id,
             "requirement": scenario.requirement,
@@ -2911,8 +2913,8 @@ def validate_catalog(catalog: Dict[str, Any], spec_path: Path = LIVE_SPEC) -> Li
     # archived safe-http-logs change added the log-confidentiality and
     # collector-failure sentences on top of that split.
     expected = {
-        "live_total": 146,
-        "container": 117,
+        "live_total": 147,
+        "container": 118,
         "partial": 12,
         "live_only": 17,
     }
