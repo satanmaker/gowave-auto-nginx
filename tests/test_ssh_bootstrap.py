@@ -592,12 +592,13 @@ class TestHeartbeatsDoNotExpire(unittest.TestCase):
 
     def test_a_stage_outlasting_the_budget_keeps_beating_and_a_switch_resets(self):
         with tempfile.TemporaryDirectory() as workdir:
-            finished, lines = self.run_progress(workdir, stage_after=0.9, tail=0.5)
+            finished, lines = self.run_progress(workdir, stage_after=2.0, tail=0.5)
         self.assertEqual(finished.returncode, 0, finished.stderr)
         before = [line for line in lines if line == "deployment"]
         after = [line for line in lines if line == "hardening"]
-        # 0.9s at 0.01s per read is ~90 beats in one stage: more than the 59 the
-        # old ceiling allowed, and the ceiling stopped the first stage at 59.
+        # 2.0s at 0.01s per read is ~200 beats in one stage: more than the 59 the
+        # old ceiling allowed, and the ceiling stopped the first stage at 59. The
+        # margin keeps a busy CI runner from undershooting the threshold.
         self.assertGreater(len(before), 59, f"only {len(before)} beats in the first stage")
         self.assertTrue(after, "the post-switch stage never beat")
         # A reset means the new stage counts from zero rather than inheriting the
@@ -1027,6 +1028,24 @@ class TestStageNotices(unittest.TestCase):
             self.assertNotIn(b"secret=value", seen)
             self.assertNotIn(b"captured log", seen)
             self.assertEqual(output.read_text(encoding="utf-8"), "captured log\n")
+
+    def test_node_result_marker_passes_through_progress_unchanged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "capture"
+            seen, process = _run_on_pty(
+                SOURCE
+                + "_ssh_bootstrap_bind_terminal\n"
+                  "printf '%s\\n' 'GOWAVE-NODE-STAGE:verification'"
+                  " 'GOWAVE_NODE_RESULT {\"egressIp\":\"198.51.100.10\"}'"
+                  " | ssh_bootstrap_node_progress node.example.com > \"$CAPTURE\"\n"
+                  "echo RC=0\n",
+                [], self._stderr_sink(), env=self._env(CAPTURE=output),
+            )
+            self.assertEqual(process.returncode, 0, seen)
+            self.assertEqual(
+                output.read_text(encoding="utf-8"),
+                'GOWAVE_NODE_RESULT {"egressIp":"198.51.100.10"}\n',
+            )
 
     def test_a_silent_node_reports_the_last_known_stage_without_partial_output(self):
         with tempfile.TemporaryDirectory() as directory:

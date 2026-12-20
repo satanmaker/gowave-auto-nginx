@@ -126,6 +126,7 @@ class TestPodmanCascade(unittest.TestCase):
             cascade_e2e.PO_PAIR_CASE_ID,
             cascade_e2e.PO_PAIR_NEG_CASE_ID,
             cascade_e2e.PO_DIRECT_PROBE_CASE_ID,
+            cascade_e2e.PO_AUTO_CASE_ID,
             cascade_e2e.PO_FANOUT_CASE_ID,
             cascade_e2e.PO_FANOUT_NEG_CASE_ID,
         } <= po_ids)
@@ -139,6 +140,7 @@ class TestPodmanCascade(unittest.TestCase):
             "PO-CASCADE-PAIR",
             "PO-CASCADE-PAIR-NEG",
             "PO-CASCADE-DIRECT",
+            "PO-CASCADE-AUTO",
             "PO-CASCADE-FANOUT",
             "PO-CASCADE-FANOUT-NEG",
             "MN-CASCADE-2SERVER",
@@ -147,12 +149,12 @@ class TestPodmanCascade(unittest.TestCase):
             self.assertIn(cid, by_id)
             self.assertEqual(by_id[cid]["driver_status"], "implemented")
 
-    def test_only_the_seven_cascade_cases_treat_their_1200s_timeout_as_incomplete(self):
+    def test_only_the_cascade_cases_treat_their_1200s_timeout_as_incomplete(self):
         expected = {
             "aio": set(),
             "panel-only": {"PO-CASCADE-PAIR", "PO-CASCADE-PAIR-NEG",
-                           "PO-CASCADE-DIRECT", "PO-CASCADE-FANOUT",
-                           "PO-CASCADE-FANOUT-NEG"},
+                           "PO-CASCADE-DIRECT", "PO-CASCADE-AUTO",
+                           "PO-CASCADE-FANOUT", "PO-CASCADE-FANOUT-NEG"},
             "multi-node": {"MN-CASCADE-2SERVER", "MN-CASCADE-2SERVER-NEG"},
         }
         for name, suite in (("aio", aio), ("panel-only", panel_only), ("multi-node", multi_node)):

@@ -458,15 +458,95 @@ EOF
 
 # Aggregate Node security reports onto the Panel.
 #
+# Store the security report a Node produced while it is still reachable over
+# the onboarding session's authorised SSH channel. The copy lives beside the
+# Panel's own state, readable only by root, and lets aggregation use a fresh
+# Node report after the temporary key has been revoked.
+#
+# Args: report file, Node domain name (planned host name)
+# Returns 0 when the report was schema-valid, redacted and stored atomically.
+store_node_security_report() {
+    local report_file="$1" node_domain="$2"
+    local package_root="${SCRIPT_DIR:-$PWD}"
+    PYTHONPATH="$package_root${PYTHONPATH:+:$PYTHONPATH}" \
+        python3 - "$package_root" "$report_file" "$node_domain" <<'PY'
+import json
+import os
+import re
+import stat
+import sys
+import tempfile
+
+package_root, report_file, node_domain = sys.argv[1:]
+sys.path.insert(0, package_root)
+from modules.security_report import require_redacted, schema
+
+if not re.fullmatch(r"[A-Za-z0-9._-]{1,253}", node_domain):
+    raise SystemExit(1)
+try:
+    with open(report_file, encoding="utf-8") as handle:
+        report = json.load(handle)
+except (OSError, ValueError):
+    raise SystemExit(1)
+if not isinstance(report, dict) or report.get("role") != "node":
+    raise SystemExit(1)
+try:
+    schema(report)
+    require_redacted(report)
+except Exception:
+    raise SystemExit(1)
+
+state_dir = os.environ.get("GOWAVE_STATE_DIR") or "/var/lib/gowave-auto-nginx"
+cache_dir = os.path.join(state_dir, "node-security-reports")
+if os.path.islink(state_dir) or os.path.islink(cache_dir):
+    raise SystemExit(1)
+try:
+    os.makedirs(cache_dir, mode=0o700, exist_ok=True)
+    info = os.lstat(cache_dir)
+except OSError:
+    raise SystemExit(1)
+if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+        or info.st_mode & 0o077):
+    raise SystemExit(1)
+
+target = os.path.join(cache_dir, f"{node_domain}.json")
+tmp_path = ""
+try:
+    fd, tmp_path = tempfile.mkstemp(prefix=".node-report-", suffix=".tmp", dir=cache_dir)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        json.dump(report, stream, ensure_ascii=False, sort_keys=True)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(tmp_path, target)
+    tmp_path = ""
+    dir_fd = os.open(cache_dir, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
+except Exception:
+    if tmp_path:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+    raise SystemExit(1)
+PY
+}
+
 # After all Nodes are onboarded and verified, this function reads each
 # host's effective-state security report and writes one aggregate document on
 # the Panel. The Panel re-reads itself when its stored report is older than
 # the freshness window; a Node answers a fresh readback over the existing
-# trusted SSH channel. Every report is checked against its own timestamp, and
-# one stale host refuses the whole aggregate instead of letting it ride on its
-# siblings' freshness — the refusal names the host and its age. A Node that
-# could not be read at all is kept as an explicit `fetch_failed` entry so the
-# gap stays visible, and the aggregate verdict is the weakest of its hosts.
+# trusted SSH channel, falling back to the report captured during onboarding
+# when that channel is unavailable. Every report is checked against its own
+# timestamp, and one stale host refuses the whole aggregate instead of letting
+# it ride on its siblings' freshness — the refusal names the host and its age.
+# A Node that could not be read at all is kept as an explicit `fetch_failed`
+# entry so the gap stays visible, and the aggregate verdict is the weakest of
+# its hosts.
 #
 # Reading an existing report never rewrites it. A rerun replaces the aggregate
 # atomically (private temp sibling, fsync, rename, directory sync), so a reader
@@ -518,6 +598,7 @@ print(role)' "$panel_path" 2>/dev/null) || {
     workdir=$(mktemp -d) || return 1
     track_temp_dir "$workdir"
     local rc=0 index=0 host entries='[]' request='' result
+    local cache_dir="${state_dir}/node-security-reports"
 
     local ipv4 ipv6 policy
     if ! ipv4=$(resolve_panel_ipv4) || ! ipv6=$(resolve_panel_ipv6); then
@@ -550,15 +631,27 @@ print(shlex.join(["python3", "-", "--node-security-readback", port, v4, v6, poli
             continue
         }
 
-        node_report=$(timeout 45 ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes \
+        node_report=""
+        if node_report=$(timeout 45 ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes \
             -o ConnectTimeout=5 -o ClearAllForwardings=yes -o ForwardAgent=no -o UpdateHostKeys=no \
             -p "${GOWAVE_SSH_PORT:-22}" -- "root@$host" "$remote_command" \
-            < "$MANAGED_SECURITY_PY" 2>/dev/null) || {
+            < "$MANAGED_SECURITY_PY" 2>/dev/null) && [[ -n "$node_report" ]]; then
+            :
+        else
+            node_report=""
+            if [[ "$host" =~ ^[A-Za-z0-9._-]+$ ]]; then
+                local cache_file="${cache_dir}/${host}.json"
+                if [[ -f "$cache_file" && ! -L "$cache_file" && -r "$cache_file" ]]; then
+                    node_report=$(cat -- "$cache_file" 2>/dev/null) || node_report=""
+                fi
+            fi
+        fi
+        if [[ -z "$node_report" ]]; then
             echo "Warning: failed to fetch a security report from Node $host" >&2
             rc=1
             index=$((index + 1))
             continue
-        }
+        fi
         printf '%s' "$node_report" > "$workdir/$index.json" || rc=1
         index=$((index + 1))
     done
