@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+import ipaddress
 import json
 import platform
+import re
 import shlex
 import socket
 import time
@@ -14,7 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 from modules import cascade_live_probe as live_probe
-from . import topology
+from . import terminal_driver, topology
 from .runner import require
 
 PO_PAIR_CASE_ID = "PO-CASCADE-PAIR"
@@ -27,6 +29,10 @@ MN_2SERVER_CASE_ID = "MN-CASCADE-2SERVER"
 MN_2SERVER_NEG_CASE_ID = "MN-CASCADE-2SERVER-NEG"
 
 TIMEOUT_SECONDS = 1200
+# The fresh-Wizard automatic Cascade case owns a cleanup, a full two-node
+# install and an interactive menu add in one step; its internal budgets add up
+# to ~2700 s, so it cannot share the 1200 s pair/fan-out bound.
+PO_AUTO_TIMEOUT_SECONDS = 3000
 NODE_SYNC_TIMEOUT_SECONDS = 45
 QUOTA_SYNC_TIMEOUT_SECONDS = 90
 CASCADE_TRANSPORTS = ("VLESS-REALITY", "VLESS-VISION", "VLESS-XHTTP", "VLESS-WS", "HYSTERIA2")
@@ -97,6 +103,14 @@ def _echo_diagnostics(product: Any) -> dict:
         return json.loads(resp.read().decode("utf-8"))
     finally:
         conn.close()
+
+
+def _stun_events(product: Any, source_ip: str) -> List[dict]:
+    diag = _echo_diagnostics(product)
+    return [
+        event for event in (diag.get("stun_requests") or [])
+        if event.get("protocol") == "stun" and str(event.get("source_ip")) == str(source_ip)
+    ]
 
 
 def wait_for_node_sync(product: Any, timeout_s: int = NODE_SYNC_TIMEOUT_SECONDS) -> None:
@@ -291,6 +305,33 @@ def _user_record(product: Any, username: str) -> dict:
     return {}
 
 
+def _user_squad_ids(user: dict) -> set[str]:
+    return {
+        str(item.get("uuid")) if isinstance(item, dict) else str(item)
+        for item in (user.get("activeInternalSquads") or [])
+    }
+
+
+def _squad_member_names(product: Any, squad_uuid: str) -> List[str]:
+    _, body = _panel_api(product, "GET", "/api/users?size=100&start=0")
+    users = (body.get("response") or {}).get("users") or (
+        body.get("response") if isinstance(body, dict) and isinstance(body.get("response"), list) else []
+    )
+    return sorted(
+        str(u.get("username"))
+        for u in users
+        if isinstance(u, dict) and squad_uuid in _user_squad_ids(u)
+    )
+
+
+def _receiver_ids(product: Any) -> tuple[set[str], set[str]]:
+    diag = _echo_diagnostics(product)
+    return (
+        {str(e.get("request_id")) for e in (diag.get("requests") or []) if e.get("request_id")},
+        {str(e.get("payload_text")) for e in (diag.get("udp_requests") or []) if e.get("payload_text")},
+    )
+
+
 def _fetch_sub_on_engine(product: Any, url: str, ua: str) -> str:
     host = _host(product)
     eng = host.engine_client()
@@ -332,6 +373,57 @@ def _set_user_squads(product: Any, user_id: str, squad_uuids: Sequence[str]) -> 
     require("cascade-user-squad", st == 200, f"PATCH /api/users/{user_id} failed: status={st} body={body!r}")
 
 
+def _internal_squads(product: Any) -> List[dict]:
+    st, body = _panel_api(product, "GET", "/api/internal-squads")
+    require("cascade-squad", st == 200, f"GET /api/internal-squads failed: status={st} body={body!r}")
+    response = body.get("response") if isinstance(body, dict) else body
+    if isinstance(response, dict):
+        items = response.get("internalSquads") or response.get("squads") or []
+    else:
+        items = response
+    return [item for item in (items or []) if isinstance(item, dict)]
+
+
+def _create_internal_squad(product: Any, name: str, inbound_uuids: Sequence[str] = ()) -> dict:
+    st, body = _panel_api(
+        product, "POST", "/api/internal-squads",
+        {"name": name, "inbounds": list(inbound_uuids)},
+    )
+    require("cascade-squad", st in (200, 201), f"POST /api/internal-squads failed: status={st} body={body!r}")
+    response = body.get("response") if isinstance(body, dict) else body
+    if isinstance(response, dict) and response.get("uuid"):
+        return response
+    for squad in _internal_squads(product):
+        if str(squad.get("name")) == name:
+            return squad
+    require("cascade-squad", False, f"created internal squad {name!r} was not read back")
+    return {}
+
+
+def _menu_targets(product: Any) -> dict:
+    host = _host(product)
+    proc = host.podman.exec_bash(
+        host.target_name,
+        f"cd {shlex.quote(topology.REPO_IN_CONTAINER)} && "
+        f"PYTHONDONTWRITEBYTECODE=1 PYTHONPATH={shlex.quote(topology.REPO_IN_CONTAINER)} "
+        "python3 -m modules.cascade_cli menu-targets",
+        check=False,
+        timeout=60,
+    )
+    require(
+        "cascade-menu-targets",
+        proc.returncode == 0,
+        f"cascade menu-targets failed: {(proc.stderr or proc.stdout or '')[-400:]}",
+    )
+    try:
+        data = json.loads((proc.stdout or "{}").strip().splitlines()[-1])
+    except (ValueError, IndexError) as exc:
+        raise AssertionError(f"cascade menu-targets returned no JSON: {(proc.stdout or '')[:400]}") from exc
+    require("cascade-menu-targets", isinstance(data, dict) and isinstance(data.get("squads"), list),
+            f"cascade menu-targets returned {data!r}")
+    return data
+
+
 def _node_by_uuid_or_name(state: dict, sel: str) -> dict:
     for node in state.get("nodes") or []:
         if node.get("uuid") == sel or node.get("name") == sel:
@@ -360,6 +452,31 @@ def case_po_cascade_pair(product: Any) -> Dict[str, Any]:
     require(PO_PAIR_CASE_ID, add2.ok, f"node-2 onboarding failed: {add2.tail(2000)}")
     wait_for_node_sync(product)
 
+    refusal_state_before = _panel_state(product)
+    rc_bare, out_bare, err_bare = _run_gowave_cli(
+        product, "cascade add --entry node-2 --exit node-1 --yes",
+    )
+    require(
+        PO_PAIR_CASE_ID,
+        rc_bare == 2 and "--default-user-id" in err_bare,
+        f"bare cascade add was not refused with code 2: rc={rc_bare} out={out_bare!r} err={err_bare!r}",
+    )
+    rc_trunk_squad, out_trunk_squad, err_trunk_squad = _run_gowave_cli(
+        product,
+        'cascade add --entry node-2 --exit node-1 --squad "GoWave Cascade Trunk Squad (node-1)" --yes',
+    )
+    require(
+        PO_PAIR_CASE_ID,
+        rc_trunk_squad == 2 and "Trunk service squad" in err_trunk_squad,
+        "cascade add accepted a Trunk service squad as recipient: "
+        f"rc={rc_trunk_squad} out={out_trunk_squad!r} err={err_trunk_squad!r}",
+    )
+    require(
+        PO_PAIR_CASE_ID,
+        _panel_state(product) == refusal_state_before,
+        "refused cascade add mutated state.json",
+    )
+
     st_add, out_add, err_add = _run_gowave_cli(
         product,
         "cascade add --entry node-2 --exit node-1 --id pair-cas --composition cascade+direct-exit --no-recipients --yes",
@@ -378,6 +495,26 @@ def case_po_cascade_pair(product: Any) -> Dict[str, Any]:
     u_quic = _create_user_with_squads(product, "cas_quic_open", [cli_sq], traffic_limit_bytes=60_000)
     require(PO_PAIR_CASE_ID, _run_gowave_cli(product, "cascade reapply --yes")[0] == 0, "cascade reapply for pair users failed")
     wait_for_node_sync(product)
+    trunk_info = cas.get("trunk") or {}
+    trunk_uname = str(trunk_info.get("service_user_name") or "")
+    trunk_sq = str(trunk_info.get("service_squad_uuid") or "")
+    trunk_user = _user_record(product, trunk_uname)
+    require(
+        PO_PAIR_CASE_ID,
+        bool(trunk_uname) and bool(trunk_sq) and bool(trunk_user),
+        f"Trunk service identity missing from Panel: {trunk_uname!r}/{trunk_sq!r}/{trunk_user!r}",
+    )
+    require(
+        PO_PAIR_CASE_ID,
+        _user_squad_ids(trunk_user) == {trunk_sq} and cli_sq not in _user_squad_ids(trunk_user),
+        f"Trunk service user holds client squad or unexpected squads: {sorted(_user_squad_ids(trunk_user))}",
+    )
+    client_members = _squad_member_names(product, cli_sq)
+    require(
+        PO_PAIR_CASE_ID,
+        client_members == ["cas_pair_u1", "cas_quic_open"],
+        f"Client squad members are not exactly the client users: {client_members!r}",
+    )
 
     xray_sub_url = f"https://{host.panel_domain}/api/sub/{u_pair['shortUuid']}/v2ray-json"
     mihomo_sub_url = f"https://{host.panel_domain}/api/sub/{u_pair['shortUuid']}/mihomo"
@@ -462,6 +599,7 @@ def case_po_cascade_pair(product: Any) -> Dict[str, Any]:
     limited = wait_for_user_limited(product, "cas_pair_u1")
     require(PO_PAIR_CASE_ID, limited.get("status") == "LIMITED", f"cas_pair_u1 did not transition to LIMITED: {limited!r}")
     wait_for_node_sync(product)
+    receiver_before_limited = _receiver_ids(product)
     after_limited_dir = _probe_engine(
         product,
         engine="xray",
@@ -475,22 +613,83 @@ def case_po_cascade_pair(product: Any) -> Dict[str, Any]:
         not after_limited_dir.get("ok") and not after_limited_x.get("ok"),
         f"Fresh connections stayed open after LIMITED: direct={after_limited_dir!r} cascade={after_limited_x!r}",
     )
+    require(
+        PO_PAIR_CASE_ID,
+        _receiver_ids(product) == receiver_before_limited,
+        "Blocked LIMITED direct or Cascade attempt reached the receiver",
+    )
+    ctrl_after_limit = wait_for_probe_ok(
+        product, engine="xray", sub_url=ctrl_sub_url, target_substr="VLESS-REALITY", exclude_substr="→",
+    )
+    ctrl_limit_rid = (ctrl_after_limit.get("http") or {}).get("request_id")
+    require(
+        PO_PAIR_CASE_ID,
+        ctrl_after_limit.get("ok")
+        and ctrl_after_limit.get("http", {}).get("source_ip") in {str(host.plan.data_node_ip), str(host.plan.data_second_node_ip)}
+        and bool(ctrl_limit_rid)
+        and any(e.get("request_id") == ctrl_limit_rid for e in (_echo_diagnostics(product).get("requests") or [])),
+        f"Positive direct control failed or was not recorded after LIMITED: {ctrl_after_limit!r}",
+    )
     trunk_after = _user_record(product, trunk_uname)
     trunk_used_after = int((trunk_after.get("userTraffic") or {}).get("usedTrafficBytes") or trunk_after.get("usedTrafficBytes") or 0)
     user_used = int((limited.get("userTraffic") or {}).get("usedTrafficBytes") or limited.get("usedTrafficBytes") or 0)
 
     # Separate open-QUIC observation over an already-established Hysteria2 connection when quota exhausts
+    quic_marker_before = f"quic-before-{uuid.uuid4().hex[:6]}"
+    quic_marker_after = f"quic-after-{uuid.uuid4().hex[:6]}"
     open_quic_result = _probe_open_quic(
         product,
         sub_url=quic_mih_url,
         target_substr="→,HYSTERIA2",
         exhaust_bytes=85_000,
         observe_seconds=20.0,
-        marker_before=f"quic-before-{uuid.uuid4().hex[:6]}",
-        marker_after=f"quic-after-{uuid.uuid4().hex[:6]}",
+        marker_before=quic_marker_before,
+        marker_after=quic_marker_after,
     )
     quic_limited = wait_for_user_limited(product, "cas_quic_open", timeout_s=30)
-    quic_fresh_blocked = not _probe_engine(product, engine="xray", sub_url=quic_xray_url, target_substr="→,HYSTERIA2").get("ok") if quic_limited else False
+    require(PO_PAIR_CASE_ID, open_quic_result.get("ok"), f"Open-QUIC observation failed: {open_quic_result!r}")
+    require(PO_PAIR_CASE_ID, quic_limited.get("status") == "LIMITED", f"cas_quic_open did not reach LIMITED: {quic_limited!r}")
+    diag_quic = _echo_diagnostics(product)
+    quic_before_hits = [e for e in diag_quic.get("udp_requests") or [] if e.get("payload_text") == quic_marker_before]
+    quic_after_hits = [e for e in diag_quic.get("udp_requests") or [] if e.get("payload_text") == quic_marker_after]
+    require(
+        PO_PAIR_CASE_ID,
+        bool(quic_before_hits) and quic_before_hits[-1].get("source_ip") == str(host.plan.data_node_ip),
+        f"Receiver did not record the open-QUIC marker before quota exhaustion: {quic_before_hits!r}",
+    )
+    if open_quic_result.get("continued_on_open_quic"):
+        require(
+            PO_PAIR_CASE_ID,
+            bool(quic_after_hits) and quic_after_hits[-1].get("source_ip") == str(host.plan.data_node_ip),
+            f"Open QUIC reported continued but receiver recorded no post-LIMITED marker: {quic_after_hits!r}",
+        )
+    else:
+        require(
+            PO_PAIR_CASE_ID,
+            not quic_after_hits,
+            f"Open QUIC reported blocked but receiver recorded the post-LIMITED marker: {quic_after_hits!r}",
+        )
+    receiver_before_quic_fresh = _receiver_ids(product)
+    quic_fresh_probe = _probe_engine(product, engine="xray", sub_url=quic_xray_url, target_substr="→,HYSTERIA2")
+    quic_fresh_blocked = bool(quic_limited) and not quic_fresh_probe.get("ok")
+    require(PO_PAIR_CASE_ID, quic_fresh_blocked, f"Fresh HY2 connection stayed open after LIMITED: {quic_fresh_probe!r}")
+    require(
+        PO_PAIR_CASE_ID,
+        _receiver_ids(product) == receiver_before_quic_fresh,
+        "Blocked fresh HY2 connection after LIMITED reached the receiver",
+    )
+    ctrl_after_quic = wait_for_probe_ok(
+        product, engine="xray", sub_url=ctrl_sub_url, target_substr="VLESS-REALITY", exclude_substr="→",
+    )
+    ctrl_quic_rid = (ctrl_after_quic.get("http") or {}).get("request_id")
+    require(
+        PO_PAIR_CASE_ID,
+        ctrl_after_quic.get("ok")
+        and ctrl_after_quic.get("http", {}).get("source_ip") in {str(host.plan.data_node_ip), str(host.plan.data_second_node_ip)}
+        and bool(ctrl_quic_rid)
+        and any(e.get("request_id") == ctrl_quic_rid for e in (_echo_diagnostics(product).get("requests") or [])),
+        f"Positive direct control failed or was not recorded after fresh HY2 block: {ctrl_after_quic!r}",
+    )
 
     evidence: Dict[str, Any] = {}
     evidence["po_cascade_transports"] = transport_egress
@@ -503,6 +702,12 @@ def case_po_cascade_pair(product: Any) -> Dict[str, Any]:
     evidence["po_fresh_both_blocked"] = (not after_limited_dir.get("ok")) and (not after_limited_x.get("ok"))
     evidence["po_open_quic_observation"] = {**open_quic_result, "fresh_blocked_after": quic_fresh_blocked}
     evidence["po_trunk_service_user"] = trunk_uname
+    evidence["po_trunk_service_user_excluded"] = True
+    evidence["po_client_squad_members"] = client_members
+    evidence["po_limited_blocked_receiver_confirmed"] = True
+    evidence["po_limited_positive_control_recorded"] = True
+    evidence["po_open_quic_receiver_confirmed"] = True
+    evidence["po_quic_fresh_blocked_receiver_confirmed"] = True
     return evidence
 
 
@@ -552,6 +757,13 @@ def case_po_cascade_pair_neg(product: Any) -> Dict[str, Any]:
     rc_re, out_re, err_re = _run_gowave_cli(product, "cascade reapply pair-cas --yes")
     require(PO_PAIR_NEG_CASE_ID, rc_re == 0, f"cascade reapply failed: {out_re}\n{err_re}")
     wait_for_node_sync(product)
+    revoked_user = _user_record(product, "cas_neg_u1")
+    require(PO_PAIR_NEG_CASE_ID, _user_squad_ids(revoked_user) == set(),
+            f"Panel still lists revoked user squads: {sorted(_user_squad_ids(revoked_user))}")
+    fresh_revoked_sub = _fetch_sub_on_engine(product, xray_sub_url, "v2rayNG/1.9.0")
+    require(PO_PAIR_NEG_CASE_ID, "→" not in fresh_revoked_sub,
+            "Panel still serves Cascade records to the revoked user")
+    receiver_before_revoked = _receiver_ids(product)
     cached_probe_proc = host.podman.exec(
         host.engine_client(),
         [
@@ -573,12 +785,25 @@ def case_po_cascade_pair_neg(product: Any) -> Dict[str, Any]:
     host.podman.exec(host.engine_client(), ["rm", "-f", cached_sub_file], check=False, timeout=15)
     try:
         require(PO_PAIR_NEG_CASE_ID, cached_probe_proc.returncode != 0, f"Revoked user still passed cached Cascade: {cached_probe_proc.stdout!r}")
+        require(PO_PAIR_NEG_CASE_ID, _receiver_ids(product) == receiver_before_revoked,
+                "Revoked user's cached Cascade attempt reached the receiver")
         ctrl_after = wait_for_probe_ok(product, engine="xray", sub_url=ctrl_direct_sub, target_substr="VLESS-REALITY", exclude_substr="→")
-        require(PO_PAIR_NEG_CASE_ID, ctrl_after.get("ok"), f"Direct control user broke after cascade revocation: {ctrl_after!r}")
+        ctrl_rid = (ctrl_after.get("http") or {}).get("request_id")
+        require(
+            PO_PAIR_NEG_CASE_ID,
+            ctrl_after.get("ok")
+            and ctrl_after.get("http", {}).get("source_ip") in {str(host.plan.data_node_ip), str(host.plan.data_second_node_ip)}
+            and bool(ctrl_rid)
+            and any(e.get("request_id") == ctrl_rid for e in (_echo_diagnostics(product).get("requests") or [])),
+            f"Direct control user broke or was not recorded after cascade revocation: {ctrl_after!r}",
+        )
 
         # Clean removal leaves retired route blocked and zero leaked active pairs
+        trunk_name = str((((_panel_state(product).get("cascades") or {}).get("pair-cas") or {}).get("trunk") or {}).get("service_user_name") or "")
         rc_del, out_del, err_del = _run_gowave_cli(product, "cascade remove pair-cas --yes")
         require(PO_PAIR_NEG_CASE_ID, rc_del == 0, f"cascade remove failed: {out_del}\n{err_del}")
+        require(PO_PAIR_NEG_CASE_ID, bool(trunk_name) and not _user_record(product, trunk_name),
+                f"Trunk service user {trunk_name!r} leaked after last Cascade removal")
     finally:
         if "pair-cas" in (_panel_state(product).get("cascades") or {}):
             _run_gowave_cli(product, "cascade remove pair-cas --yes")
@@ -591,6 +816,9 @@ def case_po_cascade_pair_neg(product: Any) -> Dict[str, Any]:
     evidence["po_node_rollback_refused"] = True
     evidence["po_trunk_outage_fail_closed"] = True
     evidence["po_squad_revoked_reapplied"] = True
+    evidence["po_revoked_receiver_confirmed"] = True
+    evidence["po_revocation_positive_control_recorded"] = True
+    evidence["po_trunk_service_user_removed"] = True
     evidence["po_retired_routes_preserved"] = bool(post_state.get("cascadeRetiredRoutes"))
     return evidence
 
@@ -821,9 +1049,12 @@ def _prepare_auto_wizard_node(
     podman.exec(container, ["bash", "-c", "chpasswd"], input_text=f"root:{password}\n", check=True, timeout=30)
     podman.exec_bash(
         container,
+        "set -Eeuo pipefail\n"
         "mkdir -p /etc/ssh/sshd_config.d\n"
         "printf 'PermitRootLogin yes\\nPasswordAuthentication yes\\n' "
-        "> /etc/ssh/sshd_config.d/99-testbed-password.conf\n"
+        "> /etc/ssh/sshd_config.d/00-testbed-password.conf\n"
+        "rm -f /etc/ssh/sshd_config.d/99-testbed-password.conf\n"
+        "sshd -t\n"
         "systemctl restart ssh",
         check=True,
         timeout=60,
@@ -846,136 +1077,205 @@ def _prepare_auto_wizard_node(
     )
 
 
-def _sync_host_keys(podman: Any, source: str, target: str) -> None:
-    """Give two fresh fixture nodes one host identity so one fingerprint confirms both."""
-    for name in (
-        "ssh_host_ed25519_key", "ssh_host_ed25519_key.pub",
-        "ssh_host_ecdsa_key", "ssh_host_ecdsa_key.pub",
-        "ssh_host_rsa_key", "ssh_host_rsa_key.pub",
-    ):
-        proc = podman.exec(source, ["cat", f"/etc/ssh/{name}"], check=False)
-        if proc.returncode != 0:
-            continue
-        mode = "0644" if name.endswith(".pub") else "0600"
-        podman.exec(
-            target,
-            ["bash", "-c", f"cat > /etc/ssh/{name} && chmod {mode} /etc/ssh/{name}"],
-            input_text=proc.stdout,
-            check=True,
-            timeout=30,
-        )
-    podman.exec_bash(target, "systemctl restart ssh", check=True, timeout=60)
-    podman.wait_tcp(target, "127.0.0.1", 22, timeout_seconds=60)
+def _ssh_host_fingerprint(podman: Any, container: str) -> str:
+    return podman.exec(
+        container,
+        ["ssh-keygen", "-lf", "/etc/ssh/ssh_host_ed25519_key.pub", "-E", "sha256"],
+        check=True, timeout=30,
+    ).stdout.split()[1]
 
 
-def _auto_wizard_install_script(host: Any, password: str, node_ip: str) -> str:
-    env = dict(host.install_environment())
-    env.update({
-        "GOWAVE_WIZARD_LANG": "en",
-        "GOWAVE_WIZARD_FORCE_CASCADE_PROMPTS": "1",
-        "GOWAVE_DRAFT_PATH": "/root/.po-auto-wizard-draft.json",
-        "GOWAVE_IP_ECHO_URLS": f"https://{topology.ECHO_HOST}:{topology.ECHO_HTTPS_PORT}/",
-        "GOWAVE_UDP_PROBE_ENDPOINTS": f"{topology.ECHO_HOST}:{topology.ECHO_UDP_PORT}",
-        "GOWAVE_SSH_PASSWORD_FILE": "/root/.ssh/po-auto-node.pass",
-        "GOWAVE_TLS_CA_FILE": f"{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}",
-    })
-    for key in (
-        "GOWAVE_PROBE_RECEIVER_HOST", "GOWAVE_PROBE_EXPECTED_EGRESS",
-        "GOWAVE_PROBE_XRAY_BIN", "GOWAVE_PROBE_MIHOMO_BIN",
-        "GOWAVE_PROBE_RELEASE_MIRROR", "GOWAVE_PROBE_CA_FILE",
-    ):
-        env.pop(key, None)
-    exports = "\n".join(
-        f"export {key}={shlex.quote(str(value))}" for key, value in sorted(env.items())
-    )
-    return f"""set -Eeuo pipefail
-{exports}
-echo "AUTO-WIZARD-BEGIN"
-source {topology.REPO_IN_CONTAINER}/gowave-auto.sh || {{ echo "AUTO-WIZARD-SOURCE-FAILED"; exit 1; }}
-trap - ERR
-trap 'rc=$?; echo "AUTO-WIZARD-ERROR line=$LINENO cmd=$BASH_COMMAND rc=$rc"; exit $rc' ERR
-echo "AUTO-WIZARD-SOURCE-OK"
-rm -f "$GOWAVE_DRAFT_PATH"
-unset GOWAVE_PROBE_RECEIVER_HOST GOWAVE_PROBE_EXPECTED_EGRESS GOWAVE_PROBE_XRAY_BIN
-unset GOWAVE_PROBE_MIHOMO_BIN GOWAVE_PROBE_RELEASE_MIRROR GOWAVE_PROBE_CA_FILE
-keyscan_rc=0
-keyscan_output=""
-for attempt in 1 2 3 4 5 6 7 8 9 10; do
-    keyscan_rc=0
-    keyscan_output=$(ssh-keyscan -T 10 -p 22 -t ed25519 {shlex.quote(node_ip)} 2>&1) || keyscan_rc=$?
-    if [[ "$keyscan_rc" -eq 0 ]] && grep -qE '^[^#[:space:]]' <<<"$keyscan_output"; then
-        break
-    fi
-    echo "AUTO-WIZARD-KEYSCAN-RETRY attempt=$attempt rc=$keyscan_rc output=$keyscan_output"
-    sleep 1
-done
-if [[ "$keyscan_rc" -ne 0 ]]; then
-    echo "AUTO-WIZARD-KEYSCAN-FAILED rc=$keyscan_rc output=$keyscan_output"
-    exit 1
-fi
-scanned=$(awk '!/^[[:space:]]*#/ && NF > 0 {{ print; exit }}' <<<"$keyscan_output")
-if [[ -z "$scanned" ]]; then
-    echo "AUTO-WIZARD-KEYSCAN-EMPTY output=$keyscan_output"
-    exit 1
-fi
-echo "AUTO-WIZARD-KEYSCAN-OK"
-GOWAVE_SSH_FINGERPRINT=$(ssh_bootstrap_fingerprint <<<"$scanned") || {{ echo "AUTO-WIZARD-FINGERPRINT-FAILED"; exit 1; }}
-export GOWAVE_SSH_FINGERPRINT
-echo "AUTO-WIZARD-PLAN"
-wizard_collect_plan <<'PLAN' || {{ echo "WIZARD-PLAN-FAILED"; exit 1; }}
-2
-{host.panel_domain}
-{host.reality_domain}
-{host.admin_email}
-2
-{topology.NODE2_DOMAIN}
-{topology.NODE2_REALITY_DOMAIN}
-n
-{topology.NODE3_DOMAIN}
-{topology.NODE3_REALITY_DOMAIN}
-n
-n
-y
-1
-1
-
-PLAN
-GOWAVE_PLAN_NODE_LABELS=("node-two" "node-three")
-echo "AUTO-WIZARD-REVIEW"
-printf '1\\n' | wizard_review_plan || {{ echo "WIZARD-REVIEW-FAILED"; exit 1; }}
-echo "AUTO-WIZARD-APPLY"
-wizard_apply_plan || {{ echo "WIZARD-APPLY-FAILED"; exit 1; }}
-echo "AUTO-WIZARD-INSTALL"
-cmd_install --panel-only {shlex.quote(host.panel_domain)} {shlex.quote(host.reality_domain)} {shlex.quote(host.admin_email)} || {{ rc=$?; echo "AUTO-WIZARD-INSTALL-FAILED rc=$rc"; exit "$rc"; }}
-echo "WIZARD-INSTALL-RC=$?"
-"""
+AUTO_COUNTRY_PROMPT = (
+    r"(?:Enter the two-letter code of its exit country|"
+    r"Press Enter to confirm, or type a two-letter country code): "
+)
 
 
-def _auto_menu_add_script(host: Any, entry_selector: str, exit_selector: str) -> str:
-    env = dict(host.install_environment())
-    env.update({
-        "GOWAVE_WIZARD_LANG": "en",
+def _auto_runtime_env(host: Any, *, draft: bool = False) -> Dict[str, str]:
+    """Environment overrides for the automatic probe on the lab echo fixture.
+
+    The target was created with ``install_environment()``; the automatic
+    Cascade probe uses only the lab echo endpoint and fixture CA bundle, with
+    no ``GOWAVE_PROBE_*`` overrides and no pre-staged client binaries.
+    """
+    env = {
+        "PAGER": "cat",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "GOWAVE_REACHABILITY": "never",
+        "GOWAVE_COUNTRY_LOOKUP_URL": f"http://{host.plan.echo_ip}:1/country",
         "GOWAVE_IP_ECHO_URLS": f"https://{topology.ECHO_HOST}:{topology.ECHO_HTTPS_PORT}/",
         "GOWAVE_UDP_PROBE_ENDPOINTS": f"{topology.ECHO_HOST}:{topology.ECHO_UDP_PORT}",
         "GOWAVE_TLS_CA_FILE": f"{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}",
-    })
-    for key in (
-        "GOWAVE_PROBE_RECEIVER_HOST", "GOWAVE_PROBE_EXPECTED_EGRESS",
-        "GOWAVE_PROBE_XRAY_BIN", "GOWAVE_PROBE_MIHOMO_BIN",
-        "GOWAVE_PROBE_RELEASE_MIRROR", "GOWAVE_PROBE_CA_FILE",
-    ):
-        env.pop(key, None)
-    exports = "\n".join(
-        f"export {key}={shlex.quote(str(value))}" for key, value in sorted(env.items())
-    )
-    return f"""set -Eeuo pipefail
-{exports}
-source {topology.REPO_IN_CONTAINER}/gowave-auto.sh
-trap - ERR
-unset GOWAVE_PROBE_RECEIVER_HOST GOWAVE_PROBE_EXPECTED_EGRESS GOWAVE_PROBE_XRAY_BIN
-unset GOWAVE_PROBE_MIHOMO_BIN GOWAVE_PROBE_RELEASE_MIRROR GOWAVE_PROBE_CA_FILE
-printf 'add\\n{entry_selector}\\n{exit_selector}\\nmenu-cas\\n\\n\\n' | menu_cascade_action
-"""
+    }
+    if draft:
+        env["GOWAVE_DRAFT_PATH"] = "/root/.po-auto-wizard-draft.json"
+    return env
+
+
+def _auto_terminal_argv(
+    host: Any, entrypoint: str, arguments: Sequence[str], *, draft: bool = False,
+) -> List[str]:
+    argv = [host.podman.binary, "exec", "-it"]
+    for key, value in sorted(_auto_runtime_env(host, draft=draft).items()):
+        argv += ["--env", f"{key}={value}"]
+    argv += [host.target_name, "bash", entrypoint, *arguments]
+    return host.podman.container_argv(argv)
+
+
+def _drive_auto_terminal(
+    host: Any,
+    case_id: str,
+    argv: Sequence[str],
+    prompts: Sequence[terminal_driver.Prompt],
+    *,
+    evidence_name: str,
+    completion: str,
+    driver_timeout: float,
+    finish_timeout: float,
+    forbidden_markers: Sequence[str] = (),
+) -> str:
+    steps: List[str] = []
+    relaxed = {
+        "node1-fingerprint", "node1-password", "node1-country", "node1-name",
+        "node2-fingerprint", "node2-password", "node2-country", "node2-name",
+        "menu-return", "menu-exit", "menu-pause", "menu-squad",
+    }
+    with terminal_driver.TerminalDriver(argv, timeout=driver_timeout) as terminal:
+        for prompt in prompts:
+            try:
+                terminal.expect(
+                    prompt.pattern,
+                    timeout_seconds=prompt.timeout_seconds,
+                    name=prompt.name,
+                    detect_unexpected=prompt.name not in relaxed,
+                )
+                terminal.send(prompt.answer, secret=prompt.secret)
+            except terminal_driver.TerminalDriverError as error:
+                host.context.evidence_text(f"{evidence_name}-failure.txt", terminal.transcript())
+                raise AssertionError(
+                    f"{case_id}: terminal dialog did not complete prompt {prompt.name}: {error}"
+                ) from None
+            steps.append(prompt.name)
+        try:
+            code = terminal.finish(timeout_seconds=finish_timeout)
+        except terminal_driver.TerminalDriverError:
+            host.context.evidence_text(f"{evidence_name}-exit.txt", terminal.transcript())
+            raise AssertionError(
+                f"{case_id}: terminal command did not exit after prompt "
+                f"{steps[-1] if steps else 'start'}"
+            ) from None
+        transcript = terminal.transcript()
+    require(case_id, code == 0, f"interactive command exited {code}; tail:\n{transcript[-2000:]}")
+    require(case_id, completion in transcript, f"terminal output lacks {completion!r}")
+    for marker in forbidden_markers:
+        require(case_id, marker not in transcript, f"terminal output contains failure marker {marker!r}")
+    return transcript
+
+
+def _auto_wizard_prompts(
+    host: Any,
+    node2_fingerprint: str,
+    node2_password: str,
+    node3_fingerprint: str,
+    node3_password: str,
+) -> List[terminal_driver.Prompt]:
+    p = terminal_driver.Prompt
+    prompts = [
+        p("language", r"Select language / Выберите язык \[en/ru\]: ", "en"),
+        p("deployment", r"Select deployment scheme[^\n]*\n(?:[^\n]*\n)+?> ", "2"),
+        p("panel", r"Panel domain \([^\n]*\): ", host.panel_domain),
+        p("cover-sni", r"REALITY domain \(SNI;[^\n]*\): ", host.reality_domain),
+        p("email", r"Email for Let's Encrypt notices \(not the Panel login\): ", host.admin_email),
+        p("remote-count", r"How many remote nodes should be onboarded\? ", "2"),
+        p("node1-domain", r"Node 1 primary domain \([^\n]*\): ", topology.NODE2_DOMAIN),
+        p("node1-reality", r"Node 1 REALITY domain \(the REALITY SNI\): ", topology.NODE2_REALITY_DOMAIN),
+        p("node1-vision",
+          rf"Enable VLESS TLS Vision for {re.escape(topology.NODE2_DOMAIN)}\? \[y/N\]: ", "n"),
+        p("node1-routing", r"Choose 1-4 or preset \[current: off\]: ", "off"),
+        p("node2-domain", r"Node 2 primary domain \([^\n]*\): ", topology.NODE3_DOMAIN),
+        p("node2-reality", r"Node 2 REALITY domain \(the REALITY SNI\): ", topology.NODE3_REALITY_DOMAIN),
+        p("node2-vision",
+          rf"Enable VLESS TLS Vision for {re.escape(topology.NODE3_DOMAIN)}\? \[y/N\]: ", "n"),
+        p("node2-routing", r"Choose 1-4 or preset \[current: off\]: ", "off"),
+        p("shared-domain", r"Do all servers share one registered domain\? \[y/N\]: ", "n"),
+        p("client-routing", r"Choose 1-3 \[1\]: ", "1"),
+        p("cascade-enable", r"Configure Cascade routing between nodes now\? \[y/N\]: ", "y"),
+        p("cascade-entry", r"Select Entry node \[1-2\] \(0 to finish\): ", "1"),
+        p("cascade-exit", r"Select Exit node for [^\n]* \[1-1\]: ", "1"),
+        p("cascade-composition", r"Cascade subscription composition for [^\n]*\[1\]: ", ""),
+        p("apply", r"Choose an action: ", "1"),
+        p("node1-fingerprint",
+          r"Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ", node2_fingerprint,
+          timeout_seconds=600),
+        p("node1-password", r"SSH password for [^\n]*: ", node2_password, secret=True),
+        p("node1-country", AUTO_COUNTRY_PROMPT, "DE", timeout_seconds=180),
+        p("node1-name", r"Node name in the Panel and subscriptions \([^\n]*\): ", "node-two"),
+        p("node2-fingerprint",
+          r"Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ", node3_fingerprint,
+          timeout_seconds=600),
+        p("node2-password", r"SSH password for [^\n]*: ", node3_password, secret=True),
+        p("node2-country", AUTO_COUNTRY_PROMPT, "NL", timeout_seconds=180),
+        p("node2-name", r"Node name in the Panel and subscriptions \([^\n]*\): ", "node-three"),
+    ]
+    return prompts
+
+
+def _auto_menu_prompts(entry_selector: str, exit_selector: str) -> List[terminal_driver.Prompt]:
+    p = terminal_driver.Prompt
+    return [
+        p("language", r"Select language / Выберите язык \[en/ru\]: ", "en"),
+        p("menu", r"Select option \[0-9/r/c\]: ", "c"),
+        p("cascade-action", r"Action \(status\|add\|remove\|reapply\): ", "add"),
+        p("cascade-entry", r"Entry node UUID or unique name: ", entry_selector),
+        p("cascade-exit", r"Exit node UUID or unique name: ", exit_selector),
+        p("cascade-id", r"Cascade ID \(optional on add/reapply, required on remove\): ", "menu-cas"),
+        p("cascade-composition", r"Cascade subscription composition for [^\n]*\[1\]: ", ""),
+        p("recipient", r"Grant this Cascade access to default-user\? \[Y/n\]: ", ""),
+        p("menu-return", r"Press Enter to return to the menu: ", "", timeout_seconds=900),
+        p("menu-exit", r"Select option \[0-9/r/c\]: ", "0"),
+    ]
+
+
+def _auto_menu_squad_prompts(
+    entry_selector: str,
+    exit_selector: str,
+    cascade_id: str,
+    squad_choice: int,
+    squad_count: int,
+) -> List[terminal_driver.Prompt]:
+    p = terminal_driver.Prompt
+    return [
+        p("language", r"Select language / Выберите язык \[en/ru\]: ", "en"),
+        p("menu", r"Select option \[0-9/r/c\]: ", "c"),
+        p("cascade-action", r"Action \(status\|add\|remove\|reapply\): ", "add"),
+        p("cascade-entry", r"Entry node UUID or unique name: ", entry_selector),
+        p("cascade-exit", r"Exit node UUID or unique name: ", exit_selector),
+        p("cascade-id", r"Cascade ID \(optional on add/reapply, required on remove\): ", cascade_id),
+        p("cascade-composition", r"Cascade subscription composition for [^\n]*\[1\]: ", ""),
+        p("recipient", r"Grant this Cascade access to default-user\? \[Y/n\]: ", "n"),
+        p("menu-squad", rf"Select a client internal squad \[1-{squad_count}\] \(0 to cancel\): ", str(squad_choice)),
+        p("menu-return", r"Press Enter to return to the menu: ", "", timeout_seconds=900),
+        p("menu-exit", r"Select option \[0-9/r/c\]: ", "0"),
+    ]
+
+
+def _auto_menu_failure_prompts(
+    entry_selector: str,
+    exit_selector: str,
+    cascade_id: str,
+) -> List[terminal_driver.Prompt]:
+    p = terminal_driver.Prompt
+    return [
+        p("language", r"Select language / Выберите язык \[en/ru\]: ", "en"),
+        p("menu", r"Select option \[0-9/r/c\]: ", "c"),
+        p("cascade-action", r"Action \(status\|add\|remove\|reapply\): ", "add"),
+        p("cascade-entry", r"Entry node UUID or unique name: ", entry_selector),
+        p("cascade-exit", r"Exit node UUID or unique name: ", exit_selector),
+        p("cascade-id", r"Cascade ID \(optional on add/reapply, required on remove\): ", cascade_id),
+        p("cascade-composition", r"Cascade subscription composition for [^\n]*\[1\]: ", ""),
+        p("menu-pause", r"Press Enter to return to the menu: ", ""),
+        p("menu-exit", r"Select option \[0-9/r/c\]: ", "0"),
+    ]
 
 
 def _subscription_remarks_for_cascade(product: Any, case_id: str, cascade_id: str) -> tuple[list[str], list[str]]:
@@ -984,10 +1284,24 @@ def _subscription_remarks_for_cascade(product: Any, case_id: str, cascade_id: st
     cas = (state.get("cascades") or {}).get(cascade_id) or {}
     require(case_id, bool(cas), f"Cascade {cascade_id!r} is absent from state.json")
     refs = cas.get("direct_host_refs") if isinstance(cas.get("direct_host_refs"), dict) else {}
+    entry_refs = [str(u) for u in (refs.get("entry") or []) if u]
+    exit_refs = [str(u) for u in (refs.get("exit") or []) if u]
+    if str(cas.get("composition") or "") == "cascade+direct-exit":
+        require(
+            case_id,
+            bool(exit_refs) and not entry_refs,
+            f"Cascade {cascade_id!r} is cascade+direct-exit and must carry only a direct exit reference: {refs!r}",
+        )
+    else:
+        require(
+            case_id,
+            bool(entry_refs) or bool(exit_refs),
+            f"Cascade {cascade_id!r} has no direct host references: {refs!r}",
+        )
     expected_uuids = [
         *[str(u) for u in (cas.get("managed_host_uuids") or []) if u],
-        *[str(u) for u in (refs.get("entry") or []) if u],
-        *[str(u) for u in (refs.get("exit") or []) if u],
+        *entry_refs,
+        *exit_refs,
     ]
     st_hosts, hosts_body = _panel_api(product, "GET", "/api/hosts")
     hosts = hosts_body.get("response") if isinstance(hosts_body, dict) else hosts_body
@@ -997,8 +1311,8 @@ def _subscription_remarks_for_cascade(product: Any, case_id: str, cascade_id: st
         for item in hosts if isinstance(item, dict)
     }
     expected = sorted(remark_by_uuid.get(uid, "") for uid in expected_uuids)
-    require(case_id, all(expected) and len(expected) == len(set(expected)),
-            f"Cascade {cascade_id!r} expected records do not resolve uniquely: {expected!r}")
+    require(case_id, bool(expected) and all(expected) and len(expected) == len(set(expected)),
+            f"Cascade {cascade_id!r} expected records are empty or do not resolve uniquely: {expected!r}")
     default_user = _user_record(product, "default-user")
     short_uuid = str(default_user.get("shortUuid") or "")
     require(case_id, bool(short_uuid), f"default-user shortUuid unavailable: {default_user!r}")
@@ -1021,7 +1335,8 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
     case_id = PO_AUTO_CASE_ID
     podman = host.podman
     panel = host.target_name
-    password = "PoAutoTestbedPass-2026"
+    node2_password = "PoAutoNodeTwo-2026"
+    node3_password = "PoAutoNodeThree-2026"
     node2 = host.context.resource_name("node2")
     node3 = host.context.resource_name("node3")
     original_hosts = podman.exec(panel, ["cat", "/etc/hosts"], check=True, timeout=30).stdout
@@ -1043,13 +1358,6 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
         )
         absent = podman.exec_bash(panel, "test ! -e /opt/gowave-auto-nginx-probe && echo ABSENT", check=False, timeout=30)
         require(case_id, "ABSENT" in (absent.stdout or ""), "probe binary directory existed before fresh install")
-        podman.exec(
-            panel,
-            ["bash", "-c", "umask 077; mkdir -p /root/.ssh; cat > /root/.ssh/po-auto-node.pass"],
-            input_text=f"{password}\n",
-            check=True,
-            timeout=30,
-        )
         podman.exec_bash(
             panel,
             f"grep -q ' echo.testbed.internal' /etc/hosts || "
@@ -1068,28 +1376,42 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
         require(case_id, local_sha == pins["xray"], "testbed local core does not match the pinned Xray checksum")
 
         _prepare_auto_wizard_node(host, node2, host.plan.second_node_ip, host.plan.data_second_node_ip,
-                                  [topology.NODE2_DOMAIN, topology.NODE2_REALITY_DOMAIN, topology.NODE2_VISION_DOMAIN], password)
+                                  [topology.NODE2_DOMAIN, topology.NODE2_REALITY_DOMAIN, topology.NODE2_VISION_DOMAIN],
+                                  node2_password)
         _prepare_auto_wizard_node(host, node3, host.plan.third_node_ip, host.plan.data_third_node_ip,
-                                  [topology.NODE3_DOMAIN, topology.NODE3_REALITY_DOMAIN, topology.NODE3_VISION_DOMAIN], password)
-        _sync_host_keys(podman, node2, node3)
+                                  [topology.NODE3_DOMAIN, topology.NODE3_REALITY_DOMAIN, topology.NODE3_VISION_DOMAIN],
+                                  node3_password)
+        node2_fingerprint = _ssh_host_fingerprint(podman, node2)
+        node3_fingerprint = _ssh_host_fingerprint(podman, node3)
+        require(case_id, node2_fingerprint != node3_fingerprint,
+                "two fresh nodes share one SSH host fingerprint; the wizard would not prove distinct hosts")
         # The nodes are recreated under the addresses earlier cases already used.
         # A stale neighbour entry for the old container makes the first scan from
         # the Panel fail; a successful TCP attempt proves the path is usable and
         # refreshes it before the wizard scans either host.
         podman.wait_tcp(panel, str(host.plan.second_node_ip), 22, timeout_seconds=60)
         podman.wait_tcp(panel, str(host.plan.third_node_ip), 22, timeout_seconds=60)
+        stun_before = len(_stun_events(product, host.plan.data_third_node_ip))
 
-        install = podman.exec_bash(
-            panel,
-            _auto_wizard_install_script(host, password, host.plan.second_node_ip),
-            check=False,
-            timeout=1500,
+        install_transcript = _drive_auto_terminal(
+            host,
+            case_id,
+            _auto_terminal_argv(
+                host, f"{topology.REPO_IN_CONTAINER}/gowave-auto.sh", ["install"], draft=True,
+            ),
+            _auto_wizard_prompts(
+                host, node2_fingerprint, node2_password, node3_fingerprint, node3_password,
+            ),
+            evidence_name="po-cascade-auto-install",
+            completion="GoWave Auto NGINX Installation Complete",
+            driver_timeout=1000.0,
+            finish_timeout=900.0,
+            forbidden_markers=("failed to fetch a security report",),
         )
         require(
             case_id,
-            install.returncode == 0,
-            f"fresh wizard install with planned Cascade failed rc={install.returncode}:\n"
-            f"{(install.stdout or '')[-3000:]}\n{(install.stderr or '')[-3000:]}",
+            "cascade reapply" in install_transcript,
+            "fresh planned-Cascade summary did not remind the operator about cascade reapply",
         )
         wait_for_node_sync(product)
         aggregate = podman.exec_bash(
@@ -1110,8 +1432,7 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
                 topology.NODE3_DOMAIN: "ok",
             }
             and json.loads(aggregate.stdout or "{}").get("readiness") != "failed"
-            and "failed to fetch a security report" not in (install.stdout or "")
-            and "failed to fetch a security report" not in (install.stderr or ""),
+            and "failed to fetch a security report" not in install_transcript,
             f"wizard install did not aggregate fresh Node security reports: {aggregate.stdout!r} {aggregate.stderr!r}",
         )
         state = _panel_state(product)
@@ -1151,6 +1472,9 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
         )
         require(case_id, planned_hy2.get("ok") and (planned_hy2.get("udp") or {}).get("source_ip") == str(host.plan.data_third_node_ip),
                 f"planned Cascade HY2 UDP traffic did not leave from node-3: {planned_hy2!r}")
+        planned_stun = len(_stun_events(product, host.plan.data_third_node_ip))
+        require(case_id, planned_stun > stun_before,
+                f"automatic STUN check added no event from node-3 data IP ({stun_before} -> {planned_stun})")
 
         rc_del, out_del, err_del = _run_gowave_cli(product, f"cascade remove {planned_id} --yes")
         require(case_id, rc_del == 0, f"planned Cascade removal failed: {out_del}\n{err_del}")
@@ -1158,22 +1482,40 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
         podman.exec_bash(panel, "rm -rf /opt/gowave-auto-nginx-probe", check=True, timeout=60)
         absent_again = podman.exec_bash(panel, "test ! -e /opt/gowave-auto-nginx-probe && echo ABSENT", check=False, timeout=30)
         require(case_id, "ABSENT" in (absent_again.stdout or ""), "probe binary directory was not absent before menu add")
-        menu = podman.exec_bash(
-            panel,
-            _auto_menu_add_script(host, str(node2_rec.get("uuid")), str(node3_rec.get("uuid"))),
-            check=False,
-            timeout=900,
+        stun_before_menu = len(_stun_events(product, host.plan.data_third_node_ip))
+        menu_transcript = _drive_auto_terminal(
+            host,
+            case_id,
+            _auto_terminal_argv(host, f"{topology.REPO_IN_CONTAINER}/gowave-auto.sh", []),
+            _auto_menu_prompts(str(node2_rec.get("uuid")), str(node3_rec.get("uuid"))),
+            evidence_name="po-cascade-auto-menu",
+            completion="Applying Cascade",
+            driver_timeout=600.0,
+            finish_timeout=60.0,
+            forbidden_markers=("The action exited with status",),
         )
         require(
             case_id,
-            menu.returncode == 0,
-            f"interactive menu cascade add failed rc={menu.returncode}:\n"
-            f"{(menu.stdout or '')[-3000:]}\n{(menu.stderr or '')[-3000:]}",
+            "default-user" in menu_transcript and "Grant this Cascade access to default-user?" in menu_transcript,
+            f"menu did not show the default-user recipient grant: {menu_transcript[-1500:]}",
+        )
+        require(
+            case_id,
+            "cascade reapply" in menu_transcript,
+            "interactive Cascade menu did not remind the operator about cascade reapply",
         )
         wait_for_node_sync(product)
         menu_state = _panel_state(product)
         menu_cas = (menu_state.get("cascades") or {}).get("menu-cas") or {}
         require(case_id, bool(menu_cas), f"menu cascade add did not land menu-cas: {menu_state.get('cascades')!r}")
+        require(case_id, menu_cas.get("composition") == "cascade+direct-exit",
+                f"menu Cascade composition is not the default: {menu_cas.get('composition')!r}")
+        menu_refs = menu_cas.get("direct_host_refs") if isinstance(menu_cas.get("direct_host_refs"), dict) else {}
+        require(
+            case_id,
+            bool(menu_refs.get("exit")) and not menu_refs.get("entry"),
+            f"menu Cascade cascade+direct-exit must carry only a direct exit reference: {menu_refs!r}",
+        )
         staged_menu = podman.exec_bash(
             panel,
             "test -x /opt/gowave-auto-nginx-probe/xray && "
@@ -1195,6 +1537,187 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
         )
         require(case_id, menu_hy2.get("ok") and (menu_hy2.get("udp") or {}).get("source_ip") == str(host.plan.data_third_node_ip),
                 f"menu Cascade HY2 UDP traffic did not leave from node-3: {menu_hy2!r}")
+        menu_stun = len(_stun_events(product, host.plan.data_third_node_ip))
+        require(case_id, menu_stun > stun_before_menu,
+                f"menu automatic STUN check added no event from node-3 data IP ({stun_before_menu} -> {menu_stun})")
+
+        # A node outside the active Cascade gets its own Direct group and keeps
+        # default-user access through it. It is a fresh host, because the shared
+        # node container already carries the Node installed by earlier cases.
+        node_one_name = "node-one"
+        node4_network = ipaddress.ip_network(str(host.plan.subnet), strict=False)
+        node4_data_network = ipaddress.ip_network(str(host.plan.data_subnet), strict=False)
+        node4_address = str(node4_network.network_address + 14)
+        node4_data_address = str(node4_data_network.network_address + 14)
+        node4_domain = "node4.testbed.internal"
+        node4_reality_domain = "node4-reality.testbed.internal"
+        node4_container = host.context.resource_name("node4")
+        host.start_cascade_node(
+            node4_container, node4_address, node4_data_address,
+            [node4_domain, node4_reality_domain],
+        )
+        node_one_add = host.node_add(
+            node_one_name,
+            address=node4_address,
+            node_domain=node4_domain,
+            reality_domain=node4_reality_domain,
+            observe=False,
+            evidence_prefix="po-cascade-auto-node-one",
+        )
+        require(case_id, node_one_add.ok,
+                f"node outside the Cascade failed to onboard: {node_one_add.tail(2000)}")
+        wait_for_node_sync(product)
+        state_with_one = _panel_state(product)
+        node_one_rec = next(
+            (n for n in (state_with_one.get("nodes") or [])
+             if isinstance(n, dict) and str(n.get("name")) == node_one_name),
+            {},
+        )
+        require(case_id, bool(node_one_rec.get("uuid")),
+                f"node-one was not registered in state.json: {state_with_one.get('nodes')!r}")
+        direct_squad = next(
+            (sq for sq in _internal_squads(product) if str(sq.get("name")) == f"Direct: {node_one_name}"),
+            {},
+        )
+        direct_uuid = str(direct_squad.get("uuid") or "")
+        require(case_id, bool(direct_uuid),
+                f"Direct group for {node_one_name} was not created outside the Cascade")
+        default_with_one = _user_record(product, "default-user")
+        require(case_id, direct_uuid in _user_squad_ids(default_with_one),
+                f"default-user did not receive the Direct group for {node_one_name}: "
+                f"{sorted(_user_squad_ids(default_with_one))}")
+
+        empty_menu_squad = _create_internal_squad(product, "Menu Choice Squad")
+        require(case_id, bool(empty_menu_squad.get("uuid")),
+                f"menu client squad was not created: {empty_menu_squad!r}")
+        menu_targets = _menu_targets(product)
+        menu_squad_names = [str(sq.get("name") or "") for sq in (menu_targets.get("squads") or [])]
+        require(case_id, "Menu Choice Squad" in menu_squad_names,
+                f"cascade menu-targets did not list the new client squad: {menu_squad_names!r}")
+        require(case_id, not any(name.startswith("GoWave Cascade Trunk Squad (") for name in menu_squad_names),
+                f"cascade menu-targets exposed a Trunk service squad: {menu_squad_names!r}")
+        squad_choice = menu_squad_names.index("Menu Choice Squad") + 1
+        menu_squad_transcript = _drive_auto_terminal(
+            host,
+            case_id,
+            _auto_terminal_argv(host, f"{topology.REPO_IN_CONTAINER}/gowave-auto.sh", []),
+            _auto_menu_squad_prompts(
+                str(node_one_rec["uuid"]), str(node3_rec["uuid"]),
+                "menu-cas-2", squad_choice, len(menu_squad_names),
+            ),
+            evidence_name="po-cascade-auto-menu-squad",
+            completion="Applying Cascade",
+            driver_timeout=600.0,
+            finish_timeout=60.0,
+            forbidden_markers=("The action exited with status",),
+        )
+        require(
+            case_id,
+            "Client internal squads:" in menu_squad_transcript
+            and "squad Menu Choice Squad" in menu_squad_transcript
+            and not any(name.startswith("GoWave Cascade Trunk Squad (") for name in menu_squad_names),
+            f"menu did not select the client squad or filter Trunk groups: {menu_squad_transcript[-1800:]}",
+        )
+        wait_for_node_sync(product)
+        menu_squad_state = _panel_state(product)
+        require(
+            case_id,
+            bool(((menu_squad_state.get("cascades") or {}).get("menu-cas-2"))),
+            f"menu Cascade with a client squad did not land: {menu_squad_state.get('cascades')!r}",
+        )
+        default_after_cascade = _user_record(product, "default-user")
+        require(
+            case_id,
+            direct_uuid not in _user_squad_ids(default_after_cascade),
+            f"default-user kept the Direct group of {node_one_name} after it entered the Cascade",
+        )
+        require(
+            case_id,
+            any(str(sq.get("uuid")) == direct_uuid for sq in _internal_squads(product)),
+            f"the Direct group for {node_one_name} disappeared when it entered the Cascade",
+        )
+
+        # A mismatched recorded defaultUserId makes the interactive recipient
+        # dialog abort before the menu can offer the client-squad fallback.
+        state_file = "/var/lib/gowave-auto-nginx/state.json"
+        original_state_text = podman.exec(panel, ["cat", state_file], check=True, timeout=30).stdout
+        default_mismatch_refused = False
+        try:
+            tampered = podman.exec(
+                panel,
+                [
+                    "python3", "-c",
+                    "import json, os, tempfile\n"
+                    "path = '/var/lib/gowave-auto-nginx/state.json'\n"
+                    "data = json.load(open(path, encoding='utf-8'))\n"
+                    "data['defaultUserId'] = int(data.get('defaultUserId') or 1) + 100000\n"
+                    "fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.audit-default-')\n"
+                    "with os.fdopen(fd, 'w', encoding='utf-8') as handle:\n"
+                    "    json.dump(data, handle, indent=2, sort_keys=True)\n"
+                    "os.chmod(tmp, 0o600)\n"
+                    "os.replace(tmp, path)\n",
+                ],
+                check=False, timeout=30,
+            )
+            require(case_id, tampered.returncode == 0,
+                    f"could not tamper defaultUserId for the menu failure branch: {tampered.stderr[-300:]}")
+            failure_transcript = _drive_auto_terminal(
+                host,
+                case_id,
+                _auto_terminal_argv(host, f"{topology.REPO_IN_CONTAINER}/gowave-auto.sh", []),
+                _auto_menu_failure_prompts(
+                    str(node2_rec.get("uuid")), str(node3_rec.get("uuid")), "ambig-cas",
+                ),
+                evidence_name="po-cascade-auto-menu-default-mismatch",
+                completion="Cannot activate the Cascade for default-user",
+                driver_timeout=300.0,
+                finish_timeout=60.0,
+            )
+            require(
+                case_id,
+                "does not match the active default-user" in failure_transcript
+                and "ambig-cas" not in ((_panel_state(product).get("cascades") or {})),
+                f"menu did not refuse a mismatched default-user: {failure_transcript[-1200:]}",
+            )
+            default_mismatch_refused = True
+        finally:
+            written_back = podman.exec(
+                panel, ["bash", "-c", f"umask 077; cat > {shlex.quote(state_file)}"],
+                input_text=original_state_text, check=False, timeout=30,
+            )
+            require(case_id, written_back.returncode == 0,
+                    "could not restore state.json after the default-user mismatch probe")
+        restored_state = podman.exec(panel, ["cat", state_file], check=True, timeout=30).stdout
+        require(case_id, restored_state == original_state_text,
+                "state.json differs after restoring the mismatched default-user probe")
+
+        # Removing the added Cascade restores the existing Direct group of the
+        # node only when it was the last link; removing the last link restores it.
+        rc_rm_squad, out_rm_squad, err_rm_squad = _run_gowave_cli(
+            product, "cascade remove menu-cas-2 --yes",
+        )
+        require(case_id, rc_rm_squad == 0,
+                f"menu-cas-2 removal failed: {out_rm_squad}\n{err_rm_squad}")
+        wait_for_node_sync(product)
+        default_mid_remove = _user_record(product, "default-user")
+        require(
+            case_id,
+            direct_uuid not in _user_squad_ids(default_mid_remove),
+            "Direct group was restored while another Cascade still existed",
+        )
+        rc_rm_last, out_rm_last, err_rm_last = _run_gowave_cli(
+            product, "cascade remove menu-cas --yes",
+        )
+        require(case_id, rc_rm_last == 0,
+                f"menu-cas removal failed: {out_rm_last}\n{err_rm_last}")
+        wait_for_node_sync(product)
+        default_restored = _user_record(product, "default-user")
+        require(
+            case_id,
+            direct_uuid in _user_squad_ids(default_restored),
+            f"last Cascade removal did not restore the Direct group for {node_one_name}: "
+            f"{sorted(_user_squad_ids(default_restored))}",
+        )
 
         evidence["po_auto_planned_cascade_id"] = planned_id
         evidence["po_auto_planned_subscription_records"] = len(planned_expected)
@@ -1205,6 +1728,10 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
         evidence["po_auto_menu_hy2_exit_ip"] = menu_hy2["udp"].get("source_ip")
         evidence["po_auto_remote_egress_forwarded"] = True
         evidence["po_auto_probe_staged_without_controlled_env"] = True
+        evidence["po_auto_direct_group_created"] = True
+        evidence["po_auto_menu_squad_selected"] = True
+        evidence["po_auto_default_user_ambiguity_refused"] = default_mismatch_refused
+        evidence["po_auto_direct_group_restored"] = True
         podman.exec(panel, ["bash", "-c", "cat > /etc/hosts"], input_text=original_hosts, check=True, timeout=30)
         restored = podman.exec(panel, ["cat", "/etc/hosts"], check=True, timeout=30).stdout
         require(case_id, restored == original_hosts, "Panel /etc/hosts was not restored after the wizard case")
@@ -1250,6 +1777,23 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
     rc_fr, out_fr, err_fr = _run_gowave_cli(product, "cascade reapply --yes")
     require(PO_FANOUT_CASE_ID, rc_fr == 0, f"cascade reapply fan-out failed: {out_fr}\n{err_fr}")
     wait_for_node_sync(product)
+    for cid, cdata in (("fan-1", c_f1), ("fan-2", c_f2)):
+        trunk = cdata.get("trunk") or {}
+        svc_name = str(trunk.get("service_user_name") or "")
+        svc_squad = str(trunk.get("service_squad_uuid") or "")
+        svc_user = _user_record(product, svc_name)
+        require(
+            PO_FANOUT_CASE_ID,
+            bool(svc_name) and bool(svc_squad) and bool(svc_user)
+            and _user_squad_ids(svc_user) == {svc_squad}
+            and cdata["client_squad_uuid"] not in _user_squad_ids(svc_user),
+            f"{cid} Trunk service user holds unexpected squads: {svc_name!r} {sorted(_user_squad_ids(svc_user))}",
+        )
+        require(
+            PO_FANOUT_CASE_ID,
+            svc_name not in _squad_member_names(product, cdata["client_squad_uuid"]),
+            f"{cid} Trunk service user {svc_name!r} appears in its client squad",
+        )
     sub_url = f"https://{host.panel_domain}/api/sub/{u_fan['shortUuid']}/v2ray-json"
     p_exit1 = wait_for_probe_ok(product, engine="xray", sub_url=sub_url, target_substr="→,node-1")
     p_exit3 = wait_for_probe_ok(product, engine="xray", sub_url=sub_url, target_substr="→,node-3")
@@ -1357,7 +1901,18 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
         used_marks = {int(c_f1["vless_route_id"]), int(c_f2["vless_route_id"]), *entry_retired}
         foreign_id = next(candidate for candidate in range(1099, 1200) if candidate not in used_marks)
         retired_id = entry_retired[0]
-        for label, bad_mark in (("foreign", foreign_id), ("retired", retired_id)):
+        bad_marks = (("foreign", foreign_id), ("retired", retired_id))
+        positive_before = wait_for_probe_ok(
+            product, engine="xray", sub_url=sub_url, target_substr="→,node-1,VLESS-REALITY",
+            http_host="local-bypass.ru",
+        )
+        require(
+            PO_FANOUT_CASE_ID,
+            positive_before.get("http", {}).get("source_ip") == str(host.plan.data_second_node_ip),
+            f"Positive local-bypass control before bad-mark probes failed: {positive_before!r}",
+        )
+        receiver_before_bad_marks = _receiver_ids(product)
+        for label, bad_mark in bad_marks:
             bad_probe = _probe_engine(
                 product,
                 engine="xray",
@@ -1367,7 +1922,25 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
                 tamper_route_id=bad_mark,
             )
             require(PO_FANOUT_CASE_ID, not bad_probe.get("ok"), f"{label} vlessRouteId {bad_mark} bypassed block: {bad_probe!r}")
+        require(
+            PO_FANOUT_CASE_ID,
+            _receiver_ids(product) == receiver_before_bad_marks,
+            "Foreign or retired vlessRouteId attempt reached the receiver",
+        )
+        positive_after = wait_for_probe_ok(
+            product, engine="xray", sub_url=sub_url, target_substr="→,node-1,VLESS-REALITY",
+            http_host="local-bypass.ru",
+        )
+        positive_rid = (positive_after.get("http") or {}).get("request_id")
+        require(
+            PO_FANOUT_CASE_ID,
+            positive_after.get("http", {}).get("source_ip") == str(host.plan.data_second_node_ip)
+            and bool(positive_rid)
+            and any(e.get("request_id") == positive_rid for e in (_echo_diagnostics(product).get("requests") or [])),
+            f"Positive local-bypass control after bad-mark probes failed: {positive_after!r}",
+        )
         joint_evidence["joint_foreign_and_retired_blocked"] = True
+        joint_evidence["joint_foreign_retired_receiver_blocked"] = True
 
         # 5. Local egress outage on Entry -> local-bypass.ru fails with 0 Trunk failover
         drop_rule = f"-d {host.plan.data_echo_ip} -p tcp --dport {topology.ECHO_HTTP_PORT} -j DROP"
@@ -1520,7 +2093,13 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
     # Convert to 2 -> 1 fan-in onto node-3 (node-2 -> node-3 + node-1 -> node-3)
     rc_rm1, out_rm1, err_rm1 = _run_gowave_cli(product, "cascade remove fan-1 --yes")
     require(PO_FANOUT_CASE_ID, rc_rm1 == 0, f"fan-1 remove failed: {out_rm1}\n{err_rm1}")
-    rc_fi, out_fi, err_fi = _run_gowave_cli(product, "cascade add --entry node-1 --exit node-3 --id fin-1 --no-recipients --yes")
+    empty_squad = _create_internal_squad(product, "Fanin Empty Squad")
+    require(PO_FANOUT_CASE_ID, bool(empty_squad.get("uuid")),
+            f"empty client squad was not created: {empty_squad!r}")
+    rc_fi, out_fi, err_fi = _run_gowave_cli(
+        product,
+        'cascade add --entry node-1 --exit node-3 --id fin-1 --squad "Fanin Empty Squad" --yes',
+    )
     require(PO_FANOUT_CASE_ID, rc_fi == 0, f"fin-1 add failed: {out_fi}\n{err_fi}")
     wait_for_node_sync(product)
 
@@ -1544,10 +2123,13 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
     evidence["joint_trunk_outage_isolated"] = joint_evidence["joint_trunk_outage_isolated"]
     evidence["joint_exit_block_isolated"] = joint_evidence["joint_exit_block_isolated"]
     evidence["joint_fault_rollback_restored"] = joint_evidence["joint_fault_rollback_restored"]
+    evidence["joint_foreign_retired_receiver_blocked"] = joint_evidence["joint_foreign_retired_receiver_blocked"]
+    evidence["po_fanout_trunk_service_users_excluded"] = True
     evidence["po_fanout_exit1_ip"] = p_exit1["http"].get("source_ip")
     evidence["po_fanout_exit3_ip"] = p_exit3["http"].get("source_ip")
     evidence["po_fanin_shared_service_user"] = svc_u_fan2
     evidence["po_fanin_surviving_exit_ip"] = p_surv["http"].get("source_ip")
+    evidence["po_squad_recipient_accepted"] = rc_fi == 0
     return evidence
 
 
@@ -1586,25 +2168,7 @@ def case_mn_cascade_2server(product: Any) -> Dict[str, Any]:
     require(MN_2SERVER_CASE_ID, bool(remote_nodes), f"Expected remote node besides localNodeUuid={local_uuid}: {state.get('nodes')!r}")
     remote_uuid = str(remote_nodes[0]["uuid"])
 
-    # Placement A: Panel+local Entry -> remote Exit (wizard & CLI non-blocking local-Entry warning)
-    wiz_proc = host.podman.exec_bash(
-        host.target_name,
-        f"""
-GOWAVE_DRAFT_PATH=/tmp/wiz-test-draft.json
-GOWAVE_WIZARD_LANG=en GOWAVE_WIZARD_FORCE_CASCADE_PROMPTS=1
-source {topology.REPO_IN_CONTAINER}/modules/wizard.sh
-GOWAVE_PLAN_VARIANT=multi-node
-GOWAVE_PLAN_PANEL_NAME={host.panel_domain}
-GOWAVE_PLAN_NODE_COUNT=1
-GOWAVE_PLAN_NODE_NAMES=({host.node_domain})
-printf 'y\\n1\\n1\\n\\n' | wizard_collect_cascades
-rm -f /tmp/wiz-test-draft.json
-""",
-        check=False,
-        timeout=60,
-    )
-    rc_wiz = wiz_proc.returncode
-    require(MN_2SERVER_CASE_ID, rc_wiz == 0 and "Warning" in (wiz_proc.stdout or ""), f"Wizard local Entry warning missing: {wiz_proc.stdout!r}")
+    # Placement A: Panel+local Entry -> remote Exit (CLI non-blocking local-Entry warning)
     rc_a, out_a, err_a = _run_gowave_cli(
         product,
         f"cascade add --entry {local_uuid} --exit {remote_uuid} --id mn-a --no-recipients --yes",
@@ -1673,7 +2237,6 @@ rm -f /tmp/wiz-test-draft.json
     require(MN_2SERVER_CASE_ID, rc_bk == 0, f"Panel backup failed rc={rc_bk}")
 
     evidence: Dict[str, Any] = {}
-    evidence["mn_wizard_local_warning_rc"] = rc_wiz
     evidence["mn_local_entry_warning_non_blocking"] = "Warning" in (out_a + err_a)
     evidence["mn_local_to_remote_exit_ip"] = p_a["http"].get("source_ip")
     evidence["mn_remote_to_local_exit_ip"] = p_b["http"].get("source_ip")

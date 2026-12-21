@@ -1102,6 +1102,10 @@ PY
                 mkdir -p "$(dirname "$STATE_FILE")"
                 install -m 0600 "$restore_snap/state.json" "$STATE_FILE"
             fi
+            if [[ -d "$restore_snap/etc/letsencrypt" ]]; then
+                mkdir -p /etc/letsencrypt
+                cp -a "$restore_snap/etc/letsencrypt/." /etc/letsencrypt/
+            fi
             if [[ -d "$restore_snap/etc/nginx" ]]; then
                 mkdir -p /etc/nginx/conf.d /etc/nginx/stream-enabled
                 rm -f /etc/nginx/conf.d/gowave-*.conf
@@ -1114,10 +1118,6 @@ PY
                     echo "Preserved /etc/nginx/conf.d/00-bootstrap-acme.conf: it serves HTTP-01 and Format v1 does not carry it."
                 fi
                 nginx -t
-            fi
-            if [[ -d "$restore_snap/etc/letsencrypt" ]]; then
-                mkdir -p /etc/letsencrypt
-                cp -a "$restore_snap/etc/letsencrypt/." /etc/letsencrypt/
             fi
             if [[ "$gowave_was_active" == "true" ]] && [[ "$(id -u)" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then
                 systemctl start gowave.service
@@ -1215,6 +1215,13 @@ PY
             chmod 0600 "$STATE_FILE"
         fi
 
+        # Restore Let's Encrypt certificates if present
+        if [[ -d "$staging_dir/files/etc/letsencrypt" ]] && [[ "$(id -u)" -eq 0 ]]; then
+            echo "Restoring Let's Encrypt certificates..."
+            mkdir -p /etc/letsencrypt
+            cp -a "$staging_dir"/files/etc/letsencrypt/. /etc/letsencrypt/
+        fi
+
         # Restore NGINX configurations if present
         if [[ -d "$staging_dir/files/etc/nginx" ]] && { [[ "$(id -u)" -eq 0 ]] || [[ -w /etc/nginx ]]; }; then
             echo "Restoring NGINX configurations..."
@@ -1236,12 +1243,6 @@ PY
             fi
         fi
 
-        # Restore Let's Encrypt certificates if present
-        if [[ -d "$staging_dir/files/etc/letsencrypt" ]] && [[ "$(id -u)" -eq 0 ]]; then
-            echo "Restoring Let's Encrypt certificates..."
-            mkdir -p /etc/letsencrypt
-            cp -a "$staging_dir"/files/etc/letsencrypt/. /etc/letsencrypt/
-        fi
     else
         # Node restore (never enables geodata refresh timer)
         if [[ -f "$staging_dir/files/opt/gowave-node/.env" ]]; then

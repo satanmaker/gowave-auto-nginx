@@ -137,7 +137,7 @@ def start_ingress_capture(
 
 def parse_ingress_evidence(output: str) -> Optional[Dict[str, Any]]:
     """Parse the stop-capture report into a total count and per-source packet counts."""
-    summary = re.search(r"^SUMMARY (\d+) packets captured$", output, re.MULTILINE)
+    summary = re.search(r"^SUMMARY (\d+) packets? captured$", output, re.MULTILINE)
     if summary is None:
         return None
     sources: Dict[str, int] = {}
@@ -159,9 +159,9 @@ def stop_ingress_capture(ssh: SSHClient, capture: Dict[str, str]) -> Optional[Di
         "set -eu; if [ -f " + pid_path + " ]; then kill -INT \"$(cat " + pid_path +
         ")\" 2>/dev/null || true; fi; "
         "for i in $(seq 1 50); do "
-        "grep -q 'packets captured' " + log_path + " 2>/dev/null && break; "
+        "grep -qE '[0-9]+ packets? captured' " + log_path + " 2>/dev/null && break; "
         "sleep 0.1; done; "
-        "summary=$(grep -E '^[0-9]+ packets captured$' " + log_path + " 2>/dev/null | tail -n 1 || true); "
+        "summary=$(grep -E '^[0-9]+ packets? captured$' " + log_path + " 2>/dev/null | tail -n 1 || true); "
         "printf 'SUMMARY %s\\n' \"${summary:-absent}\"; "
         "sed -n 's/.* IP6\\{0,1\\} \\([^ ]*\\) > .*/\\1/p' " + log_path + " 2>/dev/null "
         "| sed -E 's/\\.[0-9]+$//' | sort | uniq -c "

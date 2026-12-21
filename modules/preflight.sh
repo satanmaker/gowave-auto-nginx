@@ -387,8 +387,12 @@ preflight_require_direct_dns() {
     for name in "$@"; do
         [[ -z "$name" ]] && continue
         local -a resolved=()
+        local -A seen_address=()
         while read -r address _; do
-            [[ -n "$address" ]] && resolved+=("$address")
+            [[ -n "$address" ]] || continue
+            [[ -n "${seen_address[$address]+x}" ]] && continue
+            seen_address[$address]=1
+            resolved+=("$address")
         done < <(getent ahosts "$name" 2>/dev/null || true)
         if [[ ${#resolved[@]} -eq 0 ]]; then
             unresolved+=("$name")

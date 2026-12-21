@@ -104,7 +104,7 @@ Staging ACME is the acceptance norm: it consumes no production rate limit, and
 its links are not meant to open in an ordinary client, which the run states
 before its first host contact. A production pair is needed only to prove that a
 real client imports the delivered subscription. A run on a relayed or blocked
-path does not satisfy the acceptance gate (`tools/check_acceptance_gate.py`
+path does not satisfy the acceptance gate (`python3 -m tools.podman_e2e.gate --artifacts`
 requires `overall == "PASS"`); that is the gate refusing a dirty path, not a
 product defect. The traffic phase only reads the hosts, so a phase recorded
 `INCOMPLETE` may be run again with the same run id, commit and configuration
@@ -115,7 +115,7 @@ reports what the network does and keeps the product's verdict honest about it.
 
 ## Local Multi-Node Podman transport acceptance
 
-Run `sudo tests/podman_testbed.sh multi-node` on a Linux host with rootful Podman. The target builds the systemd test image and creates an isolated three-container network (Control, Panel server, Node). It verifies a pinned-key Panel server-to-Node root SSH command, a real TLS 1.3 mTLS request, rejection of absent and untrusted client certificates, and Node TCP/3002 source filtering (Panel server allowed, Control dropped). The workflow executes this test on GitHub Actions as a separate job.
+Run `sudo python3 -m tools.run_podman_e2e --topology multi-node --distribution debian-13` on a Linux host with rootful Podman. The Multi-Node topology creates an isolated network and verifies the mTLS Panel-to-Node path, rejection of absent and untrusted client certificates and Node API source filtering; the cases are listed in `tests/cases/catalog.yaml` and `docs/TEST_MAP.md`. The controller-path cases are recorded in the same catalog and evidence files.
 
 This is a transport/firewall integration test, not a substitute for live GoWave acceptance: it does not install the GoWave Panel/Node binaries, register a Node through the Panel API, validate subscription payloads, or exercise Xray/Mihomo client proxy traffic. Those assertions remain in the two-disposable-VPS Live E2E.
 

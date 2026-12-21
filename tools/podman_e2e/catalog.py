@@ -62,6 +62,21 @@ BEHAVIOR_AREAS: Tuple[str, ...] = (
 PODMAN_CASES: Sequence[str] = ("aio", "multi-node")
 ALL_CASES: Sequence[str] = ("podman", "live")
 
+#: The catalog's stable journey/step contract. Each entry's `id` is the stable
+#: journey ID; `steps` lists the ordered steps of that journey, each with the
+#: IDs of earlier steps it depends on and the explicit matrix tuples it covers.
+#: A result refers to `journey_id/step_id`, while a tuple is identified by its
+#: matrix fields rather than by a class or function name.
+CATALOG_VERSION = 2
+CATALOG_SCHEMA = "gowave-case-catalog/v2"
+STEP_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+STEP_FIELDS: Sequence[str] = ("id", "depends_on", "matrix_tuples")
+TUPLE_FIELDS: Sequence[str] = (
+    "inbound", "node", "client", "transport", "path", "security", "control",
+)
+TUPLE_PATHS: Sequence[str] = ("direct", "cascade")
+TUPLE_CONTROLS: Sequence[str] = ("positive", "negative")
+
 # Where each live scenario is answered is a checked field, not a default: the
 # table below is read by `build_catalog`, so a scenario the spec gains and the
 # table does not classify stops the build instead of being claimed by a
@@ -93,7 +108,7 @@ DRIVER_MODULES: Dict[str, Path] = {
 # Two drivers mint one `Case` per matrix tuple instead of writing each out, so
 # their ids are computed rather than spelled. The exception is a closed list —
 # the ids themselves are the ones `data_plane_cases()` puts in the catalog and
-# `tests/test_podman_matrix.py` checks against the matrix — and a new builder
+# the catalog/matrix audits check against the matrix — and a new builder
 # appearing in the code is refused rather than silently escaping the catalog.
 # Keyed by module file stem, because that is what the source names.
 MATRIX_DRIVEN_BUILDERS: Set[Tuple[str, str]] = {
@@ -212,6 +227,13 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "assertion": "A missing runtime manifest makes the container-side inventory probe fail for that missing path, while the unmodified inventory still verifies and no product filesystem is mutated.",
         "topology": ["aio", "multi-node", "panel-only"],
         "promotion_target": "Trustworthy result and diagnostics",
+    },
+    {
+        "id": "AIO-INSTALL-WIZARD",
+        "requirement": "Independent All-in-One acceptance topology",
+        "assertion": "On independent clean hosts, the verified runtime is delivered by the bootstrap and installed through a real terminal with Vision off and on. The issued administrator credentials and unmodified default-user subscriptions work; every enabled client and transport reaches the receiver.",
+        "topology": ["aio"],
+        "promotion_target": "Independent All-in-One acceptance topology",
     },
     {
         "id": "DIST-BOOTSTRAP",
@@ -384,7 +406,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "AIO-IDEMPOTENT",
         "requirement": "All-in-One Panel VPS Installation Verification",
-        "assertion": "The real operator install is executed a second time against the installed target and leaves the Panel inventory — nodes, config profiles, squads, hosts and API tokens — and the host inventory — systemd unit files and digested NGINX configuration — unchanged, the credentials file root-owned 0600 and still authenticating, the already served subscription carrying the same credentials, every served outbound reaching receiver-confirmed data-plane readiness inside one bounded window with a sanitized readiness summary retained on every outcome, and both pinned clients still transferring payloads independently.",
+        "assertion": "The real operator install is executed a second time against the installed target and leaves the Panel inventory — nodes, config profiles, squads, hosts, API tokens, user identities and squad memberships — and the host inventory — systemd unit files, digested NGINX configuration and `/opt/gowave/.env` — unchanged, the credentials file root-owned 0600 and still authenticating, the already served subscription carrying the same credentials and identical bytes for every representation, no duplicate records, every served outbound reaching receiver-confirmed data-plane readiness inside one bounded window with a sanitized readiness summary retained on every outcome, and both pinned clients still transferring payloads independently.",
         "topology": ["aio"],
         "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
@@ -440,35 +462,35 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "AIO-CHANNEL-ROLLBACK",
         "requirement": "Signal-Safe and Verifiable Transaction Compensation",
-        "assertion": "A channel switch whose restarted Panel cannot start is undone from the snapshot taken before it: the binary, database, frontend, environment, state.json, NGINX tree and ACME lineage come back identical to the pre-switch state after each was overwritten, the journal ends ROLLED_BACK rather than staying at APPLYING, and the restored installation answers its authenticated API and carries a payload through every served outbound of both pinned clients.",
+        "assertion": "A channel switch whose restarted Panel cannot start is undone from the snapshot taken before it: the binary, database, frontend, environment, state.json, NGINX tree and ACME lineage come back identical to the pre-switch state after each was overwritten, the journal ends ROLLED_BACK rather than staying at APPLYING, and the restored installation authenticates its administrator, preserves every client identity and squad membership without duplicates, serves identical bytes for every subscription representation, and carries a payload through every served outbound of both pinned clients.",
         "topology": ["aio"],
         "promotion_target": "Signal-Safe and Verifiable Transaction Compensation",
     },
     {
         "id": "AIO-INTERRUPT",
         "requirement": "Failure injection and recovery",
-        "assertion": "An operator killed with SIGKILL while its channel switch is in the product's APPLYING state leaves a documented recoverable state: the journal still validates and names that in-progress transaction with the snapshot it took, the mutation lock is free, the switch never printed its success line, and the supported `recover --boot-files` entrypoint rolls that very snapshot back to the pre-switch channel, the journal ends ROLLED_BACK, and the Panel comes back active serving the same clients and a payload through both pinned engines.",
+        "assertion": "An operator killed with SIGKILL while its channel switch is in the product's APPLYING state leaves a documented recoverable state: the journal still validates and names that in-progress transaction with the snapshot it took, the mutation lock is free, the switch never printed its success line, and the supported `recover --boot-files` entrypoint rolls that very snapshot back to the pre-switch channel, the journal ends ROLLED_BACK, and the Panel comes back active, authenticates its administrator, preserves client identities and squad memberships without duplicates, serves identical subscription bytes, and carries a payload through both pinned engines.",
         "topology": ["aio"],
         "promotion_target": "Signal-Safe and Verifiable Transaction Compensation",
     },
     {
         "id": "AIO-CHANNEL-DEV",
         "requirement": "All-in-One Panel VPS Installation Verification",
-        "assertion": "The documented stable-to-dev transition is a snapshot, an environment rewrite and a restart: the journal ends COMMITTED with the target channel recorded, exactly one snapshot holds the pre-switch tree, the Panel answers its health route and serves every representation, both pinned clients transfer a payload through every served outbound, and the guarded dev-to-stable direction is still refused without --force and changes nothing.",
+        "assertion": "The documented stable-to-dev transition is a snapshot, an environment rewrite and a restart: the journal ends COMMITTED with the target channel recorded, exactly one snapshot holds the pre-switch tree, the Panel answers its health route, authenticates its administrator, preserves client identities and squad memberships without duplicates and serves identical bytes for every representation, both pinned clients transfer a payload through every served outbound, and the guarded dev-to-stable direction is still refused without --force and changes nothing.",
         "topology": ["aio"],
         "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "AIO-DOMAIN-CHANGE",
         "requirement": "Lifecycle recovery acceptance",
-        "assertion": "After the operator's own `domain-change` on an installed All-in-One host, state.json records the new panel and REALITY domains, every owned Panel Host record and the compiled profile name them, `gowave-auto.sh user links` hands out subscription links for the new Panel domain, the journal ends COMMITTED naming the identity it replaced, and the pre-change snapshot carries that identity with the Host and profile records the rename may rewrite.",
+        "assertion": "After the operator's own `domain-change` on an installed All-in-One host, state.json records the new panel and REALITY domains, every owned Panel Host record and the compiled profile name them, `gowave-auto.sh user links` hands out subscription links for the new Panel domain, administrative login works, user identities and squad memberships plus Host/profile/node identities are preserved without duplicates, the served subscription keeps the previous entries without duplicate remarks, the journal ends COMMITTED naming the identity it replaced, and the pre-change snapshot carries that identity with the Host and profile records the rename may rewrite.",
         "topology": ["aio"],
         "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "AIO-DOMAIN-CHANGE-NEG",
         "requirement": "Lifecycle recovery acceptance",
-        "assertion": "A rename whose Panel cannot be read exits non-zero without the success sentence and leaves state.json and `user links` on the pair they held, and a rename whose restarted Panel cannot start is rolled back with the journal at ROLLED_BACK and state.json, the owned Host records, the compiled profile and `user links` all back on the pair the host held, with neither attempted pair left in its records.",
+        "assertion": "A rename whose Panel cannot be read exits non-zero without the success sentence and leaves state.json and `user links` on the pair they held, and a rename whose restarted Panel cannot start is rolled back with the journal at ROLLED_BACK and state.json, the owned Host records, the compiled profile and `user links` all back on the pair the host held, with administrative login, user identities and squad memberships, Host/profile/node identities and the previous subscription bytes restored without duplicates and neither attempted pair left in its records.",
         "topology": ["aio"],
         "promotion_target": "Signal-Safe and Verifiable Transaction Compensation",
     },
@@ -615,7 +637,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-RESTORE",
         "requirement": "Lifecycle recovery acceptance",
-        "assertion": "A Panel archive and a Node archive, both written by the product on the roles this run provisioned, are restored by the product's own restore command on those roles: a client created through the Panel API and then deleted comes back with its identity, the inventory and the exact bytes of every representation it was served, the Node's environment file returns to the bytes the archive captured (the injected marker gone) with its unit active, and both nodes reconnect and carry data-plane payload through every served outbound afterwards.",
+        "assertion": "A Panel archive and a Node archive, both written by the product, are restored by the product's own restore command onto a clean compatible target whose Panel environment, NGINX configs, ACME lineages, state.json and credentials file and whose Node environment and geodata files were wiped while the compatible binaries and units stayed and the source Panel database was replaced by a fresh placeholder database holding no source tables: the operator then restores the credentials file and administrative login works, a client created through the Panel API and then deleted comes back with its identity and squad rights, the inventory and the exact bytes of every representation it was served come back without duplicates, the Node's environment and geodata files return to the bytes the archive captured with its unit active, the seeded `localEgressIp` and `nodes[].egressIp` fields in Panel `state.json` return unchanged, and both nodes reconnect and carry data-plane payload through every served outbound afterwards, proving the restore does not depend on leftover files from the original installation. Damaged archives are refused before touching the working system with unchanged unit, NGINX, environment, database bytes and snapshot count.",
         "topology": ["multi-node"],
         "promotion_target": "Signal-Safe and Verifiable Transaction Compensation",
     },
@@ -720,7 +742,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "GATE-PREPUSH",
         "requirement": "Pre-push and pull-request acceptance gate",
-        "assertion": "The documented pre-push entrypoint runs both topologies with pinned fixtures and no live credentials and blocks a regressed change with its case IDs.",
+        "assertion": "The documented pre-push entrypoint runs both topologies with pinned fixtures and no live credentials; driving its real CLI over a fixture checkout shows the failing topology blocks the push, the remaining topology is not run, a matrix-budget overrun is blocked, a finished suite without a valid result/v2 is blocked, a green pair passes with its record, and every verdict is written to the run record.",
         "topology": ["aio", "multi-node"],
         "promotion_target": "Result Status Semantics",
     },
@@ -863,6 +885,13 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
             "Node and no core to ask, and their absence is asserted by the host case "
             "rather than reported here as a probe that could not run."
         ),
+        "topology": ["panel-only"],
+        "promotion_target": "Independent Panel-only acceptance topology",
+    },
+    {
+        "id": "PO-INSTALL-WIZARD",
+        "requirement": "Independent Panel-only acceptance topology",
+        "assertion": "On a clean Panel server and a clean Remote node, the verified runtime is delivered by the bootstrap. The terminal installation logs in with the issued credentials, registers only the Remote node and delivers default-user traffic through each enabled Xray and Mihomo tuple without installing a local node.",
         "topology": ["panel-only"],
         "promotion_target": "Independent Panel-only acceptance topology",
     },
@@ -1027,6 +1056,83 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
+        "id": "CLEANUP-RUN-LABEL",
+        "requirement": "Safe isolation and cleanup",
+        "assertion": "Against a real rootful Podman store the real stale-run reclaim removes containers, volumes and networks of an old run of this suite, keeps a young run and the current run, and drops a built image tag only when no container still uses it; foreign and unreadable-age resources are never reported or removed.",
+        "topology": ["aio"],
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
+    },
+    {
+        "id": "CLEANUP-FOREIGN",
+        "requirement": "Safe isolation and cleanup",
+        "assertion": "A real foreign container, volume and network, a resource of the current run even with an old timestamp, and a run-label resource whose started label cannot be read all survive the real stale-run reclaim untouched and are absent from its report.",
+        "topology": ["aio"],
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
+    },
+    {
+        "id": "NONROOT-REFUSAL",
+        "requirement": "Pre-push and pull-request acceptance gate",
+        "assertion": "The documented pre-push gate refuses an unprivileged invocation with exit 2 and names the root command before starting a suite or claiming a pass, while the same non-root process still passes the static --list and catalog self-checks.",
+        "topology": ["aio"],
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
+    },
+    {
+        "id": "REACH-OPT-IN",
+        "requirement": "Security and network isolation verification",
+        "assertion": "On a real terminal the shipped reachability gate sends zero requests when disabled, without a terminal, when declined, or for an unassigned country; an accepted pre or post check sends exactly DNS/ICMP or DNS/ICMP/HTTPS on port 443 with the chosen country, asks consent and country once across two nodes, and the unreachable menu returns continue, skip or stop only from a real answer.",
+        "topology": ["aio"],
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
+    },
+    {
+        "id": "REACH-PROVIDER",
+        "requirement": "Security and network isolation verification",
+        "assertion": "The shipped reachability client reaches a real HTTPS provider fixture as a separate process: a measured country reports provider, selected probe and individual-probe wording; divergent address and hostname results stay separate; partial loss is measured; DNS-only and all-lost answer unreachable with exit 4; absent coverage and a finished measurement with no results exit 3 as not measured/not determined; provider HTTP error and connection refusal exit 2 and never read as a negative network answer.",
+        "topology": ["aio"],
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
+    },
+    {
+        "id": "PROBE-CAPTURE",
+        "requirement": "Security and network isolation verification",
+        "assertion": "A real disposable control host drives real tcpdump captures on a real target over SSH: datagrams from the control address give arrived/direct; a real NAT source rewrite gives arrived/relayed with the foreign address recorded; a real egress qdisc drop of UDP with arriving TCP control gives blocked; a real loopback SSH session that reports no control address gives arrived/undetermined; and two ports stay independent records.",
+        "topology": ["aio"],
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
+    },
+    {
+        "id": "PROBE-DEGRADED",
+        "requirement": "Security and network isolation verification",
+        "assertion": "An incomplete UDP path measurement is unknown, never blocked: the SSH port skips its TCP capture, an absent tcpdump produces capture_missing with no capture left behind, a foreign TCP control alone is unknown control_not_from_control_address, a real unresolvable send is unknown send_failed, and missing UDP or TCP summaries stay unknown while a foreign datagram beside ours keeps the path direct.",
+        "topology": ["aio"],
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
+    },
+    {
+        "id": "CLEANUP-GUARD",
+        "requirement": "Safe isolation and cleanup",
+        "assertion": "The real cleanup CLI refuses a foreign target outside its owned root, a traversal spelling, and a credentials link resolving outside /root before any prompt or deletion; a confirmation other than YES aborts; YES on an owned override removes only that tree while foreign sentinels survive.",
+        "topology": ["aio", "multi-node"],
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
+    },
+    {
+        "id": "PANEL-ENV-ATOMIC",
+        "requirement": "Safe isolation and cleanup",
+        "assertion": "A read-only bind mount makes the real generate_panel_env fail while the previous APP_SECRET and PANEL_BASE_PATH stay byte-for-byte and mode-for-mode with no temporary sibling; a writable run publishes the new file at mode 0640, keeps the existing secret and base path, sets GOWAVE_PROXY=external, and leaves only .env.",
+        "topology": ["aio", "multi-node"],
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
+    },
+    {
+        "id": "HOSTS-BLOCK-QUOTE",
+        "requirement": "Independent All-in-One acceptance topology",
+        "assertion": "An operator-supplied address or host containing a quote, a backslash and a newline is serialized by the real hosts-block script over a real file and decoded back verbatim; the payload is built with a JSON encoder rather than concatenated into a JSON literal.",
+        "topology": ["aio"],
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
+    },
+    {
+        "id": "HOSTS-BLOCK-ROUNDTRIP",
+        "requirement": "Independent All-in-One acceptance topology",
+        "assertion": "The decoded hosts-block payload serializes with a JSON encoder and deserializes to the identical quoted values, and both values reach the real hosts file.",
+        "topology": ["aio"],
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
+    },
+    {
         "id": "VERIFIED-ARTIFACT-FETCH",
         "requirement": "Independent All-in-One acceptance topology",
         "assertion": "A pinned artifact is fetched from ordered hosts; a host that cannot deliver falls through to the next, a mismatch is terminal and the next host is never asked, no host delivering leaves nothing behind, a destination is replaced only after its bytes are verified, an unusable digest is refused before any download, and a missing host list is refused.",
@@ -1036,7 +1142,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-PARTIAL-SUCCESS",
         "requirement": "Distributed Node VPS Deployment Verification",
-        "assertion": "A multi-node deployment where one Node fails onboarding continues the Panel deployment and the successful sibling, records the failed node with its target, phase and diagnostic reason, exits with the partial-success code distinct from a failed Panel installation, and prints a per-node summary that names the successful node as registered and verified only with the uuid the Panel's own node list answered for it, while the failed node keeps its stage and reason.",
+        "assertion": "A real multi-node deployment where one Node fails SSH onboarding while the Panel deployment and the successful sibling continue keeps the successful node connected and registered in the real Panel under its display name with spaces and resolved SSH domain, records the failed node with its target, phase and reason, exits with the partial-success code distinct from a failed Panel installation, prints a per-node summary that names the successful node as registered and verified only with the UUID the Panel's own node list answered for it, revokes temporary SSH access on both hosts, and carries traffic through the successful sibling.",
         "topology": ["multi-node"],
         "promotion_target": "Distributed Node VPS Deployment Verification",
     },
@@ -1050,7 +1156,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-WIZARD-FLOW",
         "requirement": "Independent Multi-Node acceptance topology",
-        "assertion": "Entering a plan whose second Node's cover domain repeats a name the plan already holds re-asks that field alone and keeps every earlier answer; the composed batch that follows onboards one Node and prints it as registered and verified only with the uuid the Panel's own node list answered for it, records the other with its phase and diagnostic, offers the retry for the failed Node alone, exits with the partial-success code, and returns to the menu, while the Panel's node list stays as it was because the plan was never applied.",
+        "assertion": "On a real Panel with a previously registered connected node and saved default-user subscription, entering a plan that adds two Nodes and whose second Node's cover domain repeats a name the plan already holds re-asks that field alone and keeps every earlier answer; applying the plan through real SSH and the Panel API registers the first Node under its display name with spaces and SSH domain, refuses the second with its phase and reason, offers the retry for the failed Node alone and returns to the menu after the externally fixed cause is retried, with UUID snapshots before applying, after partial success and after the retry proving the earlier node and successful new node keep their UUIDs without duplicates, temporary SSH access revoked on both hosts, no secret leaked, and independent clients preserving the previous traffic while new connections work through both new Nodes.",
         "topology": ["multi-node"],
         "promotion_target": "Distributed Node VPS Deployment Verification",
     },
@@ -1134,42 +1240,64 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "AIO-SERVER-ROUTING",
         "requirement": "Real client data-plane verification",
-        "assertion": "On an installed All-in-One host, the shipped geodata files carry the required categories and match their manifest hashes, the refresh timer is active with no test fixtures installed into `/opt/gowave-node`, an isolated two-outbound pinned-Xray runtime probe proves against minimal test-only `.dat` assets on the allocated data subnet that matched domains and subnet CIDRs leave via `DIRECT`, unmatched destinations leave via `ALT_OUT`, switching between distinct V1 and V2 datasets flips both domain and IP routes, `geosite:category-ads-all` blocks even whitelisted exceptions, private addresses stay blocked, protected-mode cascade and direct rules keep `blockIps` in `finalRules`, `gowave-auto.sh routing set RU` and `disable` preserve live REALITY transfers and WebUI user creation without recompiling profiles, `gowave-auto.sh node reapply` migrates standard `geosite:category-ads-all` enforcement onto a legacy profile while keeping inbound tags, live zero-restart `--mode timer` hot-reload swaps to a controlled V2 dataset without changing `rw-core` PID/binary hash, skipping unchanged re-runs and downgrades while persistent TCP (VLESS-REALITY) and QUIC (HYSTERIA2) sessions stay open across the swap, and a mutation expecting `RU` routing under `preset=off` fails non-zero.",
+        "assertion": "On an installed All-in-One host, the shipped geodata files carry the required categories and match their manifest hashes, the refresh timer is active with no test fixtures installed into `/opt/gowave-node`, an isolated two-outbound pinned-Xray runtime probe proves against minimal test-only `.dat` assets on the allocated data subnet that matched domains and subnet CIDRs leave via `DIRECT`, unmatched destinations leave via `ALT_OUT`, switching between distinct V1 and V2 datasets flips both domain and IP routes, `geosite:category-ads-all` blocks even whitelisted exceptions, private addresses stay blocked, protected-mode cascade and direct rules keep `blockIps` in `finalRules`. `gowave-auto.sh routing set RU`, change to `CN`, and `disable` preserve live REALITY transfers and WebUI user creation without recompiling profiles, with the live node carrying the matching RU/CN/off domain and IP rules and retaining the standard ads block. `gowave-auto.sh node reapply` migrates standard `geosite:category-ads-all` enforcement onto a legacy profile while keeping inbound tags. Live zero-restart `--mode timer` hot-reload swaps to a controlled V2 dataset without changing `rw-core` PID/binary hash; repeated timer runs and downgrades skip without changing the content or mtime of either `.dat`, and a manual refresh applies the older V1 dataset while both persistent TCP (VLESS-REALITY) and QUIC (HYSTERIA2) sessions stay open across the timer and manual swaps with no reconnect. A mutation expecting `RU` routing under `preset=off` fails non-zero.",
         "topology": ["aio"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
+        "steps": [
+            {"id": "aio-server-routing", "depends_on": [], "matrix_tuples": []},
+            {"id": "aio-server-routing-cli", "depends_on": ["aio-server-routing"], "matrix_tuples": []},
+            {"id": "aio-server-routing-ads", "depends_on": ["aio-server-routing-cli"], "matrix_tuples": []},
+            {"id": "aio-server-routing-timer", "depends_on": ["aio-server-routing-ads"], "matrix_tuples": []},
+            {"id": "aio-server-routing-no-downgrade", "depends_on": ["aio-server-routing-timer"], "matrix_tuples": []},
+            {"id": "aio-server-routing-manual", "depends_on": ["aio-server-routing-no-downgrade"], "matrix_tuples": []},
+            {"id": "aio-server-routing-mutation", "depends_on": ["aio-server-routing-manual"], "matrix_tuples": []},
+        ],
     },
     {
         "id": "AIO-SERVER-ROUTING-NEG",
         "requirement": "Real client data-plane verification",
-        "assertion": "On an installed All-in-One host, a geodata refresh serving a mismatched SHA-256 refuses before modifying `/opt/gowave-node/geosite.dat` or restarting `rw-core`, `GOWAVE_SERVER_ROUTING_FAULT_AFTER_PATCH=1` records an incomplete `server_routing` recovery journal that `gowave-auto.sh recover --boot-provision` rolls back cleanly to the prior policy, a partial mixed-state reload with corrupt `geosite.dat` fails live `xlogs` observation and recovers to pre-fault hashes without restarting `rw-core` via `geodata_refresh.py recover` and interrupted `ROLLBACK_PENDING` timer recovery refusal, live REALITY transfers continue working without altering shipped geodata hashes, and an empty `geosite.dat` mutation fails pinned `rw-core run -test` non-zero.",
+        "assertion": "On an installed All-in-One host, a geodata refresh serving a mismatched SHA-256 refuses before modifying `/opt/gowave-node/geosite.dat` or `/opt/gowave-node/geoip.dat`, leaving their content and mtime, the manifest and the `rw-core` binary unchanged without restarting `rw-core`. `GOWAVE_SERVER_ROUTING_FAULT_AFTER_PATCH=1` on a `routing set CN` from a baseline `RU` policy records an incomplete `server_routing` recovery journal that `gowave-auto.sh recover --boot-provision` rolls back to the baseline RU policy with consistent domain and IP routes and a live REALITY transfer. A partial mixed-state reload with corrupt `geosite.dat` fails live `xlogs` observation and recovers to pre-fault hashes without restarting `rw-core` via `geodata_refresh.py recover` and interrupted `ROLLBACK_PENDING` timer recovery refusal; live REALITY transfers continue working without altering shipped geodata hashes, and an empty `geosite.dat` mutation fails pinned `rw-core run -test` non-zero.",
         "topology": ["aio"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
+        "steps": [
+            {"id": "aio-server-routing-neg-bad-sha", "depends_on": [], "matrix_tuples": []},
+            {"id": "aio-server-routing-neg-dat-preserved", "depends_on": ["aio-server-routing-neg-bad-sha"], "matrix_tuples": []},
+            {"id": "aio-server-routing-neg-no-restart", "depends_on": ["aio-server-routing-neg-dat-preserved"], "matrix_tuples": []},
+            {"id": "aio-server-routing-neg-interruption", "depends_on": ["aio-server-routing-neg-no-restart"], "matrix_tuples": []},
+            {"id": "aio-server-routing-neg-partial-reload", "depends_on": ["aio-server-routing-neg-interruption"], "matrix_tuples": []},
+            {"id": "aio-server-routing-neg-mutation", "depends_on": ["aio-server-routing-neg-partial-reload"], "matrix_tuples": []},
+        ],
     },
     {
         "id": "MN-SERVER-ROUTING",
         "requirement": "Real client data-plane verification",
-        "assertion": "In a multi-node cluster, both the Panel and remote Node carry verified Loyalsoldier geodata manifests and active refresh timers with no leaked test fixtures, `gowave-auto.sh routing set` and `disable` apply and revert the `RU` preset over pinned SSH while live remote REALITY transfers deliver payloads from `data_node_ip`, and a mutation probe on the remote Node expecting `RU` matching under `preset=off` fails non-zero.",
+        "assertion": "In a multi-node cluster, both the Panel and remote Node carry verified Loyalsoldier geodata manifests and active refresh timers with no leaked test fixtures, `gowave-auto.sh routing set RU`, change to `CN`, and `disable` apply, change and revert the presets over pinned SSH with the remote Node carrying the matching RU/CN/off domain and IP rules and the standard ads block, while live remote REALITY transfers deliver payloads from `data_node_ip`, and a mutation probe on the remote Node expecting `RU` matching under `preset=off` fails non-zero.",
         "topology": ["multi-node"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
+        "steps": [
+            {"id": "mn-server-routing", "depends_on": [], "matrix_tuples": []},
+            {"id": "mn-server-routing-cli", "depends_on": ["mn-server-routing"], "matrix_tuples": []},
+            {"id": "mn-server-routing-mutation", "depends_on": ["mn-server-routing-cli"], "matrix_tuples": []},
+        ],
     },
     {
         "id": "MN-SERVER-ROUTING-NEG",
         "requirement": "Real client data-plane verification",
-        "assertion": "In a multi-node cluster, `gowave-auto.sh routing set` with an unknown geosite category refuses before mutating the remote Node, `remove_node_server_routing` clears orphaned phase-2 node entries cleanly, the remote Node keeps its prior routing policy, geodata checksums, and live REALITY traffic path from `data_node_ip`, and a mutation probe checking mandatory private-address SSRF blocking before `RU` rules confirms non-zero enforcement.",
+        "assertion": "In a multi-node cluster, `gowave-auto.sh routing set` with an unknown geosite category refuses before mutating the remote Node, `remove_node_server_routing` clears orphaned phase-2 node entries cleanly, the remote Node keeps its prior routing policy with matching domain and IP routes, geodata checksums, and live REALITY traffic path from `data_node_ip`, and a mutation probe checking mandatory private-address SSRF blocking before `RU` rules confirms non-zero enforcement.",
         "topology": ["multi-node"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
     {
         "id": "PO-CASCADE-PAIR",
         "requirement": "Real client data-plane verification",
-        "assertion": "On a 3-server standalone Panel deployment (`panel` + `node-1` Exit + `node-2` Entry), a single Entry -> Exit Cascade provisions pure-API over all 5 transports, verifies `cascade+direct-exit`, preserves direct `TROJAN-GRPC`, proves Exit IP egress and separate HY2 QUIC vs destination UDP/443 marker delivery on Xray and Mihomo, and confirms combined direct+cascade quota triggers `LIMITED` without Trunk double-charge alongside an independent open-QUIC observation window.",
+        "assertion": "On a 3-server standalone Panel deployment (`panel` + `node-1` Exit + `node-2` Entry), a bare `cascade add` without a recipient decision and `--squad` naming a Cascade Trunk service squad are both refused with code 2 before state changes, then a single Entry -> Exit Cascade provisions pure-API over all 5 transports, verifies `cascade+direct-exit`, preserves direct `TROJAN-GRPC`, proves Exit IP egress and separate HY2 QUIC vs destination UDP/443 marker delivery on Xray and Mihomo, and confirms combined direct+cascade quota triggers `LIMITED` without Trunk double-charge. The real Panel confirms the Trunk service user holds only its service squad and is absent from the client squad whose members are exactly the two client users. Receiver diagnostics record none of the blocked fresh direct/cascade attempts after `LIMITED` while a direct positive control still delivers, and the open-QUIC observation is confirmed by receiver markers before and after quota exhaustion with fresh HY2 blocked and recorded none alongside another recorded positive control.",
         "topology": ["panel-only"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
     {
         "id": "PO-CASCADE-PAIR-NEG",
         "requirement": "Real client data-plane verification",
-        "assertion": "On a 3-server standalone Panel deployment, `node remove` and `node rollback` refuse on dependent Cascade nodes, an Exit Trunk outage fails closed without Entry-DIRECT fallback and recovers cleanly, squad revocation plus `cascade reapply` blocks Cascade access while preserving direct access, and `cascade remove` retires routes safely.",
+        "assertion": "On a 3-server standalone Panel deployment, `node remove` and `node rollback` refuse on dependent Cascade nodes, an Exit Trunk outage fails closed without Entry-DIRECT fallback and recovers cleanly, Panel squad revocation read back from the Panel removes Cascade records from the fresh subscription and `cascade reapply` blocks the cached Cascade attempt while the receiver records none of it and a direct positive control is still recorded, and `cascade remove` retires routes safely while deleting the Trunk service user.",
         "topology": ["panel-only"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
@@ -1183,14 +1311,14 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "PO-CASCADE-AUTO",
         "requirement": "Real client data-plane verification",
-        "assertion": "On a standalone Panel deployment with two fresh remote nodes, a fresh setup-wizard plan with a planned Cascade and an interactive `cascade add` menu flow run in automatic probe mode with no pre-staged `/opt/gowave-auto-nginx-probe` binaries and no `GOWAVE_PROBE_RECEIVER_HOST`/`GOWAVE_PROBE_EXPECTED_EGRESS`: pinned Xray is staged from the local core copy, remote nodes report `egressIp` through `GOWAVE_NODE_RESULT`, default-user receives exactly the selected Cascade and direct Exit subscription records, and real Xray VLESS/HY2 traffic leaves from the Exit node's data address.",
+        "assertion": "On a standalone Panel deployment with two fresh remote nodes, a fresh setup-wizard plan with a planned Cascade and an interactive `cascade add` menu flow run in automatic probe mode with no pre-staged `/opt/gowave-auto-nginx-probe` binaries and no `GOWAVE_PROBE_RECEIVER_HOST`/`GOWAVE_PROBE_EXPECTED_EGRESS`: pinned Xray is staged from the local core copy, remote nodes report `egressIp` through `GOWAVE_NODE_RESULT`, default-user receives exactly the selected Cascade and direct Exit subscription records, and real Xray VLESS/HY2 traffic leaves from the Exit node's data address. A node onboarded outside the Cascade receives its `Direct:` group and default-user membership; the interactive menu filters Trunk service squads, lets the operator decline `default-user` and select a client squad for a second Cascade, revokes the Direct membership when the node enters the Cascade, aborts with a named error when state.json `defaultUserId` does not match the active default-user, and grants the Direct group back only when the last Cascade is removed.",
         "topology": ["panel-only"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
     {
         "id": "PO-CASCADE-FANOUT",
         "requirement": "Real client data-plane verification",
-        "assertion": "On a 4-server standalone Panel deployment (`panel`, `node-1`, `node-2`, `node-3`), 1 -> 2 fan-out delivers disambiguated routes to distinct Exit IPs (`data_node_ip` vs `data_third_node_ip`) and 2 -> 1 fan-in preserves the surviving link, traffic, and shared Exit Trunk service user when removing one of two inbound links.",
+        "assertion": "On a 4-server standalone Panel deployment (`panel`, `node-1`, `node-2`, `node-3`), 1 -> 2 fan-out delivers disambiguated routes to distinct Exit IPs (`data_node_ip` vs `data_third_node_ip`) and 2 -> 1 fan-in accepts `--squad` with a real client squad, preserves the surviving link, traffic, and shared Exit Trunk service user when removing one of two inbound links. The real Panel confirms every Trunk service user holds only its service squad and is absent from the client squads, and foreign or retired `vlessRouteId` attempts are blocked with the receiver recording none of them between positive local-bypass controls that the receiver records.",
         "topology": ["panel-only"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
@@ -1202,9 +1330,16 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
     {
+        "id": "MN-CASCADE-INITIAL",
+        "requirement": "Real client data-plane verification",
+        "assertion": "On a clean target, argument-free install without a terminal refuses before writing deployment state. In the interactive install, the Wizard warns about using the local Entry and lets the operator proceed with the remote Exit; the reverse position selects the remote Entry and the local Exit without that warning. The plan review shows the selected composition and direct Entry/Exit permissions before either is applied. Both two-server positions, 1 -> 2 and 2 -> 1, cover cascade-only, cascade+direct-exit, custom with direct Entry only, and custom with both direct Entry and direct Exit; each fresh install gives its own default-user exactly the selected Cascade subscription without membership assignment or reapply. External Xray and Mihomo compare the exact set and deliver every enabled transport through the Trunk and the selected Exit; Hysteria2 also delivers an independent marked UDP/443 payload. On cascade-only pairs for both positions the real Panel adds the Default MVP Squad to default-user: the overlapping groups keep both memberships, the subscription is the exact union without duplicates or extra records, and previous direct Hosts plus the Cascade both deliver to the receiver. On a separate clean pair, a corrupt installer default-user identity is refused after onboarding without leaving a Cascade or granting access. The receiver checks the source of each delivery.",
+        "topology": ["multi-node"],
+        "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
+    },
+    {
         "id": "MN-CASCADE-2SERVER",
         "requirement": "Real client data-plane verification",
-        "assertion": "In a 2-server Multi-Node cluster, both placements (Panel+local Entry -> remote Exit with non-blocking wizard and CLI warning, and remote Entry -> Panel+local Exit) carry Cascade traffic through the selected Exit IP, local Exit `domain-change` propagates updated Trunk SNI cleanly to the remote Entry, and Format v1 Panel backup captures compatible state.",
+        "assertion": "In a 2-server Multi-Node cluster, both placements (Panel+local Entry -> remote Exit with a non-blocking CLI warning, and remote Entry -> Panel+local Exit) carry Cascade traffic through the selected Exit IP, local Exit `domain-change` propagates updated Trunk SNI cleanly to the remote Entry, and Format v1 Panel backup captures compatible state.",
         "topology": ["multi-node"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
@@ -1221,6 +1356,49 @@ SCENARIO_RE = re.compile(r"^#### Scenario:\s*(.+?)\s*$")
 REQUIREMENT_RE = re.compile(r"^### Requirement:\s*(.+?)\s*$")
 
 
+def step_id_for(journey_id: str) -> str:
+    """A stable kebab-case step ID derived from the stable journey ID.
+
+    Existing single-check journeys use this derived step ID; a journey that
+    later gains independently observed stages declares their IDs explicitly in
+    the catalog and the validator keeps them ordered and unique.
+    """
+    slug = re.sub(r"[^a-z0-9]+", "-", str(journey_id).lower()).strip("-")
+    if not slug:
+        raise CatalogError(f"journey id {journey_id!r} has no usable step id")
+    return slug
+
+
+def single_step(journey_id: str, tuples: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    return [{
+        "id": step_id_for(journey_id),
+        "depends_on": [],
+        "matrix_tuples": list(tuples or []),
+    }]
+
+
+def matrix_tuple_id(tuple_entry: Dict[str, Any]) -> str:
+    """The stable identity of a matrix tuple, derived only from its fields."""
+    return "/".join(
+        str(tuple_entry.get(field, "")) for field in ("client", "transport", "path", "security", "control")
+    )
+
+
+def matrix_tuple(inbound: Dict[str, Any], client: str, topology: str, node: Optional[str] = None) -> Dict[str, Any]:
+    """The explicit matrix tuple one data-plane case executes, read from the matrix."""
+    if topology == matrix_data.AIO and node is not None:
+        raise CatalogError("the All-in-One topology has no remote node for a matrix tuple")
+    return {
+        "inbound": str(inbound["id"]),
+        "node": node if topology == matrix_data.MULTI_NODE else None,
+        "client": str(client),
+        "transport": str(inbound["transport"]),
+        "path": "direct",
+        "security": str(inbound["security"]),
+        "control": "positive",
+    }
+
+
 def data_plane_cases() -> List[Dict[str, Any]]:
     """One Podman-first catalog entry per matrix tuple, generated from the matrix.
 
@@ -1234,8 +1412,9 @@ def data_plane_cases() -> List[Dict[str, Any]]:
     data = matrix_data.load()
     entries: List[Dict[str, Any]] = []
     for inbound, client in matrix_data.tuples(data, vision=True):
+        case_id = matrix_data.case_id(data, matrix_data.AIO, str(inbound["id"]), client)
         entries.append({
-            "id": matrix_data.case_id(data, matrix_data.AIO, str(inbound["id"]), client),
+            "id": case_id,
             "requirement": "Real client data-plane verification",
             "assertion": (
                 f"The {client} client consumes the Panel-issued {inbound['id']} outbound — "
@@ -1245,6 +1424,7 @@ def data_plane_cases() -> List[Dict[str, Any]]:
                 f"client, as the source, under the {inbound['id']} inbound's own SNI."
             ),
             "topology": ["aio"],
+            "steps": single_step(case_id, [matrix_tuple(inbound, client, matrix_data.AIO)]),
             "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
         })
     entries.append({
@@ -1262,10 +1442,11 @@ def data_plane_cases() -> List[Dict[str, Any]]:
     nodes = (data.get("topologies") or {}).get(matrix_data.MULTI_NODE, {}).get("nodes") or []
     for node in nodes:
         for inbound, client in matrix_data.tuples(data, vision=True):
+            case_id = matrix_data.case_id(
+                data, matrix_data.MULTI_NODE, str(inbound["id"]), client, node=str(node),
+            )
             entries.append({
-                "id": matrix_data.case_id(
-                    data, matrix_data.MULTI_NODE, str(inbound["id"]), client, node=str(node),
-                ),
+                "id": case_id,
                 "requirement": "Real client data-plane verification",
                 "assertion": (
                     f"The {client} client consumes the Panel-issued {inbound['id']} outbound of the "
@@ -1277,6 +1458,10 @@ def data_plane_cases() -> List[Dict[str, Any]]:
                     "the node: a transfer that dialled the other node's name would prove the other node."
                 ),
                 "topology": ["multi-node"],
+                "steps": single_step(
+                    case_id,
+                    [matrix_tuple(inbound, client, matrix_data.MULTI_NODE, node=str(node))],
+                ),
                 "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
             })
     entries.append({
@@ -2239,7 +2424,14 @@ LIVE_PARITY_OBSERVERS: Dict[str, Dict[str, str]] = {
     # was shown does not match the host's key. `SSHID-02` drives the product's own
     # bootstrap against a modelled transport and reads the authentication itself:
     # no `auth_password` call, no prompt, no write and no timer on the host.
-    "BOOT-01": {"aio": "SSHID-02", "multi-node": "SSHID-02"},
+    "BOOT-01": {"aio": "LOCAL-03", "multi-node": "LOCAL-03"},
+    "OP-01": {"aio": "LOCAL-03", "multi-node": "LOCAL-03"},
+    "OP-02": {"aio": "LOCAL-03", "multi-node": "LOCAL-03"},
+    "SSHID-01": {"aio": "LOCAL-03", "multi-node": "LOCAL-03"},
+    "SSHID-02": {"aio": "LOCAL-03", "multi-node": "LOCAL-03"},
+    "TSSH-01": {"aio": "LOCAL-03", "multi-node": "LOCAL-03"},
+    "TSSH-02": {"aio": "LOCAL-03", "multi-node": "LOCAL-03"},
+    "BOOT-02": {"aio": "LOCAL-03", "multi-node": "LOCAL-03"},
     # The lock half of the teardown sentence, read on two real hosts: the pair is
     # taken in address order, a refused second host leaves the first free, a lost
     # holder session stops every mutating phase, and the replacement pair is taken
@@ -2400,6 +2592,11 @@ def build_catalog(
             runs_in = ["podman", "live"]
             state = "live-parity"
         topologies = ["multi-node"] if scenario.requirement in MULTI_NODE_ONLY else ["aio", "multi-node"]
+        if scenario.requirement == "Local-only live VPS credential handling":
+            if scenario.title == "GitHub CI runs without target credentials":
+                topologies = ["aio"]
+            elif scenario.title == "Controller access lifecycle is exercised against real sshd":
+                topologies = ["aio", "multi-node"]
         case: Dict[str, Any] = {
             "id": case_id,
             "requirement": scenario.requirement,
@@ -2413,6 +2610,7 @@ def build_catalog(
             "gate": "pre-push",
             "driver_status": "planned" if "podman" in runs_in else "not-applicable",
             "drivers": {},
+            "steps": single_step(case_id),
         }
         if note:
             key = "partial_split" if environment == "partial" else "live_only_reason"
@@ -2437,6 +2635,7 @@ def build_catalog(
             "gate": case_gate(list(extra["topology"]), manifest),
             "driver_status": "planned",
             "drivers": {},
+            "steps": extra.get("steps") or single_step(extra["id"]),
             "promotion_target": extra["promotion_target"],
             **({"promotion": promotion} if promotion else {}),
         })
@@ -2453,8 +2652,8 @@ def build_catalog(
     }
     spec_sha = hashlib.sha256(spec_path.read_bytes()).hexdigest()
     return {
-        "version": 1,
-        "schema": "gowave-case-catalog/v1",
+        "version": CATALOG_VERSION,
+        "schema": CATALOG_SCHEMA,
         "live_spec": str(spec_path.relative_to(REPO_ROOT)),
         "live_spec_sha256": spec_sha,
         "counts": counts,
@@ -2482,6 +2681,177 @@ def write_catalog(catalog: Dict[str, Any], path: Path = CATALOG_PATH) -> None:
         yaml.safe_dump(catalog, sort_keys=False, allow_unicode=True, width=100),
         encoding="utf-8",
     )
+
+
+def _matrix_row_label(row: Tuple[str, str, str, str]) -> str:
+    topology, node, inbound, client = row
+    where = f"{node}/{inbound}" if node else inbound
+    return f"{topology}/{where}/{client}"
+
+
+def _journey_errors(catalog: Dict[str, Any]) -> List[str]:
+    """Validate stable journey/step IDs, dependencies and explicit matrix tuples."""
+    errors: List[str] = []
+    schema = catalog.get("schema")
+    if schema != CATALOG_SCHEMA:
+        errors.append(f"Catalog schema is {schema!r}, expected {CATALOG_SCHEMA!r}")
+    if catalog.get("version") != CATALOG_VERSION:
+        errors.append(
+            f"Catalog version is {catalog.get('version')!r}, expected {CATALOG_VERSION}"
+        )
+    data = matrix_data.load()
+    inbounds = {str(entry["id"]): entry for entry in data.get("inbounds") or []}
+    clients = {str(entry["id"]) for entry in data.get("clients") or []}
+    data_plane_clients = set(matrix_data.clients(data, data_plane_only=True))
+    nodes = {
+        str(node)
+        for node in (data.get("topologies") or {}).get(matrix_data.MULTI_NODE, {}).get("nodes") or []
+    }
+    claimed: Dict[Tuple[str, str, str, str], str] = {}
+    for case in catalog.get("cases", []):
+        case_id = case.get("id")
+        if not isinstance(case_id, str) or not case_id:
+            continue
+        steps = case.get("steps")
+        if not isinstance(steps, list) or not steps:
+            errors.append(f"{case_id}: journey declares no steps")
+            continue
+        seen: Dict[str, int] = {}
+        for index, step in enumerate(steps):
+            if not isinstance(step, dict):
+                errors.append(f"{case_id}: step {index} is not a mapping")
+                continue
+            missing = [field_name for field_name in STEP_FIELDS if field_name not in step]
+            unknown = [field_name for field_name in step if field_name not in STEP_FIELDS]
+            label = f"{case_id}/{step.get('id') if isinstance(step.get('id'), str) else index}"
+            if missing:
+                errors.append(f"{label}: step is missing fields {missing}")
+            if unknown:
+                errors.append(f"{label}: step declares unknown fields {unknown}")
+            step_id = step.get("id")
+            if not isinstance(step_id, str) or not STEP_ID_RE.match(step_id):
+                errors.append(f"{case_id}: step {index} id {step_id!r} is not a stable kebab-case step id")
+            elif step_id in seen:
+                errors.append(f"{case_id}: step id {step_id!r} is declared twice")
+            else:
+                seen[step_id] = index
+            depends = step.get("depends_on")
+            if not isinstance(depends, list) or any(not isinstance(item, str) for item in depends):
+                errors.append(f"{label}: depends_on must be a list of step ids")
+            else:
+                if len(set(depends)) != len(depends):
+                    errors.append(f"{label}: depends_on names a step twice")
+                for dependency in depends:
+                    if dependency not in seen or seen[dependency] >= index:
+                        errors.append(
+                            f"{label}: depends_on {dependency!r} is not an earlier step of the journey"
+                        )
+            tuples = step.get("matrix_tuples")
+            if not isinstance(tuples, list):
+                errors.append(f"{label}: matrix_tuples must be a list")
+                continue
+            if not tuples:
+                continue
+            topologies = list(case.get("topology") or [])
+            if len(topologies) != 1:
+                errors.append(
+                    f"{label}: a step with matrix tuples must belong to one topology, "
+                    f"the entry names {topologies}"
+                )
+                topology: Optional[str] = None
+            else:
+                topology = str(topologies[0])
+            tuple_ids: Set[str] = set()
+            for tuple_index, entry in enumerate(tuples):
+                tuple_label = f"{label} tuple {tuple_index}"
+                if not isinstance(entry, dict):
+                    errors.append(f"{tuple_label} is not a mapping")
+                    continue
+                tuple_missing = [field_name for field_name in TUPLE_FIELDS if field_name not in entry]
+                tuple_unknown = [field_name for field_name in entry if field_name not in TUPLE_FIELDS]
+                if tuple_missing:
+                    errors.append(f"{tuple_label}: is missing fields {tuple_missing}")
+                if tuple_unknown:
+                    errors.append(f"{tuple_label}: declares unknown fields {tuple_unknown}")
+                for field_name in ("inbound", "client", "transport", "path", "security", "control"):
+                    value = entry.get(field_name)
+                    if not isinstance(value, str) or not value.strip():
+                        errors.append(f"{tuple_label}: {field_name} must be a non-empty string")
+                node = entry.get("node")
+                if node is not None and (not isinstance(node, str) or not node.strip()):
+                    errors.append(f"{tuple_label}: node must be a non-empty string or null")
+                if entry.get("path") not in TUPLE_PATHS:
+                    errors.append(
+                        f"{tuple_label}: path {entry.get('path')!r} is not one of {list(TUPLE_PATHS)}"
+                    )
+                if entry.get("control") not in TUPLE_CONTROLS:
+                    errors.append(
+                        f"{tuple_label}: control {entry.get('control')!r} is not one of {list(TUPLE_CONTROLS)}"
+                    )
+                inbound = inbounds.get(str(entry.get("inbound")))
+                if inbound is None:
+                    errors.append(
+                        f"{tuple_label}: inbound {entry.get('inbound')!r} is not declared in the matrix"
+                    )
+                else:
+                    for field_name in ("transport", "security"):
+                        if entry.get(field_name) != str(inbound.get(field_name)):
+                            errors.append(
+                                f"{tuple_label}: {field_name} {entry.get(field_name)!r} does not match "
+                                f"the matrix inbound {inbound.get('id')!r} ({inbound.get(field_name)!r})"
+                            )
+                client = str(entry.get("client"))
+                if client not in clients:
+                    errors.append(f"{tuple_label}: client {client!r} is not declared in the matrix")
+                elif client not in data_plane_clients:
+                    errors.append(f"{tuple_label}: client {client!r} is not a data-plane matrix client")
+                key = matrix_tuple_id(entry)
+                if key in tuple_ids:
+                    errors.append(f"{label}: matrix tuple {key!r} is declared twice in the step")
+                tuple_ids.add(key)
+                if topology is None:
+                    continue
+                if topology == matrix_data.AIO:
+                    if node is not None:
+                        errors.append(f"{tuple_label}: the All-in-One topology has no node {node!r}")
+                elif topology == matrix_data.MULTI_NODE:
+                    if node not in nodes:
+                        errors.append(
+                            f"{tuple_label}: node {node!r} is not declared in the matrix "
+                            f"{sorted(nodes)}"
+                        )
+                else:
+                    errors.append(
+                        f"{tuple_label}: topology {topology!r} carries no data-plane matrix tuple"
+                    )
+                    continue
+                row = (topology, str(node or ""), str(entry.get("inbound")), client)
+                owner = f"{label}"
+                if row in claimed:
+                    errors.append(
+                        f"matrix tuple {_matrix_row_label(row)} is claimed by both {claimed[row]} and {owner}"
+                    )
+                else:
+                    claimed[row] = owner
+
+    expected: Set[Tuple[str, str, str, str]] = set()
+    for inbound in matrix_data.inbounds(data, vision=True):
+        inbound_id = str(inbound["id"])
+        for client in data_plane_clients:
+            expected.add((matrix_data.AIO, "", inbound_id, client))
+            for node in nodes:
+                expected.add((matrix_data.MULTI_NODE, node, inbound_id, client))
+    for row in sorted(expected - set(claimed)):
+        errors.append(
+            f"matrix tuple {_matrix_row_label(row)} is required by tests/cases/matrix.yaml "
+            "but no catalog step claims it"
+        )
+    for row in sorted(set(claimed) - expected):
+        errors.append(
+            f"matrix tuple {_matrix_row_label(row)} is not a required combination of "
+            "tests/cases/matrix.yaml"
+        )
+    return errors
 
 
 def validate_catalog(catalog: Dict[str, Any], spec_path: Path = LIVE_SPEC) -> List[str]:
@@ -2560,8 +2930,8 @@ def validate_catalog(catalog: Dict[str, Any], spec_path: Path = LIVE_SPEC) -> Li
     # archived safe-http-logs change added the log-confidentiality and
     # collector-failure sentences on top of that split.
     expected = {
-        "live_total": 146,
-        "container": 117,
+        "live_total": 147,
+        "container": 118,
         "partial": 12,
         "live_only": 17,
     }
@@ -2579,9 +2949,9 @@ def validate_catalog(catalog: Dict[str, Any], spec_path: Path = LIVE_SPEC) -> Li
     # them quietly.
     vocabulary = {scenario.requirement for scenario in scenarios}
     vocabulary.update(requirement for requirement, _ in trace_data.parse_spec())
-    # Also include requirements from traceability.yaml cases_by_requirement
+    # Also include requirements from traceability.yaml journeys_by_requirement
     trace_table = trace_data.load_table()
-    for group in trace_table.get("cases_by_requirement") or []:
+    for group in trace_table.get("journeys_by_requirement") or []:
         vocabulary.add(group.get("requirement"))
     for case in catalog.get("cases", []):
         if case.get("live_scenario"):
@@ -2602,6 +2972,7 @@ def validate_catalog(catalog: Dict[str, Any], spec_path: Path = LIVE_SPEC) -> Li
                 f"{case_id}: promotion target is not a requirement either spec states: {target!r}"
             )
     errors.extend(_implementation_errors(catalog))
+    errors.extend(_journey_errors(catalog))
     errors.extend(_run_start_errors(catalog))
     errors.extend(_promotion_errors(catalog, load_promotions()))
     return errors
@@ -2705,6 +3076,84 @@ def justified_exclusions(topology: str) -> List[Dict[str, Any]]:
             "the catalog cannot justify what this run leaves out: " + "; ".join(problems)
         )
     return exclusions
+
+
+def executable_declarations() -> Dict[str, List[str]]:
+    """The journeys the executable suites declare, read from their own cases().
+
+    This imports the harness modules the way the runner does, with the fullest
+    Vision configuration of each topology so the optional matrix journeys are
+    declared too. It is not a second registry: the returned ids are compared
+    against the catalog's own implemented journeys.
+    """
+    import tempfile
+    from types import SimpleNamespace
+
+    from tools.podman_e2e import aio, multi_node, panel_only
+    from tools.podman_e2e.runner import RunContext
+
+    configurations = {
+        "aio": (aio, {"vision": True}),
+        "multi-node": (multi_node, {"vision": True, "node_vision": True}),
+        "panel-only": (panel_only, {}),
+    }
+    declared: Dict[str, List[str]] = {}
+    with tempfile.TemporaryDirectory(prefix="gowave-catalog-declarations-") as tmp:
+        for topology, (module, options) in configurations.items():
+            context = RunContext(
+                topology, Path(tmp), budget_seconds=60,
+                run_id=f"podman-{topology}-catalog-00000000",
+            )
+            try:
+                podman = SimpleNamespace(context=context)
+                declared[topology] = [case.id for case in module.cases(podman, **options)]
+            finally:
+                for failure in context.run_cleanup():
+                    raise CatalogError(
+                        f"{topology}: declaration read left cleanup failure: {failure}"
+                    )
+    return declared
+
+
+def declaration_problems(
+    declared: Dict[str, Sequence[str]],
+    catalog: Optional[Dict[str, Any]] = None,
+) -> List[str]:
+    """Compare executable journey declarations with the catalog, both ways.
+
+    A catalog journey implemented for a topology must be declared by that
+    suite's cases(), and a declared id must resolve to one of those journeys;
+    missing and extra IDs are both refused without building a second registry.
+    """
+    catalog = catalog if catalog is not None else load_catalog()
+    expected: Dict[str, Set[str]] = {}
+    for case in catalog.get("cases", []):
+        case_id = case.get("id")
+        for topology, facts in sorted((case.get("drivers") or {}).items()):
+            executable_id = facts.get("case") or case_id
+            if executable_id:
+                expected.setdefault(topology, set()).add(str(executable_id))
+    problems: List[str] = []
+    for topology in sorted(set(expected) | set(declared)):
+        if topology not in DRIVER_MODULES:
+            problems.append(f"{topology}: unknown topology in executable declarations")
+            continue
+        ids = [str(item) for item in declared.get(topology, [])]
+        if len(set(ids)) != len(ids):
+            duplicates = sorted({item for item in ids if ids.count(item) > 1})
+            problems.append(f"{topology}: executable declares duplicate ids {duplicates}")
+        seen = set(ids)
+        expected_ids = expected.get(topology, set())
+        for extra in sorted(seen - expected_ids):
+            problems.append(
+                f"{topology}: executable declares {extra}, which is not an implemented "
+                "catalog journey for this topology"
+            )
+        for missing in sorted(expected_ids - seen):
+            problems.append(
+                f"{topology}: catalog journey {missing} has no executable declaration"
+            )
+    return problems
 
 
 def require_executable(cases: Iterable[Tuple[str, str]]) -> None:
@@ -3276,6 +3725,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.command == "check":
         catalog = load_catalog()
         errors = validate_catalog(catalog)
+        errors.extend(declaration_problems(executable_declarations(), catalog))
         errors.extend(coverage_audit(catalog))
         errors.extend(report_problems(catalog))
         if errors:

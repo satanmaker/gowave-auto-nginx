@@ -42,7 +42,7 @@ from tools.podman_e2e.runner import (
 
 STATUS_CASE_ID = "GATE-STATUS"
 PROBE_RUN_ID = "podman-{topology}-status-00000000"
-REPORT_SCHEMA = "gowave-podman-e2e-result/v1"
+REPORT_SCHEMA = "gowave-podman-e2e-result/v2"
 
 #: The statuses a report of this suite may carry. The live runner's vocabulary is
 #: ``PASS``, ``FAIL``, ``SKIP``, ``NOT_RUN``, ``PARTIAL``, ``INCOMPLETE`` and

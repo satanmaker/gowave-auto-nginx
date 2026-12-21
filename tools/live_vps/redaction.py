@@ -3,8 +3,10 @@ Ensures zero-leak credential requirements in logs and diagnostic artifacts.
 """
 from __future__ import annotations
 
+import argparse
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Set
 
@@ -108,3 +110,26 @@ def write_redacted_text(path: str | Path, text: str, mode: int = 0o600) -> None:
 def os_replace(src: Path, dst: Path) -> None:
     import os
     os.replace(str(src), str(dst))
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Write redacted text from stdin, refusing a planted temporary path."""
+    parser = argparse.ArgumentParser(description="Write redacted text atomically.")
+    parser.add_argument("--write", required=True)
+    parser.add_argument("--secret-file", default="")
+    parser.add_argument("--mode", default="0600")
+    args = parser.parse_args(argv)
+    if args.secret_file:
+        for line in Path(args.secret_file).read_text(encoding="utf-8").splitlines():
+            register_secret(line)
+    text = sys.stdin.read()
+    try:
+        write_redacted_text(args.write, text, int(args.mode, 8))
+    except OSError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

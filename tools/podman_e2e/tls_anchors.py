@@ -26,6 +26,7 @@ half is the data-plane cases'.
 from __future__ import annotations
 
 import copy
+import stat
 import subprocess
 import tempfile
 from pathlib import Path
@@ -73,6 +74,8 @@ def _mint_chain(directory: Path) -> Tuple[Path, Path, Path]:
             completed.returncode == 0,
             f"the probe could not mint its chain at step {step[0]}: {completed.stderr[-400:]!r}",
         )
+    for key in (ca_key, leaf_key, unrelated_key):
+        key.chmod(0o600)
     return ca, leaf, unrelated
 
 
@@ -99,9 +102,31 @@ def _config() -> Dict[str, Any]:
 def case_every_tls_outbound_carries_the_fixture_ca(product: Any, context: Any) -> Dict[str, Any]:
     """``TLS-VERIFY-ANCHORS``: the anchor is present, embedded, and load-bearing."""
     original = _config()
+    root_path = None
+    fixture_directory_mode = ""
+    fixture_key_modes_private = False
+    fixture_cleanup_removed = False
+    failure_root_path = None
+    failure_cleanup_removed = False
     with tempfile.TemporaryDirectory(prefix="gowave-tls-anchors-") as directory:
         root = Path(directory)
+        root_path = root
         ca, leaf, unrelated = _mint_chain(root)
+        fixture_directory_mode = oct(stat.S_IMODE(root.stat().st_mode))
+        fixture_key_modes_private = all(
+            stat.S_IMODE((root / name).stat().st_mode) == 0o600
+            for name in ("fixture-ca.key", "server.key", "unrelated.key")
+        )
+        require(
+            CASE_ID,
+            fixture_directory_mode == "0o700",
+            f"the fixture directory holding private keys is mode {fixture_directory_mode}",
+        )
+        require(
+            CASE_ID,
+            fixture_key_modes_private,
+            "a private key the fixture minted is readable by more than its owner",
+        )
         anchored = client_trust.apply_xray_trust_anchors(original, ca)
 
         require(
@@ -222,7 +247,25 @@ def case_every_tls_outbound_carries_the_fixture_ca(product: Any, context: Any) -
         # `_verify(unrelated, leaf)` here re-ran the check three blocks up and
         # never looked at the stripped config at all.
 
+    fixture_cleanup_removed = not root_path.exists()
+    try:
+        with tempfile.TemporaryDirectory(prefix="gowave-tls-anchors-fail-") as failed:
+            failure_root_path = Path(failed)
+            _mint_chain(failure_root_path)
+            raise RuntimeError("simulated failure after minting a fixture key")
+    except RuntimeError:
+        pass
+    failure_cleanup_removed = not failure_root_path.exists()
+    require(
+        CASE_ID,
+        fixture_cleanup_removed and failure_cleanup_removed,
+        "a temporary directory carrying a fixture private key survived cleanup",
+    )
     return {
+        "fixture_directory_mode": fixture_directory_mode,
+        "fixture_key_modes_private": fixture_key_modes_private,
+        "fixture_cleanup_removed": fixture_cleanup_removed,
+        "fixture_failure_cleanup_removed": failure_cleanup_removed,
         "anchored_tags": ",".join(sorted(entries)),
         "anchor_usage": ",".join(
             str(certificates[0].get("usage")) for _tag, certificates in sorted(entries.items())

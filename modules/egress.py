@@ -42,6 +42,12 @@ def parse_echo_urls(raw: str | None) -> list[str]:
             raise ValueError(
                 f"GOWAVE_IP_ECHO_URLS entries must be absolute HTTPS URLs: {part!r}"
             )
+        try:
+            parsed.port
+        except ValueError as exc:
+            raise ValueError(
+                f"GOWAVE_IP_ECHO_URLS entry has an invalid port: {part!r}"
+            ) from exc
         if part not in urls:
             urls.append(part)
     if not urls:
@@ -65,6 +71,10 @@ def build_ssl_context(ca_file: str | None) -> ssl.SSLContext:
     """Trust the system roots and add the explicit CA file on top of them."""
     context = ssl.create_default_context()
     if ca_file:
+        if os.path.islink(ca_file) or not os.path.isfile(ca_file):
+            raise OSError(
+                f"explicit CA file must be a regular file, not a symlink: {ca_file}"
+            )
         context.load_verify_locations(cafile=ca_file)
     return context
 

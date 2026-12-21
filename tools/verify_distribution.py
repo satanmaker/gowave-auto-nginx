@@ -100,60 +100,68 @@ def archive_identity(archive):
 
 
 def verify(archive, results, catalog_path=None):
+    from tools.podman_e2e import result_v2
+
     identity = archive_identity(archive)
-    catalog = yaml.safe_load((catalog_path or ROOT / 'tests/cases/catalog.yaml').read_text())
+    catalog_file = Path(catalog_path) if catalog_path is not None else ROOT / 'tests/cases/catalog.yaml'
     expected = {(topology, distro) for topology in TOPOLOGIES for distro in DISTRIBUTIONS}
     cells = {}
-    if catalog_path is None:
-        from tools.podman_e2e.trace import declared_cases
-        required_cases = {topology: set(names) for topology, names in declared_cases().items()}
-    else:
-        required_cases = {
-            topology: {case['id'] for case in catalog['cases']
-                       if topology in case.get('topology', []) and 'podman' in case.get('runs_in', [])}
-            for topology in TOPOLOGIES
-        }
+    cell_ids = set()
     results = Path(results)
-    for path in sorted(results.rglob('result.json')):
-        if 'evidence' in path.relative_to(results).parts:
+    for path in sorted(results.rglob("result.json")):
+        if "evidence" in path.relative_to(results).parts:
             continue
         raw = path.read_bytes()
         record = parse_json(raw)
-        key = (record.get('topology'), record.get('distribution'))
-        require(key in expected and key not in cells, 'unknown or duplicate topology/distribution')
-        require(record.get('schema') == 'gowave-podman-e2e-result/v1', 'invalid result schema')
-        if record.get('overall') in {'INCOMPLETE', 'BLOCKED'}:
-            return 2, {'verdict': 'INCOMPLETE', 'reason': 'unfinished acceptance cell',
-                       'topology': key[0], 'distribution': key[1]}
-        require(record.get('overall') == 'PASS', 'non-PASS result')
-        require(record.get('reused') is False and not record.get('reused_from'), 'reused/partial result')
-        require((record.get('environment') or {}).get('product') == identity, 'product identity mismatch')
-        cases = record.get('cases')
-        require(isinstance(cases, list) and cases, 'missing cases')
-        observed = {}
-        for case in cases:
-            require(isinstance(case, dict) and isinstance(case.get('id'), str)
-                    and case['id'] not in observed and case.get('status') == 'PASS', 'invalid or non-PASS case')
-            observed[case['id']] = case
-        required = {case['id']: case for case in catalog['cases']
-                    if key[0] in case.get('topology', []) and 'podman' in case.get('runs_in', [])}
-        # Every cell must have measured the product it claims: the archive
-        # inventory case and its refusal exist in every topology, and the
-        # bootstrap belongs to the All-in-One cell.
-        measured = required_cases[key[0]] | {'DIST-RUNTIME', 'DIST-RUNTIME-REFUSED'}
-        if key[0] == 'aio':
-            measured.add('DIST-BOOTSTRAP')
-        missing = sorted(measured - set(observed))
-        require(not missing, 'the cell did not measure the runtime product: ' + ', '.join(missing))
-        require(set(record.get('executed') or []) >= set(observed), 'a case is missing from executed')
-        for name, case in observed.items():
-            if name in required and required[name].get('assertion_sha256'):
-                require(case.get('assertion_sha256') == required[name].get('assertion_sha256'),
-                        'assertion changed: ' + name)
-        cells[key] = {'topology': key[0], 'distribution': key[1], 'verdict': 'PASS', 'result_sha256': sha256(raw)}
+        plan = record.get("plan") if isinstance(record.get("plan"), dict) else {}
+        key = (
+            plan.get("topology") if plan else record.get("topology"),
+            plan.get("distribution") if plan else record.get("distribution"),
+        )
+        require(key in expected and key not in cells, "unknown or duplicate topology/distribution")
+        require(
+            record.get("schema") == result_v2.RESULT_SCHEMA,
+            "invalid result schema",
+        )
+        if record.get("overall") in {"INCOMPLETE", "BLOCKED"}:
+            return 2, {
+                "verdict": "INCOMPLETE",
+                "reason": "unfinished acceptance cell",
+                "topology": key[0],
+                "distribution": key[1],
+            }
+        expected_path = path.parent / result_v2.EXPECTED_FILE_NAME
+        require(expected_path.is_file(), "missing expected-execution.json")
+        expected_document = parse_json(expected_path.read_bytes())
+        problems = result_v2.validate_result_v2(record, expected_document)
+        require(not problems, "; ".join(problems))
+        context = result_v2.context_problems(
+            expected_document,
+            runtime_identity=identity,
+            catalog_path=catalog_file,
+        )
+        require(not context, "; ".join(context))
+        execution = record.get("execution") or {}
+        cell_id = str(execution.get("cell_id") or "")
+        require(cell_id and cell_id not in cell_ids, "duplicate or missing cell_id")
+        cell_ids.add(cell_id)
+        cells[key] = {
+            "topology": key[0],
+            "distribution": key[1],
+            "verdict": "PASS",
+            "result_sha256": sha256(raw),
+        }
     if set(cells) != expected:
-        return 2, {'verdict': 'INCOMPLETE', 'missing': [list(key) for key in sorted(expected - set(cells))]}
-    return 0, {'format_version': 1, 'verdict': 'PASS', **identity, 'cells': [cells[key] for key in sorted(cells)]}
+        return 2, {
+            "verdict": "INCOMPLETE",
+            "missing": [list(key) for key in sorted(expected - set(cells))],
+        }
+    return 0, {
+        "format_version": 1,
+        "verdict": "PASS",
+        **identity,
+        "cells": [cells[key] for key in sorted(cells)],
+    }
 
 
 def main(argv=None):

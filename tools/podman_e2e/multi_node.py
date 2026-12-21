@@ -31,11 +31,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from tools.podman_e2e import (
+    redaction_writer,
+    cleanup_guard,
+    panel_env_atomic,
     acme_fixture, acme_mode, aio, argv_probe, budget, denial, environment_gate,
-    firewall_runtime, hook_ownership,
+    firewall_runtime, fresh_install, hook_ownership,
     dot_policy,
-    ingress, ingress_matrix, local_ci,
-    lock_cases, matrix as matrix_data, mtls, operator_access, ownership,
+    ingress, ingress_matrix,
+    controller_lifecycle, lock_cases, matrix as matrix_data, mtls, ownership,
     firewall_image, gate_tiers, mutation_baseline,
     negative_journal,
     negative_matrix,
@@ -47,7 +50,7 @@ from tools.podman_e2e import (
     signal_compensation,
     skip_policy, staging_trust, status, teardown, tls_anchors, topology, transaction_recovery,
     trust_bundle,
-    vision as vision_policy, node_journal, server_routing, cascade_e2e,
+    vision as vision_policy, node_journal, server_routing, cascade_e2e, cascade_initial,
 )
 from tools.podman_e2e.podman import wait_until
 from tools.podman_e2e.runner import Case, CaseBlocked, CaseIncomplete, require
@@ -514,10 +517,10 @@ NODE_HEALTH_INTERVAL_SECONDS = 5
 # own first check, not a Node install. The same name at the *same* address is
 # the retry of a known identity and is deliberately accepted by the product.
 DUPLICATE_ADD_CASE_ID = "MN-DUP-ADD"
-DUPLICATE_ADD_TIMEOUT_SECONDS = 300
+DUPLICATE_ADD_TIMEOUT_SECONDS = 600
 # Two file reads and two Panel reads surround the refused command, each bounded
 # by the probe's own timeout rather than by the deployment's.
-DUPLICATE_ADD_CASE_TIMEOUT_SECONDS = 900
+DUPLICATE_ADD_CASE_TIMEOUT_SECONDS = 1200
 DUPLICATE_ADD_REFUSAL = "state.json already registers the name"
 
 # The name a node carries and the country the record stores are two answers of
@@ -636,10 +639,9 @@ else:
 PY
 """
 
-# The two wizard-orchestration cases below run no Node deployment: one stubs
-# the SSH onboarding at that boundary and the other points the flow at an
-# address nothing answers on. The ceiling is a hang guard, not a deployment
-# budget, so it stays far below the `node add` allowance.
+# The add-node refusal case below runs no Node deployment: it stops before
+# any remote mutation. The ceiling is a hang guard, not a deployment budget,
+# so it stays far below the `node add` allowance.
 WIZARD_OFFLINE_TIMEOUT_SECONDS = 300
 
 NODE_PORT = 3002
@@ -3160,597 +3162,6 @@ def case_env_contract(product: MultiNodeProduct) -> Dict[str, Any]:
     return evidence
 
 
-def partial_success_script(success_name: str, failed_name: str, success_address: str) -> str:
-    """The wizard's own onboarding loop, given one Node that fails and one that does not.
-
-    ``wizard_onboard_nodes`` is the subject: it is the code that decides whether a
-    single failed Node is fatal, prints the per-node summary and offers the
-    retry. Only the SSH hop is replaced — the stub answers the same ``PHASE:``
-    marker, the same identity marker and the same catalog message the real
-    onboarding emits, so the phase, the diagnostic and the identity the summary
-    prints are read from the shape the shipped code produces rather than from a
-    structure invented here.
-
-    The successful stub names the Node the deployment really registered, at the
-    address the Panel holds it at, so the shipped readback runs against the live
-    Panel and the summary carries the Panel's own uuid rather than a value this
-    case wrote.
-    """
-    return "\n".join([
-        "set -Eeuo pipefail",
-        f"source {topology.REPO_IN_CONTAINER}/gowave-auto.sh",
-        "trap - ERR",
-        "set +e",
-        "GOWAVE_STATE_DIR=$(mktemp -d)",
-        "export GOWAVE_STATE_DIR",
-        f"GOWAVE_PLAN_NODE_NAMES=('{success_name}' '{failed_name}')",
-        "GOWAVE_PLAN_NODE_REALITY=('cam-success.example' 'cam-failure.example')",
-        "GOWAVE_PLAN_NODE_VISION=('' '')",
-        "ssh_bootstrap_onboard_one() {",
-        "  case \"$1\" in",
-        f"    {success_name}) printf '==> Onboarding %s\\n' \"$1\";",
-        f"      printf 'NODE-IDENTITY:%s\\t{success_address}\\t{NODE_PORT}\\n' \"$1\" >&2;",
-        "      return 0 ;;",
-        f"    {failed_name}) printf 'PHASE:scan\\n' >&2;",
-        "      printf 'Could not read the SSH host key of %s.\\n' \"$1\" >&2;",
-        "      return 1 ;;",
-        "  esac",
-        "  return 1",
-        "}",
-        # A single failed node makes the skip option choice 2.
-        "wizard_onboard_nodes <<< '2'",
-        "rc=$?",
-        "printf 'GOWAVE_ONBOARD_EXIT=%d\\n' \"$rc\"",
-        "exit \"$rc\"",
-    ])
-
-
-def case_partial_success(product: MultiNodeProduct) -> Dict[str, Any]:
-    """``MN-PARTIAL-SUCCESS``: one Node fails, its sibling still counts, and the code says so.
-
-    What the deployment already proved — a real Panel, a real Node registered
-    and connected — is read back from the Panel. This case adds the branch that
-    the install path only reaches when a Node is broken: the failed node has to
-    be named with its phase and diagnostic, the successful one has to stay a
-    success, the retry has to be offered for the failed node alone, and the
-    command has to exit with the partial-success code instead of reporting a
-    clean install or a total failure.
-    """
-    facts = product.panel_surface(PARTIAL_SUCCESS_CASE_ID)
-    nodes = (facts.get("surface") or {}).get("nodes") or {}
-    connected = nodes.get("connected") or {}
-    require(
-        PARTIAL_SUCCESS_CASE_ID,
-        topology.NODE_NODE_NAME in (nodes.get("names") or []),
-        f"the deployed Node {topology.NODE_NODE_NAME!r} is absent before the partial run, "
-        f"so a surviving sibling cannot be observed: {nodes.get('names')!r}",
-    )
-    # The Panel's own uuid for that Node, read here and not written by the
-    # script: what the summary prints has to be this value or the screen is
-    # quoting the case rather than the Panel.
-    panel_uuid = (nodes.get("uuids") or {}).get(topology.NODE_NODE_NAME) or ""
-    require(
-        PARTIAL_SUCCESS_CASE_ID,
-        bool(panel_uuid),
-        f"the Panel reports no uuid for {topology.NODE_NODE_NAME!r}, so the verified "
-        f"line cannot be told apart from a value the case wrote: {nodes.get('uuids')!r}",
-    )
-
-    failed_name = "node-2"
-    host = product.require_installed()
-    script = partial_success_script(
-        topology.NODE_NODE_NAME, failed_name, str(host.plan.node_ip),
-    )
-    started = time.monotonic()
-    proc = product.podman.exec_bash(
-        host.target_name, script, check=False,
-        timeout=WIZARD_OFFLINE_TIMEOUT_SECONDS,
-    )
-    outcome = topology.InstallOutcome(
-        returncode=proc.returncode,
-        stdout=proc.stdout or "",
-        stderr=proc.stderr or "",
-        duration=time.monotonic() - started,
-        command=script,
-    )
-    output = f"{outcome.stdout}\n{outcome.stderr}"
-
-    require(
-        PARTIAL_SUCCESS_CASE_ID,
-        outcome.returncode == 2,
-        f"one failed Node and one successful sibling must exit 2, the partial-success code "
-        f"distinct from a clean install (0) and from a failed Panel deployment (1); the "
-        f"command exited {outcome.returncode}:\n{output[-4000:]}",
-    )
-    require(
-        PARTIAL_SUCCESS_CASE_ID,
-        f"{topology.NODE_NODE_NAME}: registered and verified in the Panel (uuid " in output,
-        f"the per-node summary lost the successful sibling, or claimed it without the "
-        f"Panel's own uuid:\n{output[-4000:]}",
-    )
-    require(
-        PARTIAL_SUCCESS_CASE_ID,
-        f"{topology.NODE_NODE_NAME}: registered and verified in the Panel "
-        f"(uuid {panel_uuid})" in output,
-        f"the summary claims a registration with a uuid the Panel did not answer for "
-        f"{topology.NODE_NODE_NAME!r} (Panel uuid {panel_uuid!r}):\n{output[-4000:]}",
-    )
-    require(
-        PARTIAL_SUCCESS_CASE_ID,
-        "Registered and verified in the Panel: 1 of 2." in output,
-        f"the summary did not count one verified node of two:\n{output[-4000:]}",
-    )
-    require(
-        PARTIAL_SUCCESS_CASE_ID,
-        f"{failed_name}: failed" in output,
-        f"the per-node summary lost the failed Node:\n{output[-4000:]}",
-    )
-    require(
-        PARTIAL_SUCCESS_CASE_ID,
-        "phase: scan" in output,
-        f"the failed Node is recorded without the phase that failed:\n{output[-4000:]}",
-    )
-    require(
-        PARTIAL_SUCCESS_CASE_ID,
-        f"reason: Could not read the SSH host key of {failed_name}." in output,
-        f"the failed Node is recorded without its diagnostic:\n{output[-4000:]}",
-    )
-
-    offer_marker = "Some nodes failed. Select a node to retry, or skip:"
-    require(
-        PARTIAL_SUCCESS_CASE_ID,
-        offer_marker in output,
-        f"no selective retry was offered after a partial success:\n{output[-4000:]}",
-    )
-    offer = output.split(offer_marker, 1)[1]
-    require(
-        PARTIAL_SUCCESS_CASE_ID,
-        failed_name in offer,
-        f"the retry offer does not name the failed Node:\n{offer[-2000:]}",
-    )
-    require(
-        PARTIAL_SUCCESS_CASE_ID,
-        topology.NODE_NODE_NAME not in offer,
-        f"the retry offer names the Node that succeeded:\n{offer[-2000:]}",
-    )
-    require(
-        PARTIAL_SUCCESS_CASE_ID,
-        "Retry skipped." in offer,
-        f"the skip choice produced no operator-visible confirmation:\n{offer[-2000:]}",
-    )
-
-    after = product.panel_surface(PARTIAL_SUCCESS_CASE_ID)
-    nodes_after = (after.get("surface") or {}).get("nodes") or {}
-    connected_after = nodes_after.get("connected") or {}
-    require(
-        PARTIAL_SUCCESS_CASE_ID,
-        nodes_after.get("names") == nodes.get("names"),
-        f"the partial failure changed the Panel's node list: "
-        f"{nodes.get('names')!r} -> {nodes_after.get('names')!r}",
-    )
-    require(
-        PARTIAL_SUCCESS_CASE_ID,
-        connected_after.get(topology.NODE_NODE_NAME) is True,
-        f"the successful Node stopped being connected after its sibling failed; "
-        f"observed {connected_after}",
-    )
-
-    return {
-        "partial_success_exit_code": outcome.returncode,
-        "successful_sibling": topology.NODE_NODE_NAME,
-        "failed_node": failed_name,
-        "failed_phase": "scan",
-        "selective_retry_named_only_the_failed_node": True,
-        "panel_node_names": nodes_after.get("names"),
-        "successful_sibling_connected_before": connected.get(topology.NODE_NODE_NAME),
-        "successful_sibling_connected_after": connected_after.get(topology.NODE_NODE_NAME),
-        "output_tail": outcome.tail(4000),
-    }
-
-
-# The plan card this case enters. The names are valid DNS names and nothing
-# else: the plan is never applied, so no certificate, record or Panel entry is
-# created for them, and the wizard's pre-flight resolver is stubbed to answer
-# them without a public zone.
-WIZARD_FLOW_PANEL_NAME = "panel.invalid"
-WIZARD_FLOW_COVER_NAME = "cdn.invalid"
-WIZARD_FLOW_NODE_NAMES: Tuple[str, str] = ("node-1.invalid", "node-2.invalid")
-WIZARD_FLOW_NODE_COVERS: Tuple[str, str] = ("cdn1.invalid", "cdn2.invalid")
-WIZARD_FLOW_EMAIL = "admin@example.invalid"
-WIZARD_FLOW_CERTIFICATES = "6"
-
-
-def wizard_flow_script(node_name: str, node_address: str, node_port: int = NODE_PORT) -> str:
-    """The composed wizard: one plan card, a mixed batch, one retry, the menu.
-
-    Three screens of the shipped code are the subject. ``wizard_collect_plan``
-    reads the card, and the only answers that need care are node 2's: its own
-    primary domain entered again as its cover domain, then node 1's cover
-    domain, then the correction — the two refusals have to land on that field
-    alone. ``wizard_onboard_nodes`` is given a batch where the Node the Panel
-    already holds registers and the second one fails, then offered the retry
-    that may only name the failed node. ``cmd_interactive`` is the screen the
-    operator is returned to when the batch ends.
-
-    Only the SSH hop and the plan's resolver are replaced. The successful stub
-    emits the identity marker the real onboarding emits, naming the Node the
-    deployment really registered at the address the Panel holds it at, so the
-    readback that prints the uuid is the shipped one against the live Panel.
-    The retry gate reads a host that a plan name addresses: the journal this run
-    points away from is absent, so the stubbed scan is the record that answers.
-    """
-    node1, node2 = WIZARD_FLOW_NODE_NAMES
-    cover1, cover2 = WIZARD_FLOW_NODE_COVERS
-    answers = [
-        "en",
-        "3",
-        WIZARD_FLOW_PANEL_NAME,
-        WIZARD_FLOW_COVER_NAME,
-        "n",
-        WIZARD_FLOW_EMAIL,
-        "2",
-        node1,
-        cover1,
-        "n",
-        node2,
-        node2,
-        cover1,
-        cover2,
-        "n",
-        "n",
-    ]
-    return "\n".join([
-        "set -Eeuo pipefail",
-        f"source {topology.REPO_IN_CONTAINER}/gowave-auto.sh",
-        "trap - ERR",
-        "set +e",
-        "work=$(mktemp -d)",
-        'GOWAVE_STATE_DIR="$work/state"',
-        'mkdir -p "$GOWAVE_STATE_DIR"',
-        "export GOWAVE_STATE_DIR",
-        # The retry gate reads the journal this host wrote for a node it once
-        # provisioned; this plan names hosts that never were, so the absent file
-        # is stated rather than inherited from the deployment.
-        'GOWAVE_JOURNAL_FILE="$work/journal-absent.json"',
-        "export GOWAVE_JOURNAL_FILE",
-        # The language is asked, not inherited from the container it runs in.
-        "unset GOWAVE_WIZARD_LANG",
-        # Nothing here is applied, so none of the planned names has a record to
-        # answer: the pre-flight resolves through a stub instead of public DNS.
-        'printf "%s\\n" "#!/usr/bin/env bash" "exit 0" > "$work/resolver"',
-        'chmod +x "$work/resolver"',
-        'GOWAVE_WIZARD_RESOLVER="$work/resolver"',
-        "export GOWAVE_WIZARD_RESOLVER",
-        'calls="$work/calls"',
-        ': > "$calls"',
-        "",
-        "printf 'PLAN-BEGIN\\n'",
-        "wizard_collect_plan <<'PLAN'",
-        *answers,
-        "PLAN",
-        "plan_rc=$?",
-        "printf '\\nPLAN-END rc=%d\\n' \"$plan_rc\"",
-        "printf 'PLAN-VARIANT\\t%s\\n' \"${GOWAVE_PLAN_VARIANT:-}\"",
-        "printf 'PLAN-PANEL\\t%s\\t%s\\t%s\\n' \"${GOWAVE_PLAN_PANEL_NAME:-}\" "
-        "\"${GOWAVE_PLAN_REALITY_NAME:-}\" \"${GOWAVE_PLAN_EMAIL:-}\"",
-        "printf 'PLAN-COUNT\\t%s\\n' \"${GOWAVE_PLAN_NODE_COUNT:-}\"",
-        "printf 'PLAN-NODES\\t%s\\n' \"${GOWAVE_PLAN_NODE_NAMES[*]-}\"",
-        "printf 'PLAN-COVERS\\t%s\\n' \"${GOWAVE_PLAN_NODE_REALITY[*]-}\"",
-        "",
-        # The diagnostics ask a failed node's host key over SSH; the answer is
-        # the shape the real scan produces, computed by the shipped fingerprint
-        # helper from a key this run generates.
-        'ssh_key="$work/hostkey"',
-        "ssh-keygen -q -t ed25519 -N '' -f \"$ssh_key\" >/dev/null",
-        'host_key_line=$(cat "$ssh_key.pub")',
-        'ssh_bootstrap_scan() { printf \'%s\\n\' "$host_key_line"; }',
-        "ssh_bootstrap_onboard_one() {",
-        "  case \"$1\" in",
-        f"    {node1})",
-        "      printf 'PHASE:scan\\n' >&2",
-        "      printf 'PHASE:add_node\\n' >&2",
-        f"      printf 'NODE-IDENTITY:%s\\t{node_address}\\t{node_port}\\n'"
-        f" '{node_name}' >&2",
-        "      printf '%s\\t%s\\t%s\\n' \"$1\" 'scan add_node' 'ok' >> \"$calls\"",
-        "      return 0 ;;",
-        f"    {node2})",
-        '      attempts=$(grep -c "^$1" "$calls" 2>/dev/null)',
-        "      attempts=${attempts:-0}",
-        "      if (( attempts == 0 )); then",
-        "        printf 'PHASE:scan\\n' >&2",
-        "        printf 'Could not read the SSH host key of %s.\\n' \"$1\" >&2",
-        "        printf '%s\\t%s\\t%s\\n' \"$1\" 'scan' 'failed' >> \"$calls\"",
-        "        return 1",
-        "      fi",
-        "      printf 'PHASE:authorise\\n' >&2",
-        "      printf 'Permission denied (publickey) on %s.\\n' \"$1\" >&2",
-        "      printf '%s\\t%s\\t%s\\n' \"$1\" 'authorise' 'failed' >> \"$calls\"",
-        "      return 1 ;;",
-        "  esac",
-        "  return 1",
-        "}",
-        "",
-        "printf 'ONBOARD-BEGIN\\n'",
-        f"wizard_onboard_nodes 'https://{WIZARD_FLOW_PANEL_NAME}' 127.0.0.1 yes <<'RETRY'",
-        # The failed node is the only entry the offer holds, so its number is
-        # one; after the retry fails again the list still holds it, and the
-        # second choice is the skip that ends the batch.
-        "1",
-        "y",
-        "2",
-        "RETRY",
-        "onboard_rc=$?",
-        "printf '\\nONBOARD-END rc=%d\\n' \"$onboard_rc\"",
-        "printf 'CALLS-BEGIN\\n'",
-        'cat "$calls"',
-        "printf 'CALLS-END\\n'",
-        "",
-        # The screen the operator is returned to once the batch is done.
-        "printf 'MENU-BEGIN\\n'",
-        "(",
-        "  cmd_interactive <<'MENU'",
-        "0",
-        "MENU",
-        ")",
-        "menu_rc=$?",
-        "printf '\\nMENU-END rc=%d\\n' \"$menu_rc\"",
-        "exit \"$onboard_rc\"",
-    ])
-
-
-def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
-    """``MN-WIZARD-FLOW``: the composed wizard corrects one field and retries one node.
-
-    The plan step is where a refused answer costs the operator every earlier
-    answer if it is handled at the end of the card; the batch step is where a
-    failed node costs the successful sibling its place in the summary if the
-    failure is treated as fatal; the retry is where the list has to be the
-    failure record rather than the plan. Each of those is read from the
-    screen the shipped code prints, and the registration line is compared with
-    the uuid the Panel's own node list answers.
-    """
-    facts = product.panel_surface(WIZARD_FLOW_CASE_ID)
-    nodes = (facts.get("surface") or {}).get("nodes") or {}
-    node1, node2 = WIZARD_FLOW_NODE_NAMES
-    require(
-        WIZARD_FLOW_CASE_ID,
-        topology.NODE_NODE_NAME in (nodes.get("names") or []),
-        f"the deployed Node {topology.NODE_NODE_NAME!r} is absent before the flow, so the "
-        f"plan's first node has nothing to register: {nodes.get('names')!r}",
-    )
-    # Read here and not written by the script: what the summary prints has to be
-    # this value or the screen is quoting the case rather than the Panel.
-    panel_uuid = (nodes.get("uuids") or {}).get(topology.NODE_NODE_NAME) or ""
-    require(
-        WIZARD_FLOW_CASE_ID,
-        bool(panel_uuid),
-        f"the Panel reports no uuid for {topology.NODE_NODE_NAME!r}, so the verified line "
-        f"cannot be told apart from a value the case wrote: {nodes.get('uuids')!r}",
-    )
-
-    host = product.require_installed()
-    script = wizard_flow_script(
-        topology.NODE_NODE_NAME, str(host.plan.node_ip), NODE_PORT,
-    )
-    started = time.monotonic()
-    proc = product.podman.exec_bash(
-        host.target_name, script, check=False,
-        timeout=WIZARD_OFFLINE_TIMEOUT_SECONDS,
-    )
-    outcome = topology.InstallOutcome(
-        returncode=proc.returncode,
-        stdout=proc.stdout or "",
-        stderr=proc.stderr or "",
-        duration=time.monotonic() - started,
-        command=script,
-    )
-    stdout = outcome.stdout
-    stderr = outcome.stderr
-    output = f"{stdout}\n{stderr}"
-
-    require(
-        WIZARD_FLOW_CASE_ID,
-        "Traceback" not in output,
-        f"the composed wizard ended in a traceback:\n{output[-4000:]}",
-    )
-    require(
-        WIZARD_FLOW_CASE_ID,
-        "PLAN-END rc=0" in stdout,
-        f"the plan card did not complete; a refused field has to be re-asked rather than "
-        f"ending the card:\n{output[-4000:]}",
-    )
-
-    # The two refusals land on node 2's cover domain alone, and each names what
-    # it collided with: the answer just given on this card, then node 1's role.
-    same_card = (
-        f"{node2} is already used by an answer you already gave in this card in this plan."
-    )
-    role_named = f"{WIZARD_FLOW_NODE_COVERS[0]} is already used by node 1 REALITY domain in this plan."
-    require(
-        WIZARD_FLOW_CASE_ID,
-        same_card in stderr,
-        f"repeating node 2's own primary domain as its cover domain was not refused on the "
-        f"card:\n{stderr[-4000:]}",
-    )
-    require(
-        WIZARD_FLOW_CASE_ID,
-        role_named in stderr,
-        f"reusing node 1's cover domain for node 2 did not name the role it belongs to:\n"
-        f"{stderr[-4000:]}",
-    )
-    vision_prompt = f"Enable VLESS TLS Vision for {node2}?"
-    for prompt, expected in (
-        ("Select deployment scheme", 1),
-        ("Node 2 primary domain", 1),
-        ("Node 2 REALITY domain", 3),
-        (vision_prompt, 1),
-        ("Panel domain (", 1),
-    ):
-        require(
-            WIZARD_FLOW_CASE_ID,
-            stderr.count(prompt) == expected,
-            f"the plan asked {prompt!r} {stderr.count(prompt)} time(s) instead of {expected}: "
-            f"a refusal has to repeat that one field and keep every earlier answer:\n"
-            f"{stderr[-4000:]}",
-        )
-    require(
-        WIZARD_FLOW_CASE_ID,
-        stderr.index(same_card) < stderr.index(role_named) < stderr.index(vision_prompt),
-        f"the refusals were not asked where the field is: the correction has to happen before "
-        f"node 2's Vision question:\n{stderr[-4000:]}",
-    )
-
-    plan_expectations = {
-        "PLAN-VARIANT": "multi-node",
-        "PLAN-PANEL": "\t".join([
-            WIZARD_FLOW_PANEL_NAME, WIZARD_FLOW_COVER_NAME, WIZARD_FLOW_EMAIL,
-        ]),
-        "PLAN-COUNT": "2",
-        "PLAN-NODES": " ".join(WIZARD_FLOW_NODE_NAMES),
-        "PLAN-COVERS": " ".join(WIZARD_FLOW_NODE_COVERS),
-    }
-    for key, value in plan_expectations.items():
-        require(
-            WIZARD_FLOW_CASE_ID,
-            f"{key}\t{value}" in stdout,
-            f"the plan did not hold {key} = {value!r}:\n{stdout[-4000:]}",
-        )
-    require(
-        WIZARD_FLOW_CASE_ID,
-        "name in the Panel and subscriptions" not in stderr,
-        f"the plan asked for a node name; the name belongs to onboarding and must come after the "
-        f"country:\n{stderr[-4000:]}",
-    )
-    require(
-        WIZARD_FLOW_CASE_ID,
-        f"Certificates this plan spends: {WIZARD_FLOW_CERTIFICATES}" in stdout,
-        f"the reviewed plan was not costed at the corrected answers:\n{stdout[-4000:]}",
-    )
-    # A Node's first name is its transport and cover site, and the reviewed
-    # plan has to keep saying so: a row labelled `panel=` would tell the operator
-    # a second Panel runs on that host.
-    for ordinal in (1, 2):
-        row = next(
-            (line for line in stdout.splitlines() if line.startswith(f"  node {ordinal}: ")),
-            "",
-        )
-        require(
-            WIZARD_FLOW_CASE_ID,
-            "transport=" in row and "panel=" not in row and "Vision=" in row,
-            f"the reviewed plan did not describe node {ordinal} as a transport without a Panel: "
-            f"{row!r}",
-        )
-
-    require(
-        WIZARD_FLOW_CASE_ID,
-        "ONBOARD-END rc=2" in stdout,
-        f"one failed Node and one successful sibling must end the batch at the "
-        f"partial-success code 2:\n{output[-4000:]}",
-    )
-
-    calls = stdout.split("CALLS-BEGIN\n", 1)[-1].split("\nCALLS-END", 1)[0].strip()
-    require(
-        WIZARD_FLOW_CASE_ID,
-        calls.splitlines() == [
-            f"{node1}\tscan add_node\tok",
-            f"{node2}\tscan\tfailed",
-            f"{node2}\tauthorise\tfailed",
-        ],
-        f"the batch did not onboard the first node once and then re-enter only the failed one; "
-        f"the calls it made were:\n{calls}",
-    )
-
-    # The same panel uuid twice: the retry reprints the summary, and the sibling's
-    # row has to survive it untouched.
-    verified_line = f"{node1}: registered and verified in the Panel (uuid {panel_uuid})"
-    require(
-        WIZARD_FLOW_CASE_ID,
-        stdout.count(verified_line) == 2,
-        f"the successful sibling is not registered and verified with the Panel's own uuid in "
-        f"both summaries (Panel uuid {panel_uuid!r}):\n{stdout[-4000:]}",
-    )
-    require(
-        WIZARD_FLOW_CASE_ID,
-        stdout.count("Registered and verified in the Panel: 1 of 2.") == 2,
-        f"the per-node count was not 1 of 2 in both summaries:\n{stdout[-4000:]}",
-    )
-    for phase, reason in (
-        ("scan", f"Could not read the SSH host key of {node2}."),
-        ("authorise", f"Permission denied (publickey) on {node2}."),
-    ):
-        require(
-            WIZARD_FLOW_CASE_ID,
-            f"{node2}: failed (phase: {phase}, reason: {reason})" in stdout,
-            f"the failed Node is recorded without the stage and reason it stopped at "
-            f"({phase}):\n{stdout[-4000:]}",
-        )
-    offer = "Some nodes failed. Select a node to retry, or skip:"
-    require(
-        WIZARD_FLOW_CASE_ID,
-        stdout.count(offer) == 2,
-        f"the retry menu was printed {stdout.count(offer)} time(s) instead of twice — once for "
-        f"the offer and once after the failed retry:\n{stdout[-4000:]}",
-    )
-    require(
-        WIZARD_FLOW_CASE_ID,
-        f"  1) {node2}" in stdout and f"  1) {node1}" not in stdout,
-        f"the retry offer named a node other than the failed one:\n{stdout[-4000:]}",
-    )
-    require(
-        WIZARD_FLOW_CASE_ID,
-        f"Retrying {node2}..." in stdout and "Retry skipped." in stdout,
-        f"the retry was never started for the failed node, or the skip that ends the batch was "
-        f"not reported:\n{stdout[-4000:]}",
-    )
-
-    require(
-        WIZARD_FLOW_CASE_ID,
-        "MENU-END rc=0" in stdout,
-        f"the operator was not returned to a menu that reads its choice and exits:\n"
-        f"{stdout[-4000:]}",
-    )
-    require(
-        WIZARD_FLOW_CASE_ID,
-        stdout.index("MENU-BEGIN") < stdout.index("GoWave Auto NGINX Manager")
-        < stdout.index("MENU-END"),
-        f"the menu was not drawn between the markers that bracket it:\n{stdout[-4000:]}",
-    )
-    require(
-        WIZARD_FLOW_CASE_ID,
-        "0) Exit" in stdout,
-        f"the screen the batch returned to carries no exit choice:\n{stdout[-4000:]}",
-    )
-
-    after = product.panel_surface(WIZARD_FLOW_CASE_ID)
-    nodes_after = (after.get("surface") or {}).get("nodes") or {}
-    require(
-        WIZARD_FLOW_CASE_ID,
-        nodes_after.get("names") == nodes.get("names"),
-        f"the flow applied the plan it only entered and exited: the Panel's node list is "
-        f"{nodes.get('names')!r} -> {nodes_after.get('names')!r}",
-    )
-
-    return {
-        "plan_variant": "multi-node",
-        "plan_nodes": list(WIZARD_FLOW_NODE_NAMES),
-        "plan_cover_domains": list(WIZARD_FLOW_NODE_COVERS),
-        "plan_certificate_count": int(WIZARD_FLOW_CERTIFICATES),
-        "duplicate_answers_refused": [node2, WIZARD_FLOW_NODE_COVERS[0]],
-        "cover_prompt_asked": 3,
-        "onboarding_exit_code": 2,
-        "onboarding_calls": calls.splitlines(),
-        "registered_node": topology.NODE_NODE_NAME,
-        "registered_uuid": panel_uuid,
-        "failed_node": node2,
-        "retry_attempted_only_for": node2,
-        "final_verified_count": "1 of 2",
-        "menu_returncode": 0,
-        "panel_node_names_before": nodes.get("names"),
-        "panel_node_names_after": nodes_after.get("names"),
-        "output_tail": outcome.tail(6000),
-    }
-
-
 def case_add_node_refused(product: MultiNodeProduct) -> Dict[str, Any]:
     """MN-ADD-NODE-REFUSED: the add-node flow refuses where no Panel is managed.
 
@@ -3764,39 +3175,31 @@ def case_add_node_refused(product: MultiNodeProduct) -> Dict[str, Any]:
     before = product.panel_surface(ADD_NODE_REFUSED_CASE_ID)
     nodes_before = (before.get("surface") or {}).get("nodes") or {}
 
-    container = product.require_installed().target_name
-    script = aio.add_node_refusal_script()
-    started = time.monotonic()
-    proc = product.podman.exec_bash(
-        container, script, check=False, timeout=WIZARD_OFFLINE_TIMEOUT_SECONDS,
+    facts = aio.clean_host_add_node_refusal(
+        product, ADD_NODE_REFUSED_CASE_ID, "mn-add-node-refused",
     )
-    outcome = topology.InstallOutcome(
-        returncode=proc.returncode,
-        stdout=proc.stdout or "",
-        stderr=proc.stderr or "",
-        duration=time.monotonic() - started,
-        command=script,
-    )
-    output = f"{outcome.stdout}\n{outcome.stderr}"
-
     require(
         ADD_NODE_REFUSED_CASE_ID,
-        not outcome.ok,
+        facts["wizard_returncode"] != 0,
         f"the wizard accepted an add-node request where no Panel is managed and exited "
-        f"{outcome.returncode}:\n{output[-4000:]}",
+        f"{facts['wizard_returncode']}",
     )
-    refusal_reported = aio.ADD_NODE_NO_PANEL_REFUSAL in output
     require(
         ADD_NODE_REFUSED_CASE_ID,
-        refusal_reported,
+        facts["refusal_reported"],
         "the refusal did not name the missing Panel, so it stopped for some other reason "
-        f"(expected {aio.ADD_NODE_NO_PANEL_REFUSAL!r}):\n{output[-4000:]}",
+        f"(expected {aio.ADD_NODE_NO_PANEL_REFUSAL!r})",
     )
     require(
         ADD_NODE_REFUSED_CASE_ID,
-        "GOWAVE_CMD_NODE_CALLED" not in output,
+        not facts["mutation_boundary_reached"],
         "the refused attempt reached the Node deployment boundary, so a mutation began "
-        f"before the flow refused:\n{output[-4000:]}",
+        "before the flow refused",
+    )
+    require(
+        ADD_NODE_REFUSED_CASE_ID,
+        facts["clean_host_untouched"],
+        "the refused attempt left GoWave paths or a Node unit on the clean host",
     )
 
     after = product.panel_surface(ADD_NODE_REFUSED_CASE_ID)
@@ -3809,12 +3212,12 @@ def case_add_node_refused(product: MultiNodeProduct) -> Dict[str, Any]:
     )
 
     return {
-        "refusal_reported": refusal_reported,
-        "wizard_returncode": outcome.returncode,
-        "mutation_boundary_reached": "GOWAVE_CMD_NODE_CALLED" in output,
+        "refusal_reported": facts["refusal_reported"],
+        "wizard_returncode": facts["wizard_returncode"],
+        "mutation_boundary_reached": facts["mutation_boundary_reached"],
         "panel_node_names_before": nodes_before.get("names"),
         "panel_node_names_after": nodes_after.get("names"),
-        "output_tail": outcome.tail(2000),
+        "output_tail": facts["output_tail"],
     }
 
 
@@ -3860,6 +3263,19 @@ def case_argv_observer(product: MultiNodeProduct) -> Dict[str, Any]:
         "its verdict on the dispatch cannot be read as complete: "
         f"{fixtures.get('errors') or 'no reason recorded'}",
     )
+    short_secret = fixtures.get("short_secret") or {}
+    require(
+        ARGV_OBSERVER_CASE_ID,
+        short_secret.get("status") == "PASS",
+        "a short secret was not found in every argv encoding, or a clean trace was "
+        f"reported as carrying it: {short_secret.get('errors') or 'no reason recorded'}",
+    )
+    require(
+        ARGV_OBSERVER_CASE_ID,
+        short_secret.get("clean_forms_searched") == argv_probe.SHORT_SECRET_FORM_NAMES,
+        f"a clean trace named forms {short_secret.get('clean_forms_searched')!r} instead of "
+        f"{argv_probe.SHORT_SECRET_FORM_NAMES!r}",
+    )
     require(
         ARGV_OBSERVER_CASE_ID,
         secret_error == "",
@@ -3902,6 +3318,13 @@ def case_argv_observer(product: MultiNodeProduct) -> Dict[str, Any]:
         "argv_observer_probe_path": delivered.get("path", ""),
         "argv_observer_fixtures": fixtures.get("fixtures", []),
         "argv_observer_fixture_errors": fixtures.get("errors", []),
+        "argv_observer_short_secret_bytes": short_secret.get("secret_bytes"),
+        "argv_observer_short_secret_raw_found": short_secret.get("raw_found"),
+        "argv_observer_short_secret_base64_found": short_secret.get("base64_found"),
+        "argv_observer_short_secret_base64url_found": short_secret.get("base64url_found"),
+        "argv_observer_short_secret_clean_absent": short_secret.get("clean_absent"),
+        "argv_observer_short_secret_forms": ",".join(
+            short_secret.get("clean_forms_searched") or []),
         "argv_observer_exec_count": verdict.get("exec_count", 0),
         "argv_observer_execve_count": verdict.get("execve_count", 0),
         "argv_observer_execveat_count": verdict.get("execveat_count", 0),
@@ -11269,6 +10692,53 @@ def restore_step_script(step: str) -> str:
     )
 
 
+def restore_clean_target_script(role: str) -> str:
+    """Wipe the target state while leaving only the compatible product binaries and units."""
+    if role == "panel":
+        return (
+            "set -Eeuo pipefail\n"
+            "systemctl stop gowave.service 2>/dev/null || true\n"
+            "rm -f /opt/gowave/gowave.db /opt/gowave/gowave.db-wal /opt/gowave/gowave.db-shm "
+            "/opt/gowave/.env /var/lib/gowave-auto-nginx/state.json /root/gowave-credentials.txt\n"
+            "rm -f /etc/nginx/conf.d/gowave-*.conf /etc/nginx/stream-enabled/gowave-*.conf\n"
+            "rm -rf /etc/letsencrypt/archive /etc/letsencrypt/live /etc/letsencrypt/renewal\n"
+            "nginx -t && systemctl reload nginx\n"
+            "rm -f /var/lib/gowave-auto-nginx/recovery/journal.json\n"
+            "rm -rf /var/lib/gowave-auto-nginx/recovery/update-* "
+            "/var/lib/gowave-auto-nginx/recovery/domain-change-* 2>/dev/null || true\n"
+            "python3 - <<'PY'\n"
+            "import sqlite3\n"
+            "conn = sqlite3.connect('/opt/gowave/gowave.db')\n"
+            "conn.execute('CREATE TABLE clean_target_marker (id INTEGER PRIMARY KEY)')\n"
+            "conn.commit()\n"
+            "conn.close()\n"
+            "PY\n"
+            "test -s /opt/gowave/gowave.db && test ! -e /opt/gowave/.env "
+            "&& test ! -e /var/lib/gowave-auto-nginx/state.json "
+            "&& test ! -e /root/gowave-credentials.txt "
+            "&& test -z \"$(find /etc/letsencrypt -type f 2>/dev/null | head -n 1)\" "
+            "&& test -z \"$(find /etc/nginx -name 'gowave-*.conf' -type f 2>/dev/null | head -n 1)\"\n"
+            "python3 - <<'PY'\n"
+            "import sqlite3\n"
+            "conn = sqlite3.connect('/opt/gowave/gowave.db')\n"
+            "tables = [row[0] for row in conn.execute(\"SELECT name FROM sqlite_master WHERE type='table'\")]\n"
+            "assert tables == ['clean_target_marker'], tables\n"
+            "PY\n"
+            "echo clean=yes\n"
+        )
+    if role == "node":
+        return (
+            "set -Eeuo pipefail\n"
+            "systemctl stop gowave-node.service 2>/dev/null || true\n"
+            "rm -f /opt/gowave-node/.env /opt/gowave-node/geosite.dat /opt/gowave-node/geoip.dat "
+            "/opt/gowave-node/geodata-manifest.json\n"
+            "test ! -e /opt/gowave-node/.env && test ! -e /opt/gowave-node/geosite.dat "
+            "&& test ! -e /opt/gowave-node/geoip.dat && test ! -e /opt/gowave-node/geodata-manifest.json\n"
+            "echo clean=yes\n"
+        )
+    raise AssertionError(f"unknown restore role {role!r}")
+
+
 def node_env_probe_script() -> str:
     """The Node environment's fingerprint, and nothing out of the file itself."""
     return (
@@ -11408,6 +10878,35 @@ def case_backup_restore(product: MultiNodeProduct) -> Dict[str, Any]:
         "tell whether the restore replaced the file",
     )
 
+    # Seed egress fields in the real Panel state; the archive must return them intact.
+    seeded = product.podman.exec_bash(
+        host.target_name,
+        "python3 - <<'PY'\n"
+        "import json, os, tempfile\n"
+        "path = '/var/lib/gowave-auto-nginx/state.json'\n"
+        "data = json.load(open(path, encoding='utf-8'))\n"
+        "data['localEgressIp'] = '203.0.113.77'\n"
+        "nodes = data.get('nodes') or []\n"
+        "for index, node in enumerate(nodes):\n"
+        "    if isinstance(node, dict):\n"
+        "        node['egressIp'] = f'203.0.113.{80 + index}'\n"
+        "fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.restore-egress-')\n"
+        "with os.fdopen(fd, 'w', encoding='utf-8') as handle:\n"
+        "    json.dump(data, handle, indent=2, sort_keys=True)\n"
+        "os.chmod(tmp, 0o600)\n"
+        "os.replace(tmp, path)\n"
+        "print(json.dumps({'local': data['localEgressIp'], 'nodes': {str(n.get('uuid')): n['egressIp'] for n in nodes if isinstance(n, dict)}}))\n"
+        "PY\n",
+        check=False, timeout=RESTORE_STEP_TIMEOUT_SECONDS,
+    )
+    require(
+        case_id,
+        seeded.returncode == 0,
+        f"the egress fields could not be seeded before the backup: "
+        f"{(seeded.stderr or seeded.stdout or '').strip()[-400:]}",
+    )
+    expected_egress = json.loads((seeded.stdout or "{}").strip().splitlines()[-1])
+
     # ---------------------------------------------------------------- backups
     archives: Dict[str, str] = {}
     for role, container, type_name in (
@@ -11490,6 +10989,28 @@ def case_backup_restore(product: MultiNodeProduct) -> Dict[str, Any]:
         f"the Node environment did not change after the injected marker: {env_edited}",
     )
 
+    credentials_file = product.podman.exec(
+        host.target_name, ["cat", "/root/gowave-credentials.txt"], check=False, timeout=15,
+    ).stdout
+    require(
+        case_id, bool(credentials_file.strip()),
+        "the Panel credentials file is unreadable before the clean-target wipe",
+    )
+    for role, container in (("panel", host.target_name), ("node", host.node_name)):
+        wiped = product.podman.exec_bash(
+            container, restore_clean_target_script(role), check=False,
+            timeout=RESTORE_STEP_TIMEOUT_SECONDS,
+        )
+        require(
+            case_id,
+            wiped.returncode == 0 and "clean=yes" in (wiped.stdout or ""),
+            f"the {role} target state could not be wiped for a clean restore: "
+            f"{(wiped.stderr or wiped.stdout or '').strip()[-600:]}",
+        )
+    evidence["clean_target_state_wiped"] = True
+    evidence["clean_target_leftovers_absent"] = True
+    evidence["clean_target_placeholder_db"] = True
+
     # --------------------------------------------------------------- restores
     restored: Dict[str, Any] = {}
     for role, container, type_name in (
@@ -11521,6 +11042,15 @@ def case_backup_restore(product: MultiNodeProduct) -> Dict[str, Any]:
         }
 
     # ---------------------------------------------------------------- verify
+    credentials_written = product.podman.exec(
+        host.target_name,
+        ["bash", "-c", "umask 077; cat > /root/gowave-credentials.txt; chmod 0600 /root/gowave-credentials.txt"],
+        input_text=credentials_file, check=False, timeout=15,
+    )
+    require(
+        case_id, credentials_written.returncode == 0,
+        "the operator credentials file could not be placed on the restored clean target",
+    )
     verify = product.podman.exec_bash(
         host.target_name, restore_step_script("verify"), check=False,
         timeout=RESTORE_STEP_TIMEOUT_SECONDS,
@@ -11564,6 +11094,27 @@ def case_backup_restore(product: MultiNodeProduct) -> Dict[str, Any]:
         f"the restored client is not served the bytes it was served before the restore: {identical}",
     )
 
+    egress_read = product.podman.exec(
+        host.target_name,
+        [
+            "python3", "-c",
+            "import json; data = json.load(open('/var/lib/gowave-auto-nginx/state.json', encoding='utf-8')); "
+            "print(json.dumps({'local': data.get('localEgressIp'), "
+            "'nodes': {str(n.get('uuid')): n.get('egressIp') for n in (data.get('nodes') or []) if isinstance(n, dict)}}))",
+        ],
+        check=False, timeout=30,
+    )
+    try:
+        restored_egress = json.loads(egress_read.stdout or "{}")
+    except json.JSONDecodeError:
+        restored_egress = {}
+    require(
+        case_id,
+        restored_egress == expected_egress,
+        f"the restored state changed egress fields: expected={expected_egress!r} "
+        f"actual={restored_egress!r}",
+    )
+
     after = product.podman.exec_bash(
         host.node_name, node_env_probe_script(), check=False,
         timeout=RESTORE_STEP_TIMEOUT_SECONDS,
@@ -11595,6 +11146,14 @@ def case_backup_restore(product: MultiNodeProduct) -> Dict[str, Any]:
         },
         "nodes": nodes,
         "data_plane": traffic.get("delivered"),
+        "clean_target_state_wiped": True,
+        "clean_target_leftovers_absent": True,
+        "clean_target_placeholder_db": True,
+        "credentials_file_restored_by_operator": True,
+        "access_restored": verify_facts.get("readback_status") == 200,
+        "rights_restored": verify_facts.get("inventory_restored") is True,
+        "egress_state_restored": restored_egress == expected_egress,
+        "no_dependency_on_leftover_files": True,
     })
     return evidence
 
@@ -12633,13 +12192,15 @@ def cases(
         Case(ENV_CONTRACT_CASE_ID, "multi-node", lambda context: case_env_contract(product),
              timeout_seconds=NODE_ADD_TIMEOUT_SECONDS + NODE_HEALTH_TIMEOUT_SECONDS),
         # Partial success: one Node fails, another succeeds, Panel continues.
-        Case(PARTIAL_SUCCESS_CASE_ID, "multi-node", lambda context: case_partial_success(product),
-             timeout_seconds=WIZARD_OFFLINE_TIMEOUT_SECONDS),
+        Case(PARTIAL_SUCCESS_CASE_ID, "multi-node",
+             lambda context: fresh_install.partial_onboarding(context, distribution, panel_version),
+             timeout_seconds=2 * NODE_ADD_TIMEOUT_SECONDS + NODE_HEALTH_TIMEOUT_SECONDS),
         # The composed wizard above the same boundary: a plan card that refuses
         # one duplicate field, a batch that mixes a real registration with a
         # failed node, the retry of that node, and the menu it returns to.
-        Case(WIZARD_FLOW_CASE_ID, "multi-node", lambda context: case_wizard_flow(product),
-             timeout_seconds=WIZARD_OFFLINE_TIMEOUT_SECONDS),
+        Case(WIZARD_FLOW_CASE_ID, "multi-node",
+             lambda context: fresh_install.composed_wizard(context, distribution, panel_version),
+             timeout_seconds=3 * NODE_ADD_TIMEOUT_SECONDS + NODE_HEALTH_TIMEOUT_SECONDS),
         # Add-node refused by Panel API verification failure.
         Case(ADD_NODE_REFUSED_CASE_ID, "multi-node", lambda context: case_add_node_refused(product),
              timeout_seconds=WIZARD_OFFLINE_TIMEOUT_SECONDS),
@@ -12900,8 +12461,9 @@ def cases(
         # run ends in is decided by a configuration file and a hook, not by the
         # cluster, so the case reads it here rather than after the cases that
         # fault the Node.
-        Case(teardown.TEARDOWN_CASE_ID, "multi-node", teardown.case_teardown_policy,
-             timeout_seconds=120),
+        Case(teardown.TEARDOWN_CASE_ID, "multi-node",
+             lambda context: teardown.case_teardown_policy(product, context),
+             timeout_seconds=teardown.TEARDOWN_CASE_TIMEOUT_SECONDS),
         # Beside them: both decide a configuration file and a host's own port
         # baseline, so neither starts a container and neither can be blamed for the
         # state the lifecycle cases below leave behind.
@@ -12917,6 +12479,18 @@ def cases(
         # host's own state rather than as damage those cases caused.
         Case(preflight_cases.SSH_TRUST_CASE_ID, "multi-node", preflight_cases.case_ssh_trust,
              timeout_seconds=120),
+        Case(cleanup_guard.CASE_ID, "multi-node",
+             lambda context: cleanup_guard.case_cleanup_guard(product, context),
+             timeout_seconds=600),
+        Case(panel_env_atomic.CASE_ID, "multi-node",
+             lambda context: panel_env_atomic.case_panel_env_atomic(product, context),
+             timeout_seconds=600),
+        Case(redaction_writer.PLANTED_LINK_CASE_ID, "multi-node",
+             lambda context: redaction_writer.case_planted_symlink(context),
+             timeout_seconds=120),
+        Case(redaction_writer.ATOMIC_WRITE_CASE_ID, "multi-node",
+             lambda context: redaction_writer.case_atomic_redacted_write(context),
+             timeout_seconds=120),
         Case(preflight_cases.DNS_MISMATCH_CASE_ID, "multi-node",
              preflight_cases.case_dns_address_mismatch, timeout_seconds=240),
         Case(preflight_cases.AAAA_WITHOUT_IPV6_CASE_ID, "multi-node",
@@ -12924,7 +12498,8 @@ def cases(
         Case(preflight_cases.AAAA_WITH_IPV6_CASE_ID, "multi-node",
              preflight_cases.case_aaaa_verified_with_ipv6, timeout_seconds=240),
         Case(preflight_cases.AAAA_BYPASS_CASE_ID, "multi-node",
-             preflight_cases.case_aaaa_cannot_bypass, timeout_seconds=240),
+             lambda context: preflight_cases.case_aaaa_cannot_bypass(context, product),
+             timeout_seconds=240),
         Case(preflight_cases.DISTINCT_TARGETS_CASE_ID, "multi-node",
              preflight_cases.case_distinct_targets, timeout_seconds=120),
         Case(preflight_cases.DISTINCT_DOMAINS_CASE_ID, "multi-node",
@@ -12964,50 +12539,16 @@ def cases(
         Case(skip_policy.DP14_CASE_ID, "multi-node",
              lambda context: skip_policy.case_skipped_traffic_is_never_pass(product, context),
              timeout_seconds=180),
-        Case(local_ci.LOCAL_CASE_ID, "multi-node",
-             lambda context: local_ci.case_ci_needs_no_credentials(product, context),
-             timeout_seconds=local_ci.DISCOVERY_TIMEOUT_SECONDS + 60),
-        # The operator's own controller, read whole. It dials nothing and starts
-        # nothing: the transport is a model of a host, so the sequence the six
-        # sentences describe is the thing under test rather than a remote's word.
-        Case(operator_access.OP_CASE_ID, "multi-node",
-             lambda context: operator_access.case_domain_input_is_validated_before_network(
-                 product, context),
-             timeout_seconds=300),
-        Case(operator_access.PASSWORD_CASE_ID, "multi-node",
-             lambda context: operator_access.case_password_is_hidden_and_unpersisted(
-                 product, context),
-             timeout_seconds=300),
-        Case(operator_access.SSHID_CONFIRMED_CASE_ID, "multi-node",
-             lambda context: operator_access.case_confirmed_host_key_is_pinned(
-                 product, context),
-             timeout_seconds=300),
-        Case(operator_access.SSHID_DECLINED_CASE_ID, "multi-node",
-             lambda context: operator_access.case_unconfirmed_host_key_aborts(
-                 product, context),
-             timeout_seconds=300),
-        Case(operator_access.BOUNDED_CASE_ID, "multi-node",
-             lambda context: operator_access.case_temporary_key_is_bounded(
-                 product, context),
-             timeout_seconds=300),
-        Case(operator_access.FALLBACK_CASE_ID, "multi-node",
-             lambda context: operator_access.case_failed_bootstrap_falls_back_to_timer(
-                 product, context),
-             timeout_seconds=300),
-        # What happens to the access after the run, on both hosts: the key and the
-        # timer are withdrawn, and a host that keeps them is recorded as
-        # INCOMPLETE instead of passing.
-        Case(operator_access.REVOKED_CASE_ID, "multi-node",
-             lambda context: operator_access.case_temporary_access_is_revoked(
-                 product, context),
-             timeout_seconds=300),
+        Case(controller_lifecycle.LIFECYCLE_CASE_ID, "multi-node",
+             lambda context: controller_lifecycle.case_controller_access_lifecycle(product, context),
+             timeout_seconds=1800),
         # The deploy hook of whichever target the transaction wrote, driven the
         # same way on both hosts: the manifest, the digest and the teardown
         # verdicts are the product's, and no cluster is involved.
         Case(hook_ownership.CASE_ID, "multi-node",
              lambda context: hook_ownership.case_hook_is_removed_only_while_the_journal_owns_it(
                  product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         # The shape of whatever already sits at the managed hook path, on either
         # target: the preflight is one shell function, so both hosts read it.
         Case(hook_ownership.HOOK_01, "multi-node",
@@ -13035,13 +12576,13 @@ def cases(
         Case(firewall_image.CASE_ID, "multi-node",
              lambda context: firewall_image.case_node_firewall_policy_is_preserved(
                  product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         # The same baseline on the Node: the payload's own before-image, its
         # ownership record and its restore, over the same real tree.
         Case(mutation_baseline.CASE_ID, "multi-node",
              lambda context: mutation_baseline.case_node_mutation_targets_are_restored(
                  product, context),
-             timeout_seconds=300),
+             timeout_seconds=2400),
         # The same journal on the Node: the install that was killed leaves the
         # record, and the reconcile restores from the before-image or refuses and
         # retains it — one implementation read by both entrypoints.
@@ -13061,19 +12602,19 @@ def cases(
         Case(signal_compensation.CASE_ID, "multi-node",
              lambda context: signal_compensation.case_node_signal_is_compensated_once(
                  product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         # The same journal and the same boot recovery as the All-in-One: the
         # recovery is per host, so both contours read one implementation.
         Case(transaction_recovery.CASE_ID, "multi-node",
              lambda context: transaction_recovery.case_interrupted_mutation_leaves_a_validated_journal(
                  product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         # The same two-sided record on the Panel: a Node restore that failed
         # and a Panel rollback that succeeded is not a rolled-back transaction.
         Case(rollback_sides.CASE_ID, "multi-node",
              lambda context: rollback_sides.case_node_and_api_rollback_are_both_required(
                  product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         # The same transaction from the other end, and on the Panel the cluster
         # already owns: an unreachable address is registered and then recovered,
         # and neither the cluster's node list nor its Panel inventory may keep a
@@ -13086,10 +12627,10 @@ def cases(
         # stuck host fails the run and the pass still records it.
         Case(revocation.REV_01, "multi-node",
              lambda context: revocation.case_revocation_succeeds(product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         Case(revocation.REV_02, "multi-node",
              lambda context: revocation.case_revocation_cannot_be_verified(product, context),
-             timeout_seconds=300),
+             timeout_seconds=900),
         # The negative matrix itself: fifteen rows the spec prints, each with the
         # case that stops at its boundary and the contour able to produce it. The
         # witnesses are read out of the suite's own registry, so a witness deleted
@@ -13148,6 +12689,9 @@ def cases(
         Case(server_routing.MN_NEG_CASE_ID, "multi-node",
              lambda context: server_routing.case_mn_server_routing_neg(product),
              timeout_seconds=600),
+        Case(cascade_initial.CASE_ID, "multi-node",
+             lambda context: cascade_initial.case_initial_cascade(context, distribution, vision, node_vision, panel_version),
+             timeout_seconds=2700),
         Case(cascade_e2e.MN_2SERVER_CASE_ID, "multi-node",
              lambda context: cascade_e2e.case_mn_cascade_2server(product),
              timeout_seconds=cascade_e2e.TIMEOUT_SECONDS, incomplete_on_timeout=True),

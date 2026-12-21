@@ -41,8 +41,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools.podman_e2e import (  # noqa: E402
-    aio, catalog, diagnostics, groups, matrix, multi_node, panel_only, run_setup,
-    target_image,
+    aio, cascade_e2e, catalog, cleanup_run_label, diagnostics, fresh_install, groups, matrix,
+    multi_node, panel_only, preparation, run_setup, target_image,
 )
 from tools.podman_e2e import topology as topology_module  # noqa: E402
 from tools.podman_e2e.podman import Podman, PodmanUnavailable, podman_binary  # noqa: E402
@@ -589,6 +589,7 @@ def run_distribution_matrix(
         # Every cell must measure the same bytes, so the exact archive is named
         # rather than each child resolving its own copy.
         options.extend(["--runtime-archive", str(args.runtime_archive.resolve())])
+    campaign_id = os.environ.get("GOWAVE_E2E_CAMPAIGN_ID") or uuid4().hex
 
     def run(distribution: str) -> bool:
         artifact_root = root / distribution
@@ -606,8 +607,16 @@ def run_distribution_matrix(
         print(f"{distribution}: {'PASS' if passed else 'NOT PASS'} ({artifact_root})", flush=True)
         return passed
 
-    with ThreadPoolExecutor(max_workers=len(target_image.DISTRIBUTIONS)) as executor:
-        results = list(executor.map(run, sorted(target_image.DISTRIBUTIONS)))
+    previous_campaign = os.environ.get("GOWAVE_E2E_CAMPAIGN_ID")
+    os.environ["GOWAVE_E2E_CAMPAIGN_ID"] = campaign_id
+    try:
+        with ThreadPoolExecutor(max_workers=len(target_image.DISTRIBUTIONS)) as executor:
+            results = list(executor.map(run, sorted(target_image.DISTRIBUTIONS)))
+    finally:
+        if previous_campaign is None:
+            os.environ.pop("GOWAVE_E2E_CAMPAIGN_ID", None)
+        else:
+            os.environ["GOWAVE_E2E_CAMPAIGN_ID"] = previous_campaign
     return 0 if all(results) else 1
 
 
@@ -855,6 +864,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     context.environment["panel_version_expected"] = expected_panel_version
     if args.panel_version:
         context.environment["panel_version_override"] = args.panel_version
+    context.options = {
+        "vision": bool(args.vision),
+        "node_vision": bool(args.node_vision),
+        "panel_version": expected_panel_version,
+        "routing_preset": args.routing_preset or "none",
+    }
     # What this run does not execute is part of what it claims. A live-only
     # scenario left unmentioned reads as parity in a green artifact, so every run
     # states each omission with the limitation that justifies it, and the block
@@ -876,7 +891,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         # the host checkout.
         from tools.podman_e2e.runtime_distribution import prepare_product, prepare_support
         try:
-            identity = prepare_product(args.runtime_archive.resolve(), context.secret_dir / "runtime-product")
+            identity = prepare_product(args.runtime_archive.resolve(), context.secret_dir / "runtime-product",
+                                       delivery=context.secret_dir / "runtime-delivery")
             prepare_support(Path(__file__).resolve().parent.parent, context.secret_dir / "runtime-harness")
         except (ValueError, OSError) as exc:
             context.run_cleanup()
@@ -944,7 +960,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         # exists to avoid creating again. A named one is refused; an unstated
         # selection simply omits them, so the default reuse run is "everything
         # this cell can still answer for".
-        setup_ids = set(SETUP_CASES[args.topology].values())
+        # CLEANUP-* and PO-CASCADE-AUTO recreate the very state an adopted host
+        # carries: the cleanup probes reclaim run-labelled resources, and the
+        # automatic Cascade case runs gowave-cleanup.sh and installs the Panel
+        # again. They stay declared for full runs but are never adopted.
+        setup_ids = {*SETUP_CASES[args.topology].values(),
+                     fresh_install.AIO_CASE_ID, fresh_install.PANEL_ONLY_CASE_ID,
+                     cleanup_run_label.CASE_ID, cleanup_run_label.FOREIGN_CASE_ID,
+                     cascade_e2e.PO_AUTO_CASE_ID}
         named = [case.id for case in selected if case.id in setup_ids]
         if only is not None and named:
             context.run_cleanup()
@@ -954,6 +977,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "them cannot run again: " + ", ".join(named)
             )
         selected = [case for case in selected if case.id not in setup_ids]
+    context.selection_mode = (
+        "selected" if only is not None or adoption is not None else "full"
+    )
+    context.filters = (
+        [case.id for case in selected] if context.selection_mode != "full" else []
+    )
+    context.expected_from_catalog = context.selection_mode == "full"
+    if selected:
+        try:
+            preparation.prepare_cell(context, podman)
+        except preparation.PreparationError as exc:
+            print(f"preparation refused: {exc}", file=sys.stderr)
+            context.run_cleanup()
+            shutil.rmtree(context.artifact_dir, ignore_errors=True)
+            return 1
     # A run killed with SIGKILL cannot clean up after itself, so the next
     # invocation reclaims what a run of this suite older than
     # STALE_AFTER_SECONDS left behind. The filter is this suite's own label plus
@@ -963,7 +1001,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # run it borrowed from is an older run by definition, and reclaiming it would
     # delete the hosts the cases are about to run against.
     if adoption is None:
-        reclaimed = podman.remove_stale_runs()
+        with cleanup_run_label.cleanup_probe_lock():
+            reclaimed = podman.remove_stale_runs()
         if reclaimed:
             print("reclaimed from stale runs: " + ", ".join(reclaimed))
     # Containers, the network, and run images belong to the run, not the shell.

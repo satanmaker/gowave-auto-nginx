@@ -20,24 +20,22 @@ what separate a guard from a banner — a guard that is red on its own tree says
 nothing about a change, and one that stays green on a damaged copy says nothing
 either.
 
-What is real: the entrypoints, the manifests, the sentences, and the exit status
-``main`` returns. What is not: the pre-push case replaces ``suite_command`` with
-a two-line child process, because a gate that ran the acceptance suites inside an
-acceptance case would recurse, and the hook and the damaged copies live in a
-temporary directory, so a run never edits the checked-in catalog or inventory.
+What is real: the entrypoints, the manifests, the sentences, the exit status
+``main`` returns, the ``--list`` command of the pre-push gate and the hook file
+installed in a temporary directory. The damaged manifests live in temporary
+copies, so a run never edits the checked-in catalog or inventory.
 """
 from __future__ import annotations
 
-import contextlib
 import copy
-import io
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
-from unittest import mock
 
 import yaml
 
@@ -61,85 +59,222 @@ PROBE_COMMIT = "0" * 40
 CREDENTIAL_TOKENS = ("secret", "token", "password", "passwd", "credential", "ssh", "--host")
 HOST_TOKENS = ("live", "vps", "https://", "http://")
 
+# Files the gate imports when it runs from a throwaway checkout. The suite
+# double replaces only ``tools.run_podman_e2e``; the gate entrypoint, matrix
+# reader and result validator are the checked-in modules, so the exit status
+# and the run record read here are the gate's own.
+PREPUSH_FIXTURE_FILES = (
+    "tools/pre_push_e2e.py",
+    "tools/podman_e2e/__init__.py",
+    "tools/podman_e2e/matrix.py",
+    "tools/podman_e2e/catalog.py",
+    "tools/podman_e2e/trace.py",
+    "tools/podman_e2e/result_v2.py",
+    "tools/live_vps/__init__.py",
+    "tools/live_vps/redaction.py",
+    "tools/verify_distribution.py",
+    "tests/cases/matrix.yaml",
+)
+PREPUSH_SUITE_DOUBLE = """#!/usr/bin/env python3
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+topology = sys.argv[sys.argv.index("--topology") + 1]
+with open(os.environ["GOWAVE_PREPUSH_FIXTURE_INVOCATIONS"], "a") as handle:
+    handle.write(topology + "\\n")
+state = json.loads(Path(os.environ["GOWAVE_PREPUSH_FIXTURE_STATE"]).read_text())
+action = (state.get("topologies") or {}).get(topology, "pass")
+if action == "sleep":
+    time.sleep(float(state.get("sleep_seconds", 1.0)))
+if action == "fail":
+    print("fixture suite failed", file=sys.stderr)
+    sys.exit(int(state.get("exit_code", 1)))
+sys.exit(0)
+"""
+PREPUSH_PREPARE_DOUBLE = """from pathlib import Path
+
+
+def prepare_runtime_release(release_id, commit, output):
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    target = output / f"gowave-auto-nginx-runtime-{release_id}-{commit[:12]}.tar.gz"
+    target.write_bytes(b"fixture runtime archive")
+    return target
+"""
+
+
+def _prepush_env(repo: Path, root: Path) -> Dict[str, str]:
+    env = dict(os.environ)
+    env.update({
+        "GIT_AUTHOR_NAME": "fixture",
+        "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+        "GIT_COMMITTER_NAME": "fixture",
+        "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "PYTHONPATH": str(repo),
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "GOWAVE_PREPUSH_FIXTURE_STATE": str(root / "state.json"),
+        "GOWAVE_PREPUSH_FIXTURE_INVOCATIONS": str(root / "invocations.txt"),
+    })
+    return env
+
+
+def _prepush_fixture(root: Path, *, total_budget: Optional[int] = None) -> Path:
+    repo = root / "repo"
+    for relative in PREPUSH_FIXTURE_FILES:
+        source = pre_push.REPO_ROOT / relative
+        target = repo / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+    matrix_path = repo / "tests" / "cases" / "matrix.yaml"
+    matrix_doc = yaml.safe_load(matrix_path.read_text(encoding="utf-8")) or {}
+    if total_budget is not None:
+        matrix_doc.setdefault("runtime_budget", {})["pre_push_total_seconds"] = total_budget
+    matrix_path.write_text(yaml.safe_dump(matrix_doc, sort_keys=False), encoding="utf-8")
+    (repo / ".gitignore").write_text("__pycache__/\n*.pyc\nartifacts/\n", encoding="utf-8")
+    (repo / "README.md").write_text("# fixture\n", encoding="utf-8")
+    change_dir = repo / "openspec" / "changes" / "replace-mocked-tests-with-user-journeys"
+    change_dir.mkdir(parents=True, exist_ok=True)
+    (change_dir / "tasks.md").write_text("# fixture change\n", encoding="utf-8")
+    (repo / "tools" / "run_podman_e2e.py").write_text(PREPUSH_SUITE_DOUBLE, encoding="utf-8")
+    (repo / "tools" / "prepare_release.py").write_text(PREPUSH_PREPARE_DOUBLE, encoding="utf-8")
+    env = _prepush_env(repo, root)
+    for command in (["init", "-q", "-b", "main"], ["add", "."], ["commit", "-qm", "fixture"]):
+        subprocess.run(["git", *command], cwd=repo, check=True, capture_output=True, env=env)
+    return repo
+
+
+def _prepush_state(root: Path, topologies: Dict[str, str], *, sleep_seconds: float = 1.1) -> None:
+    (root / "state.json").write_text(
+        json.dumps({"topologies": topologies, "sleep_seconds": sleep_seconds}),
+        encoding="utf-8",
+    )
+    (root / "invocations.txt").write_text("", encoding="utf-8")
+
+
+def _prepush_run(repo: Path, root: Path, *arguments: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, "-m", "tools.pre_push_e2e", *arguments],
+        cwd=repo, env=_prepush_env(repo, root), capture_output=True, text=True, timeout=120,
+    )
+
+
+def _prepush_invocations(root: Path) -> List[str]:
+    return (root / "invocations.txt").read_text(encoding="utf-8").splitlines()
+
+
+def _prepush_records(repo: Path) -> List[Dict[str, Any]]:
+    records = sorted((repo / "artifacts" / "pre-push").glob("pre-push-*.json"))
+    return [json.loads(path.read_text(encoding="utf-8")) for path in records]
+
+
+def _prepush_cli_checks() -> Dict[str, str]:
+    """Drive the real gate entrypoint over a throwaway checkout and its suite double."""
+    with tempfile.TemporaryDirectory(prefix="gowave-prepush-gate-") as raw:
+        root1 = Path(raw) / "failing"
+        root1.mkdir()
+        repo1 = _prepush_fixture(root1)
+        _prepush_state(root1, {"aio": "fail", "multi-node": "pass"})
+        (repo1 / "README.md").write_text("# fixture\ndirty\n", encoding="utf-8")
+        failed = _prepush_run(repo1, root1, "--allow-dirty")
+        require(
+            PREPUSH_CASE_ID,
+            failed.returncode == 1
+            and "aio FAILED (exit 1); the push is blocked" in failed.stderr
+            and "not run: multi-node" in failed.stderr
+            and _prepush_invocations(root1) == ["aio"],
+            f"failing topology: exit={failed.returncode} stderr={failed.stderr[-500:]!r} "
+            f"invoked={_prepush_invocations(root1)}",
+        )
+        failing_records = _prepush_records(repo1)
+        require(
+            PREPUSH_CASE_ID,
+            bool(failing_records)
+            and failing_records[-1].get("verdict") == "blocked-failing-suite",
+            f"failing topology recorded {failing_records[-1:]!r}",
+        )
+
+        root2 = Path(raw) / "budget"
+        root2.mkdir()
+        repo2 = _prepush_fixture(root2, total_budget=1)
+        _prepush_state(root2, {"aio": "sleep", "multi-node": "pass"})
+        (repo2 / "README.md").write_text("# fixture\ndirty\n", encoding="utf-8")
+        over_budget = _prepush_run(repo2, root2, "--allow-dirty")
+        require(
+            PREPUSH_CASE_ID,
+            over_budget.returncode == 1
+            and "past the 1s the matrix declares" in over_budget.stderr
+            and "the push is blocked" in over_budget.stderr
+            and _prepush_invocations(root2) == ["aio", "multi-node"],
+            f"budget overrun: exit={over_budget.returncode} stderr={over_budget.stderr[-500:]!r} "
+            f"invoked={_prepush_invocations(root2)}",
+        )
+        budget_records = _prepush_records(repo2)
+        require(
+            PREPUSH_CASE_ID,
+            bool(budget_records) and budget_records[-1].get("verdict") == "blocked-over-budget",
+            f"budget overrun recorded {budget_records[-1:]!r}",
+        )
+
+        root3 = Path(raw) / "pass"
+        root3.mkdir()
+        repo3 = _prepush_fixture(root3)
+        _prepush_state(root3, {"aio": "pass", "multi-node": "pass"})
+        (repo3 / "README.md").write_text("# fixture\ndirty\n", encoding="utf-8")
+        passed = _prepush_run(repo3, root3, "--allow-dirty")
+        require(
+            PREPUSH_CASE_ID,
+            passed.returncode == 0
+            and "every gated suite passed; the push may continue" in passed.stdout
+            and _prepush_invocations(root3) == ["aio", "multi-node"],
+            f"green pair: exit={passed.returncode} stderr={passed.stderr[-500:]!r} "
+            f"invoked={_prepush_invocations(root3)}",
+        )
+        pass_records = _prepush_records(repo3)
+        require(
+            PREPUSH_CASE_ID,
+            bool(pass_records) and pass_records[-1].get("verdict") == "passed",
+            f"green pair recorded {pass_records[-1:]!r}",
+        )
+
+        root4 = Path(raw) / "unproven"
+        root4.mkdir()
+        repo4 = _prepush_fixture(root4)
+        _prepush_state(root4, {"aio": "pass", "multi-node": "pass"})
+        unproven = _prepush_run(repo4, root4)
+        require(
+            PREPUSH_CASE_ID,
+            unproven.returncode == 1
+            and "result failed result/v2 validation; the push is blocked" in unproven.stderr
+            and "not run: multi-node" in unproven.stderr
+            and _prepush_invocations(root4) == ["aio"],
+            f"unproven result: exit={unproven.returncode} stderr={unproven.stderr[-500:]!r} "
+            f"invoked={_prepush_invocations(root4)}",
+        )
+        unproven_records = _prepush_records(repo4)
+        require(
+            PREPUSH_CASE_ID,
+            bool(unproven_records) and unproven_records[-1].get("verdict") == "blocked-unproven-result",
+            f"unproven result recorded {unproven_records[-1:]!r}",
+        )
+    return {
+        "pre_push_budget_blocked": "blocked-over-budget",
+        "pre_push_failing_blocked": "blocked-failing-suite",
+        "pre_push_gate_pass_exit": str(passed.returncode),
+        "pre_push_not_run_named": "multi-node",
+        "pre_push_unproven_blocked": "blocked-unproven-result",
+    }
+
 
 # --- GATE-PREPUSH ------------------------------------------------------------
 
 
-def _child(root: Path, topology: str, status: int) -> Tuple[List[str], Path]:
-    """A two-line program standing in for the suite, and the file it leaves.
-
-    Only a failing child speaks: the line it prints is the case id a real suite
-    would print, and the gate must let it through to the operator instead of
-    holding it in a buffer.
-    """
-    marker = root / f"ran-{topology}"
-    script = root / f"child-{topology}.py"
-    speech = f"print('{PROBE_CASE_ID} {topology} FAIL')\n" if status else ""
-    script.write_text(
-        "import sys\n"
-        f"{speech}"
-        f"open({str(marker)!r}, 'w', encoding='utf-8').write('ran')\n"
-        f"sys.exit({status})\n",
-        encoding="utf-8",
-    )
-    return [sys.executable, str(script)], marker
-
-
-def _run_gate(
-    commands: Dict[str, List[str]],
-    *,
-    euid: int = 0,
-    clock: Optional[Sequence[float]] = None,
-) -> Dict[str, str]:
-    """Run the real entrypoint with the suite command replaced by a child process."""
-    out, err = io.StringIO(), io.StringIO()
-    with tempfile.TemporaryDirectory(prefix="gowave-prepush-record-") as records:
-        patches: List[Any] = [
-            mock.patch.object(pre_push, "repository_state", return_value=(PROBE_COMMIT, [])),
-            mock.patch.object(pre_push, "ARTIFACT_ROOT", Path(records)),
-            mock.patch.object(pre_push, "suite_command", side_effect=lambda topology: commands[topology]),
-            mock.patch.object(pre_push.os, "geteuid", return_value=euid),
-        ]
-        if clock is not None:
-            values = list(clock)
-
-            def fake_clock() -> float:
-                # The gate asks twice; anything else that reads the clock while
-                # the patch is in place gets the last value instead of a StopIteration.
-                return values.pop(0) if len(values) > 1 else values[0]
-
-            patches.append(mock.patch.object(pre_push.time, "monotonic", side_effect=fake_clock))
-        with contextlib.ExitStack() as stack:
-            for patch in patches:
-                stack.enter_context(patch)
-            stack.enter_context(contextlib.redirect_stdout(out))
-            stack.enter_context(contextlib.redirect_stderr(err))
-            status = pre_push.main([])
-    return {"status": str(status), "out": out.getvalue(), "err": err.getvalue()}
-
-
-def _recorded_call() -> Dict[str, Any]:
-    """One gate run whose suites are answered for, so the call shape can be read."""
-    recorded: List[Dict[str, Any]] = []
-
-    def fake_run(command: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess:
-        recorded.append({"command": list(command), "kwargs": kwargs})
-        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
-
-    with contextlib.ExitStack() as stack:
-        stack.enter_context(
-            mock.patch.object(pre_push, "repository_state", return_value=(PROBE_COMMIT, []))
-        )
-        stack.enter_context(mock.patch.object(pre_push.os, "geteuid", return_value=0))
-        stack.enter_context(mock.patch.object(pre_push.subprocess, "run", side_effect=fake_run))
-        stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-        stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
-        status = pre_push.main([])
-    return {"status": status, "calls": recorded}
-
-
 def case_pre_push_gate(product: Any, context: Any) -> Dict[str, Any]:
-    """``GATE-PREPUSH``: the manifest decides what runs, and a failure blocks the push."""
+    """``GATE-PREPUSH``: the real gate lists its commands, hook and manifest damages."""
     data = pre_push.load_matrix()
     topologies = pre_push.pre_push_topologies(data)
     require(
@@ -152,40 +287,23 @@ def case_pre_push_gate(product: Any, context: Any) -> Dict[str, Any]:
         require(
             PREPUSH_CASE_ID,
             command == [sys.executable, "-m", pre_push.SUITE_MODULE, "--topology", topology],
-            f"{topology} runs {command}, which is not the full-suite module with its topology and "
-            "nothing else: a version, a host or a credential here would make the gate prove a "
-            "different combination than the acceptance jobs do",
+            f"{topology} runs {command}, not the full-suite module with its topology alone",
         )
         arguments = " ".join(command[1:]).lower()
         for token in CREDENTIAL_TOKENS:
-            require(
-                PREPUSH_CASE_ID,
-                token not in arguments,
-                f"{topology}'s invocation carries {token!r} ({command}): the gate must run with the "
-                "fixtures the matrix pins, not with a live credential",
-            )
+            require(PREPUSH_CASE_ID, token not in arguments,
+                    f"{topology}'s invocation carries {token!r} ({command})")
         for token in HOST_TOKENS:
-            require(
-                PREPUSH_CASE_ID,
-                token not in arguments,
-                f"{topology}'s invocation carries {token!r} ({command}): a live host or URL here "
-                "would make the gate depend on a machine the container run never provisioned",
-            )
+            require(PREPUSH_CASE_ID, token not in arguments,
+                    f"{topology}'s invocation carries {token!r} ({command})")
 
     tier_budget = matrix_data.tier_budget_seconds(data, pre_push.TIER)
     topology_budgets = {
         topology: matrix_data.runtime_budget_seconds(data, topology) for topology in topologies
     }
-    require(
-        PREPUSH_CASE_ID,
-        0 < tier_budget,
-        f"the matrix declares no {pre_push.TIER} tier budget, so the gate has nothing to hold the "
-        "pair of suites to",
-    )
+    require(PREPUSH_CASE_ID, 0 < tier_budget,
+            f"the matrix declares no {pre_push.TIER} tier budget")
 
-    # The topology list is read from the manifest, not written into the gate: a
-    # copy that drops one topology must shorten the gate, or the manifest's
-    # `gate:` list would be decoration.
     damaged = copy.deepcopy(data)
     damaged["topologies"]["multi-node"]["gate"] = [
         gate for gate in damaged["topologies"]["multi-node"]["gate"] if gate != pre_push.GATE
@@ -193,173 +311,35 @@ def case_pre_push_gate(product: Any, context: Any) -> Dict[str, Any]:
     require(
         PREPUSH_CASE_ID,
         pre_push.pre_push_topologies(damaged) == ["aio"],
-        "a manifest that no longer gates multi-node still yields "
-        f"{pre_push.pre_push_topologies(damaged)}: the gate does not read the manifest's own gate list",
+        f"a manifest that no longer gates multi-node still yields {pre_push.pre_push_topologies(damaged)}",
+    )
+
+    listed = subprocess.run(
+        [sys.executable, "-m", pre_push.GATE_MODULE, "--list"],
+        cwd=str(pre_push.REPO_ROOT), capture_output=True, text=True, timeout=60,
+    )
+    listed_lines = [line.strip() for line in listed.stdout.splitlines() if line.strip()]
+    expected_lines = [" ".join(commands[topology]) for topology in topologies]
+    require(
+        PREPUSH_CASE_ID,
+        listed.returncode == 0 and listed_lines == expected_lines,
+        f"real `pre_push_e2e --list` exited {listed.returncode}: {listed.stdout!r} {listed.stderr!r}; "
+        f"expected {expected_lines!r}",
     )
 
     with tempfile.TemporaryDirectory(prefix="gowave-prepush-") as directory:
         root = Path(directory)
-
-        # A regressed change: the first gated topology fails, so the push is
-        # blocked and the rest is named as not run instead of claimed green.
-        children = {
-            topology: _child(root, topology, 1 if topology == topologies[0] else 0)
-            for topology in topologies
-        }
-        blocked = _run_gate({topology: command for topology, (command, _marker) in children.items()})
-        require(
-            PREPUSH_CASE_ID,
-            blocked["status"] == "1",
-            f"a failing {topologies[0]} left the gate at {blocked['status']}, so the push it exists "
-            f"to block would continue ({blocked['out']}{blocked['err']})",
-        )
-        require(
-            PREPUSH_CASE_ID,
-            f"{topologies[0]} FAILED (exit 1); the push is blocked" in blocked["err"],
-            f"the gate refused with {blocked['err']!r}, which does not name the topology that failed",
-        )
-        require(
-            PREPUSH_CASE_ID,
-            f"not run: {topologies[1]}" in blocked["err"],
-            f"the gate refused with {blocked['err']!r}, which does not say that {topologies[1]} was "
-            "not run: a gate must not leave the remainder looking green",
-        )
-        require(
-            PREPUSH_CASE_ID,
-            children[topologies[0]][1].is_file(),
-            "the failing suite never started, so the refusal above came from somewhere other than "
-            "a child process exit status",
-        )
-        require(
-            PREPUSH_CASE_ID,
-            not children[topologies[1]][1].is_file(),
-            f"{topologies[1]} ran after {topologies[0]} failed: a later green suite would not change "
-            "the verdict, and spending it is how a gate claims what it did not check",
-        )
-
-        # The same pair, green: the gate lets the push continue and says the
-        # whole tier stayed inside the budget the matrix declares.
-        green_children = {topology: _child(root, topology, 0) for topology in topologies}
-        green = _run_gate(
-            {topology: command for topology, (command, _marker) in green_children.items()}
-        )
-        require(
-            PREPUSH_CASE_ID,
-            green["status"] == "0",
-            f"a green pair left the gate at {green['status']}: {green['err']!r}",
-        )
-        require(
-            PREPUSH_CASE_ID,
-            all(marker.is_file() for _command, marker in green_children.values()),
-            "a green gate did not run every gated topology, so its verdict covers a subset",
-        )
-        require(
-            PREPUSH_CASE_ID,
-            "every gated suite passed; the push may continue" in green["out"],
-            f"the green gate printed {green['out']!r}, which does not state the verdict",
-        )
-        require(
-            PREPUSH_CASE_ID,
-            f"of the {tier_budget}s tests/cases/matrix.yaml declares for the "
-            f"{pre_push.GATE} tier" in green["out"],
-            f"the green gate printed {green['out']!r}, which does not measure the pair against the "
-            f"{tier_budget}s tier budget the matrix declares",
-        )
-
-        # The pair that outspends the tier: each suite stayed inside its own
-        # deadline, so only the total can catch this, and it must block.
-        overrun_children = {topology: _child(root, topology, 0) for topology in topologies}
-        overrun = _run_gate(
-            {topology: command for topology, (command, _marker) in overrun_children.items()},
-            clock=(0.0, tier_budget + 1.0),
-        )
-        require(
-            PREPUSH_CASE_ID,
-            overrun["status"] == "1",
-            f"a pair that spent more than the {tier_budget}s tier budget left the gate at "
-            f"{overrun['status']}: {overrun['out']}{overrun['err']}",
-        )
-        require(
-            PREPUSH_CASE_ID,
-            f"past the {tier_budget}s the matrix declares" in overrun["err"],
-            f"the overrun gate refused with {overrun['err']!r}, which does not name the budget it "
-            "overran",
-        )
-
-        # Without root the gate refuses before it reads a host: the suites
-        # provision privileged containers, so a run that cannot is not a green one.
-        nonroot = _run_gate(
-            {topology: command for topology, (command, _marker) in green_children.items()},
-            euid=1000,
-        )
-        require(
-            PREPUSH_CASE_ID,
-            nonroot["status"] == "2",
-            f"a non-root gate exited {nonroot['status']}, not the refusal its suites require",
-        )
-        require(
-            PREPUSH_CASE_ID,
-            "sudo python3 -m tools.pre_push_e2e" in nonroot["err"],
-            f"the non-root gate said {nonroot['err']!r}, which does not tell the operator how to run it",
-        )
-        require(
-            PREPUSH_CASE_ID,
-            "aio passed" not in nonroot["out"],
-            "the non-root gate ran a suite anyway, so the privilege check is not a precondition",
-        )
-
-        # What the gate hands the suite: the pinned invocation, from the
-        # repository root, with the child's streams inherited so the case ids a
-        # failing suite prints reach the operator rather than a buffer.
-        recorded = _recorded_call()
-        require(
-            PREPUSH_CASE_ID,
-            recorded["status"] == 0 and len(recorded["calls"]) == len(topologies),
-            f"the recorded run made {len(recorded['calls'])} call(s) and exited {recorded['status']}",
-        )
-        for topology, call in zip(topologies, recorded["calls"]):
-            require(
-                PREPUSH_CASE_ID,
-                call["command"] == commands[topology],
-                f"{topology} was invoked as {call['command']}, not as {commands[topology]}",
-            )
-            require(
-                PREPUSH_CASE_ID,
-                call["kwargs"].get("cwd") == str(pre_push.REPO_ROOT),
-                f"{topology} ran from {call['kwargs'].get('cwd')!r}, so a suite invoked outside the "
-                "repository would read a different tree than the one the gate judged",
-            )
-            captured = {
-                key for key in ("capture_output", "stdout", "stderr") if call["kwargs"].get(key)
-            }
-            require(
-                PREPUSH_CASE_ID,
-                not captured,
-                f"{topology} was run with {sorted(captured)}: a captured stream hides the failing "
-                "case ids the suite prints, which is the one thing a blocked push must show",
-            )
-
-        # The hook is the same gate, installed where git will find it.
         hooks = root / "hooks"
         hooks.mkdir()
         installed = pre_push.install_hook(hooks)
         hook_body = installed.read_text(encoding="utf-8")
         hook_mode = installed.stat().st_mode & 0o777
-        require(
-            PREPUSH_CASE_ID,
-            installed.name == "pre-push" and pre_push.HOOK_MARKER in hook_body,
-            f"the installer wrote {installed.name!r} without its own marker",
-        )
-        require(
-            PREPUSH_CASE_ID,
-            hook_mode == 0o755,
-            f"the hook is mode {oct(hook_mode)}, so git would refuse to run it",
-        )
-        require(
-            PREPUSH_CASE_ID,
-            f"exec sudo python3 -m {pre_push.GATE_MODULE}" in hook_body,
-            "the hook does not run the gate, so `git push` would not be judged by it",
-        )
+        require(PREPUSH_CASE_ID, installed.name == "pre-push" and pre_push.HOOK_MARKER in hook_body,
+                f"the installer wrote {installed.name!r} without its own marker")
+        require(PREPUSH_CASE_ID, hook_mode == 0o755,
+                f"the hook is mode {oct(hook_mode)}, so git would refuse to run it")
+        require(PREPUSH_CASE_ID, f"exec sudo python3 -m {pre_push.GATE_MODULE}" in hook_body,
+                "the hook does not run the gate")
         foreign_hooks = root / "foreign-hooks"
         foreign_hooks.mkdir()
         foreign = foreign_hooks / "pre-push"
@@ -371,39 +351,31 @@ def case_pre_push_gate(product: Any, context: Any) -> Dict[str, Any]:
             foreign_refusal = str(error)
         else:
             raise AssertionError(
-                f"{PREPUSH_CASE_ID}: a hook this gate did not write was replaced, so whatever it did "
-                "is now hidden"
-            )
-        require(
-            PREPUSH_CASE_ID,
-            foreign.read_text(encoding="utf-8") == foreign_body,
-            "the refused install changed the foreign hook it refused to replace",
-        )
+                f"{PREPUSH_CASE_ID}: a hook this gate did not write was replaced")
+        require(PREPUSH_CASE_ID, foreign.read_text(encoding="utf-8") == foreign_body,
+                "the refused install changed the foreign hook it refused to replace")
 
+    cli_evidence = _prepush_cli_checks()
     return {
-        "blocked_exit": blocked["status"],
-        "blocked_sentence": blocked["err"].strip().splitlines()[0],
+        "pre_push_budget_blocked": cli_evidence["pre_push_budget_blocked"],
+        "pre_push_failing_blocked": cli_evidence["pre_push_failing_blocked"],
+        "pre_push_gate_pass_exit": cli_evidence["pre_push_gate_pass_exit"],
+        "pre_push_not_run_named": cli_evidence["pre_push_not_run_named"],
+        "pre_push_unproven_blocked": cli_evidence["pre_push_unproven_blocked"],
         "credential_tokens": "0",
+        "foreign_hook_refusal": foreign_refusal,
         "foreign_hook_refused": "True",
         "gated_topologies": ",".join(topologies),
-        "green_exit": green["status"],
         "hook_marker_present": str(pre_push.HOOK_MARKER in hook_body),
         "hook_mode": oct(hook_mode),
         "host_tokens": "0",
         "manifest_damage_topologies": ",".join(pre_push.pre_push_topologies(damaged)),
-        "nonroot_exit": nonroot["status"],
-        "nonroot_sentence": nonroot["err"].strip().splitlines()[-1],
-        "not_run_named": topologies[1],
-        "overrun_exit": overrun["status"],
-        "overrun_sentence": overrun["err"].strip().splitlines()[0],
+        "pre_push_list_exit": listed.returncode,
         "suite_arguments": ";".join(" ".join(command[1:]) for command in commands.values()),
         "tier_budget_seconds": str(tier_budget),
         "topology_budgets": ",".join(
             f"{topology}={budget}" for topology, budget in sorted(topology_budgets.items())
         ),
-        "unrun_topology_started": str(children[topologies[1]][1].is_file()),
-        "suite_streams_captured": "False",
-        "foreign_hook_refusal": foreign_refusal,
     }
 
 

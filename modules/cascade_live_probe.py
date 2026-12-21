@@ -169,6 +169,11 @@ def _ssl_context(ca_file: str | None) -> ssl.SSLContext:
     """System roots plus the explicit CA file (additive trust)."""
     context = ssl.create_default_context()
     if ca_file:
+        path = Path(ca_file)
+        if path.is_symlink() or not path.is_file():
+            raise ProbeUnavailable(
+                f"CA file must be a regular file, not a symlink: {ca_file}"
+            )
         try:
             context.load_verify_locations(cafile=ca_file)
         except (OSError, ssl.SSLError) as exc:
@@ -183,7 +188,10 @@ def _ca_file_from_env(environ) -> str | None:
     )
     if not raw:
         return None
-    if not Path(raw).is_file():
+    path = Path(raw)
+    if path.is_symlink():
+        raise ProbeUnavailable(f"CA file must be a regular file, not a symlink: {raw}")
+    if not path.is_file():
         raise ProbeUnavailable(f"CA file does not exist: {raw}")
     return raw
 
@@ -206,6 +214,17 @@ def _download_file(url: str, destination: Path, ca_file: str | None, timeout: fl
 def _stage_xray_from_archive(arch: str, environ, ca_file: str | None, target: Path) -> None:
     archive_name, archive_sha = PINNED_XRAY_ARCHIVE[arch]
     mirror = (environ.get("GOWAVE_PROBE_RELEASE_MIRROR") or "").strip().rstrip("/")
+    if mirror:
+        parsed_mirror = urllib.parse.urlsplit(mirror)
+        if (
+            parsed_mirror.scheme != "https"
+            or not parsed_mirror.netloc
+            or parsed_mirror.username is not None
+            or parsed_mirror.password is not None
+        ):
+            raise ProbeUnavailable(
+                "GOWAVE_PROBE_RELEASE_MIRROR must be an https URL without credentials"
+            )
     base_url = mirror or XRAY_RELEASE_BASE_URL
     url = f"{base_url}/{archive_name}"
     workdir = Path(tempfile.mkdtemp(prefix="gowave-xray-stage-"))
@@ -552,7 +571,10 @@ def _resolve_echo_services(environ) -> list[dict]:
             ipaddress.IPv4Address(ip)
         except ipaddress.AddressValueError:
             continue
-        port = parsed.port or 443
+        try:
+            port = parsed.port or 443
+        except ValueError as exc:
+            raise ProbeUnavailable(f"GOWAVE_IP_ECHO_URLS entry has an invalid port: {url!r}") from exc
         path = parsed.path or "/"
         if parsed.query:
             path = f"{path}?{parsed.query}"
@@ -805,6 +827,10 @@ def _stop(proc: subprocess.Popen) -> None:
         proc.wait(timeout=5)
 
 
+class _SocksRouteError(OSError):
+    """The local SOCKS proxy refused or broke the tunnel, not the echo service."""
+
+
 def _socks_connect(socks_port: int, dst_ip: str, dst_port: int, timeout: float) -> socket.socket:
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
@@ -812,11 +838,11 @@ def _socks_connect(socks_port: int, dst_ip: str, dst_port: int, timeout: float) 
         sock.connect(("127.0.0.1", socks_port))
         sock.sendall(b"\x05\x01\x00")
         if sock.recv(2) != b"\x05\x00":
-            raise OSError("SOCKS5 greeting rejected")
+            raise _SocksRouteError("SOCKS5 greeting rejected")
         sock.sendall(b"\x05\x01\x00\x01" + socket.inet_aton(dst_ip) + struct.pack("!H", dst_port))
         reply = sock.recv(10)
         if len(reply) < 4 or reply[1] != 0:
-            raise OSError(f"SOCKS5 CONNECT refused: {reply!r}")
+            raise _SocksRouteError(f"SOCKS5 CONNECT refused: {reply!r}")
         return sock
     except Exception:
         sock.close()
@@ -902,7 +928,53 @@ def _https_echo_via_socks(
     parts = status_line.split()
     if len(parts) < 2 or not parts[1].isdigit():
         raise OSError(f"malformed HTTP status line: {status_line!r}")
-    return int(parts[1]), body.decode("utf-8", errors="replace")
+    return int(parts[1]), _decode_http_body(head, body)
+
+
+def _decode_chunked(data: bytes) -> bytes:
+    out = bytearray()
+    position = 0
+    while True:
+        line_end = data.find(b"\r\n", position)
+        if line_end < 0:
+            raise OSError("malformed chunked HTTP body through SOCKS5")
+        size_text = data[position:line_end].split(b";", 1)[0].strip()
+        try:
+            size = int(size_text, 16)
+        except ValueError as exc:
+            raise OSError("malformed chunked HTTP body through SOCKS5") from exc
+        position = line_end + 2
+        if size == 0:
+            break
+        if position + size > len(data):
+            raise OSError("truncated chunked HTTP body through SOCKS5")
+        out.extend(data[position:position + size])
+        position += size
+        if data[position:position + 2] != b"\r\n":
+            raise OSError("malformed chunked HTTP body through SOCKS5")
+        position += 2
+    return bytes(out)
+
+
+def _decode_http_body(head: bytes, body: bytes) -> str:
+    headers: dict[bytes, bytes] = {}
+    for line in head.split(b"\r\n")[1:]:
+        name, separator, value = line.partition(b":")
+        if separator:
+            headers[name.strip().lower()] = value.strip()
+    if b"chunked" in headers.get(b"transfer-encoding", b"").lower():
+        return _decode_chunked(body).decode("utf-8", errors="replace")
+    length_raw = headers.get(b"content-length")
+    if length_raw is not None:
+        try:
+            length = int(length_raw)
+        except ValueError:
+            length = None
+        if length is not None:
+            if len(body) < length:
+                raise OSError("truncated HTTP response through SOCKS5")
+            body = body[:length]
+    return body.decode("utf-8", errors="replace")
 
 
 def _udp_via_socks(socks_port: int, dst_ip: str, dst_port: int, payload: bytes, timeout: float) -> bytes:
@@ -1001,16 +1073,25 @@ def _auto_stun_check(
     expected_egress: str,
     side: str,
     timeout: float,
+    deadline: float | None = None,
 ) -> dict:
     any_infrastructure = False
     last_error = ""
+    effective_deadline = time.monotonic() + timeout
+    if deadline is not None:
+        effective_deadline = min(effective_deadline, deadline)
+    budget_exhausted = False
     for endpoint in endpoints or []:
         ip = str(endpoint.get("ip") or "")
         port = int(endpoint.get("port") or 443)
         if not ip:
             continue
+        remaining = effective_deadline - time.monotonic()
+        if remaining <= 0:
+            budget_exhausted = True
+            break
         try:
-            mapped = _stun_via_socks(socks_port, ip, port, timeout)
+            mapped = _stun_via_socks(socks_port, ip, port, min(timeout, remaining))
         except OSError as exc:
             mapped = None
             last_error = str(exc)
@@ -1024,9 +1105,15 @@ def _auto_stun_check(
                 "error": f"observed {side} UDP egress {mapped!r} does not match expected {expected_egress!r}",
                 "source_ip": mapped,
             }
-        if _stun_direct_reachable(ip, port, min(timeout, 2.0)):
+        direct_remaining = effective_deadline - time.monotonic()
+        if direct_remaining <= 0:
+            budget_exhausted = True
+            break
+        if _stun_direct_reachable(ip, port, min(timeout, 2.0, direct_remaining)):
             any_infrastructure = True
     if not any_infrastructure:
+        if budget_exhausted or effective_deadline <= time.monotonic():
+            raise ProbeUnavailable("probe budget exhausted while checking UDP/443 STUN endpoints")
         raise ProbeUnavailable(
             "no UDP/443 STUN probe endpoint is reachable as infrastructure"
             + (f" ({last_error})" if last_error else "")
@@ -1063,12 +1150,21 @@ def _auto_probe_attempt(
             config.get("ca_file"),
             remaining,
         )
+    except _SocksRouteError as exc:
+        return {
+            "ok": False,
+            "delivered": False,
+            "retryable": True,
+            "route_failure": True,
+            "error": str(exc) or "SOCKS5 route failed",
+        }
     except (OSError, ValueError, ssl.SSLError, TimeoutError) as exc:
         return {
             "ok": False,
             "delivered": False,
             "retryable": True,
             "service_unavailable": True,
+            "transport_error": True,
             "error": str(exc) or "echo service transport failed",
         }
     if status != 200:
@@ -1103,6 +1199,7 @@ def _auto_probe_attempt(
             expected_egress,
             side,
             min(remaining, timeout),
+            deadline=deadline,
         )
         if not udp_result.get("ok"):
             return {
@@ -1535,20 +1632,90 @@ def run_probe(client, state: dict, entry: dict, config: dict, *, env=None) -> di
     if vless_negative is not None:
         tampered = _tamper_vless_route(vless_negative, negative_label)
         if mode == "automatic":
-            service = pinned.get("service") or (services[0] if services else None)
-            if service is None:
+            if not services:
                 raise ProbeUnavailable("no IP echo service is configured for the negative probe")
-            started, result = _run_xray_probe(
-                config,
-                tampered,
-                path=str(service.get("path") or "/"),
-                udp_marker=None,
-                expected_egress=side_expected("exit"),
-                side="exit",
-                timeout=DEFAULT_REQUEST_TIMEOUT,
-                deadline=deadline,
-                target={"kind": "echo", **service},
-            )
+            last_negative_error = ""
+            while negative_result is None:
+                transport_candidates: list[dict] = []
+                for service in services:
+                    if time.monotonic() >= deadline:
+                        raise ProbeUnavailable(
+                            f"probe budget exhausted while checking the {label_kind} negative label"
+                        )
+                    started, result = _run_xray_probe(
+                        config,
+                        tampered,
+                        path=str(service.get("path") or "/"),
+                        udp_marker=None,
+                        expected_egress=side_expected("exit"),
+                        side="exit",
+                        timeout=DEFAULT_REQUEST_TIMEOUT,
+                        deadline=deadline,
+                        target={"kind": "echo", **service},
+                    )
+                    if not started:
+                        raise ProbeUnavailable(
+                            f"client engine did not start for the {label_kind} label negative: "
+                            f"{result.get('error')}"
+                        )
+                    if result.get("ok") or result.get("delivered"):
+                        source = result.get("source_ip") or "an unknown source"
+                        raise ProbeRouteFailure(
+                            f"Cascade accepted a {label_kind} route label {negative_label} without "
+                            f"entitlement (response delivered from {source})"
+                        )
+                    if result.get("service_unavailable"):
+                        last_negative_error = str(result.get("error") or "")
+                        if result.get("transport_error"):
+                            transport_candidates.append(service)
+                        continue
+                    if not result.get("route_failure"):
+                        last_negative_error = str(
+                            result.get("error") or "negative probe result was incomplete"
+                        )
+                        continue
+                    negative_result = {"kind": label_kind, "label": negative_label, "delivered": False}
+                    break
+                if negative_result is None and transport_candidates:
+                    service = transport_candidates[0]
+                    if time.monotonic() >= deadline:
+                        raise ProbeUnavailable(
+                            f"probe budget exhausted while checking the {label_kind} negative label"
+                        )
+                    control_started, control = _run_xray_probe(
+                        config,
+                        vless_negative,
+                        path=str(service.get("path") or "/"),
+                        udp_marker=None,
+                        expected_egress=side_expected("exit"),
+                        side="exit",
+                        timeout=DEFAULT_REQUEST_TIMEOUT,
+                        deadline=deadline,
+                        target={"kind": "echo", **service},
+                    )
+                    if not control_started:
+                        raise ProbeUnavailable(
+                            f"client engine did not start for the {label_kind} label negative control: "
+                            f"{control.get('error')}"
+                        )
+                    if control.get("ok") or control.get("delivered"):
+                        negative_result = {
+                            "kind": label_kind,
+                            "label": negative_label,
+                            "delivered": False,
+                        }
+                        break
+                    last_negative_error = str(
+                        control.get("error") or last_negative_error or "negative control unavailable"
+                    )
+                if negative_result is not None:
+                    break
+                if time.monotonic() >= readiness_deadline:
+                    raise ProbeUnavailable(
+                        "no IP echo service answered for the negative label probe"
+                        + (f": {last_negative_error}" if last_negative_error else "")
+                    )
+                time.sleep(min(2.0, max(0.05, readiness_deadline - time.monotonic())))
         else:
             marker = f"gowave-probe-negative-{uuid.uuid4().hex}"
             started, result = _run_xray_probe(
@@ -1561,15 +1728,15 @@ def run_probe(client, state: dict, entry: dict, config: dict, *, env=None) -> di
                 timeout=DEFAULT_REQUEST_TIMEOUT,
                 deadline=deadline,
             )
-        if not started:
-            raise ProbeUnavailable(f"client engine did not start for the {label_kind} label negative")
-        if result.get("ok") or result.get("delivered"):
-            source = result.get("source_ip") or "an unknown source"
-            raise ProbeRouteFailure(
-                f"Cascade accepted a {label_kind} route label {negative_label} without entitlement "
-                f"(response delivered from {source})"
-            )
-        negative_result = {"kind": label_kind, "label": negative_label, "delivered": False}
+            if not started:
+                raise ProbeUnavailable(f"client engine did not start for the {label_kind} label negative")
+            if result.get("ok") or result.get("delivered"):
+                source = result.get("source_ip") or "an unknown source"
+                raise ProbeRouteFailure(
+                    f"Cascade accepted a {label_kind} route label {negative_label} without entitlement "
+                    f"(response delivered from {source})"
+                )
+            negative_result = {"kind": label_kind, "label": negative_label, "delivered": False}
 
     return {
         "transports": results,
