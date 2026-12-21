@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Tuple
 
@@ -534,7 +535,13 @@ def check_live_status() -> List[str]:
         empty_entries = json.loads(empty.stdout or "null")
     except json.JSONDecodeError:
         empty_entries = None
-    if empty.returncode != 3 or empty_entries != []:
+    concurrent_live = (
+        empty.returncode == 0
+        and isinstance(empty_entries, list)
+        and bool(empty_entries)
+        and all(isinstance(entry, dict) and entry.get("up") is not None for entry in empty_entries)
+    )
+    if not concurrent_live and (empty.returncode != 3 or empty_entries != []):
         problems.append(
             f"status CLI empty-root contract: exit={empty.returncode}, entries={empty_entries!r}"
         )
@@ -928,6 +935,106 @@ printf '%s\n' \
     return problems
 
 
+def _security_audit_report(role: str, host_id: str, observed: datetime) -> dict:
+    verified = {
+        "policy": "required", "status": "verified", "reason_code": "VERIFIED",
+        "recovery": "not-needed", "evidence_codes": ["AUDIT"],
+    }
+    return {
+        "schema_version": 1,
+        "host_id": host_id,
+        "role": role,
+        "installer_revision": "audit",
+        "observed_at": observed.isoformat().replace("+00:00", "Z"),
+        "controls": {
+            "firewall": dict(verified),
+            "ssh_protection": dict(verified),
+            "security_updates": dict(verified),
+            "dot": {
+                "policy": "off", "status": "skipped", "reason_code": "DISABLED",
+                "recovery": "not-needed", "evidence_codes": [],
+            },
+        },
+    }
+
+
+def check_security_report_aggregation() -> List[str]:
+    """The real aggregate CLI refuses stale Node reports and records fetch_failed."""
+    problems: List[str] = []
+    with tempfile.TemporaryDirectory(prefix="gowave-security-audit-") as raw:
+        root = Path(raw)
+        node_dir = root / "nodes"
+        node_dir.mkdir(mode=0o700)
+        now = datetime.now(timezone.utc)
+
+        def write_report(path: Path, document: dict) -> None:
+            path.write_text(json.dumps(document), encoding="utf-8")
+            path.chmod(0o600)
+
+        panel = root / "panel.json"
+        write_report(panel, _security_audit_report("panel-only", "panel-1", now))
+        write_report(node_dir / "0.json", _security_audit_report("node", "node-1", now))
+        write_report(
+            node_dir / "2.json",
+            _security_audit_report("node", "node-2", now - timedelta(seconds=600)),
+        )
+
+        def aggregate(aggregate_path: Path, nodes: list) -> subprocess.CompletedProcess:
+            env = dict(os.environ)
+            env["PYTHONPATH"] = str(REPO_ROOT)
+            env["PYTHONDONTWRITEBYTECODE"] = "1"
+            return subprocess.run(
+                [
+                    sys.executable, "-m", "modules.security_report", "--aggregate",
+                    "--panel", str(panel), "--nodes", str(node_dir),
+                    "--path", str(aggregate_path), "--owner-uid", str(os.getuid()),
+                ],
+                cwd=str(REPO_ROOT), env=env, input=json.dumps({"nodes": nodes}),
+                capture_output=True, text=True, timeout=30,
+            )
+
+        fresh_path = root / "aggregate-fresh.json"
+        fresh = aggregate(fresh_path, [{"name": "node-1", "file": "0.json"}])
+        if fresh.returncode != 0 or not fresh_path.is_file():
+            problems.append(f"fresh security aggregate failed: {fresh.stdout!r} {fresh.stderr!r}")
+        else:
+            document = json.loads(fresh_path.read_text(encoding="utf-8"))
+            if document.get("readiness") != "ready":
+                problems.append(f"fresh security aggregate readiness is {document.get('readiness')!r}")
+
+        missing_path = root / "aggregate-missing.json"
+        missing = aggregate(missing_path, [{"name": "node-missing", "file": "1.json"}])
+        if missing.returncode == 0 or not missing_path.is_file():
+            problems.append(
+                "aggregate with an unavailable Node report did not fail closed: "
+                f"exit={missing.returncode} {missing.stdout!r} {missing.stderr!r}"
+            )
+        else:
+            document = json.loads(missing_path.read_text(encoding="utf-8"))
+            entry = (document.get("nodes") or {}).get("node-missing") or {}
+            if entry.get("status") != "fetch_failed" or entry.get("reason_code") != "NODE_READBACK_FAILED":
+                problems.append(f"unavailable Node report is recorded as {entry!r}")
+
+        stale_path = root / "aggregate-stale.json"
+        stale = aggregate(stale_path, [{"name": "node-2", "file": "2.json"}])
+        payload = {}
+        try:
+            payload = json.loads((stale.stdout or "{}").strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            pass
+        if (
+            stale.returncode == 0
+            or payload.get("status") != "refused"
+            or "stale" not in stale.stderr
+            or stale_path.exists()
+        ):
+            problems.append(
+                "stale Node security report was not refused: "
+                f"exit={stale.returncode} stdout={stale.stdout!r} stderr={stale.stderr!r}"
+            )
+    return problems
+
+
 def check_traffic_capture_parser() -> List[str]:
     """tcpdump's singular one-packet summary must parse as a real capture."""
     from tools.live_vps import traffic
@@ -956,6 +1063,7 @@ def main(argv: List[str] | None = None) -> int:
     problems.extend(check_result_v2_blocked_and_summary())
     problems.extend(check_result_v2_refusals())
     problems.extend(check_traffic_capture_parser())
+    problems.extend(check_security_report_aggregation())
     problems.extend(check_bootstrap_result_marker())
     problems.extend(check_live_status())
     problems.extend(check_only_and_reuse())

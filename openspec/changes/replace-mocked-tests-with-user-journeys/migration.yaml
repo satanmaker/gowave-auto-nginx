@@ -364,7 +364,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/cascade_e2e.py
   baseline:
-    sha256: c71074d666acb19694873ff18b0c0d50976a77f3a2a89c2a8c340f19e1612a6c
+    sha256: 18822a17b86eacf83778093125e33fe6722a3535a0c0759c90a146e6eaf0c67e
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_e2e.py: User и route ID проверяются вместе; retired/unknown labels не открывают путь, состав и service identity корректны.  Исключения: Создание _create_user_with_squads/_create_ephemeral_user и cascade reapply — административная подготовка, не fresh install. Сохранить quota/revoke/QUIC/client измерения в PO-CASCADE-PAIR/PAIR-NEG, PO-CASCADE-FANOUT/FANOUT-NEG, MN-CASCADE-2SERVER/2SERVER-NEG, CAS-01..03 по 5.1–5.2. Отдельно 3.1 default-user без назначения прав и 3.2 чувствительность без разрешения; существующий ID не доказательство замены.'
   substitution: Настоящие Panel/SSH/clients; _create_user_with_squads и cascade reapply административно назначают права до измерения. Не доказательство fresh default-user.
@@ -394,7 +394,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: 59a58c33edd9120a88bd0ffa0303c84342af6265e79f0bedad28a53911125b15
+    sha256: 4da2cea7d59261d15ef84994be2a8fed937c08d53a45f910fd2e50bc33443c3d
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup registry полны. '
   substitution: Внутренние таблицы/fixtures не доказывают CLI отказ.
@@ -445,7 +445,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/controller_lifecycle.py
   baseline:
-    sha256: fe74d4bc163d012ea35d0c8fd58f5c637d2ddc81e90b01e86eb9a590241cdab0
+    sha256: 07dae0bf17c67673ab8627fa8e0abe6d96836443260db0f67cc41c2258d97881
     checks: []
   promise: 'Реализация tools/podman_e2e/controller_lifecycle.py: настоящий контроллер запускается на одноразовом controller-контейнере без внешнего маршрута, с пустым HOME и очищенным окружением; две локальные DNS-фикстуры 1.1.1.1/8.8.8.8, две цели с глобальными адресами data-сети, реальные paramiko/sshd/systemd, настоящие pty-ответы на отпечаток и скрытый пароль.'
   substitution: Прежние tools/podman_e2e/operator_access.py, local_ci.py и revocation.py подменяли SSH-транспорт, DNS и systemd моделями; новый модуль не подменяет системные команды и читает состояние на целях.
@@ -598,7 +598,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/harness_audit.py
   baseline:
-    sha256: 26ba55493b226c1b77325090c3190d556dbdd3d6c8ca1bc9e10fbbe8ba5fc8ae
+    sha256: fcd7bcf5dfc5b8168034b60f2ac272ae45ae58b43d5d302d26700e57d1747f31
     checks: []
   promise: 'Реальный аудит обвязки: blocked-потомок в result/v2, summary.json после Runner, live_status CLI на реальном /proc, --only/--reuse отказы CLI, бюджеты тяжёлых шагов, образные digest-ссылки и ensure_image inspect-before-pull, настоящий pre-push CLI на dirty temp-репозитории и запись override.'
   substitution: Старые unittest-классы result_v2/run_options/live_status/timeouts/image_cache/pre_push заменены этим реальным аудитом.
@@ -748,7 +748,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/multi_node.py
   baseline:
-    sha256: 3c2692fe9c7cbfb04a6470054aa0c4a1d44827a15f85abfb3835eefeb2a1d781
+    sha256: cc26c65914abd3cb6542c55038fe05806dfd8c5fa8d9c29a4c8ee0a91b8defa3
     checks: []
   promise: 'Реализация tools/podman_e2e/multi_node.py: SSH deployment, wizard partial success и selective retry сохраняют UUID/identity.  Исключения: resume переписывает machine-id; MN-ADD-NODE-REFUSED использует aio.add_node_refusal_script с detect_local_panel/cmd_node (заменить 6.3).'
   substitution: Тест FakePodman/StubHost; resume переписывает machine-id; MN-ADD-NODE-REFUSED использует add_node_refusal_script (detect_local_panel/cmd_node).

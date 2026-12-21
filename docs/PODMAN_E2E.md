@@ -9,9 +9,10 @@ containers. No live host, live credential or public DNS name is involved.
 What the suite accepts — the product's operator entrypoints, its install modes,
 the topologies and which of them a case actually invokes, and the Panel API the
 product's own client and the probes are written to — is recorded in
-`docs/PODMAN_E2E_DISCOVERY.md`, which is read back against `gowave-auto.sh`,
-`modules/api_client.py`, the vendored Panel, `tests/cases/matrix.yaml` and
-`tests/cases/catalog.yaml` by the nonroot suite.
+`docs/PODMAN_E2E_DISCOVERY.md`, a hand-maintained snapshot kept in step with
+`gowave-auto.sh`, `modules/api_client.py`, the vendored Panel,
+`tests/cases/matrix.yaml` and `tests/cases/catalog.yaml`; the nonroot suite
+audits those sources rather than parsing this page.
 
 ## Проверка установочного комплекта
 
