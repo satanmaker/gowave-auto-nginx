@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+import ipaddress
 import json
 import platform
 import re
@@ -1541,11 +1542,27 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
                 f"menu automatic STUN check added no event from node-3 data IP ({stun_before_menu} -> {menu_stun})")
 
         # A node outside the active Cascade gets its own Direct group and keeps
-        # default-user access through it.
+        # default-user access through it. It is a fresh host, because the shared
+        # node container already carries the Node installed by earlier cases.
         node_one_name = "node-one"
-        host.pin_node_trust()
+        node4_network = ipaddress.ip_network(str(host.plan.subnet), strict=False)
+        node4_data_network = ipaddress.ip_network(str(host.plan.data_subnet), strict=False)
+        node4_address = str(node4_network.network_address + 14)
+        node4_data_address = str(node4_data_network.network_address + 14)
+        node4_domain = "node4.testbed.internal"
+        node4_reality_domain = "node4-reality.testbed.internal"
+        node4_container = host.context.resource_name("node4")
+        host.start_cascade_node(
+            node4_container, node4_address, node4_data_address,
+            [node4_domain, node4_reality_domain],
+        )
         node_one_add = host.node_add(
-            node_one_name, observe=False, evidence_prefix="po-cascade-auto-node-one",
+            node_one_name,
+            address=node4_address,
+            node_domain=node4_domain,
+            reality_domain=node4_reality_domain,
+            observe=False,
+            evidence_prefix="po-cascade-auto-node-one",
         )
         require(case_id, node_one_add.ok,
                 f"node outside the Cascade failed to onboard: {node_one_add.tail(2000)}")
