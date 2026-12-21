@@ -10,9 +10,12 @@ Image tags are dropped only when no container still uses them.
 """
 from __future__ import annotations
 
+import contextlib
+import fcntl
+import os
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 from tools.podman_e2e.podman import STALE_AFTER_SECONDS, Podman
 from tools.podman_e2e.runner import require
@@ -22,6 +25,21 @@ FOREIGN_CASE_ID = "CLEANUP-FOREIGN"
 
 _LABEL_RUN = "gowave.e2e.run"
 _LABEL_STARTED = "gowave.e2e.started"
+
+
+@contextlib.contextmanager
+def cleanup_probe_lock() -> Iterator[None]:
+    """Serialize stale-run probes across concurrent cells sharing one Podman store."""
+    path = f"/tmp/gowave-e2e-podman-cleanup-{os.geteuid()}.lock"
+    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
 
 
 def _image(podman: Podman, case_id: str) -> str:
@@ -99,7 +117,7 @@ def _labels(run_id: str, started: Optional[int]) -> Dict[str, str]:
     return labels
 
 
-def case_cleanup_run_label(context: Any = None) -> Dict[str, Any]:
+def _cleanup_run_label(context: Any = None) -> Dict[str, Any]:
     """Stale resources of this suite are removed; young and in-use ones stay."""
     podman = Podman(context)
     token = uuid.uuid4().hex[:8]
@@ -170,7 +188,7 @@ def case_cleanup_run_label(context: Any = None) -> Dict[str, Any]:
     return evidence
 
 
-def case_cleanup_foreign(context: Any = None) -> Dict[str, Any]:
+def _cleanup_foreign(context: Any = None) -> Dict[str, Any]:
     """Foreign, current-run and unreadable-age resources are never reclaimed."""
     podman = Podman(context)
     token = uuid.uuid4().hex[:8]
@@ -228,3 +246,15 @@ def case_cleanup_foreign(context: Any = None) -> Dict[str, Any]:
     if failed:
         raise AssertionError(f"{FOREIGN_CASE_ID}: cleanup ownership failed: {', '.join(failed)}")
     return evidence
+
+
+def case_cleanup_run_label(context: Any = None) -> Dict[str, Any]:
+    with cleanup_probe_lock():
+        evidence = _cleanup_run_label(context)
+        return evidence
+
+
+def case_cleanup_foreign(context: Any = None) -> Dict[str, Any]:
+    with cleanup_probe_lock():
+        evidence = _cleanup_foreign(context)
+        return evidence

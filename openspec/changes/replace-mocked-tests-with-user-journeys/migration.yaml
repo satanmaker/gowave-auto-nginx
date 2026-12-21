@@ -415,7 +415,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/cleanup_run_label.py
   baseline:
-    sha256: 1fd538bfc773b6c43574cc0a3675a01eaeffb569757c8bb91e9eba8633dd6a9d
+    sha256: 609db175b6b881b54f5ea4b076b209ef586bf82fb14c2bc6d6537a90811d7446
     checks: []
   promise: 'Реализация tools/podman_e2e/cleanup_run_label.py: CLEANUP-RUN-LABEL и CLEANUP-FOREIGN проверяют настоящим rootful Podman: очистка старого запуска удаляет его контейнеры, тома и сети, оставляет молодой и текущий запуск, снимает тег образа только без контейнера; чужой контейнер/том/сеть и нечитаемая метка started остаются нетронутыми и не попадают в отчёт.'
   substitution: Прежние tests/test_podman_cleanup.py подменяли Podman-инвентарь StubPodman; новый кейс использует настоящие команды и хранилище.

@@ -1001,7 +1001,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # run it borrowed from is an older run by definition, and reclaiming it would
     # delete the hosts the cases are about to run against.
     if adoption is None:
-        reclaimed = podman.remove_stale_runs()
+        with cleanup_run_label.cleanup_probe_lock():
+            reclaimed = podman.remove_stale_runs()
         if reclaimed:
             print("reclaimed from stale runs: " + ", ".join(reclaimed))
     # Containers, the network, and run images belong to the run, not the shell.
