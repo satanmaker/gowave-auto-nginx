@@ -1,15 +1,15 @@
 {
   "all_boot_ids_distinct": true,
-  "cold_boot_id": "eb0ef2ab-ff77-4018-a729-dca3bfa06705",
+  "cold_boot_id": "ad0390a8-247e-4129-ac89-5a9d6bcf2b53",
   "distribution": "debian-13",
-  "install_boot_id": "7f47b8b2-d306-4060-a290-0f4172138188",
+  "install_boot_id": "345859e9-fd2b-4325-abe0-b7d0847ba7a2",
   "installed_login_status": 200,
   "installed_subscription_digests": {
-    "base64.payload": "5fd3aa82ed2d6f6e86762100028559048d93fc634f85750db3c14ec022066a4b",
-    "clash.payload": "fb667f4a96e273907f02e10a495044b0b3697ad241a6a746e8db8b63d234d2dd",
-    "mihomo.payload": "afdece345f055c953dbced0eca84a6ebbdbf7aca387f709161991e7aac5bb191",
-    "singbox.payload": "e3aaa8456599828c602be8da21cd64ef29f464144aa0905a3c6e680bfefdfd15",
-    "xray-json.payload": "bd2266f0fc4616a88a086fd8392acda9ff129ea27c5657cc7d896ad6ebdc8ea3"
+    "base64.payload": "5c4ac45a90e2eb77bb2aabe765ba2a857eb33b5981c818b2e3d8adb811308ce2",
+    "clash.payload": "513594a88aa10ea2268067dafc6b142e223546886e5d8e9bc86a592dc484c1e8",
+    "mihomo.payload": "978145ec2fd2f3442ed26b73abd104004d286b8c5c3e8313baf2776ae898528b",
+    "singbox.payload": "817de1c26da1375d93e81476a85832a065377b2867a654faccba25d127d415cf",
+    "xray-json.payload": "e71295f73a57ec7d3f23eacfc4126f51b4fb3b38c3d162fd232a5b58a59cc3c8"
   },
   "installed_subscriptions_ok": true,
   "installed_traffic": {
@@ -24,17 +24,17 @@
     ],
     "selected_network": "hysteria",
     "source_ips": [
-      "203.0.114.30"
+      "198.51.99.30"
     ]
   },
-  "restored_boot_id": "f29d9510-be26-4bb0-9a3e-5377f9cb812c",
+  "restored_boot_id": "bfbb5e0c-bb15-49b0-a070-a5a3ba9c6a5b",
   "restored_login_status": 200,
   "restored_subscription_digests": {
-    "base64.payload": "5fd3aa82ed2d6f6e86762100028559048d93fc634f85750db3c14ec022066a4b",
-    "clash.payload": "fb667f4a96e273907f02e10a495044b0b3697ad241a6a746e8db8b63d234d2dd",
-    "mihomo.payload": "afdece345f055c953dbced0eca84a6ebbdbf7aca387f709161991e7aac5bb191",
-    "singbox.payload": "e3aaa8456599828c602be8da21cd64ef29f464144aa0905a3c6e680bfefdfd15",
-    "xray-json.payload": "bd2266f0fc4616a88a086fd8392acda9ff129ea27c5657cc7d896ad6ebdc8ea3"
+    "base64.payload": "5c4ac45a90e2eb77bb2aabe765ba2a857eb33b5981c818b2e3d8adb811308ce2",
+    "clash.payload": "513594a88aa10ea2268067dafc6b142e223546886e5d8e9bc86a592dc484c1e8",
+    "mihomo.payload": "978145ec2fd2f3442ed26b73abd104004d286b8c5c3e8313baf2776ae898528b",
+    "singbox.payload": "817de1c26da1375d93e81476a85832a065377b2867a654faccba25d127d415cf",
+    "xray-json.payload": "e71295f73a57ec7d3f23eacfc4126f51b4fb3b38c3d162fd232a5b58a59cc3c8"
   },
   "restored_subscriptions_ok": true,
   "restored_traffic": {
@@ -49,7 +49,7 @@
     ],
     "selected_network": "hysteria",
     "source_ips": [
-      "203.0.114.30"
+      "198.51.99.30"
     ]
   },
   "subscription_bytes_preserved": true

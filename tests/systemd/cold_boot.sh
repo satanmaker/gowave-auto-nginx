@@ -453,7 +453,7 @@ start_echo_fixture() {
     ECHO_LOG="$work/echo-requests.jsonl"
     printf '{"status": 0, "delay_ms": 0, "close": false, "body": null}\n' > "$ECHO_CONTROL"
     : > "$ECHO_LOG"
-    ECHO_ALIAS="203.0.113.30"
+    ECHO_ALIAS="198.51.99.30"
     if ! ip addr show dev lo | grep -qF "$ECHO_ALIAS/32"; then
         ip addr add "$ECHO_ALIAS/32" dev lo
         ECHO_ALIAS_ADDED=1
@@ -616,7 +616,7 @@ host_traffic() {
         --payload-dir "$work/payloads-$label" \
         --ca "$work/ca-bundle.crt" \
         --xray "$work/bin/xray" \
-        --destination "203.0.113.30:18080" \
+        --destination "198.51.99.30:18080" \
         --result "$result" >/dev/null
     TRAFFIC_RESULT="$result"
 }
