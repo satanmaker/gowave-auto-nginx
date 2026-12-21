@@ -59,7 +59,7 @@ behaviors:
       denied from the moment the service starts rather than from step 9.
     topology: [aio]
     gate: pre-push
-    cases: [AIO-INSTALL, AIO-PACKAGES, AIO-PRESTART-WINDOW]
+    cases: [AIO-INSTALL, AIO-INSTALL-WIZARD, AIO-PACKAGES, AIO-PRESTART-WINDOW]
     error_paths: [AIO-NEG-PORT, AIO-UNREACHABLE, DIST-BOOTSTRAP]
 
   - name: The installed host keeps serving across a restart and a repeated install
@@ -121,7 +121,7 @@ behaviors:
       for a port the install never uses.
     topology: [panel-only]
     gate: pr
-    cases: [PO-INSTALL, PO-HOST, PO-FIREWALL, PO-API, PO-SQUAD]
+    cases: [PO-INSTALL, PO-INSTALL-WIZARD, PO-HOST, PO-FIREWALL, PO-API, PO-SQUAD]
     error_paths: [PO-SQUAD-REFUSED, MN-ADD-NODE-REFUSED, PO-UNREACHABLE]
 
   - name: The public edge hides its build, hands the Panel only the peer address and records no request text
@@ -203,7 +203,7 @@ behaviors:
       step's status; a step that succeeds prints no report.
     topology: [aio]
     gate: pre-push
-    cases: [VERIFIED-ARTIFACT-FETCH, PINNED-INSTALLER-HOSTS, PANEL-ASSET-VERIFICATION]
+    cases: [VERIFIED-ARTIFACT-FETCH, PINNED-INSTALLER-HOSTS, HOSTS-BLOCK-QUOTE, HOSTS-BLOCK-ROUNDTRIP, PANEL-ASSET-VERIFICATION]
     error_paths: [FAIL-STEP]
 
     # ---------------------------------------------------------------- provisioning
@@ -215,7 +215,7 @@ behaviors:
       objects whose identity and digest still match what it created.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [OWN-01, OWN-02, OWN-03]
+    cases: [OWN-01, OWN-02, OWN-03, CLEANUP-GUARD, PANEL-ENV-ATOMIC]
     error_paths: [OWN-04]
 
   - name: The interactive entrypoint validates its inputs before the network
@@ -269,7 +269,7 @@ behaviors:
       the cleanup phase reports PASS.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [LOCAL-01, LOCAL-02, REV-01]
+    cases: [LOCAL-01, LOCAL-02, LOCAL-03, REV-01]
     error_paths: [REV-02]
 
   - name: Each Vision domain is provisioned per node or refuses the host
@@ -435,6 +435,46 @@ behaviors:
     cases: [MN-EGRESS, PKT-01]
     error_paths: [PKT-02, PKT-03, AIO-PKT-02, MN-PKT-03]
 
+  - name: A run reclaims only resources labelled by its own suite
+    area: lifecycle
+    description: >-
+      A stale run of this suite is reclaimed only by its own label: containers,
+      volumes and networks of an old run disappear, while a young run, the
+      current run, a foreign resource and an unreadable-age label are left
+      untouched and absent from the report. A built image tag is dropped only
+      when no container still uses it.
+    topology: [aio]
+    gate: pre-push
+    cases: [CLEANUP-RUN-LABEL]
+    error_paths: [CLEANUP-FOREIGN]
+
+  - name: External reachability is opt-in and an error is not a network verdict
+    area: provisioning
+    description: >-
+      The installer asks consent on a real terminal before any third-party
+      request, sends nothing when disabled, declined, unattended or given an
+      unassigned country, and reports individual probes without claiming
+      country-wide coverage. A provider failure exits distinctly from an
+      unreachable address, and a DNS answer or absent probe is never reported
+      as reachability.
+    topology: [aio]
+    gate: pre-push
+    cases: [REACH-OPT-IN]
+    error_paths: [REACH-PROVIDER]
+
+  - name: A real UDP capture proves the path verdict without a fake receiver
+    area: data-plane
+    description: >-
+      The UDP path probe runs against real tcpdump captures on a disposable
+      target reached over real SSH: a direct arrival, a NAT-rewritten relayed
+      arrival, a blocked path with a real TCP control, and an undetermined
+      loopback session are distinct values, and every incomplete capture,
+      missing binary or foreign control stays unknown instead of blocked.
+    topology: [aio]
+    gate: pre-push
+    cases: [PROBE-CAPTURE]
+    error_paths: [PROBE-DEGRADED]
+
   - name: The Hysteria2 UDP path is measured with a positive control
     area: data-plane
     description: >-
@@ -493,12 +533,17 @@ behaviors:
     area: data-plane
     description: >-
       Both 2-server placements (local Entry with non-blocking warning and remote Entry to
-      local Exit) carry Cascade traffic, propagate local Exit domain-change across dependent
-      remote Entries with joint rollback on fault, and fail closed before stopping Panel
-      services on incompatible Format v1 restore archives.
+      local Exit) carry Cascade traffic in both directions, propagate local Exit domain-change
+      across dependent remote Entries with joint rollback on fault, and fail closed before
+      stopping Panel services on incompatible Format v1 restore archives. On fresh deployments,
+      the Wizard gives its own default-user exactly the selected Cascade entries for
+      cascade-only, cascade+direct-exit, custom direct Entry and custom direct Entry+Exit;
+      external Xray and Mihomo confirm delivery through the Exit, including marked Hysteria2
+      UDP/443, without manual repair. Overlapping Default MVP Squad and Cascade squad
+      memberships merge without duplicates or dropped direct Hosts.
     topology: [multi-node]
     gate: pre-push
-    cases: [MN-CASCADE-2SERVER, CAS-01, CAS-02, CAS-03]
+    cases: [MN-CASCADE-INITIAL, MN-CASCADE-2SERVER, CAS-01, CAS-02, CAS-03]
     error_paths: [MN-CASCADE-2SERVER-NEG]
 
   # ----------------------------------------------------------------------- cover
@@ -761,7 +806,7 @@ behaviors:
     topology: [aio, multi-node]
     gate: pre-push
     cases: [GATE-PREPUSH, GATE-BUDGET, GATE-COVERAGE, GATE-DIVERGENCE]
-    error_paths: [NEG-ALL-PASS, NEG-NOT-SKIPPED]
+    error_paths: [NEG-ALL-PASS, NEG-NOT-SKIPPED, NONROOT-REFUSAL]
 
   - name: A run states what it cannot measure before the phases it changes
     area: lifecycle

@@ -13,6 +13,7 @@ fail with no socket opened at all.
 from __future__ import annotations
 
 import json
+import os
 from typing import Any, Dict, List, Optional
 
 NODE_PORT = 3002
@@ -42,7 +43,7 @@ verify_node_mtls_health "$secret" __NODE_PORT__ __NODE_IP__ full
 # is classified by *who* refused, because "the handshake failed" alone cannot
 # tell a Node-side rejection from this side's own trust failure.
 _NEGATIVE_SCRIPT = r'''
-import base64, json, socket, ssl, subprocess, sys, tempfile
+import base64, json, os, shutil, socket, ssl, stat, subprocess, sys, tempfile
 
 sys.path.insert(0, "/repo")
 from modules.verify_node_mtls import derive_sni, validate_payload_crypto
@@ -106,11 +107,18 @@ with tempfile.TemporaryDirectory() as td:
         handle.write(node_cert_pem)
     with open(key_file, "w") as handle:
         handle.write(node_key_pem)
+    os.chmod(key_file, 0o600)
     subprocess.run(
         ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
          "-keyout", untrusted_key, "-out", untrusted_crt, "-days", "1",
          "-subj", "/CN=UntrustedClient"],
         capture_output=True, check=True,
+    )
+    os.chmod(untrusted_key, 0o600)
+    os.chmod(td, 0o700)
+    results["fixture_directory_mode"] = oct(stat.S_IMODE(os.stat(td).st_mode))
+    results["fixture_key_modes_private"] = all(
+        stat.S_IMODE(os.stat(path).st_mode) == 0o600 for path in (key_file, untrusted_key)
     )
 
     def context(ca_path, cert=None, key=None, server_name=valid_sni):
@@ -132,24 +140,43 @@ with tempfile.TemporaryDirectory() as td:
 
     # MTLS-06: the payload crypto path compares the certificate's public key with
     # the private key's, entirely locally. A socket opened while it runs would
-    # mean the check is not local, so the transport is counted.
-    opened = []
-    real_socket = socket.socket
-
-    def counting_socket(*args, **kwargs):
-        opened.append(args)
-        return real_socket(*args, **kwargs)
-
+    # mean the check is not local, so the child's syscalls are observed with
+    # strace; the key travels on stdin, never in argv.
+    if not shutil.which("strace"):
+        subprocess.run(
+            ["bash", "-lc", "DEBIAN_FRONTEND=noninteractive apt-get update -qq && "
+             "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq strace"],
+            capture_output=True, check=True, timeout=300,
+        )
     with open(untrusted_key) as handle:
         mismatched_key = handle.read()
-    socket.socket = counting_socket
-    try:
-        validate_payload_crypto(ca_pem, jwt_pub_pem, node_cert_pem, mismatched_key)
-        results["mismatched_crypto_failed"] = False
-    except ValueError:
-        results["mismatched_crypto_failed"] = True
-    finally:
-        socket.socket = real_socket
+    child = (
+        "import json, sys\n"
+        "sys.path.insert(0, '/repo')\n"
+        "from modules.verify_node_mtls import validate_payload_crypto\n"
+        "data = json.load(sys.stdin)\n"
+        "try:\n"
+        "    validate_payload_crypto(data['ca'], data['jwt'], data['cert'], data['key'])\n"
+        "except ValueError:\n"
+        "    print('MISMATCH_REFUSED')\n"
+        "    raise SystemExit(0)\n"
+        "print('ACCEPTED')\n"
+        "raise SystemExit(3)\n"
+    )
+    trace_file = td + "/mismatch.strace"
+    proc = subprocess.run(
+        ["strace", "-f", "-e", "trace=socket,connect", "-o", trace_file,
+         sys.executable, "-c", child],
+        input=json.dumps({
+            "ca": ca_pem, "jwt": jwt_pub_pem,
+            "cert": node_cert_pem, "key": mismatched_key,
+        }),
+        capture_output=True, text=True, timeout=120,
+    )
+    trace_text = open(trace_file).read() if os.path.exists(trace_file) else ""
+    opened = [line for line in trace_text.splitlines()
+              if "socket(" in line or "connect(" in line]
+    results["mismatched_crypto_failed"] = "MISMATCH_REFUSED" in (proc.stdout or "")
     results["mismatched_socket_calls"] = len(opened)
 
     # MTLS-07: same SNI and client identity, only the server-trust store replaced.

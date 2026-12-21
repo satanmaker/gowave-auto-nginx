@@ -19,7 +19,7 @@ verdicts:
 Nothing is persisted: the probe prints a summary of counts per source address,
 the harness reads it, and there is no file to delete — which is a property of the
 shipped code rather than of this docstring, held by
-``tests/test_podman_ingress.py``.
+the ingress/probe audit and catalogue cases.
 """
 from __future__ import annotations
 

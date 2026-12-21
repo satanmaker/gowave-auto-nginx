@@ -1502,8 +1502,7 @@ cascade_prompt_connection_set() {
 }
 
 wizard_collect_cascades() {
-    local force_prompts="${GOWAVE_WIZARD_FORCE_CASCADE_PROMPTS:-0}"
-    if [[ ! -t 0 && "$force_prompts" != "1" ]]; then
+    if [[ ! -t 0 ]]; then
         return 0
     fi
     local -a all_nodes=() eligible_entries=() eligible_exits=()
@@ -1702,7 +1701,7 @@ PY
             return 1
         fi
         cmd=(
-            "${GOWAVE_CASCADE_APPLY_CMD:-cmd_cascade}" add
+            cmd_cascade add
             --entry "$entry_sel"
             --exit "$exit_sel"
             --id "$cid"
@@ -2851,7 +2850,7 @@ _wizard_onboard_record() {
     # hold this function in a `||` list.
     local cascade_planned_env="${GOWAVE_CASCADE_PLANNED:-0}"
     local cascade_participants_env="${GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS:-}"
-    local node_plan_key_env="${GOWAVE_NODE_PLAN_KEY:-$identity_key}"
+    local node_plan_key_env="${identity_key:-${GOWAVE_NODE_PLAN_KEY:-}}"
     result=0
     stdout_output=$(GOWAVE_CASCADE_PLANNED="$cascade_planned_env" \
         GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS="$cascade_participants_env" \
@@ -3290,9 +3289,16 @@ _retry_single_node() {
                 printf '%s\n' "$(tf wizard.retry.held_binding "$host")" >&2
                 return 1
             fi
-            _wizard_onboard_record record "$host" "${GOWAVE_PLAN_NODE_REALITY[$i]}" \
+            local identity_key="${GOWAVE_PLAN_NODE_KEYS[$i]:-node-$((i + 1))}"
+            if ! GOWAVE_NODE_SERVER_ROUTING_PRESET="${GOWAVE_PLAN_NODE_SERVER_ROUTING[$i]:-}" \
+                GOWAVE_CASCADE_PLANNED="$(( ${GOWAVE_PLAN_CASCADE_COUNT:-0} > 0 ? 1 : 0 ))" \
+                GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS="$(_wizard_cascade_participant_keys)" \
+                GOWAVE_NODE_PLAN_KEY="$identity_key" \
+                _wizard_onboard_record record "$host" "${GOWAVE_PLAN_NODE_REALITY[$i]}" \
                 "${GOWAVE_PLAN_NODE_VISION[$i]:-}" "${GOWAVE_PLAN_NODE_LABELS[$i]:-}" "" \
-                "$panel_address" "${GOWAVE_PLAN_NODE_KEYS[$i]:-node-$((i + 1))}" || true
+                "$panel_address" "$identity_key"; then
+                true
+            fi
             state=""
             IFS=$'\t' read -r _ state _ _ <<< "$record"
             for j in "${!retry_results[@]}"; do

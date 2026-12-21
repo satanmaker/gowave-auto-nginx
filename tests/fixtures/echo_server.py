@@ -145,8 +145,15 @@ class EchoHandler(BaseHTTPRequestHandler):
                 "ok": True,
                 "requests": [event for event in recent if not event.get("denied")],
                 "denied": [event for event in recent if event.get("denied")],
-                "udp_requests": [event for event in recent_udp if not event.get("denied")],
-                "udp_denied": [event for event in recent_udp if event.get("denied")],
+                "stun_requests": [event for event in recent_udp if event.get("protocol") == "stun"],
+                "udp_requests": [
+                    event for event in recent_udp
+                    if not event.get("denied") and event.get("protocol") != "stun"
+                ],
+                "udp_denied": [
+                    event for event in recent_udp
+                    if event.get("denied") and event.get("protocol") != "stun"
+                ],
                 "allowed_sources": sorted(ALLOWED_SOURCES),
                 "control": load_control(CONTROL_PATH),
             })

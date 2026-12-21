@@ -3,6 +3,13 @@
 # Digests are registry manifest digests; never replace one by hand with a tag.
 version: 1
 schema: gowave-podman-images/v1
+# The only packages the testbed may add to the base OS so systemd, D-Bus and
+# sshd run as on a VPS. Containers own no product package or state.
+testbed_dependencies:
+  - dbus
+  - openssh-server
+  - systemd
+  - systemd-sysv
 images:
   ubuntu-24.04:
     reference: docker.io/library/ubuntu:24.04

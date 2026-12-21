@@ -113,6 +113,10 @@ def containerfile() -> str:
         raise ClientImageError("the client image must build from ${BASE_IMAGE}")
     if "install_client_artifact.py" not in code:
         raise ClientImageError("the client image must install its engines through the verifying installer")
+    if "COPY client-artifacts/" not in code or "--file " not in code:
+        raise ClientImageError(
+            "the client image must install the verified artifacts prepared into the build context"
+        )
     for argument in ("XRAY_SHA256", "MIHOMO_SHA256", "SINGBOX_SHA256"):
         if f'"${{{argument}}}"' not in code:
             raise ClientImageError(f"the client image must verify {argument}")
@@ -135,7 +139,12 @@ def containerfile() -> str:
 
 
 def build(podman: Any, context_dir: Optional[Path] = None) -> str:
-    """Build the client image once per run and return its local tag."""
+    """Build the client image once per run and return its local tag.
+
+    ``context_dir`` is the prepared build context materialized after the pinned
+    archives were downloaded and verified; without it the raw tests directory is
+    used only by callers that do not run the full cell preparation.
+    """
     containerfile()
     matrix = load_matrix()
     image_tag = tag(matrix)

@@ -2,7 +2,7 @@
 
 Generated from `tests/cases/catalog.yaml`; do not edit by hand.
 
-Live scenarios: 146 — container 117, partial 12, live-only 17.
+Live scenarios: 147 — container 118, partial 12, live-only 17.
 
 | Live requirement group | Scenarios | Container | Partial | Live-only |
 |---|---:|---:|---:|---:|
@@ -37,7 +37,7 @@ Live scenarios: 146 — container 117, partial 12, live-only 17.
 | Out-of-band SSH host identity verification | 2 | 2 | 0 | 0 |
 | Temporary SSH access with remote expiry | 2 | 2 | 0 | 0 |
 | Immediate credential revocation gates overall status | 2 | 2 | 0 | 0 |
-| Local-only live VPS credential handling | 2 | 1 | 0 | 1 |
+| Local-only live VPS credential handling | 3 | 2 | 0 | 1 |
 | Redaction writes never follow symlinks | 2 | 2 | 0 | 0 |
 | Prerequisite and verification failures report their real status | 2 | 2 | 0 | 0 |
 | Startup advisory for a run that cannot measure everything | 4 | 0 | 0 | 4 |
@@ -184,6 +184,7 @@ be published.
 | REV-02 | container | pre-push | Immediate revocation cannot be verified | Immediate credential revocation gates overall status |
 | LOCAL-01 | container | pre-push | GitHub CI runs without target credentials | Local-only live VPS credential handling |
 | LOCAL-02 | live-only | pre-push | Local operator starts a live run | Local-only live VPS credential handling |
+| LOCAL-03 | container | pre-push | Controller access lifecycle is exercised against real sshd | Local-only live VPS credential handling |
 | REDWRITE-01 | container | pre-push | A planted symlink is not followed | Redaction writes never follow symlinks |
 | REDWRITE-02 | container | pre-push | Captured output is written atomically | Redaction writes never follow symlinks |
 | LIVESTATUS-01 | container | pre-push | A missing prerequisite is INCOMPLETE | Prerequisite and verification failures report their real status |
@@ -241,6 +242,7 @@ be published.
 - **AIO-INSTALL** — promotion target: All-in-One Panel VPS Installation Verification
 - **DIST-RUNTIME** — promotion target: Trustworthy result and diagnostics
 - **DIST-RUNTIME-REFUSED** — promotion target: Trustworthy result and diagnostics
+- **AIO-INSTALL-WIZARD** — promotion target: Independent All-in-One acceptance topology
 - **DIST-BOOTSTRAP** — promotion target: Trustworthy result and diagnostics
 - **PO-UNREACHABLE** — promotion target: Independent Panel-only acceptance topology
 - **AIO-UNREACHABLE** — promotion target: Independent All-in-One acceptance topology
@@ -328,6 +330,7 @@ be published.
 - **MN-DUP-ADD** — promotion target: Negative Scenario and Fault Injection Tests
 - **MN-ENV-CONTRACT** — promotion target: Distributed Node VPS Deployment Verification
 - **PO-INSTALL** — promotion target: Independent Panel-only acceptance topology
+- **PO-INSTALL-WIZARD** — promotion target: Independent Panel-only acceptance topology
 - **PO-HOST** — promotion target: Independent Panel-only acceptance topology
 - **PO-API** — promotion target: Independent Panel-only acceptance topology
 - **PO-SQUAD** — promotion target: Independent Panel-only acceptance topology
@@ -342,6 +345,17 @@ be published.
 - **FAIL-STEP** — promotion target: All-in-One Panel VPS Installation Verification
 - **PANEL-ASSET-VERIFICATION** — promotion target: All-in-One Panel VPS Installation Verification
 - **PINNED-INSTALLER-HOSTS** — promotion target: All-in-One Panel VPS Installation Verification
+- **CLEANUP-RUN-LABEL** — promotion target: All-in-One Panel VPS Installation Verification
+- **CLEANUP-FOREIGN** — promotion target: All-in-One Panel VPS Installation Verification
+- **NONROOT-REFUSAL** — promotion target: All-in-One Panel VPS Installation Verification
+- **REACH-OPT-IN** — promotion target: All-in-One Panel VPS Installation Verification
+- **REACH-PROVIDER** — promotion target: All-in-One Panel VPS Installation Verification
+- **PROBE-CAPTURE** — promotion target: All-in-One Panel VPS Installation Verification
+- **PROBE-DEGRADED** — promotion target: All-in-One Panel VPS Installation Verification
+- **CLEANUP-GUARD** — promotion target: All-in-One Panel VPS Installation Verification
+- **PANEL-ENV-ATOMIC** — promotion target: All-in-One Panel VPS Installation Verification
+- **HOSTS-BLOCK-QUOTE** — promotion target: All-in-One Panel VPS Installation Verification
+- **HOSTS-BLOCK-ROUNDTRIP** — promotion target: All-in-One Panel VPS Installation Verification
 - **VERIFIED-ARTIFACT-FETCH** — promotion target: All-in-One Panel VPS Installation Verification
 - **MN-PARTIAL-SUCCESS** — promotion target: Distributed Node VPS Deployment Verification
 - **MN-ADD-NODE-REFUSED** — promotion target: Distributed Node VPS Deployment Verification
@@ -367,6 +381,7 @@ be published.
 - **PO-CASCADE-AUTO** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **PO-CASCADE-FANOUT** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **PO-CASCADE-FANOUT-NEG** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-CASCADE-INITIAL** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-CASCADE-2SERVER** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-CASCADE-2SERVER-NEG** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-REALITY-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints

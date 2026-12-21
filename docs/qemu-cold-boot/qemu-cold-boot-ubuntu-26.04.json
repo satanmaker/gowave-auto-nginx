@@ -1,0 +1,56 @@
+{
+  "all_boot_ids_distinct": true,
+  "cold_boot_id": "d5e84381-8368-4117-b66b-0376a2cdad95",
+  "distribution": "ubuntu-26.04",
+  "install_boot_id": "1e025bd8-2acf-4d8b-92cc-f51958c142b3",
+  "installed_login_status": 200,
+  "installed_subscription_digests": {
+    "base64.payload": "e916f02a9643522fe79b2a5c929a148ae446b0edb01e589feb23c1fa79afe2a1",
+    "clash.payload": "8b70c9e83cd3581c9618d7569c6636a5211e6bb12aba0b9ef66422b694d6466a",
+    "mihomo.payload": "74f055cef25d8b220d1979a8f52515cf1642cd57802ae6bbf3a087f7fbaabeb4",
+    "singbox.payload": "cfd97f8bbd907261d91ac4fc638f390dca4da02d1e7dc212fb5191888f2e314e",
+    "xray-json.payload": "7ad87f7c4ed9521b51a28562694a630d3fbf8f4fe9603bdcd3a3845717f33266"
+  },
+  "installed_subscriptions_ok": true,
+  "installed_traffic": {
+    "delivered_count": 1,
+    "missing_request_ids": 0,
+    "networks": [
+      "hysteria"
+    ],
+    "profile_count": 1,
+    "securities": [
+      "tls"
+    ],
+    "selected_network": "hysteria",
+    "source_ips": [
+      "198.51.99.30"
+    ]
+  },
+  "restored_boot_id": "7a63dbc4-2d60-4fc4-b00c-92518f6c1fff",
+  "restored_login_status": 200,
+  "restored_subscription_digests": {
+    "base64.payload": "e916f02a9643522fe79b2a5c929a148ae446b0edb01e589feb23c1fa79afe2a1",
+    "clash.payload": "8b70c9e83cd3581c9618d7569c6636a5211e6bb12aba0b9ef66422b694d6466a",
+    "mihomo.payload": "74f055cef25d8b220d1979a8f52515cf1642cd57802ae6bbf3a087f7fbaabeb4",
+    "singbox.payload": "cfd97f8bbd907261d91ac4fc638f390dca4da02d1e7dc212fb5191888f2e314e",
+    "xray-json.payload": "7ad87f7c4ed9521b51a28562694a630d3fbf8f4fe9603bdcd3a3845717f33266"
+  },
+  "restored_subscriptions_ok": true,
+  "restored_traffic": {
+    "delivered_count": 1,
+    "missing_request_ids": 0,
+    "networks": [
+      "hysteria"
+    ],
+    "profile_count": 1,
+    "securities": [
+      "tls"
+    ],
+    "selected_network": "hysteria",
+    "source_ips": [
+      "198.51.99.30"
+    ]
+  },
+  "subscription_bytes_preserved": true
+}

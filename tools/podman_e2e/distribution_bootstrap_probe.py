@@ -1,4 +1,5 @@
 """Exercise the unmodified bootstrap through curl and an isolated TLS fixture."""
+import argparse
 import hashlib
 import http.server
 import io
@@ -18,6 +19,9 @@ TAG = 'v1.2.3'
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--candidate', type=Path)
+    options = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='distribution-bootstrap-') as temporary:
         scratch = Path(temporary)
         key, certificate = scratch / 'ca.key', scratch / 'ca.crt'
@@ -26,6 +30,7 @@ def main():
                         '-subj', '/CN=api.github.com', '-addext',
                         'subjectAltName=DNS:api.github.com,DNS:github.com'],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        key.chmod(0o600)
         payload = {name: b'fixture\n' for name in ('LICENSE', 'README.md', 'README.ru.md',
                    'THIRD_PARTY_NOTICES.md', 'install.sh', 'gowave-node-auto.sh', 'gowave-cleanup.sh')}
         payload['gowave-auto.sh'] = b'#!/bin/bash\nread -r answer\nprintf "input=%s arg=%s cache=%s\\n" "$answer" "$1" "$PYTHONDONTWRITEBYTECODE"\nexit 23\n'
@@ -53,6 +58,22 @@ def main():
         responses = {'/repos/satanmaker/gowave-auto-nginx/releases/latest': metadata,
                      '/satanmaker/gowave-auto-nginx/releases/download/' + TAG + '/' + name: archive_bytes,
                      '/satanmaker/gowave-auto-nginx/releases/download/' + TAG + '/' + name + '.sha256': checksum}
+        if options.candidate is not None:
+            candidate = options.candidate
+            manifest = json.loads(Path('/repo/distribution.json').read_text(encoding='utf-8'))
+            commit, tag = manifest['commit'], manifest['release_id']
+            name = candidate.name
+            base = f'/satanmaker/gowave-auto-nginx/releases/download/{tag}/{name}'
+            metadata = json.dumps({
+                'tag_name': tag, 'draft': False, 'prerelease': True,
+                'assets': [{'name': name + suffix, 'browser_download_url': 'https://github.com' + base + suffix}
+                           for suffix in ('', '.sha256')],
+            }).encode()
+            responses = {
+                f'/repos/satanmaker/gowave-auto-nginx/releases/tags/{tag}': metadata,
+                base: candidate.read_bytes(),
+                base + '.sha256': candidate.with_name(name + '.sha256').read_bytes(),
+            }
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(certificate, key)
         requests = []
@@ -102,6 +123,23 @@ def main():
                        https_proxy=f'http://127.0.0.1:{server.server_address[1]}',
                        NO_PROXY='', no_proxy='', CURL_CA_BUNDLE=str(certificate))
             try:
+                if options.candidate is not None:
+                    result = subprocess.run(
+                        ['bash', '/repo/install.sh', '--installer-dev-commit', commit, '--', 'install'],
+                        stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env, timeout=60,
+                    )
+                    digest = hashlib.sha256(responses[base]).hexdigest()
+                    selected = root / 'releases' / (commit + '-' + digest)
+                    entrypoint = selected / 'gowave-auto.sh'
+                    if ((root / 'current').resolve() != selected or not entrypoint.is_file()
+                            or len(requests) != 3 or 'Reentry: sudo env' not in result.stdout):
+                        raise RuntimeError('bootstrap did not deliver the verified runtime')
+                    if (result.returncode != 2
+                            or 'needs a terminal to run the setup wizard' not in result.stderr):
+                        raise RuntimeError('verified runtime did not refuse argument-free install without a terminal')
+                    print(json.dumps({'entrypoint': str(entrypoint), 'archive_sha256': digest,
+                                      'https_requests': len(requests), 'no_terminal_exit': result.returncode}))
+                    return
                 results = []
                 for _ in range(2):
                     result = subprocess.run(['bash', '/repo/install.sh', '--', 'space ; literal'],

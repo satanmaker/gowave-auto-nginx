@@ -411,6 +411,9 @@ environments:
     scenario: 'Local operator starts a live run'
     environment: live-only
     live_only_reason: 'Starts the interactive operator against real disposable VPS instances; live infrastructure only.'
+  - requirement: 'Local-only live VPS credential handling'
+    scenario: 'Controller access lifecycle is exercised against real sshd'
+    environment: container
   - requirement: 'Data Plane E2E Traffic Through All VPN Endpoints'
     scenario: 'A UDP case on a path that is not ours is unmeasured'
     environment: live-only

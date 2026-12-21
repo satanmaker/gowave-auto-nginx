@@ -293,15 +293,22 @@ def _first_free(candidates: Sequence[str], used_subnets: Sequence[str], role: st
         if not _overlaps(network, used_subnets):
             return str(network)
     raise TopologyError(
-        f"no free /24 left in {', '.join(candidates)} for the {role} network"
+        f"no free fixture subnet left for the {role} network"
     )
 
 
 def allocate_plan(used_subnets: Sequence[str]) -> NetworkPlan:
-    """Pick one free /24 per network, avoiding what the host already claims."""
+    """Pick one free /26 per network, avoiding what the host already claims."""
+    control, data = (
+        tuple(str(subnet) for row in zip(*blocks) for subnet in row)
+        for blocks in (
+            [tuple(ipaddress.ip_network(block).subnets(new_prefix=26)) for block in pool]
+            for pool in (CONTROL_PREFIX_CANDIDATES, DATA_PREFIX_CANDIDATES)
+        )
+    )
     return NetworkPlan(
-        subnet=_first_free(CONTROL_PREFIX_CANDIDATES, used_subnets, "control"),
-        data_subnet=_first_free(DATA_PREFIX_CANDIDATES, used_subnets, "data"),
+        subnet=_first_free(control, used_subnets, "control"),
+        data_subnet=_first_free(data, used_subnets, "data"),
     )
 
 
@@ -1148,7 +1155,10 @@ class AioTopology:
         resolution in place of public DNS, not a rewrite of what the Panel issued:
         the outbound fields stay exactly as served.
         """
-        self._engine_image = client_image.build(self.podman)
+        self._engine_image = client_image.build(
+            self.podman,
+            context_dir=getattr(self.context, "client_build_context", None),
+        )
         self.podman.run(
             name=self.engine_client_name,
             image_alias=self._engine_image,

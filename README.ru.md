@@ -1214,29 +1214,32 @@ sudo journalctl -u gowave-update.service --since '30 minutes ago' -n 100 --no-pa
 утверждения. Этот README не заявляет о текущем успешном исполнении и не превращает количество
 требований в результаты.
 
-### Пять Python-наборов с разделением привилегий
+### Самостоятельные статические контракты и приёмка пользовательских историй
 
-Реестр наборов — [tests/run_ci.py](tests/run_ci.py). Запускайте из корня репозитория в подготовленном
-тестовом окружении Python из [CONTRIBUTING.md](CONTRIBUTING.md).
-
-| Набор | От чьего имени | Сфера и граница |
-| --- | --- | --- |
-| `nonroot` | обычный пользователь | исходники, документация и линт-проверки, контрактные тесты, помощники и изолированные тесты с подменным раннером в рабочей копии; это не приёмка живого развёртывания |
-| `integration` | обычный пользователь | клиент API панели и провижининг в тестовом окружении; не прогоны Podman-топологий |
-| `services` | обычный пользователь | тесты фикстур служб и сетей; требуют объявленного тестового окружения |
-| `root` | root и только на одноразовом изолированном хосте | привилегированные тесты жизненного цикла, файрвола и восстановления, которые могут менять состояние хоста |
-| `systemd` | root и только на одноразовом хосте с systemd | поведение менеджера служб и загрузочного рантайма; небезопасно на рабочем сервере |
-
-Дешёвые проверки разработки — **в рабочей копии от обычного пользователя**:
+Старые unittest-наборы с разделением привилегий и их реестр классов удалены в
+ходе перехода. Быстрые проверки — самостоятельные команды над реальными файлами,
+каталогом случаев и цепочкой CI:
 
 ```bash
-python3 tests/run_ci.py --check-completeness
-python3 tests/run_ci.py --suite nonroot
+python3 -m tools.source_syntax --self-check
+python3 -m tools.terminology_guard --self-check
+python3 -m tools.readme_audit --self-check
+python3 -m tools.ci_audit --self-check
+python3 -m tools.mock_audit --self-check
+python3 -m tools.runtime_inventory --self-check
+openspec validate --all --strict
+python3 -m tools.verification_migration check
+python3 -m tools.podman_e2e.catalog check
+python3 -m tools.podman_e2e.trace --strict
+python3 -m tools.podman_e2e.gate --check
+python3 -m tools.podman_e2e.harness_audit --self-check
+python3 -m tools.test_map check
 ```
 
-Completeness проверяет, что все классы TestCase занесены в реестр, а не то, что приёмка прошла. Имена
-наборов `root` и `nonroot` — не области Podman. Не добавляйте `sudo` ко всему набору `nonroot`, чтобы
-обойти проблему фикстуры или прав.
+[Карта test_map / пользовательских историй](docs/TEST_MAP.md) строится из каталога
+случаев, behaviors и traceability (`python3 -m tools.test_map generate`), а не из
+реестра unittest-классов. Поведение доказывают только реальные Podman- и
+QEMU-истории ниже; статическая команда не заявляет приёмку продукта.
 
 ### Приёмка продукта на rootful Podman
 

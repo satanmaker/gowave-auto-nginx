@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Host-side checks made outside the QEMU guest after a cold boot.
+
+``subscriptions`` logs into the Panel through a forwarded loopback port, fetches
+the served subscriptions through the shipped vhost using the fixture CA and
+stores the payloads in a private directory; only statuses and digests leave the
+process. ``traffic`` runs the real Xray client extracted from the guest image
+over a captured ``xray-json`` subscription and requires the host echo fixture
+to record every transfer with the matching digest.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from tools.podman_e2e import panel_surface, traffic_probe  # noqa: E402
+
+
+def _payload_digests(directory: Path) -> dict:
+    digests = {}
+    for path in sorted(directory.glob("*.payload")):
+        digests[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return digests
+
+
+def subscriptions_command(args: argparse.Namespace) -> int:
+    payload_dir = Path(args.payload_dir)
+    payload_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    payload_dir.chmod(0o700)
+    username, password = panel_surface.read_credentials(Path(args.credentials))
+    values, skipped = panel_surface.server_secret_values_and_skips(password)
+    panel = panel_surface.Panel(args.panel_url)
+    login = panel_surface.login(panel, username, password)
+    facts = panel_surface.subscriptions(
+        panel, payload_dir,
+        edge_base=args.edge_base, ca_file=args.ca,
+        secrets_to_scan=values, secrets_skipped=skipped,
+    )
+    representations = facts.get("representations") or {}
+    expected_names = {name for name, _template, _agent in panel_surface.REPRESENTATIONS}
+    digest_files = _payload_digests(payload_dir)
+    payloads_complete = (
+        set(digest_files) == {f"{name}.payload" for name in expected_names}
+        and all((payload_dir / f"{name}.payload").stat().st_size > 0 for name in expected_names)
+    )
+    edge_ok = (
+        set(representations) == expected_names
+        and len(representations) == len(panel_surface.REPRESENTATIONS)
+        and payloads_complete
+        and facts.get("secret_skipped") == 0
+        and all(
+            record.get("status") == 200
+            and record.get("edge_status") == 200
+            and record.get("edge_identical") is True
+            and record.get("secret_hits") == 0
+            for record in representations.values()
+        )
+    )
+    result = {
+        "login_status": login.get("status"),
+        "token_present": login.get("token_present"),
+        "short_uuid_length": facts.get("short_uuid_length"),
+        "representation_count": len(representations),
+        "representation_names": sorted(representations),
+        "secret_skipped": facts.get("secret_skipped"),
+        "representations_ok": edge_ok,
+        "credential_digest": facts.get("credential_digest"),
+        "payload_digests": digest_files,
+    }
+    if args.result:
+        Path(args.result).write_text(json.dumps(result, sort_keys=True), encoding="utf-8")
+    print(json.dumps(result, sort_keys=True))
+    return 0 if result["login_status"] == 200 and result["token_present"] and edge_ok else 1
+
+
+def traffic_command(args: argparse.Namespace) -> int:
+    traffic_probe.XRAY_BINARY = args.xray
+    with tempfile.TemporaryDirectory(prefix="qemu-xray-") as directory:
+        workdir = Path(directory)
+        workdir.chmod(0o700)
+        transfers = traffic_probe.xray_transfers(
+            args.payload_dir, args.ca, args.destination, workdir, timeout=90,
+            match=lambda label: label.get("network") == "hysteria",
+        )
+    diagnostics = traffic_probe.echo_diagnostics(args.destination)
+    recorded = {
+        str(event.get("request_id") or "")
+        for event in diagnostics.get("requests") or []
+        if isinstance(event, dict)
+    }
+    delivered = [
+        item for item in transfers
+        if item.get("delivered") is True
+        and item.get("status") == 200
+        and item.get("request_id_match") is True
+        and item.get("body_match") is True
+    ]
+    missing = sorted(item.get("request_id") for item in transfers if item.get("request_id") not in recorded)
+    result = {
+        "profile_count": len(transfers),
+        "delivered_count": len(delivered),
+        "missing_request_ids": len(missing),
+        "networks": sorted({str(item.get("network")) for item in transfers if item.get("network")}),
+        "selected_network": "hysteria",
+        "securities": sorted({str(item.get("security")) for item in transfers if item.get("security")}),
+        "source_ips": sorted({str(item.get("source_ip")) for item in transfers if item.get("source_ip")}),
+    }
+    if args.result:
+        Path(args.result).write_text(json.dumps(result, sort_keys=True), encoding="utf-8")
+    print(json.dumps(result, sort_keys=True))
+    return 0 if transfers and len(delivered) == len(transfers) and not missing else 1
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    subs = commands.add_parser("subscriptions")
+    subs.add_argument("--panel-url", required=True)
+    subs.add_argument("--credentials", required=True)
+    subs.add_argument("--edge-base", required=True)
+    subs.add_argument("--ca", required=True)
+    subs.add_argument("--payload-dir", required=True)
+    subs.add_argument("--result", default="")
+    subs.set_defaults(handler=subscriptions_command)
+    traffic = commands.add_parser("traffic")
+    traffic.add_argument("--payload-dir", required=True)
+    traffic.add_argument("--ca", required=True)
+    traffic.add_argument("--xray", required=True)
+    traffic.add_argument("--destination", required=True)
+    traffic.add_argument("--result", default="")
+    traffic.set_defaults(handler=traffic_command)
+    args = parser.parse_args()
+    return args.handler(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

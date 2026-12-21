@@ -26,22 +26,23 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 import yaml
 
-from tools.podman_e2e import groups, matrix, target_image, trace
+from tools.podman_e2e import groups, matrix, result_v2, target_image, trace
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 CONTRACT_PATH = REPO_ROOT / "tests" / "cases" / "gates.yaml"
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 SCHEMA = "gowave-podman-gates/v1"
-RESULT_SCHEMA = "gowave-podman-e2e-result/v1"
+RESULT_SCHEMA = result_v2.RESULT_SCHEMA
 
 TOPOLOGIES = ("aio", "multi-node")
 EVENTS = ("push", "pull_request", "workflow_dispatch")
@@ -947,7 +948,72 @@ def product_identity_problems(records: Sequence[Dict[str, Any]]) -> List[str]:
     return problems
 
 
-def aggregate_problems(directory: Path) -> List[str]:
+def _context_kwargs(runtime_archive: Optional[Path]) -> Dict[str, Any]:
+    runtime_identity = None
+    if runtime_archive is not None:
+        from tools.verify_distribution import archive_identity
+        runtime_identity = archive_identity(Path(runtime_archive))
+    repository = None
+    if runtime_archive is not None or os.environ.get("GITHUB_ACTIONS") == "true":
+        repository = result_v2.repository_commit() or None
+    return {
+        "runtime_identity": runtime_identity,
+        "repository_commit": repository,
+        "ci_run_id": os.environ.get("GITHUB_RUN_ID") or None,
+        "ci_run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT") or None,
+        "campaign_id": os.environ.get("GOWAVE_E2E_CAMPAIGN_ID") or None,
+    }
+
+
+def _context_or_problems(
+    runtime_archive: Optional[Path],
+) -> Tuple[Optional[Dict[str, Any]], List[str]]:
+    try:
+        return _context_kwargs(runtime_archive), []
+    except Exception as error:
+        return None, [f"{runtime_archive}: runtime archive refused: {error}"]
+
+
+def _validate_cell(
+    run: Path,
+) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]], List[str]]:
+    data, error = _read_result(run)
+    if data is None:
+        return None, None, [error]
+    expected_path = run / result_v2.EXPECTED_FILE_NAME
+    try:
+        expected = json.loads(expected_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        return data, None, [
+            f"{run}: expected-execution.json cannot be read back ({error})"
+        ]
+    problems = [
+        f"{run}: {problem}"
+        for problem in result_v2.validate_result_v2(data, expected)
+    ]
+    return data, expected, problems
+
+
+def _cell_identity(data: Dict[str, Any]) -> Tuple[str, str, str, Tuple[str, str]]:
+    execution = data.get("execution") if isinstance(data.get("execution"), Mapping) else {}
+    plan = data.get("plan") if isinstance(data.get("plan"), Mapping) else {}
+    candidate = data.get("candidate") if isinstance(data.get("candidate"), Mapping) else {}
+    return (
+        str(execution.get("campaign_id") or ""),
+        str(execution.get("cell_id") or ""),
+        str(execution.get("ci_run_attempt") or ""),
+        (
+            str(candidate.get("product_commit") or ""),
+            str(candidate.get("harness_commit") or ""),
+        ),
+    )
+
+
+def aggregate_problems(
+    directory: Path,
+    *,
+    runtime_archive: Optional[Path] = None,
+) -> List[str]:
     """Judge every topology a required check proves, not one run of one."""
     problems: List[str] = []
     runs = trace.run_directories(Path(directory))
@@ -961,33 +1027,63 @@ def aggregate_problems(directory: Path) -> List[str]:
         if data is None:
             problems.append(error)
             continue
-        topology = str(data.get("topology") or "")
+        plan = data.get("plan") if isinstance(data.get("plan"), Mapping) else {}
+        topology = str(plan.get("topology") or data.get("topology") or "")
         latest[topology] = (run, data)
+    context, context_problems = _context_or_problems(runtime_archive)
+    if context_problems:
+        return context_problems
+    cell_ids: List[str] = []
+    campaigns: Set[str] = set()
+    candidates: Set[Tuple[str, str]] = set()
     for topology in TOPOLOGIES:
         if topology not in latest:
             problems.append(
                 f"{directory}: no {topology} run finished, so the aggregate is unproven"
             )
-    commits: Set[str] = set()
     for topology in sorted(latest):
         run, data = latest[topology]
         if topology not in TOPOLOGIES:
             problems.append(f"{run}: records topology {topology!r}, which no gate requires")
-        if data.get("overall") != "PASS":
-            problems.append(f"{run}: overall is {data.get('overall')!r}")
-        commit = str(((data.get("environment") or {}).get("repository") or {}).get("commit") or "")
-        if commit:
-            commits.add(commit)
-        else:
-            problems.append(f"{run}: records no commit, so it cannot be tied to the tree")
-        problems.extend(trace.run_count_problems(run))
-    if len(commits) > 1:
-        problems.append(f"the runs measured different commits: {sorted(commits)}")
-    problems.extend(product_identity_problems([data for _, data in latest.values()]))
+        expected_path = run / result_v2.EXPECTED_FILE_NAME
+        try:
+            expected = json.loads(expected_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            problems.append(
+                f"{run}: expected-execution.json cannot be read back ({error})"
+            )
+            continue
+        problems.extend(
+            f"{run}: {problem}"
+            for problem in result_v2.validate_result_v2(data, expected)
+        )
+        problems.extend(
+            f"{run}: {problem}"
+            for problem in result_v2.context_problems(expected, **context)
+        )
+        campaign, cell_id, _attempt, candidate = _cell_identity(data)
+        if campaign:
+            campaigns.add(campaign)
+        if cell_id:
+            if cell_id in cell_ids:
+                problems.append(f"{run}: duplicate cell_id {cell_id!r}")
+            cell_ids.append(cell_id)
+        if any(candidate):
+            candidates.add(candidate)
+    if len(campaigns) > 1:
+        problems.append(f"the runs belong to different campaigns: {sorted(campaigns)}")
+    if len(candidates) > 1:
+        problems.append("the runs measured different product or harness commits")
     return problems
 
 
-def verify_group_problems(directory: Path, group: str, topology: str) -> List[str]:
+def verify_group_problems(
+    directory: Path,
+    group: str,
+    topology: str,
+    *,
+    runtime_archive: Optional[Path] = None,
+) -> List[str]:
     """Verify every required distribution passed ``group`` for ``topology`` at one commit."""
     try:
         required = groups.required_ids(group, topology)
@@ -1002,28 +1098,35 @@ def verify_group_problems(directory: Path, group: str, topology: str) -> List[st
         ]
 
     problems: List[str] = []
+    context, context_problems = _context_or_problems(runtime_archive)
+    if context_problems:
+        return context_problems
     expected_distributions = sorted(target_image.DISTRIBUTIONS)
-    by_distribution: Dict[str, List[Tuple[Path, Dict[str, Any]]]] = {}
+    by_distribution: Dict[str, List[Tuple[Path, Dict[str, Any], Dict[str, Any]]]] = {}
 
     for run in runs:
-        data, error = _read_result(run)
-        if data is None:
-            problems.append(error)
+        data, expected, cell_problems = _validate_cell(run)
+        if cell_problems:
+            problems.extend(cell_problems)
+        if expected is not None:
+            problems.extend(
+                f"{run}: {problem}"
+                for problem in result_v2.context_problems(expected, **context)
+            )
+        if data is None or expected is None or cell_problems:
             continue
-        if data.get("schema") != RESULT_SCHEMA:
-            problems.append(f"{run}: records schema {data.get('schema')!r}, expected {RESULT_SCHEMA!r}")
-            continue
-        run_topology = str(data.get("topology") or "")
+        plan = data.get("plan") if isinstance(data.get("plan"), Mapping) else {}
+        run_topology = str(plan.get("topology") or "")
         if run_topology != topology:
             problems.append(f"{run}: records topology {run_topology!r}, expected {topology!r}")
             continue
-        distribution = str(data.get("distribution") or "")
+        distribution = str(plan.get("distribution") or "")
         if distribution not in target_image.DISTRIBUTIONS:
             problems.append(
                 f"{run}: records unknown or missing distribution {distribution!r}"
             )
             continue
-        by_distribution.setdefault(distribution, []).append((run, data))
+        by_distribution.setdefault(distribution, []).append((run, data, expected))
 
     for distribution in expected_distributions:
         entries = by_distribution.get(distribution) or []
@@ -1037,72 +1140,43 @@ def verify_group_problems(directory: Path, group: str, topology: str) -> List[st
                 f"{distribution}: multiple runs found ({names}); expected exactly one per distribution"
             )
 
-    commits: Set[str] = set()
+    cell_ids: List[str] = []
+    campaigns: Set[str] = set()
+    candidates: Set[Tuple[str, str]] = set()
     for distribution in sorted(by_distribution):
-        for run, data in by_distribution[distribution]:
-            if data.get("overall") != "PASS":
-                problems.append(
-                    f"{distribution} ({run.name}): overall is {data.get('overall')!r}, expected 'PASS'"
-                )
-            commit = str(((data.get("environment") or {}).get("repository") or {}).get("commit") or "")
-            if commit:
-                commits.add(commit)
-            else:
-                problems.append(
-                    f"{distribution} ({run.name}): records no commit, so it cannot be tied to the tree"
-                )
-            for count_problem in trace.run_count_problems(run):
-                problems.append(f"{distribution}: {count_problem}")
-
-            case_results = [
-                SimpleNamespace(id=(entry or {}).get("id"), status=(entry or {}).get("status"))
-                for entry in (data.get("cases") or [])
-            ]
-            for unmet_item in groups.unmet(required, case_results, passing="PASS"):
-                problems.append(f"{distribution} ({run.name}): {group} case {unmet_item}")
-
-            recorded_groups = (data.get("environment") or {}).get("required_groups")
-            if recorded_groups is not None:
-                if not isinstance(recorded_groups, dict):
+        for run, data, expected in by_distribution[distribution]:
+            campaign, cell_id, _attempt, candidate = _cell_identity(data)
+            if campaign:
+                campaigns.add(campaign)
+            if cell_id:
+                if cell_id in cell_ids:
+                    problems.append(f"duplicate cell_id {cell_id!r}")
+                cell_ids.append(cell_id)
+            if any(candidate):
+                candidates.add(candidate)
+            expected_journeys = {
+                str(entry.get("id"))
+                for entry in expected.get("journeys") or []
+                if isinstance(entry, Mapping)
+            }
+            for required_id in required:
+                if required_id not in expected_journeys:
                     problems.append(
-                        f"{distribution} ({run.name}): malformed environment.required_groups "
-                        f"({type(recorded_groups).__name__})"
+                        f"{distribution} ({run.name}): required {group} journey {required_id!r} "
+                        "is not in the expected plan"
                     )
-                elif group not in recorded_groups:
-                    problems.append(
-                        f"{distribution} ({run.name}): environment.required_groups omits {group!r}"
-                    )
-                else:
-                    record = recorded_groups[group]
-                    if not isinstance(record, dict):
-                        problems.append(
-                            f"{distribution} ({run.name}): malformed required_groups.{group} "
-                            f"({type(record).__name__})"
-                        )
-                    else:
-                        recorded_topology = str(record.get("topology") or "")
-                        if recorded_topology != topology:
-                            problems.append(
-                                f"{distribution} ({run.name}): recorded required_groups.{group}.topology="
-                                f"{recorded_topology!r}, expected {topology!r}"
-                            )
-                        recorded_unmet = record.get("unmet") or []
-                        if recorded_unmet:
-                            problems.append(
-                                f"{distribution} ({run.name}): recorded required_groups.{group}.unmet={recorded_unmet}"
-                            )
-                        recorded_req = set(record.get("required") or [])
-                        missing_recorded = sorted(set(required) - recorded_req)
-                        if missing_recorded:
-                            problems.append(
-                                f"{distribution} ({run.name}): recorded required_groups.{group} omitted {missing_recorded}"
-                            )
-
-    if len(commits) > 1:
-        problems.append(f"the distribution runs measured different commits: {sorted(commits)}")
-    problems.extend(product_identity_problems([
-        data for entries in by_distribution.values() for _, data in entries
-    ]))
+            journeys = data.get("journeys") if isinstance(data.get("journeys"), list) else []
+            for item in groups.unmet(
+                required,
+                [SimpleNamespace(id=entry.get("id"), status=entry.get("status"))
+                 for entry in journeys if isinstance(entry, Mapping)],
+                passing="PASS",
+            ):
+                problems.append(f"{distribution} ({run.name}): {group} case {item}")
+    if len(campaigns) > 1:
+        problems.append(f"the distribution runs belong to different campaigns: {sorted(campaigns)}")
+    if len(candidates) > 1:
+        problems.append("the distribution runs measured different product or harness commits")
     return problems
 
 
@@ -1121,13 +1195,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help="verify a required case group across all four distribution artifacts")
     parser.add_argument("--topology", metavar="TOPOLOGY",
                         help="target topology for --verify-group (e.g. aio or multi-node)")
+    parser.add_argument("--runtime-archive", metavar="PATH",
+                        help="verified runtime archive for the expected candidate identity")
     arguments = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
 
     if arguments.verify_group:
         if not arguments.topology or not arguments.artifacts:
             parser.error("--verify-group requires both --topology and --artifacts")
         problems = verify_group_problems(
-            Path(arguments.artifacts), arguments.verify_group, arguments.topology
+            Path(arguments.artifacts), arguments.verify_group, arguments.topology,
+            runtime_archive=arguments.runtime_archive,
         )
         if problems:
             print(
@@ -1144,7 +1221,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
 
     if arguments.artifacts:
-        problems = aggregate_problems(Path(arguments.artifacts))
+        problems = aggregate_problems(
+            Path(arguments.artifacts), runtime_archive=arguments.runtime_archive
+        )
         if problems:
             print("gate: the aggregate is unproven or red")
             for problem in problems:

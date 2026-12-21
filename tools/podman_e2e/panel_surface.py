@@ -33,8 +33,8 @@ import base64
 import hashlib
 import hmac
 import http.client
-import json
-import os
+import json, sys
+import os, shutil, stat
 import re
 import secrets
 import socket
@@ -428,10 +428,29 @@ def surface(panel: Panel) -> Dict[str, Any]:
     status, body = panel.call("GET", f"/api/users/by-username/{DEFAULT_USER}")
     user = payload(body)
     user = user if isinstance(user, dict) else {}
+    def _squad_ids(entry: Dict[str, Any]) -> List[str]:
+        return sorted(
+            str(item.get("uuid")) if isinstance(item, dict) else str(item)
+            for item in (entry.get("activeInternalSquads") or [])
+        )
+
     facts["default_user"] = {
         "status": status,
+        "uuid": str(user.get("uuid") or user.get("id") or ""),
+        "short_uuid": str(user.get("shortUuid") or ""),
         "short_uuid_length": len(str(user.get("shortUuid") or "")),
         "status_field": str(user.get("status", "")),
+        "active_squads": _squad_ids(user),
+    }
+
+    status, body = panel.call("GET", "/api/users")
+    users = [entry for entry in items(body, "users") if isinstance(entry, dict)]
+    facts["users"] = {
+        "status": status,
+        "count": len(users),
+        "username_digest": digest(
+            f"{entry.get('id')}|{entry.get('username')}|{_squad_ids(entry)}" for entry in users
+        ),
     }
 
     status, body = panel.call("GET", "/api/tokens")
@@ -1759,7 +1778,12 @@ def _restore_dir(payload_dir: Optional[Path]) -> Path:
 def user_inventory(users: Sequence[Dict[str, Any]]) -> str:
     """One digest of the whole client list, so a restore is compared against it by value."""
     return digest(
-        f"{user.get('id')}|{user.get('username')}|{user.get('shortUuid')}" for user in users
+        f"{user.get('id')}|{user.get('username')}|{user.get('shortUuid')}|{user.get('status')}|"
+        + ",".join(sorted(
+            str(item.get("uuid")) if isinstance(item, dict) else str(item)
+            for item in (user.get("activeInternalSquads") or [])
+        ))
+        for user in users
     )
 
 
@@ -1992,6 +2016,49 @@ def channel_verify(panel: Panel, directory: Path) -> Dict[str, Any]:
     return facts
 
 
+def secret_scan(password: str) -> Dict[str, Any]:
+    """Scan a log-shaped payload for a short operator password and a short env value.
+
+    The real scanner functions run against real mode-0600 files in a private
+    directory; only counts and booleans are reported, never a value.
+    """
+    import tempfile
+
+    directory = Path(tempfile.mkdtemp(prefix="gowave-secret-scan-"))
+    directory.chmod(0o700)
+    env_path = directory / "panel.env"
+    handle = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(handle, "w", encoding="utf-8") as sink:
+        sink.write("APP_SECRET=short\nSECRET_KEY=a-long-enough-key\n")
+    os.chmod(env_path, 0o600)
+    try:
+        values, skipped = server_secret_values_and_skips(password, env_files=[str(env_path)])
+        forms = len(secret_forms(password))
+        log_line = (
+            f"2026-12-20T00:00:00Z vless://00000000-0000-0000-0000-000000000000@host:443"
+            f"?password={password}\n"
+        ).encode("utf-8")
+        clean_line = b"2026-12-20T00:00:00Z vless://host:443?security=reality\n"
+        short_hit = scan_payload_for_secrets(log_line, values)
+        clean_hit = scan_payload_for_secrets(clean_line, values)
+        env_mode = stat.S_IMODE(env_path.stat().st_mode)
+        dir_mode = stat.S_IMODE(directory.stat().st_mode)
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)
+    return {
+        "password_length": len(password),
+        "short_password_included": password in values,
+        "long_key_included": "a-long-enough-key" in values,
+        "short_env_value_skipped": skipped,
+        "short_hit": short_hit,
+        "clean_hit": clean_hit,
+        "forms_searched": forms,
+        "env_mode": oct(env_mode),
+        "directory_mode": oct(dir_mode),
+        "cleanup_removed": not directory.exists(),
+    }
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Collect Panel API facts without leaking secrets")
     parser.add_argument(
@@ -1999,7 +2066,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         choices=(
             "surface", "cluster", "lifecycle", "subscriptions",
             "ua-absent", "ua-blank", "edge-contract", "vhost-hygiene", "revoke", "restore", "channel",
-            "auth-negative", "api-client", "all",
+            "auth-negative", "api-client", "secret-scan", "all",
         ),
         default="all",
     )
@@ -2035,6 +2102,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help="Dashboard path the Panel serves its SPA under; an unmatched page is read inside it",
     )
     args = parser.parse_args(argv)
+
+    if args.scope == "secret-scan":
+        password = sys.stdin.readline().rstrip("\n")
+        facts = {"secret_scan": secret_scan(password)}
+        print(json.dumps(facts, sort_keys=True))
+        return 0
 
     if args.scope == "api-client":
         # This scope asks about the controller's HTTPS client, which builds its

@@ -125,6 +125,7 @@ def _untrusted_ca(directory: Path) -> Path:
         created.returncode == 0 and certificate.is_file(),
         f"the probe could not mint an untrusted authority: {created.stderr[-400:]!r}",
     )
+    key.chmod(0o600)
     return certificate
 
 
@@ -155,6 +156,8 @@ def _intermediate_like(directory: Path, subject_cn: str) -> Path:
             completed.returncode == 0,
             f"the probe could not mint a non-self-signed certificate: {completed.stderr[-400:]!r}",
         )
+    for key in (ca_key, leaf_key):
+        key.chmod(0o600)
     return leaf
 
 

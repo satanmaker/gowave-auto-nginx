@@ -2,7 +2,7 @@
 # gowave-auto.sh - Main GoWave Auto NGINX Lifecycle Manager and CLI Entrypoint
 set -Eeuo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)"
 LOCK_FILE="/run/lock/gowave-auto.lock"
 STATE_FILE="${GOWAVE_STATE_FILE:-/var/lib/gowave-auto-nginx/state.json}"
 JOURNAL_FILE="/var/lib/gowave-auto-nginx/recovery/journal.json"
@@ -949,6 +949,14 @@ cmd_install() {
         return 1
     fi
     panel_login_url=$(panel_login_url "$panel_domain" "$panel_base_path")
+    if [[ -n "${SCRIPT_DIR:-}" && -f "$SCRIPT_DIR/gowave-auto.sh" ]]; then
+        install -d -m 0755 /usr/local/sbin
+        local launcher_target="$SCRIPT_DIR/gowave-auto.sh"
+        if [[ -f /opt/gowave-auto-nginx-dist/current/gowave-auto.sh ]]; then
+            launcher_target="/opt/gowave-auto-nginx-dist/current/gowave-auto.sh"
+        fi
+        ln -sfn "$launcher_target" /usr/local/sbin/gowave-auto.sh
+    fi
     configure_panel_systemd "$GOWAVE_DIR"
     panel_inputs_after=$(panel_startup_fingerprint "$GOWAVE_DIR") || return 1
     if ! systemctl is-active --quiet gowave.service; then
@@ -2020,12 +2028,11 @@ if removed_names:
                     if isinstance(previous_user, dict):
                         try:
                             user_key = previous_user.get("uuid") or previous_user.get("id")
-                            groups = [
-                                item.get("uuid") if isinstance(item, dict) else item
-                                for item in (previous_user.get("activeInternalSquads") or [])
-                            ]
                             if user_key is not None:
-                                api.request("PATCH", f"/api/users/{user_key}", {"activeInternalSquads": groups})
+                                api.set_user_active_squads(
+                                    user_key,
+                                    previous_user.get("activeInternalSquads") or [],
+                                )
                         except Exception:
                             pass
                     print(
@@ -4281,6 +4288,11 @@ cmd_uninstall() {
         systemctl stop --no-ask-password gowave-update.path gowave-update.service gowave.service gowave-node.service 2>/dev/null || true
         systemctl disable --no-ask-password gowave-update.path gowave-update.service gowave.service gowave-node.service gowave-recover.service gowave-recover-provision.service 2>/dev/null || true
         remove_local_geodata_refresh_timer || true
+        if [[ -L /usr/local/sbin/gowave-auto.sh ]]; then
+            case "$(readlink /usr/local/sbin/gowave-auto.sh)" in
+                */gowave-auto.sh) rm -f /usr/local/sbin/gowave-auto.sh ;;
+            esac
+        fi
         rm -f /etc/systemd/system/gowave-update.path \
               /etc/systemd/system/gowave-update.service \
               /etc/systemd/system/gowave.service \
@@ -4369,9 +4381,20 @@ cmd_user_links() {
 # Returns 1 if no local Panel or ambiguous (multiple).
 # Returns 2 if Panel service is not active.
 detect_local_panel() {
+    # An inactive service is a stopped Panel only when an installation is
+    # actually present; a clean host has no Panel at all and must not be told
+    # its Panel is stopped.
+    local installed=0
+    if [[ -e /opt/gowave || -e /etc/systemd/system/gowave.service ||
+          -e /etc/nginx/conf.d/gowave-panel.conf ]]; then
+        installed=1
+    fi
     # Check if Panel service is active
     if ! systemctl is-active --quiet gowave.service 2>/dev/null; then
-        return 2
+        if [[ "$installed" -eq 1 ]]; then
+            return 2
+        fi
+        return 1
     fi
 
     # Try to get Panel domain from NGINX config

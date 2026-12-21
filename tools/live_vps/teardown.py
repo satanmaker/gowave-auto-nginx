@@ -330,10 +330,18 @@ def execute_teardown(
     matches_m, missing_m, changed_m = compare_captured_baseline(pre_baseline_panel, post_m)
     matches_w, missing_w, changed_w = compare_captured_baseline(pre_baseline_node, post_w)
     if not matches_m or not matches_w:
+        details = []
+        for name, missing, changed in (
+            ("panel", missing_m, changed_m), ("node", missing_w, changed_w),
+        ):
+            if missing:
+                details.append(f"{name} missing={','.join(missing)}")
+            if changed:
+                details.append(f"{name} changed={','.join(changed)}")
         return {
             "status": "TEARDOWN_FAILED",
             "policy": "RESTORE_SNAPSHOT",
-            "error": "Captured pre/post snapshot baseline differs",
+            "error": "Captured pre/post snapshot baseline differs: " + "; ".join(details),
             "panel": {"missing_fields": missing_m, "changed_fields": changed_m},
             "node": {"missing_fields": missing_w, "changed_fields": changed_w},
         }

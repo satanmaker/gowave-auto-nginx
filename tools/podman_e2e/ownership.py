@@ -20,10 +20,9 @@ status, the bytes, the mode and the ``_SYSCTL_CREATED_BY_US`` verdict the
 function itself leaves behind.
 
 What is real is the function body the product ships, executed by bash on the
-host an install would execute it on, and the file it reads and writes. What is
-not is the kernel: ``sysctl``, ``modprobe``, ``systemctl`` and ``swapon`` are
-answered by shims, because this case is about which bytes on disk survive a
-refusal, not about what the kernel does with them.
+host an install would execute it on, the file it reads and writes, and the
+kernel and systemd commands the function itself calls: nothing in the case
+substitutes ``sysctl``, ``modprobe``, ``systemctl`` or ``swapon``.
 """
 from __future__ import annotations
 
@@ -60,21 +59,15 @@ _SENTENCES = {
     "absent_marked_created": "the product did not record the file it created",
 }
 
-#: ``set -u`` and a scratch directory; the four commands that would touch the
-#: kernel answer instead of acting, and the swap branch is never entered.
+#: ``set -u`` and a scratch directory. The product's own kernel and systemd
+#: calls run against the real host; the swap branch is not entered on a host
+#: with more than a gigabyte of memory.
 _PREAMBLE = """\
 set -u
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+cleanup_extra() { :; }
+trap 'cleanup_extra; rm -rf "$work"' EXIT
 
-sysctl() {
-    printf 'sysctl %s\\n' "$*" >> "$work/shim.log"
-    if [[ "${1:-}" == "-n" ]]; then printf 'cubic bbr\\n'; fi
-    return 0
-}
-modprobe() { printf 'modprobe %s\\n' "$*" >> "$work/shim.log"; return 0; }
-systemctl() { printf 'systemctl %s\\n' "$*" >> "$work/shim.log"; return 0; }
-swapon() { printf '/dev/sdz\\n'; }
 log_warn() { printf '[WARN] %s\\n' "$*" >&2; }
 log_err() { printf '[ERR] %s\\n' "$*" >&2; }
 
@@ -183,7 +176,17 @@ def panel_script(repo: str) -> str:
         'command -v configure_bbr_and_mtu >/dev/null || '
         '{ printf \'the panel module did not define configure_bbr_and_mtu\\n\' >&2; exit 3; }\n'
     )
-    call = 'call() { configure_bbr_and_mtu "$work/state.json" "$1" "$work/bbr-load.service"; }\n\n'
+    unit = '/etc/systemd/system/bbr-load.service'
+    call = (
+        f'unit={unit}\n'
+        'if [ -e "$unit" ]; then cp -a "$unit" "$work/unit.bak"; fi\n'
+        'cleanup_extra() {\n'
+        '    if [ -e "$work/unit.bak" ]; then cp -a "$work/unit.bak" "$unit";\n'
+        '    else rm -f "$unit"; systemctl disable bbr-load.service >/dev/null 2>&1 || true; fi\n'
+        '    systemctl daemon-reload --no-ask-password >/dev/null 2>&1 || true\n'
+        '}\n'
+        'call() { configure_bbr_and_mtu "$work/state.json" "$1" "$unit"; }\n\n'
+    )
     return header + probe + _PREAMBLE + call + _SCENARIOS
 
 

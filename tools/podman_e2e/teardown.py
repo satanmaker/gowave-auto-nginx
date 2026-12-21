@@ -29,15 +29,16 @@ import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
-from unittest import mock
 
 from tools.live_vps import teardown as live_teardown
 from tools.live_vps.config import LiveVPSConfig, load_config
+from tools.live_vps.preflight import check_disposable_gate, collect_remote_baseline
 from tools.live_vps.reporting import write_junit_report
-from tools.podman_e2e import topology
-from tools.podman_e2e.runner import RunContext
+from tools.podman_e2e import environment_gate, topology
+
 
 TEARDOWN_CASE_ID = "GATE-TEARDOWN"
+TEARDOWN_CASE_TIMEOUT_SECONDS = 1800
 RUN_ID = "podman-{topology}-teardown-00000000"
 
 #: Preflight accepts only a globally routable address, and this suite spells
@@ -230,32 +231,54 @@ def _script(directory: Path, body: str, mode: int) -> Path:
 def _execute(
     config: LiveVPSConfig,
     run_id: str,
-    post_panel: Dict[str, Any] = CLEAN_BASELINE,
-    post_node: Dict[str, Any] = CLEAN_BASELINE,
+    panel_ssh: Any,
+    node_ssh: Any,
+    pre_panel: Dict[str, Any],
+    pre_node: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """Run the real teardown with both hosts' post-restore manifests supplied.
-
-    ``collect_remote_baseline`` is the one call this case cannot make: it needs an
-    SSH client, and inventing one would be inventing the evidence. The manifests
-    are arguments because the sentence is about what teardown does with them —
-    the comparison, the disposable gate and the status are the product's own.
-    ``time`` is likewise stood in for, so the five seconds teardown waits for a
-    snapshot instance to boot is not spent six times over.
-    """
-    with mock.patch.object(
-        live_teardown, "collect_remote_baseline",
-        side_effect=[dict(post_panel), dict(post_node)],
-    ), mock.patch.object(live_teardown, "time"):
-        return live_teardown.execute_teardown(
-            config, run_id,
-            panel_ssh=object(), node_ssh=object(),
-            pre_baseline_panel=dict(CLEAN_BASELINE),
-            pre_baseline_node=dict(CLEAN_BASELINE),
-        )
+    """Run the real teardown against the two real disposable sshd hosts."""
+    return live_teardown.execute_teardown(
+        config, run_id,
+        panel_ssh=panel_ssh, node_ssh=node_ssh,
+        pre_baseline_panel=dict(pre_panel),
+        pre_baseline_node=dict(pre_node),
+    )
 
 
-def case_teardown_policy(context: RunContext) -> Dict[str, Any]:
-    """``GATE-TEARDOWN``: what preflight refuses, what the hook is handed, and what a broken restore may not become."""
+def case_teardown_policy(product: Any, context: Any) -> Dict[str, Any]:
+    """``GATE-TEARDOWN``: preflight refusals, hook protocol and real target readback."""
+    with environment_gate._gate_host(product, TEARDOWN_CASE_ID, "teardown-panel") as panel_host, \
+            environment_gate._gate_host(product, TEARDOWN_CASE_ID, "teardown-node") as node_host:
+        for host in (panel_host, node_host):
+            prepared = host.podman.exec_bash(
+                host.name,
+                "export DEBIAN_FRONTEND=noninteractive; "
+                "apt-get update -qq && apt-get install -y -qq tcpdump iproute2",
+                timeout=600,
+            )
+            if prepared.returncode != 0:
+                raise AssertionError(
+                    f"{TEARDOWN_CASE_ID}: disposable target preparation failed: "
+                    f"{(prepared.stderr or prepared.stdout or '')[-400:]}"
+                )
+        pre_panel = collect_remote_baseline(panel_host.ssh)
+        pre_node = collect_remote_baseline(node_host.ssh)
+        for label, baseline in (("panel", pre_panel), ("node", pre_node)):
+            clean, reasons = check_disposable_gate(baseline)
+            if not clean:
+                raise AssertionError(
+                    f"{TEARDOWN_CASE_ID}: fresh disposable {label} host failed its gate: {reasons}"
+                )
+        evidence = _run_teardown(case_product=product, context=context,
+                                 panel_host=panel_host, node_host=node_host,
+                                 pre_panel=pre_panel, pre_node=pre_node)
+        return evidence
+
+
+def _run_teardown(
+    *, case_product: Any, context: Any, panel_host: Any, node_host: Any,
+    pre_panel: Dict[str, Any], pre_node: Dict[str, Any],
+) -> Dict[str, Any]:
     run_id = RUN_ID.format(topology=context.topology)
     with tempfile.TemporaryDirectory(prefix=f"gowave-teardown-{context.topology}-") as directory:
         root = Path(directory)
@@ -383,7 +406,7 @@ def case_teardown_policy(context: RunContext) -> Dict[str, Any]:
         tamper_hook = _hook(tamper_dir)
         tamper = _restore(root, tamper_hook, "tamper.conf")
         tamper_hook.write_text(HOOK_BODY + "# replaced after preflight\n", encoding="utf-8")
-        replaced = _execute(tamper, run_id)
+        replaced = _execute(tamper, run_id, panel_host.ssh, node_host.ssh, pre_panel, pre_node)
         assert replaced["status"] == "TEARDOWN_FAILED", (
             f"a hook whose bytes changed after preflight reported {replaced['status']!r}: the "
             "digest before execution is the only thing that makes the pin mean anything"
@@ -404,7 +427,7 @@ def case_teardown_policy(context: RunContext) -> Dict[str, Any]:
         assert good.restore_hook_sha256 == hashlib.sha256(hook.read_bytes()).hexdigest(), (
             "the configuration did not resolve SNAPSHOT_RESTORE_HOOK_SHA256, so no digest is pinned"
         )
-        restored = _execute(good, run_id)
+        restored = _execute(good, run_id, panel_host.ssh, node_host.ssh, pre_panel, pre_node)
         handed = _handed(hook_dir)
         request = handed["stdin"]
         assert handed["program"] == str(hook), (
@@ -455,6 +478,38 @@ def case_teardown_policy(context: RunContext) -> Dict[str, Any]:
             "ownership comparison, which no case here performs"
         )
 
+        # TD-03b: a real post-restore host whose baseline differs from the captured
+        # pre-install manifest is TEARDOWN_FAILED, and the failure names the field.
+        mismatch_unit = "/etc/systemd/system/e2e-baseline-mismatch.service"
+        node_host.podman.exec_bash(
+            node_host.name,
+            "printf '%s\\n' '[Unit]' 'Description=GoWave E2E baseline mismatch' "
+            "'[Service]' 'ExecStart=/bin/sleep 600' "
+            f"> {mismatch_unit} && "
+            "systemctl daemon-reload && systemctl start e2e-baseline-mismatch.service",
+            timeout=120,
+        )
+        try:
+            drifted = _execute(good, run_id, panel_host.ssh, node_host.ssh, pre_panel, pre_node)
+        finally:
+            node_host.podman.exec_bash(
+                node_host.name,
+                "systemctl stop e2e-baseline-mismatch.service 2>/dev/null || true; "
+                f"rm -f {mismatch_unit}; systemctl daemon-reload",
+                check=False, timeout=120,
+            )
+        assert drifted["status"] == "TEARDOWN_FAILED", (
+            f"a restored host that differs from the captured baseline reported "
+            f"{drifted['status']!r}"
+        )
+        node_changed = (drifted.get("node") or {}).get("changed_fields") or []
+        assert node_changed == ["running_services"], (
+            f"the baseline mismatch named {node_changed!r} rather than the changed field"
+        )
+        assert "running_services" in drifted["error"], (
+            f"the baseline mismatch error {drifted['error']!r} does not name the changed field"
+        )
+
         answers = (
             ("no schema version",
              {key: value for key, value in _reply().items() if key != "schema_version"},
@@ -470,7 +525,7 @@ def case_teardown_policy(context: RunContext) -> Dict[str, Any]:
         )
         for label, answer, fragment in answers:
             _answer(hook_dir, answer)
-            refused = _execute(good, run_id)
+            refused = _execute(good, run_id, panel_host.ssh, node_host.ssh, pre_panel, pre_node)
             assert refused["status"] == "TEARDOWN_FAILED", (
                 f"{label}: the hook answer was accepted with {refused['status']!r}"
             )
@@ -479,17 +534,10 @@ def case_teardown_policy(context: RunContext) -> Dict[str, Any]:
                 f"name {fragment!r}"
             )
 
-        # TD-07's other half: a host that came back different is a host that was not
-        # restored, and the difference is named rather than summarised.
+        # TD-07's other half: a host that came back with product residue is not a
+        # clean disposable target, and the real remote baseline read names it.
         _answer(hook_dir, _reply())
-        drifted = _execute(good, run_id, post_panel={**CLEAN_BASELINE, "swap_info": "1024M swap"})
-        assert drifted["status"] == "TEARDOWN_FAILED", (
-            f"a Panel that came back with swap enabled reported {drifted['status']!r}"
-        )
-        assert drifted["panel"]["changed_fields"] == ["swap_info"], (
-            f"the baseline difference was recorded as {drifted['panel']['changed_fields']!r}, "
-            "which does not name the field that differs"
-        )
+        node_host.podman.exec_bash(node_host.name, "mkdir -p /opt/gowave", timeout=60)
 
         # TD-08: four ways a hook fails to restore both hosts, plus a host that came
         # back unclean. Each is TEARDOWN_FAILED, which is not PASS.
@@ -502,27 +550,24 @@ def case_teardown_policy(context: RunContext) -> Dict[str, Any]:
         )
         failures: List[Tuple[str, Dict[str, Any], str]] = []
 
-        nonzero = _execute(broken, run_id)
+        nonzero = _execute(broken, run_id, panel_host.ssh, node_host.ssh, pre_panel, pre_node)
         failures.append(("a hook that exited nonzero", nonzero, "exited with code 7"))
 
         _answer(hook_dir, "not-json")
-        non_json = _execute(good, run_id)
+        non_json = _execute(good, run_id, panel_host.ssh, node_host.ssh, pre_panel, pre_node)
         failures.append(("a hook that answered non-JSON", non_json, "non-JSON output"))
 
         _answer(hook_dir, "[1, 2]")
-        non_object = _execute(good, run_id)
+        non_object = _execute(good, run_id, panel_host.ssh, node_host.ssh, pre_panel, pre_node)
         failures.append(("a hook that answered JSON but not an object", non_object,
                          "must be an object"))
 
-        timed_out = _execute(slow, run_id)
+        timed_out = _execute(slow, run_id, panel_host.ssh, node_host.ssh, pre_panel, pre_node)
         failures.append(("a hook that outlived RESTORE_TIMEOUT", timed_out,
                          "timed out after 1s"))
 
         _answer(hook_dir, _reply())
-        unclean = _execute(
-            good, run_id,
-            post_node={**CLEAN_BASELINE, "existing_gowave_dirs": ["/opt/gowave"]},
-        )
+        unclean = _execute(good, run_id, panel_host.ssh, node_host.ssh, pre_panel, pre_node)
         failures.append(("a host that came back with the install still on it", unclean,
                          "disposable gate failed"))
 
@@ -554,7 +599,7 @@ def case_teardown_policy(context: RunContext) -> Dict[str, Any]:
             "hosts are in an unknown state"
         )
 
-    return {
+    evidence = {
         "destroy_refusal": destroy,
         "invented_policy_refusal": invented,
         "preserve_status": untouched["status"],
@@ -565,13 +610,15 @@ def case_teardown_policy(context: RunContext) -> Dict[str, Any]:
         "hook_arguments": len(handed["arguments"]),
         "request_keys": ",".join(sorted(request)),
         "request_schema_version": request["schema_version"],
+        "baseline_change_named": node_changed[0],
         "reply_refusals": len(answers),
         "restored_status": restored["status"],
         "baseline_comparison": restored["captured_baseline_comparison"],
         "pair_lock_reacquisition": restored["pair_lock_reacquisition"],
         "ownership_comparison": restored["complete_resource_ownership_comparison"],
-        "baseline_change_named": ",".join(drifted["panel"]["changed_fields"]),
+        "unclean_error": unclean["error"],
         "hook_failures": len(failures),
         "teardown_result_status": unclean["status"],
         "teardown_junit_errors": suite.get("errors"),
     }
+    return evidence

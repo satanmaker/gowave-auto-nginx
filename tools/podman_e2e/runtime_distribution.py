@@ -12,6 +12,7 @@ SUPPORT_FILES = (
     'tools/podman_e2e/ingress_probe.py', 'tools/podman_e2e/template_compat.py',
     'tools/podman_e2e/client_trust.py', 'tools/podman_e2e/distribution_bootstrap_probe.py',
     'tools/podman_e2e/server_routing.py', 'tools/podman_e2e/cascade_probe.py',
+    'tools/podman_e2e/terminal_driver.py',
     'tests/fixtures/dns_server.py', 'tests/fixtures/echo_server.py',
     # The surface probe imports the controller's own Panel client, so the
     # support tree carries that client and the redaction helper it imports.
@@ -33,7 +34,7 @@ def prepare_support(source_root: Path, destination: Path):
         target.chmod(0o644)
 
 
-def prepare_product(archive: Path, destination: Path):
+def prepare_product(archive: Path, destination: Path, *, delivery: Path | None = None):
     import shutil
     import tempfile
     with tempfile.TemporaryDirectory(prefix='runtime-input-') as scratch:
@@ -54,6 +55,10 @@ def prepare_product(archive: Path, destination: Path):
                         snapshot.with_name(snapshot.name + '.sha256'))
         identity = archive_identity(snapshot)
         _extract(snapshot, destination)
+        if delivery is not None:
+            delivery.mkdir(mode=0o700)
+            for path in snapshot.parent.iterdir():
+                shutil.copyfile(path, delivery / path.name)
     return identity
 
 
