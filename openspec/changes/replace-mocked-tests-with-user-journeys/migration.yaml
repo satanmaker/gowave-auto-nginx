@@ -598,7 +598,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/harness_audit.py
   baseline:
-    sha256: fcd7bcf5dfc5b8168034b60f2ac272ae45ae58b43d5d302d26700e57d1747f31
+    sha256: 59390fdad2963c3be2284e41a73e208c5c0f0ff00d6c7c2469da08ba08e7004d
     checks: []
   promise: 'Реальный аудит обвязки: blocked-потомок в result/v2, summary.json после Runner, live_status CLI на реальном /proc, --only/--reuse отказы CLI, бюджеты тяжёлых шагов, образные digest-ссылки и ensure_image inspect-before-pull, настоящий pre-push CLI на dirty temp-репозитории и запись override.'
   substitution: Старые unittest-классы result_v2/run_options/live_status/timeouts/image_cache/pre_push заменены этим реальным аудитом.
@@ -648,7 +648,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/image_cache.py
   baseline:
-    sha256: c106ee22b3382c16081fbc29a3a060dd3fd573a9f4ebd878265078c584e9cc47
+    sha256: 136cde1cade2174bdc9ab5d9dcaf700076c70eba6e6d929eedcccff115b6944f
     checks: []
   promise: 'Реализация tools/podman_e2e/image_cache.py: Кэш не обходит digest проверки и ownership store. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта. Подставные registry/cache/Recorder ответы в тесте.

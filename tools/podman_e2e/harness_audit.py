@@ -822,6 +822,48 @@ def check_result_v2_refusals() -> List[str]:
     return problems
 
 
+#: Environment carried across `sudo` into the pre-push CLI fixture: Python import
+#: root and bytecode suppression, plus git config env values (including
+#: `safe.directory=*`, because the root probe reads a runner-owned fixture).
+PRE_PUSH_ROOT_ENV = (
+    "PYTHONPATH",
+    "PYTHONDONTWRITEBYTECODE",
+    "GIT_CONFIG_NOSYSTEM",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_KEY_0",
+    "GIT_CONFIG_VALUE_0",
+)
+
+
+def _pre_push_root_prefix(env: Dict[str, str]) -> Tuple[Optional[List[str]], Optional[List[str]]]:
+    """Commands that run a fixture CLI as root without leaking env into argv.
+
+    Ubuntu 24.04 restricts unprivileged user namespaces, so `unshare -r` is only
+    used when its real probe succeeds; otherwise the runner's passwordless sudo
+    is used, with explicit `env` assignments (never secrets) and a cleanup
+    command for fixture artifacts created as root.
+    """
+    if os.geteuid() == 0:
+        return [], None
+    unshare = ["unshare", "-r"]
+    try:
+        probe = subprocess.run([*unshare, "true"], capture_output=True, timeout=30)
+        if probe.returncode == 0:
+            return unshare, None
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    sudo = ["sudo", "-n"]
+    try:
+        probe = subprocess.run([*sudo, "true"], capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None, None
+    if probe.returncode != 0:
+        return None, None
+    assignments = [f"{key}={env[key]}" for key in PRE_PUSH_ROOT_ENV if key in env]
+    return [*sudo, "env", *assignments], [*sudo, "rm", "-rf"]
+
+
 def check_pre_push_cli() -> List[str]:
     problems: List[str] = []
     with tempfile.TemporaryDirectory(prefix="gowave-prepush-cli-") as raw:
@@ -840,57 +882,71 @@ def check_pre_push_cli() -> List[str]:
             "GIT_AUTHOR_NAME": "fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
             "GIT_COMMITTER_NAME": "fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
             "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory",
+            "GIT_CONFIG_VALUE_0": "*",
             "PYTHONPATH": str(repo),
             "PYTHONDONTWRITEBYTECODE": "1",
         })
         for command in (["init", "-q", "-b", "main"], ["add", "."], ["commit", "-qm", "fixture"]):
             subprocess.run(["git", *command], cwd=repo, check=True, capture_output=True, env=env)
         (repo / "README.md").write_text("# fixture\ndirty\n", encoding="utf-8")
-        unprivileged = ["unshare", "-r"] if os.geteuid() != 0 else []
-        try:
-            dirty = subprocess.run(
-                [*unprivileged, sys.executable, "-m", "tools.pre_push_e2e"],
-                cwd=repo, capture_output=True, text=True, env=env, timeout=60,
-            )
-        except OSError as error:
+        prefix, cleanup = _pre_push_root_prefix(env)
+        if prefix is None:
             problems.append(
-                "the pre-push CLI check needs root or working user namespaces; "
-                f"the privileged launcher failed: {error}"
+                "the pre-push CLI check needs root, working user namespaces or passwordless sudo"
             )
             return problems
-        if dirty is not None and (dirty.returncode != 1 or "README.md" not in dirty.stderr):
-            problems.append(f"dirty tree CLI: exit={dirty.returncode} stderr={dirty.stderr[-400:]!r}")
-        records = sorted((repo / "artifacts" / "pre-push").glob("pre-push-*.json"))
-        if not records:
-            problems.append("the dirty-tree refusal wrote no run record")
-        else:
-            record = json.loads(records[-1].read_text(encoding="utf-8"))
-            if record.get("verdict") != "blocked-dirty" or record.get("dirty_paths") != ["README.md"]:
-                problems.append(f"dirty-tree record is {record}")
         try:
-            override = subprocess.run(
-                [*unprivileged, sys.executable, "-m", "tools.pre_push_e2e", "--allow-dirty"],
-                cwd=repo, capture_output=True, text=True, env=env, timeout=60,
-            )
-        except OSError as error:
-            problems.append(
-                "the pre-push override CLI check needs root or working user namespaces; "
-                f"the privileged launcher failed: {error}"
-            )
-            return problems
-        records = sorted((repo / "artifacts" / "pre-push").glob("pre-push-*.json"))
-        override_records = [
-            json.loads(path.read_text(encoding="utf-8")) for path in records
-        ]
-        if not any(
-            record.get("override") == "--allow-dirty"
-            and record.get("dirty_paths") == ["README.md"]
-            and record.get("tree") == "dirty"
-            for record in override_records
-        ):
-            problems.append(
-                f"override CLI (exit {override.returncode}) wrote no override record: {override_records}"
-            )
+            try:
+                dirty = subprocess.run(
+                    [*prefix, sys.executable, "-B", "-m", "tools.pre_push_e2e"],
+                    cwd=repo, capture_output=True, text=True, env=env, timeout=60,
+                )
+            except OSError as error:
+                problems.append(
+                    "the pre-push CLI check needs root, working user namespaces or passwordless "
+                    f"sudo; the privileged launcher failed: {error}"
+                )
+                return problems
+            if dirty.returncode != 1 or "README.md" not in dirty.stderr:
+                problems.append(f"dirty tree CLI: exit={dirty.returncode} stderr={dirty.stderr[-400:]!r}")
+            records = sorted((repo / "artifacts" / "pre-push").glob("pre-push-*.json"))
+            if not records:
+                problems.append("the dirty-tree refusal wrote no run record")
+            else:
+                record = json.loads(records[-1].read_text(encoding="utf-8"))
+                if record.get("verdict") != "blocked-dirty" or record.get("dirty_paths") != ["README.md"]:
+                    problems.append(f"dirty-tree record is {record}")
+            try:
+                override = subprocess.run(
+                    [*prefix, sys.executable, "-B", "-m", "tools.pre_push_e2e", "--allow-dirty"],
+                    cwd=repo, capture_output=True, text=True, env=env, timeout=60,
+                )
+            except OSError as error:
+                problems.append(
+                    "the pre-push override CLI check needs root, working user namespaces or "
+                    f"passwordless sudo; the privileged launcher failed: {error}"
+                )
+                return problems
+            records = sorted((repo / "artifacts" / "pre-push").glob("pre-push-*.json"))
+            override_records = [
+                json.loads(path.read_text(encoding="utf-8")) for path in records
+            ]
+            if not any(
+                record.get("override") == "--allow-dirty"
+                and record.get("dirty_paths") == ["README.md"]
+                and record.get("tree") == "dirty"
+                for record in override_records
+            ):
+                problems.append(
+                    f"override CLI (exit {override.returncode}) wrote no override record: {override_records}"
+                )
+        finally:
+            if cleanup is not None:
+                subprocess.run(
+                    [*cleanup, str(repo / "artifacts")],
+                    capture_output=True, timeout=60,
+                )
     return problems
 
 
