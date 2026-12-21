@@ -10878,6 +10878,35 @@ def case_backup_restore(product: MultiNodeProduct) -> Dict[str, Any]:
         "tell whether the restore replaced the file",
     )
 
+    # Seed egress fields in the real Panel state; the archive must return them intact.
+    seeded = product.podman.exec_bash(
+        host.target_name,
+        "python3 - <<'PY'\n"
+        "import json, os, tempfile\n"
+        "path = '/var/lib/gowave-auto-nginx/state.json'\n"
+        "data = json.load(open(path, encoding='utf-8'))\n"
+        "data['localEgressIp'] = '203.0.113.77'\n"
+        "nodes = data.get('nodes') or []\n"
+        "for index, node in enumerate(nodes):\n"
+        "    if isinstance(node, dict):\n"
+        "        node['egressIp'] = f'203.0.113.{80 + index}'\n"
+        "fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.restore-egress-')\n"
+        "with os.fdopen(fd, 'w', encoding='utf-8') as handle:\n"
+        "    json.dump(data, handle, indent=2, sort_keys=True)\n"
+        "os.chmod(tmp, 0o600)\n"
+        "os.replace(tmp, path)\n"
+        "print(json.dumps({'local': data['localEgressIp'], 'nodes': {str(n.get('uuid')): n['egressIp'] for n in nodes if isinstance(n, dict)}}))\n"
+        "PY\n",
+        check=False, timeout=RESTORE_STEP_TIMEOUT_SECONDS,
+    )
+    require(
+        case_id,
+        seeded.returncode == 0,
+        f"the egress fields could not be seeded before the backup: "
+        f"{(seeded.stderr or seeded.stdout or '').strip()[-400:]}",
+    )
+    expected_egress = json.loads((seeded.stdout or "{}").strip().splitlines()[-1])
+
     # ---------------------------------------------------------------- backups
     archives: Dict[str, str] = {}
     for role, container, type_name in (
@@ -11065,6 +11094,27 @@ def case_backup_restore(product: MultiNodeProduct) -> Dict[str, Any]:
         f"the restored client is not served the bytes it was served before the restore: {identical}",
     )
 
+    egress_read = product.podman.exec(
+        host.target_name,
+        [
+            "python3", "-c",
+            "import json; data = json.load(open('/var/lib/gowave-auto-nginx/state.json', encoding='utf-8')); "
+            "print(json.dumps({'local': data.get('localEgressIp'), "
+            "'nodes': {str(n.get('uuid')): n.get('egressIp') for n in (data.get('nodes') or []) if isinstance(n, dict)}}))",
+        ],
+        check=False, timeout=30,
+    )
+    try:
+        restored_egress = json.loads(egress_read.stdout or "{}")
+    except json.JSONDecodeError:
+        restored_egress = {}
+    require(
+        case_id,
+        restored_egress == expected_egress,
+        f"the restored state changed egress fields: expected={expected_egress!r} "
+        f"actual={restored_egress!r}",
+    )
+
     after = product.podman.exec_bash(
         host.node_name, node_env_probe_script(), check=False,
         timeout=RESTORE_STEP_TIMEOUT_SECONDS,
@@ -11102,6 +11152,7 @@ def case_backup_restore(product: MultiNodeProduct) -> Dict[str, Any]:
         "credentials_file_restored_by_operator": True,
         "access_restored": verify_facts.get("readback_status") == 200,
         "rights_restored": verify_facts.get("inventory_restored") is True,
+        "egress_state_restored": restored_egress == expected_egress,
         "no_dependency_on_leftover_files": True,
     })
     return evidence

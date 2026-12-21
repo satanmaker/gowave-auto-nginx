@@ -480,7 +480,7 @@ def run_operator_pty(answers, timeout=120.0):
     }
     process = subprocess.Popen(
         [
-            sys.executable, str(PRODUCT / "tools" / "live_vps" / "operator.py"),
+            sys.executable, str(PRODUCT / "tools" / "run_live_vps.py"),
             "--acme-mode", "staging", "--mode", "preflight",
         ],
         stdin=child_fd, stdout=child_fd, stderr=child_fd, env=env,
@@ -1160,6 +1160,30 @@ def case_controller_access_lifecycle(product: Any, context: Any = None) -> Dict[
                 and after_interactive[target.label]["timer_files"] == []
                 for target in lab.targets
             )
+        )
+        require(
+            LIFECYCLE_CASE_ID,
+            interactive_ok,
+            "interactive operator invalid inputs were not refused before SSH: "
+            + json.dumps({
+                "all_refused": interactive.get("all_refused"),
+                "scripted_answers": interactive.get("scripted_answers"),
+                "runs": [
+                    {key: run.get(key) for key in ("name", "returncode", "expected", "matched", "output")}
+                    for run in interactive_runs
+                ],
+                "targets": {
+                    target.label: {
+                        "ssh_before": before_interactive[target.label]["ssh_log_from_controller"],
+                        "ssh_after": after_interactive[target.label]["ssh_log_from_controller"],
+                        "auth_before": before_interactive[target.label]["authorized_digest"],
+                        "auth_after": after_interactive[target.label]["authorized_digest"],
+                        "baseline": target.baseline["authorized_digest"],
+                        "timers": after_interactive[target.label]["timer_files"],
+                    }
+                    for target in lab.targets
+                },
+            }, ensure_ascii=False)[:6000],
         )
 
         before_wrong = {target.label: target.facts()["ssh_log_from_controller"] for target in lab.targets}
