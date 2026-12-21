@@ -32,7 +32,7 @@ sources:
   replacement: proven
 - path: tests/systemd/cold_boot.sh
   baseline:
-    sha256: 4210b5bc4dac071d73f5ea36077e4713a06fcb89b6083d89da16898200d20f4d
+    sha256: b22d558adbe1773dcd4a369c51935ef617cf81f2fcee96518be17ed1feb1c9f8
     checks: []
   promise: 'Реальный QEMU-стенд: сборка дистрибутивного диска с ядром, установка того же runtime-кандидата, Format v1 бэкап Panel/Node, холодная загрузка того же диска, стирание/восстановление архивов и повторная холодная загрузка; три boot ID, вход в Панель, подписки и внешняя передача Xray.'
   substitution: Fake qemu/container markers и текущий rootfs с repo/copy/custom init; новый скрипт использует реальный диск, ядро дистрибутива и persistent state.
@@ -525,7 +525,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/environment_gate.py
   baseline:
-    sha256: 509631f29a9663a124507b7f934b1b78052ad8b9ada9c99a60a8caac4d0023cb
+    sha256: 02d15cfb8fe4ee959f11de9621609d07f9cfdea57ae42ab28f1a22fc075c6e35
     checks: []
   promise: 'Реализация tools/podman_e2e/environment_gate.py: Dirty service/path/port/tools отказывают до мутации. '
   substitution: GateModel/FakeTopology в тестах; _eligibility/config-shaped holder не полный controller CLI.

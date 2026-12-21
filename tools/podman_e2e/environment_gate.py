@@ -30,10 +30,11 @@ and three differences are stated rather than hidden:
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Tuple
+from typing import Any, Dict, Iterator, List, Set, Tuple
 
 from tools.live_vps.preflight import (
     REQUIRED_PORTS_DEFAULT,
@@ -102,6 +103,52 @@ _SERVICE_CLAUSE = "GoWave systemd service already active"
 _PORT_CLAUSE = "Port conflicts detected; required ports already occupied"
 _TOOL_CLAUSE = "Missing required target tools (install them before the run)"
 
+#: The addresses the topology plan gives its own roles on the control subnet.
+#: A gate container must never be created on one of them: the host can still
+#: hold a neighbour entry for that address from an earlier container that held
+#: it, and the gate's SSH client would spend its connect budget resolving the
+#: previous MAC before the new container answers.
+_PLAN_CONTROL_ATTRIBUTES = (
+    "dns_ip", "target_ip", "node_ip", "second_node_ip", "third_node_ip",
+    "pebble_ip", "echo_ip", "client_ip", "engine_client_ip", "untrusted_ip",
+)
+
+#: Gate offsets already handed out in this process, keyed by network and subnet.
+#: They are not reused within a run: the host has just learned the previous
+#: gate's MAC for that address, and the same stale-neighbour race would apply.
+_GATE_OFFSETS_USED: Dict[Tuple[str, str], Set[int]] = {}
+
+
+def _gate_address(host: Any) -> str:
+    """A control-subnet address the plan does not reserve and no gate has used."""
+    subnet = ipaddress.ip_network(str(host.plan.subnet), strict=False)
+    base = int(subnet.network_address)
+    blocked = {base, base + 1, int(subnet.broadcast_address)}
+    for attribute in _PLAN_CONTROL_ATTRIBUTES:
+        value = getattr(host.plan, attribute, None)
+        if not value:
+            continue
+        try:
+            candidate = ipaddress.ip_address(str(value))
+        except ValueError:
+            continue
+        if candidate in subnet:
+            blocked.add(int(candidate))
+    key = (str(host.network), str(subnet))
+    used = _GATE_OFFSETS_USED.setdefault(key, set())
+    # Pick from the top down: the dynamic allocator starts at the bottom of the
+    # subnet and need not walk through the gate range at all during the run.
+    for offset in range(subnet.num_addresses - 1, 1, -1):
+        address = base + offset
+        if address in blocked or offset in used:
+            continue
+        used.add(offset)
+        return str(ipaddress.ip_address(address))
+    raise CaseBlocked(
+        f"no gate address is left in {host.network} ({subnet}); "
+        f"{len(used)} gate address(es) have already been used in this run"
+    )
+
 
 class _VisionFlags:
     """The two attributes ``evaluate_preflight_eligibility`` reads from a config.
@@ -159,7 +206,8 @@ def _gate_host(product: Any, case_id: str, label: str) -> Iterator[_GateHost]:
     # it is also what registers the tag with ``Podman.run``. The base digest is the
     # one the run locked, so this container cannot be a different distribution.
     target_image.build(podman, host.distribution)
-    extra = ["--dns", str(host.plan.dns_ip)]
+    gate_ip = _gate_address(host)
+    extra = ["--ip", gate_ip, "--dns", str(host.plan.dns_ip)]
     for resolver in host.egress_resolvers or ():
         extra += ["--dns", str(resolver)]
     podman.run(
@@ -173,6 +221,11 @@ def _gate_host(product: Any, case_id: str, label: str) -> Iterator[_GateHost]:
     try:
         podman.wait_systemd(name, timeout_seconds=180)
         address = podman.address(name, host.network)
+        require(
+            case_id,
+            address == gate_ip,
+            f"{name} was assigned {address} instead of {gate_ip}",
+        )
         with tempfile.TemporaryDirectory(prefix=f"gowave-gate-{label}-") as directory:
             root = Path(directory)
             key = root / "id_ed25519"
