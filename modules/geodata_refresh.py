@@ -312,7 +312,9 @@ def check_hot_reload_ready(assets_dir: Path, live_config: dict) -> tuple[dict, i
     return manifest, interval_seconds
 
 
-def read_core_instance(proc_root: Path = Path("/proc"), comm_name: str = "rw-core") -> tuple[int, str]:
+def read_core_instance(
+    proc_root: Path = Path("/proc"), comm_name: str = "rw-core", *, require_settled: bool = False,
+) -> tuple[int, str]:
     """Return `(pid, starttime_ticks)` for the running `rw-core` process."""
     matches = []
     for entry in proc_root.iterdir():
@@ -351,6 +353,8 @@ def read_core_instance(proc_root: Path = Path("/proc"), comm_name: str = "rw-cor
     workers = [core for core in matches if not core['validating'] and not core.get('version_query')]
     if len(workers) != 1:
         raise CoreCountError(comm_name, workers)
+    if require_settled and any(core['validating'] and core['node_service'] is not False for core in matches):
+        raise GeodataRefreshError('Node is still validating a configuration')
     return workers[0]['pid'], str(workers[0]['start'])
 
 
