@@ -96,7 +96,7 @@ import fcntl, os, pty, signal, subprocess, sys, termios, threading
 
 stop = threading.Event()
 signal.signal(signal.SIGINT, lambda *_: stop.set())
-master, slave = pty.openpty()
+control_fd, slave = pty.openpty()
 
 def attach_terminal():
     os.setsid()
@@ -107,11 +107,11 @@ os.close(slave)
 try:
     requested = stop.wait(45)
     if process.poll() is None:
-        os.write(master, b'\x03')
+        os.write(control_fd, b'\x03')
         print('TERMINAL_STOP' if requested else 'TERMINAL_DEADLINE', flush=True)
         print('TERMINAL_EXIT', process.wait(timeout=4), flush=True)
 finally:
-    os.close(master)
+    os.close(control_fd)
 '''
 
 

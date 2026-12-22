@@ -350,12 +350,12 @@ def read_core_instance(
                 core['node_service'] = any(b'gowave-node.service' in group.split(b'/') for group in groups)
         except (OSError, IndexError, ValueError):
             continue
-    workers = [core for core in matches if not core['validating'] and not core.get('version_query')]
-    if len(workers) != 1:
-        raise CoreCountError(comm_name, workers)
+    active_cores = [core for core in matches if not core['validating'] and not core.get('version_query')]
+    if len(active_cores) != 1:
+        raise CoreCountError(comm_name, active_cores)
     if require_settled and any(core['validating'] and core['node_service'] is not False for core in matches):
         raise GeodataRefreshError('Node is still validating a configuration')
-    return workers[0]['pid'], str(workers[0]['start'])
+    return active_cores[0]['pid'], str(active_cores[0]['start'])
 
 
 def is_downgrade(current_release: str, target_release: str) -> bool:
