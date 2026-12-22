@@ -32,7 +32,7 @@ sources:
   replacement: proven
 - path: tests/systemd/cold_boot.sh
   baseline:
-    sha256: b22d558adbe1773dcd4a369c51935ef617cf81f2fcee96518be17ed1feb1c9f8
+    sha256: da51bc3ce9f35c877cb47d099b29feac55a63ad1a3d23d64d63db10011100e16
     checks: []
   promise: 'Реальный QEMU-стенд: сборка дистрибутивного диска с ядром, установка того же runtime-кандидата, Format v1 бэкап Panel/Node, холодная загрузка того же диска, стирание/восстановление архивов и повторная холодная загрузка; три boot ID, вход в Панель, подписки и внешняя передача Xray.'
   substitution: Fake qemu/container markers и текущий rootfs с repo/copy/custom init; новый скрипт использует реальный диск, ядро дистрибутива и persistent state.
@@ -62,7 +62,7 @@ sources:
   replacement: proven
 - path: tests/systemd/qemu_host_checks.py
   baseline:
-    sha256: 4baba44bc9ad276300d5f3cfb99d2ace5c567f726d086f058020ea6586e8b74d
+    sha256: b4e6a6c47f67688ed22f40dcd6105cc50d1df1c70bd2e92ddfde7f0705b02ca7
     checks: []
   promise: 'Внешний клиент на хосте: вход в Панель через проброшенный loopback, получение всех пяти представлений подписки через edge с фикстурным CA, дайджесты без секретов и реальная передача Xray через ранее полученную подписку.'
   substitution: Прежние проверки подменяли клиент подписки; новый скрипт использует реальный Xray из установленного гостя и echo-фикстуру.
@@ -1129,7 +1129,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/traffic_probe.py
   baseline:
-    sha256: 0e01037743283c05e541d0b4d8c55a062850694a68c83d0f9c7138511a407924
+    sha256: 5892e8cb1f8be1a8aef6b678a620313e8d54a2000f72524540314b52a25de7e1
     checks: []
   promise: 'Реализация tools/podman_e2e/traffic_probe.py: Настоящий Xray/Mihomo обменивается данными с receiver по выбранной записи. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта. Реальные clients и receivers; ожидание нельзя брать из returned subscription.
