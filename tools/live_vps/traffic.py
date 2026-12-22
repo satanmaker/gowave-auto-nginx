@@ -114,7 +114,12 @@ def start_ingress_capture(
         capture_filter = "tcp and dst port " + str(target_port) + " and not dst port " + str(ssh.port)
     command = (
         "set -eu; umask 077; command -v tcpdump >/dev/null 2>&1 || exit 127; command -v timeout >/dev/null 2>&1 || exit 127; "
-        "nohup timeout --signal=INT 45s tcpdump -nn -i any -Q in -l " + shlex.quote(capture_filter) +
+        # Keep timeout and tcpdump under the same uid: otherwise signalling the
+        # capture after tcpdump drops privileges can require CAP_KILL.
+        "set --; if command -v setpriv >/dev/null && id tcpdump >/dev/null 2>&1; then "
+        "set -- setpriv --reuid=tcpdump --regid=\"$(id -g tcpdump)\" --clear-groups "
+        "--inh-caps=+net_raw --ambient-caps=+net_raw; fi; "
+        "nohup \"$@\" timeout --signal=INT 45s tcpdump -nn -i any -Q in -l " + shlex.quote(capture_filter) +
         " > " + shlex.quote(log_path) + " 2>&1 </dev/null & "
         "echo $! > " + shlex.quote(pid_path) + "; "
         "for i in $(seq 1 30); do "
@@ -148,7 +153,9 @@ def parse_ingress_evidence(output: str) -> Optional[Dict[str, Any]]:
     return {"captured": int(summary.group(1)), "sources": sources}
 
 
-def stop_ingress_capture(ssh: SSHClient, capture: Dict[str, str]) -> Optional[Dict[str, Any]]:
+def stop_ingress_capture(
+    ssh: SSHClient, capture: Dict[str, str], *, diagnostic: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
     """Stop capture and return its summary count plus per-source packet counts.
 
     An absent tcpdump summary is not evidence, so a capture that never completed is
@@ -157,7 +164,7 @@ def stop_ingress_capture(ssh: SSHClient, capture: Dict[str, str]) -> Optional[Di
     log_path, pid_path = shlex.quote(capture["log_path"]), shlex.quote(capture["pid_path"])
     command = (
         "set -eu; if [ -f " + pid_path + " ]; then kill -INT \"$(cat " + pid_path +
-        ")\" 2>/dev/null || true; fi; "
+        ")\" 2>/dev/null && printf 'SIGNALLED\\n' || true; fi; "
         "for i in $(seq 1 50); do "
         "grep -qE '[0-9]+ packets? captured' " + log_path + " 2>/dev/null && break; "
         "sleep 0.1; done; "
@@ -169,9 +176,18 @@ def stop_ingress_capture(ssh: SSHClient, capture: Dict[str, str]) -> Optional[Di
         "rm -f " + log_path + " " + pid_path
     )
     result = ssh.run(command, timeout=CAPTURE_RPC_TIMEOUT)
-    if not result.ok:
-        return None
-    return parse_ingress_evidence(result.stdout)
+    evidence = parse_ingress_evidence(result.stdout) if result.ok else None
+    if diagnostic is not None:
+        lines = result.stdout.splitlines()
+        diagnostic.update(signalled="SIGNALLED" in lines, captured=None, source_count=None)
+        if not result.ok:
+            diagnostic["stage"] = "read"
+        elif evidence is None:
+            diagnostic["stage"] = "summary_missing" if "SUMMARY absent" in lines else "parse"
+        else:
+            diagnostic.update(stage="complete", captured=evidence["captured"],
+                              source_count=sum(evidence["sources"].values()))
+    return evidence
 
 
 def sweep_stale_captures(ssh: SSHClient) -> None:

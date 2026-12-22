@@ -192,7 +192,7 @@ sources:
   replacement: proven
 - path: tools/live_vps/pathprobe.py
   baseline:
-    sha256: 4e42cbe7fdc69f0450ffe841f2575298e769d6672b5eeb904b4187d274ead633
+    sha256: b60b55f7ab0a09c29a2b8335f64be51c70f17ec57585f5fda4695334dd887a68
     checks: []
   promise: 'Реализация tools/live_vps/pathprobe.py: UDP positive-control captures различают direct/relayed/unmeasured. '
   substitution: Настоящая реализация контроллера; подмены в старых caller-тестах не относятся автоматически к этому файлу. Реальная реализация; неполный capture не zero delivery.
@@ -282,7 +282,7 @@ sources:
   replacement: proven
 - path: tools/live_vps/traffic.py
   baseline:
-    sha256: 11eb2691062051f97621c4220e56add2caf1342dcd1db99ccac45d4f9b99003d
+    sha256: 486f095d20836d4b48d3ad490470dfb21bc98812a52e0c5063f82b97515ec827
     checks: []
   promise: 'Реализация tools/live_vps/traffic.py: Трафик выбранного подключения достигает receiver без fallback и отзыв прекращает доставку. '
   substitution: Настоящая реализация контроллера; подмены в старых caller-тестах не относятся автоматически к этому файлу. Настоящие engine/capture/egress/socket; сохранить default subscription без repair и independent receiver evidence.
@@ -598,7 +598,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/harness_audit.py
   baseline:
-    sha256: 59390fdad2963c3be2284e41a73e208c5c0f0ff00d6c7c2469da08ba08e7004d
+    sha256: f1c6d09ff69c98e15577cddf5a0b1cf98902bff19f153815572744fa6d17ef51
     checks: []
   promise: 'Реальный аудит обвязки: blocked-потомок в result/v2, summary.json после Runner, live_status CLI на реальном /proc, --only/--reuse отказы CLI, бюджеты тяжёлых шагов, образные digest-ссылки и ensure_image inspect-before-pull, настоящий pre-push CLI на dirty temp-репозитории и запись override.'
   substitution: Старые unittest-классы result_v2/run_options/live_status/timeouts/image_cache/pre_push заменены этим реальным аудитом.
@@ -858,7 +858,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/pathprobe_case.py
   baseline:
-    sha256: 73ca8d109f0bdd6f2f9960fb4766d514f7340b4aa5d38c79f26b4be124d4b52d
+    sha256: 45ab19c6548365e54250addfde4c8dbe2618591373ee3cd7b787f400f06a065c
     checks: []
   promise: 'Реализация tools/podman_e2e/pathprobe_case.py: PROBE-CAPTURE и PROBE-DEGRADED запускают настоящие tcpdump-захваты на одноразовой цели через реальный SSH: direct, relayed через NAT, blocked через egress-drop UDP при дошедшем TCP, undetermined через loopback SSH, а неполный захват, отсутствующий tcpdump, чужой TCP и настоящая ошибка send остаются unknown.'
   substitution: Прежние tests/test_live_vps_pathprobe.py подменяли SSH и сводки tcpdump; новый кейс использует настоящую сеть, tcpdump и процессы. Реальный прогон вскрыл отсутствие разбора единственного числа сводки tcpdump (`1 packet captured`) в `tools/live_vps/traffic.py` и `tools/live_vps/cascade.py`; исправление проверено этими же настоящими захватами.
