@@ -385,7 +385,7 @@ def _run_case(product: Any, context: Any, case_id: str, label: str, mode: str) -
     with environment_gate._gate_host(product, case_id, f"{label}-control") as control, \
             environment_gate._gate_host(product, case_id, f"{label}-target") as target:
         install_packages(control, case_id, ("python3", "python3-yaml", "tcpdump", "iptables", "iproute2", "openssh-client"))
-        install_packages(target, case_id, ("tcpdump", "iproute2"))
+        install_packages(target, case_id, ("python3", "tcpdump", "iproute2"))
         copy_worktree(control, case_id, PRODUCT_DIR)
         key = f"{PRODUCT_DIR}/id_ed25519"
         prepared = control.ssh.run(

@@ -282,7 +282,7 @@ sources:
   replacement: proven
 - path: tools/live_vps/traffic.py
   baseline:
-    sha256: 486f095d20836d4b48d3ad490470dfb21bc98812a52e0c5063f82b97515ec827
+    sha256: b186fda8b7063ee73e35a97158aa5988e434155a04e7756a67b66fc86622fe26
     checks: []
   promise: 'Реализация tools/live_vps/traffic.py: Трафик выбранного подключения достигает receiver без fallback и отзыв прекращает доставку. '
   substitution: Настоящая реализация контроллера; подмены в старых caller-тестах не относятся автоматически к этому файлу. Настоящие engine/capture/egress/socket; сохранить default subscription без repair и independent receiver evidence.
@@ -858,7 +858,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/pathprobe_case.py
   baseline:
-    sha256: 45ab19c6548365e54250addfde4c8dbe2618591373ee3cd7b787f400f06a065c
+    sha256: bf3e96c3454affefe770df7f6c67fa9df2d26730f0d50a98776b9e49cc43da4c
     checks: []
   promise: 'Реализация tools/podman_e2e/pathprobe_case.py: PROBE-CAPTURE и PROBE-DEGRADED запускают настоящие tcpdump-захваты на одноразовой цели через реальный SSH: direct, relayed через NAT, blocked через egress-drop UDP при дошедшем TCP, undetermined через loopback SSH, а неполный захват, отсутствующий tcpdump, чужой TCP и настоящая ошибка send остаются unknown.'
   substitution: Прежние tests/test_live_vps_pathprobe.py подменяли SSH и сводки tcpdump; новый кейс использует настоящую сеть, tcpdump и процессы. Реальный прогон вскрыл отсутствие разбора единственного числа сводки tcpdump (`1 packet captured`) в `tools/live_vps/traffic.py` и `tools/live_vps/cascade.py`; исправление проверено этими же настоящими захватами.
@@ -998,7 +998,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/server_routing.py
   baseline:
-    sha256: 7fcd8afc36574024a3ef7815d7d730bfe68a23fc47cee9a20501b67cc4572320
+    sha256: fe5a0f8b09574bba15fee0af575cf81aef6c4bb0ea98f259d1fd9160466143b3
     checks:
     - test_dat_categories_for_subnet
   promise: 'Реализация tools/podman_e2e/server_routing.py: CLI/core/geodata доставляют доменные/IP пути, включая rollback. '

@@ -61,6 +61,12 @@ class GeodataRefreshError(RuntimeError):
     """Base error for geodata refresh validation, delivery, and reload failures."""
 
 
+class CoreCountError(GeodataRefreshError):
+    def __init__(self, comm_name: str, cores: list[dict]):
+        super().__init__(f"Expected exactly 1 live {comm_name} process, found {len(cores)}")
+        self.cores = cores
+
+
 class GeodataLockError(GeodataRefreshError):
     """Raised when the local node geodata/mutation lock is already held."""
 
@@ -324,14 +330,28 @@ def read_core_instance(proc_root: Path = Path("/proc"), comm_name: str = "rw-cor
             if not rest or rest[0] in ("Z", "X"):
                 continue
             starttime = rest[19]
-            matches.append((int(entry.name), starttime))
+            matches.append(dict(pid=int(entry.name), start=int(starttime), state=rest[0],
+                                parent=int(rest[1]), node_service=None, validating=None))
         except OSError:
             continue
-    if len(matches) != 1:
-        raise GeodataRefreshError(
-            f"Expected exactly 1 live {comm_name} process, found {len(matches)}"
-        )
-    return matches[0]
+    for core in matches:
+        entry = proc_root / str(core['pid'])
+        try:
+            args = (entry / 'cmdline').read_bytes().split(b'\0')
+            current = (entry / 'stat').read_bytes().rsplit(b')', 1)[1].split()
+            if int(current[19]) != core['start'] or current[0] in (b'Z', b'X') or not any(args):
+                continue
+            core['validating'] = args[1:3] in ([b'run', b'-test'], [b'run', b'--test'])
+            core['version_query'] = args[1:] == [b'version', b'']
+            if len(matches) > 1:
+                groups = (entry / 'cgroup').read_bytes().splitlines()
+                core['node_service'] = any(b'gowave-node.service' in group.split(b'/') for group in groups)
+        except (OSError, IndexError, ValueError):
+            continue
+    workers = [core for core in matches if not core['validating'] and not core.get('version_query')]
+    if len(workers) != 1:
+        raise CoreCountError(comm_name, workers)
+    return workers[0]['pid'], str(workers[0]['start'])
 
 
 def is_downgrade(current_release: str, target_release: str) -> bool:
