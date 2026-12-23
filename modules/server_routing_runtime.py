@@ -287,22 +287,29 @@ def verify_runtime_readback_local(
     since_ts: datetime | None = None,
     timeout_s: float = 60.0,
     poll_interval: float = 1.0,
+    rollback: bool = False,
 ) -> dict:
     """Verify live `rw-core` on the target node matches `expected_config` via `/internal/get-config`."""
     check_service = service_checker or _default_service_active
     check_errors = error_checker or (lambda: _default_error_checker(node_bin=node_bin, since_ts=since_ts))
     deadline = time.monotonic() + float(timeout_s)
     last_reason = "runtime readback did not complete"
+    previous_match = None
 
     while True:
         try:
             if not check_service():
                 raise ServerRoutingRuntimeError("gowave-node.service is not active")
-            pid, starttime = core_reader()
+            pid, starttime = core_reader(require_settled=True) if rollback else core_reader()
             actual_config = read_node_internal_config(runtime_dir)
             matched, diffs = configs_match_runtime(expected_config, actual_config)
             if not matched:
+                previous_match = None
                 last_reason = "; ".join(diffs)
+            elif rollback and previous_match != (pid, starttime):
+                # The old profile may still be visible while the interrupted PATCH is in flight.
+                previous_match = (pid, starttime)
+                last_reason = "Restored profile not yet confirmed on a stable core"
             else:
                 errors = check_errors()
                 if errors:
@@ -316,6 +323,7 @@ def verify_runtime_readback_local(
                     "matched": True,
                 }
         except (GeodataRefreshError, ServerRoutingRuntimeError) as exc:
+            previous_match = None
             last_reason = str(exc)
 
         if time.monotonic() >= deadline:

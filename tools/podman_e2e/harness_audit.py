@@ -823,8 +823,33 @@ def check_result_v2_refusals() -> List[str]:
 
 
 def check_pre_push_cli() -> List[str]:
+    if os.geteuid() == 0:
+        return _pre_push_fixture()
+    for prefix in (["unshare", "-r"], ["sudo", "-n"]):
+        try:
+            probe = subprocess.run([*prefix, "true"], stdin=subprocess.DEVNULL,
+                                   capture_output=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if probe.returncode:
+            continue
+        child = subprocess.run(
+            [*prefix, sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--pre-push-fixture"],
+            cwd="/", stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        )
+        return [] if child.returncode == 0 else [f"pre-push fixture exited {child.returncode}"]
+    return ["pre-push needs root: unshare -r and sudo -n both unavailable"]
+
+
+def _pre_push_fixture() -> List[str]:
+    import stat
+
+    if os.geteuid() != 0:
+        return ["pre-push fixture needs root"]
     problems: List[str] = []
-    with tempfile.TemporaryDirectory(prefix="gowave-prepush-cli-") as raw:
+    raw = tempfile.mkdtemp(prefix="gowave-prepush-cli-", dir="/tmp")
+    stage = "setup"
+    try:
         repo = Path(raw) / "repo"
         (repo / "tools" / "podman_e2e").mkdir(parents=True)
         (repo / "tests" / "cases").mkdir(parents=True)
@@ -835,7 +860,7 @@ def check_pre_push_cli() -> List[str]:
                      repo / "tests" / "cases" / "matrix.yaml")
         (repo / "README.md").write_text("# fixture\n", encoding="utf-8")
         (repo / ".gitignore").write_text("__pycache__/\n*.pyc\nartifacts/\n", encoding="utf-8")
-        env = dict(os.environ)
+        env = {"PATH": os.defpath, "HOME": raw}
         env.update({
             "GIT_AUTHOR_NAME": "fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
             "GIT_COMMITTER_NAME": "fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
@@ -846,51 +871,61 @@ def check_pre_push_cli() -> List[str]:
         for command in (["init", "-q", "-b", "main"], ["add", "."], ["commit", "-qm", "fixture"]):
             subprocess.run(["git", *command], cwd=repo, check=True, capture_output=True, env=env)
         (repo / "README.md").write_text("# fixture\ndirty\n", encoding="utf-8")
-        unprivileged = ["unshare", "-r"] if os.geteuid() != 0 else []
+        directory = repo / "artifacts" / "pre-push"
+        directory.mkdir(parents=True)
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, env=env, text=True).strip()
+        for args, verdict in (([], "blocked-dirty"), (["--allow-dirty"], "blocked-failing-suite")):
+            stage = verdict
+            before = set(directory.iterdir())
+            started = datetime.now(timezone.utc)
+            with subprocess.Popen(
+                [sys.executable, "-B", "-m", "tools.pre_push_e2e", *args], cwd=repo,
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=env,
+            ) as cli:
+                try:
+                    _, stderr = cli.communicate(timeout=60)
+                except subprocess.TimeoutExpired:
+                    cli.kill()
+                    raise
+            if cli.returncode != 1 or (not args and "README.md" not in stderr):
+                problems.append(f"{stage}: unexpected CLI status or diagnostic (exit {cli.returncode})")
+            stage += " record"
+            if not all(stat.S_ISDIR(p.lstat().st_mode) for p in (repo, directory.parent, directory)):
+                problems.append(f"{stage}: invalid directory or link")
+                break
+            new = set(directory.iterdir()) - before
+            if len(new) != 1:
+                problems.append(f"{stage}: expected one new file, found {len(new)}")
+                break
+            path = new.pop()
+            if not path.match(f"pre-push-{commit[:12]}-*-{cli.pid}.json"):
+                problems.append(f"{stage}: filename does not match invocation")
+                break
+            with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), encoding="utf-8") as stream:
+                info = os.fstat(stream.fileno())
+                if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.geteuid()
+                        or stat.S_IMODE(info.st_mode) != 0o600):
+                    problems.append(f"{stage}: expected private regular file (0600)")
+                    break
+                record = json.load(stream)
+            if not isinstance(record, dict) or not isinstance(record.get("started_at"), str):
+                problems.append(f"{stage}: malformed record")
+                break
+            stamp = datetime.fromisoformat(record["started_at"])
+            if not stamp.tzinfo or not started <= stamp <= datetime.now(timezone.utc):
+                problems.append(f"{stage}: stale timestamp")
+            expected = dict(commit=commit, dirty_paths=["README.md"], tree="dirty",
+                            override=args[0] if args else None, verdict=verdict)
+            for key, value in expected.items():
+                if key not in record or record[key] != value:
+                    problems.append(f"{stage}: wrong {key}")
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        problems.append(f"pre-push {stage}: {type(error).__name__} (errno={getattr(error, 'errno', None)})")
+    finally:
         try:
-            dirty = subprocess.run(
-                [*unprivileged, sys.executable, "-m", "tools.pre_push_e2e"],
-                cwd=repo, capture_output=True, text=True, env=env, timeout=60,
-            )
+            shutil.rmtree(raw)
         except OSError as error:
-            problems.append(
-                "the pre-push CLI check needs root or working user namespaces; "
-                f"the privileged launcher failed: {error}"
-            )
-            return problems
-        if dirty is not None and (dirty.returncode != 1 or "README.md" not in dirty.stderr):
-            problems.append(f"dirty tree CLI: exit={dirty.returncode} stderr={dirty.stderr[-400:]!r}")
-        records = sorted((repo / "artifacts" / "pre-push").glob("pre-push-*.json"))
-        if not records:
-            problems.append("the dirty-tree refusal wrote no run record")
-        else:
-            record = json.loads(records[-1].read_text(encoding="utf-8"))
-            if record.get("verdict") != "blocked-dirty" or record.get("dirty_paths") != ["README.md"]:
-                problems.append(f"dirty-tree record is {record}")
-        try:
-            override = subprocess.run(
-                [*unprivileged, sys.executable, "-m", "tools.pre_push_e2e", "--allow-dirty"],
-                cwd=repo, capture_output=True, text=True, env=env, timeout=60,
-            )
-        except OSError as error:
-            problems.append(
-                "the pre-push override CLI check needs root or working user namespaces; "
-                f"the privileged launcher failed: {error}"
-            )
-            return problems
-        records = sorted((repo / "artifacts" / "pre-push").glob("pre-push-*.json"))
-        override_records = [
-            json.loads(path.read_text(encoding="utf-8")) for path in records
-        ]
-        if not any(
-            record.get("override") == "--allow-dirty"
-            and record.get("dirty_paths") == ["README.md"]
-            and record.get("tree") == "dirty"
-            for record in override_records
-        ):
-            problems.append(
-                f"override CLI (exit {override.returncode}) wrote no override record: {override_records}"
-            )
+            problems.append(f"pre-push cleanup: {type(error).__name__} (errno={error.errno})")
     return problems
 
 
@@ -1058,7 +1093,10 @@ def check_traffic_capture_parser() -> List[str]:
 def main(argv: List[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-check", action="store_true")
-    parser.parse_args(argv)
+    parser.add_argument("--pre-push-fixture", action="store_true", help=argparse.SUPPRESS)
+    if parser.parse_args(argv).pre_push_fixture:
+        problems = _pre_push_fixture()
+        return _fail(problems) if problems else 0
     problems: List[str] = []
     problems.extend(check_result_v2_blocked_and_summary())
     problems.extend(check_result_v2_refusals())

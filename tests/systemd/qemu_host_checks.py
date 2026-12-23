@@ -13,8 +13,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -81,16 +83,60 @@ def subscriptions_command(args: argparse.Namespace) -> int:
     return 0 if result["login_status"] == 200 and result["token_present"] and edge_ok else 1
 
 
+def _save_failure(args: argparse.Namespace, report: dict) -> None:
+    if not args.failure_report:
+        return
+    path = Path(args.failure_report)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
+            json.dump(report, stream, sort_keys=True)
+            stream.flush()
+            os.fchmod(stream.fileno(), 0o644)
+            os.fsync(stream.fileno())
+        os.replace(stream.name, path)
+        fd = os.open(path.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError as exc:
+        print(f"QEMU evidence unavailable: {type(exc).__name__}", file=sys.stderr)
+
+
 def traffic_command(args: argparse.Namespace) -> int:
     traffic_probe.XRAY_BINARY = args.xray
+    started = time.monotonic()
+    report = {"phase": args.phase, "distribution": args.distribution, "network": "hysteria",
+              "stage": "client", "endpoint": "unknown", "http_status": None}
     with tempfile.TemporaryDirectory(prefix="qemu-xray-") as directory:
         workdir = Path(directory)
         workdir.chmod(0o700)
-        transfers = traffic_probe.xray_transfers(
-            args.payload_dir, args.ca, args.destination, workdir, timeout=90,
-            match=lambda label: label.get("network") == "hysteria",
-        )
-    diagnostics = traffic_probe.echo_diagnostics(args.destination)
+        try:
+            transfers = traffic_probe.xray_transfers(
+                args.payload_dir, args.ca, args.destination, workdir, timeout=90,
+                match=lambda label: label.get("network") == "hysteria",
+            )
+            report["stage"] = "endpoint_diagnostics"
+            diagnostics = traffic_probe.echo_diagnostics(args.destination)
+        except (SystemExit, Exception) as exc:
+            report["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+            if isinstance(exc, traffic_probe.TransferFailure):
+                report.update(stage="transfer", http_status=exc.status,
+                              closed_pipe="read/write on closed pipe" in str(exc),
+                              request_sha256=hashlib.sha256(exc.request_id.encode()).hexdigest())
+                try:
+                    observed = traffic_probe.echo_diagnostics(args.destination, timeout=3)
+                    for log in ("requests", "denied"):
+                        if any(event["request_id"] == exc.request_id for event in observed[log]):
+                            report["endpoint"] = "recorded" if log == "requests" else "denied"
+                            break
+                    else:
+                        report["endpoint"] = "not_recorded"
+                except (SystemExit, Exception):
+                    report["endpoint"] = "unavailable"
+            _save_failure(args, report)
+            raise
     recorded = {
         str(event.get("request_id") or "")
         for event in diagnostics.get("requests") or []
@@ -116,7 +162,12 @@ def traffic_command(args: argparse.Namespace) -> int:
     if args.result:
         Path(args.result).write_text(json.dumps(result, sort_keys=True), encoding="utf-8")
     print(json.dumps(result, sort_keys=True))
-    return 0 if transfers and len(delivered) == len(transfers) and not missing else 1
+    if transfers and len(delivered) == len(transfers) and not missing:
+        return 0
+    report.update(stage="verification", profile_count=len(transfers), delivered_count=len(delivered),
+                  missing_request_ids=len(missing), elapsed_ms=round((time.monotonic() - started) * 1000))
+    _save_failure(args, report)
+    return 1
 
 
 def main() -> int:
@@ -136,6 +187,9 @@ def main() -> int:
     traffic.add_argument("--xray", required=True)
     traffic.add_argument("--destination", required=True)
     traffic.add_argument("--result", default="")
+    traffic.add_argument("--phase", choices=("install", "restored"))
+    traffic.add_argument("--distribution", choices=("debian-12", "debian-13", "ubuntu-24.04", "ubuntu-26.04"))
+    traffic.add_argument("--failure-report")
     traffic.set_defaults(handler=traffic_command)
     args = parser.parse_args()
     return args.handler(args)

@@ -845,9 +845,65 @@ print(json.dumps(result))
 """)
 
 
-def _host_json(product: Any, case_id: str, label: str, script: str, timeout: int = 180) -> Dict[str, Any]:
+def _read_observed_core(stage: str) -> Tuple[int, str]:
+    from modules.geodata_refresh import CoreCountError, read_core_instance
+
+    try:
+        return read_core_instance()
+    except CoreCountError as exc:
+        _emit_cores(stage, exc.cores)
+        raise
+
+
+def _emit_cores(stage: str, cores: List[dict]) -> None:
+    import sys
+
+    try:
+        sample = dict(stage=stage, at=time.monotonic_ns(), count=len(cores), cores=cores)
+        print('CORE_SAMPLE ' + json.dumps(sample), file=sys.stderr, flush=True)
+    except (OSError, ValueError, TypeError):
+        return
+
+
+def _observe_cores(stage: str) -> None:
+
+    try:
+        cores = []
+        for entry in Path('/proc').iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                stat = (entry / 'stat').read_bytes().split()
+                if stat[1] != b'(rw-core)' or stat[2] in (b'Z', b'X'):
+                    continue
+                core = dict(pid=int(entry.name), parent=int(stat[3]), state=stat[2].decode(),
+                            start=int(stat[21]), node_service=None, validating=None)
+                cores.append(core)
+                core['node_service'] = b'gowave-node.service' in (entry / 'cgroup').read_bytes()
+                args = (entry / 'cmdline').read_bytes().split(b'\0')
+                if any(args):
+                    core['validating'] = any(arg in (b'-test', b'--test') for arg in args)
+            except OSError:
+                continue
+        _emit_cores(stage, cores)
+    except (OSError, ValueError, IndexError):
+        return
+
+
+def _host_json(product: Any, case_id: str, label: str, script: str, timeout: int = 180,
+               *, core_stage: str = '') -> Dict[str, Any]:
     """Execute a host probe script and decode its single JSON stdout line."""
     res = product.host_script(script, timeout=timeout)
+    if core_stage:
+        try:
+            samples = [json.loads(line.removeprefix('CORE_SAMPLE ')) for line in res.stderr.splitlines()
+                       if line.startswith('CORE_SAMPLE ')]
+            product.context.evidence_text(f'{case_id}-{core_stage}.json', json.dumps({
+                'case': case_id, 'run_id': product.context.run_id, 'samples': samples,
+            }))
+        except (OSError, ValueError):
+            if res.returncode == 0:
+                raise
     require(
         case_id,
         res.returncode == 0,
@@ -1079,11 +1135,19 @@ prof = ps.payload(body) or {{}}
 raw_cfg = prof.get("config")
 cfg = json.loads(raw_cfg) if isinstance(raw_cfg, str) else json.loads(json.dumps(raw_cfg))
 
+from tools.podman_e2e.server_routing import _observe_cores, _read_observed_core
+
+def _profile_core():
+    if PARAMS.get('observe'):
+        _observe_cores('convergence')
+        return _read_observed_core('convergence_read')
+    return read_core_instance()
+
 def _wait_converged(expected_cfg):
     return wait_for_node_profile_convergence(
         expected_cfg,
         read_config=lambda: read_node_internal_config(Path(DEFAULT_RUNTIME_DIR)),
-        read_core=read_core_instance,
+        read_core=_profile_core,
     )
 
 def _extract_computed_config(cc):
@@ -1124,6 +1188,8 @@ elif ACTION == "strip_ads":
     comp = _extract_computed_config(cc)
     print(json.dumps({{"has_ads_after_strip": profile_has_ads_block(comp)}}))
 elif ACTION == "set_cron":
+    if PARAMS.get('observe'):
+        _observe_cores('before_patch')
     cfg.setdefault("geodata", {{}})["cron"] = PARAMS["cron"]
     st_p, body_p = panel.call("PATCH", f"/api/config-profiles/{{PROFILE_UUID}}", {{"name": prof.get("name"), "config": cfg}})
     if st_p != 200:
@@ -1910,13 +1976,15 @@ print(json.dumps({
     try:
         cron_c = _host_json(
             product, AIO_NEG_CASE_ID, "set @every 1m cron for partial-reload probe",
-            _panel_profile_op_script("set_cron", profile_uuid, cron="@every 1m"),
+            _panel_profile_op_script("set_cron", profile_uuid, cron="@every 1m", observe=True),
+            core_stage="profile",
         )
         require(AIO_NEG_CASE_ID, cron_c.get("live_cron") == "@every 1m",
                 f"live node did not adopt @every 1m cron for Probe C: {cron_c}")
         partial_res = _host_json(
             product, AIO_NEG_CASE_ID, "run partial mixed-state reload and recovery",
-            _host_python_script("""
+            core_stage="reload",
+            script=_host_python_script("""
 import hashlib, json, subprocess, sys
 from datetime import datetime
 from pathlib import Path
@@ -1927,8 +1995,14 @@ assets = Path(MANAGED_ASSETS_DIR)
 state_dir = gr.DEFAULT_STATE_DIR
 backup_dir = state_dir / "backup"
 state_dir.mkdir(parents=True, exist_ok=True)
+from tools.podman_e2e.server_routing import _observe_cores, _read_observed_core
+_observe_cores('before_backup')
 manifest_before = gr._backup_current_files(assets, backup_dir)
-core_before = gr.read_core_instance()
+_observe_cores('before_read')
+try:
+    core_before = _read_observed_core('initial_read')
+finally:
+    _observe_cores('after_read')
 bin_sha_before = gr.file_sha256(Path(MANAGED_CORE_BIN))
 gs_orig_sha = gr.file_sha256(assets / "geosite.dat")
 gi_orig_sha = gr.file_sha256(assets / "geoip.dat")
@@ -1970,7 +2044,7 @@ rec_proc = subprocess.run(
     capture_output=True, text=True, timeout=180,
 )
 rec_journal = json.loads((state_dir / "journal.json").read_text(encoding="utf-8"))
-core_after_rec = gr.read_core_instance()
+core_after_rec = _read_observed_core('after_recovery')
 gs_after_rec = gr.file_sha256(assets / "geosite.dat")
 gi_after_rec = gr.file_sha256(assets / "geoip.dat")
 
@@ -1984,7 +2058,7 @@ pending_proc = subprocess.run(
     capture_output=True, text=True, timeout=180,
 )
 pending_journal = json.loads((state_dir / "journal.json").read_text(encoding="utf-8"))
-core_after_pending = gr.read_core_instance()
+core_after_pending = _read_observed_core('after_pending')
 print(json.dumps({
     "obs_err": obs_err,
     "rec_rc": rec_proc.returncode,
