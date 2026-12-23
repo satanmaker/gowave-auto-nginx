@@ -108,8 +108,10 @@ try:
     requested = stop.wait(45)
     if process.poll() is None:
         os.write(control_fd, b'\x03')
+        # The markers share a log with tcpdump's multi-write summary.
+        rc = process.wait(timeout=4)
         print('TERMINAL_STOP' if requested else 'TERMINAL_DEADLINE', flush=True)
-        print('TERMINAL_EXIT', process.wait(timeout=4), flush=True)
+        print('TERMINAL_EXIT', rc, flush=True)
 finally:
     os.close(control_fd)
 '''

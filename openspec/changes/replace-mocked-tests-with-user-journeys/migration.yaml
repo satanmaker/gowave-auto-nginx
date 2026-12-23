@@ -282,7 +282,7 @@ sources:
   replacement: proven
 - path: tools/live_vps/traffic.py
   baseline:
-    sha256: 726dd352080ce3a1978132027a5edd56bd7a60ceb3c668ee67f05b1040e223cd
+    sha256: 46985fed3e51c7d84bb1611ccc43c3ef776f00d134a356895573f14aa72d12b0
     checks: []
   promise: 'Реализация tools/live_vps/traffic.py: Трафик выбранного подключения достигает receiver без fallback и отзыв прекращает доставку. '
   substitution: Настоящая реализация контроллера; подмены в старых caller-тестах не относятся автоматически к этому файлу. Настоящие engine/capture/egress/socket; сохранить default subscription без repair и independent receiver evidence.
