@@ -100,41 +100,13 @@ def inventory_command() -> str:
     """The Panel's node names, read by the Panel's own API with its own token."""
     return r"""python3 - <<'PY'
 import json
-import urllib.request
+import sys
 
-CREDENTIALS = "/root/gowave-credentials.txt"
-
-
-def credentials():
-    values = {}
-    try:
-        with open(CREDENTIALS, encoding="utf-8") as handle:
-            for line in handle:
-                key, separator, value = line.partition("=")
-                if separator and not key.lstrip().startswith("#"):
-                    values[key.strip()] = value.strip()
-    except OSError:
-        pass
-    return values.get("ADMIN_USERNAME", ""), values.get("ADMIN_PASSWORD", "")
-
-
-def call(method, path, token="", payload=None):
-    data = json.dumps(payload).encode() if payload is not None else None
-    request = urllib.request.Request("http://127.0.0.1:3000" + path, data=data, method=method)
-    request.add_header("Content-Type", "application/json")
-    if token:
-        request.add_header("Authorization", "Bearer " + token)
-    with urllib.request.urlopen(request, timeout=15) as response:
-        return json.loads(response.read().decode() or "{}")
-
+sys.path.insert(0, '/repo')
+from modules.api_client import GoWaveClient
 
 try:
-    user, password = credentials()
-    body = call("POST", "/api/auth/login", payload={"username": user, "password": password})
-    token = ((body.get("response") or body) or {}).get("accessToken") or ""
-    body = call("GET", "/api/nodes", token=token)
-    data = body.get("response", body)
-    nodes = data.get("nodes") if isinstance(data, dict) else data
+    nodes = GoWaveClient.management('/var/lib/gowave-auto-nginx/state.json').list_nodes()
     print(json.dumps(sorted(str(node.get("name", "")) for node in nodes or [])))
 except Exception as error:  # noqa: BLE001 - the case reads the error as a mismatch
     print(json.dumps({"error": type(error).__name__}))

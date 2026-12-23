@@ -199,8 +199,13 @@ def collect_diagnostics(
            for port in (443,)},
         "panel_health": "curl --fail --silent --max-time 5 --output /dev/null http://127.0.0.1:3000/api/system/health",
         "firewall_active": "out=$(ufw status 2>/dev/null) || exit 2; case \"$out\" in 'Status: active'*) exit 0;; 'Status: inactive'*) exit 1;; *) exit 2;; esac",
-        **{f"credential_{key}_present": f"test -f /root/gowave-credentials.txt && grep -q '^{key}=' /root/gowave-credentials.txt"
-           for key in ("ADMIN_USERNAME", "ADMIN_PASSWORD", "SCOPED_API_TOKEN")},
+        "credential_note_present": "test -f /root/gowave-credentials.txt && test ! -L /root/gowave-credentials.txt",
+        "credential_service_present": "test -f /var/lib/gowave-auto-nginx/credentials.env && test ! -L /var/lib/gowave-auto-nginx/credentials.env",
+        **{f"credential_{key}_present": "p=/root/gowave-credentials.txt; test -f \"$p\" && test ! -L \"$p\" && "
+           f"grep -qE '^({labels}): .+' \"$p\"" for key, labels in
+           (("ADMIN_USERNAME", "Логин|Username"), ("ADMIN_PASSWORD", "Начальный пароль|Initial password"))},
+        **{f"credential_{key}_present": "p=/var/lib/gowave-auto-nginx/credentials.env; test -f \"$p\" && test ! -L \"$p\" && "
+           f"grep -q '^{key}=.' \"$p\"" for key in ("MANAGEMENT_API_TOKEN", "SCOPED_API_TOKEN")},
     }
     for role, ssh in (("panel", panel_ssh), ("node", node_ssh)):
         directory = artifact_dir / "diagnostics" / role

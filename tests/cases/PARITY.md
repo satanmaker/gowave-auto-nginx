@@ -250,6 +250,8 @@ be published.
 - **MN-INSTALL** — promotion target: Distributed Node VPS Deployment Verification
 - **AIO-PACKAGES** — promotion target: All-in-One Panel VPS Installation Verification
 - **AIO-AUTH** — promotion target: All-in-One Panel VPS Installation Verification
+- **PANEL-ACCESS-LIFECYCLE** — promotion target: All-in-One Panel VPS Installation Verification
+- **AIO-SERVICE-ACCESS** — promotion target: All-in-One Panel VPS Installation Verification
 - **AIO-CLIENT** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **SUB-SERVED** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **SUB-COMPAT** — promotion target: Real Subscription Delivery and User-Agent Policy

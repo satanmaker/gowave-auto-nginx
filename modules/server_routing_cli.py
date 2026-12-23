@@ -20,7 +20,6 @@ from modules.api_client import (
     get_server_routing_map,
     load_server_routing_rules_file,
     normalize_server_routing_policy,
-    read_admin_credentials,
     rollback_server_routing,
     server_routing_ads_status,
     server_routing_is_active,
@@ -526,7 +525,6 @@ def main(argv: list[str] | None = None) -> int:
             preset_arg,
             rules_file_s,
         ) = rest[:9]
-        admin_password = os.fdopen(3, "r", encoding="utf-8").read().rstrip("\n")
         state_path = Path(state_path_s)
         journal_path = Path(journal_path_s)
         recovery_dir = Path(recovery_dir_s)
@@ -555,14 +553,7 @@ def main(argv: list[str] | None = None) -> int:
                 merged_lists = load_server_routing_rules_file(rules_file_s, existing=merged_lists)
             next_policy = normalize_server_routing_policy({"preset": preset_arg, **merged_lists})
 
-        creds = read_admin_credentials(credentials_path_s)
-        admin_user = creds.get("username") or "admin"
-        password = admin_password or creds.get("password") or ""
-        if not password:
-            raise RoutingCliRuntimeError("Panel admin password is missing; refusing routing update")
-
-        client = GoWaveClient(base_url)
-        client.login(admin_user, password)
+        client = GoWaveClient.management(state_path, base_url)
         check_profile_shared_with_other_nodes(client, profile_uuid, node_uuid)
         profile = client.get_config_profile(profile_uuid)
         has_entry_cascades = any(
@@ -624,7 +615,6 @@ def main(argv: list[str] | None = None) -> int:
                     "profileUuid": profile_uuid,
                     "profileName": profile["name"],
                     "preset": next_policy["preset"],
-                    "adminUser": admin_user,
                 }
             ),
             encoding="utf-8",
@@ -655,11 +645,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if mode == "patch-profile":
         meta_path, candidate_path = Path(rest[0]), Path(rest[1])
-        admin_password = os.fdopen(3, "r", encoding="utf-8").read().rstrip("\n")
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         candidate = json.loads(candidate_path.read_text(encoding="utf-8"))
-        client = GoWaveClient(os.environ.get("GOWAVE_PANEL_BASE_URL", "http://127.0.0.1:3000"))
-        client.login(meta["adminUser"], admin_password)
+        client = GoWaveClient.management(rest[2])
         client.patch_config_profile(meta["profileUuid"], meta["profileName"], candidate)
         return 0
 

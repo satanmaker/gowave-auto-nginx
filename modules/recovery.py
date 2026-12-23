@@ -155,6 +155,10 @@ def validate_journal(journal_data):
                         # does not use them, so the PATCH puts back the same shape.
                         "template": {"templateType", "templateJson", "encodedTemplateYaml"},
                     }.get(item["type"])
+                    if item['type'] == 'node' and set(before) == {'countryCode'}:
+                        if not isinstance(before['countryCode'], str):
+                            raise JournalValidationError('Invalid node country snapshot')
+                        continue
                     if required_before is None or not required_before.issubset(before):
                         raise JournalValidationError(f"Incomplete rollback before-image for {item['type']} at index {index}")
 

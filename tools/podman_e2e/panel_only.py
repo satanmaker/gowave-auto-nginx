@@ -52,17 +52,26 @@ TRAFFIC_PORTS = ("8443", "8444")
 # Read on the host: the units, the sockets, the binaries that should not exist,
 # the rendered configuration. Nothing here writes, so the case runs before the
 # registration adds API state to the same host.
-def credential_key_count_script(path: str = "/root/gowave-credentials.txt") -> str:
-    """One line holding how many of the three documented keys the file carries.
+CREDENTIALS_SCRIPT = r"""
+stat -c '%a %U %G' /root/gowave-credentials.txt /var/lib/gowave-auto-nginx/credentials.env || echo absent
+python3 - <<'PY'
+import sys
+sys.path[:0] = ['/repo', '/repo/tools/podman_e2e']
+from panel_surface import read_credentials
+from modules.panel_credentials import NOTE, SERVICE, local_origin, read_service
+from modules.panel_access import verify_pair
 
-    `grep -c … || echo 0` printed twice — grep's own `0` and the fallback — and
-    the section parser read three lines where the shape check expects two.
-    """
-    return (
-        f"count=$(grep -cE '^(ADMIN_USERNAME|ADMIN_PASSWORD|SCOPED_API_TOKEN)=' "
-        f"{path} 2>/dev/null || true)\n"
-        "printf '%s\\n' \"${count:-0}\"\n"
-    )
+try:
+    read_credentials(NOTE)
+    origin = local_origin(SERVICE.parent / 'state.json', 'http://127.0.0.1:3000')
+    values, _ = read_service(origin)
+    verify_pair(values)
+except Exception:
+    print('invalid')
+else:
+    print('note-and-tokens-ok')
+PY
+"""
 
 
 HOST_SHAPE_SCRIPT = (
@@ -81,8 +90,7 @@ HOST_SHAPE_SCRIPT = (
     "echo '==binaries'\n"
     + "".join(f"test -e {path} && echo {path}\n" for path in NODE_BINARIES)
     + "echo '==credentials'\n"
-    "stat -c '%a %U %G' /root/gowave-credentials.txt 2>/dev/null || echo 'absent'\n"
-    + credential_key_count_script()
+    + CREDENTIALS_SCRIPT
     + "echo '==lineages'\n"
     "certbot certificates 2>/dev/null | sed -n 's/.*Certificate Name: //p' | sort\n"
     "echo '==nginx'\n"
@@ -551,13 +559,13 @@ def case_host_shape(product: PanelOnlyProduct) -> Dict[str, Any]:
     credentials = [line.strip() for line in sections.get("credentials", "").splitlines() if line.strip()]
     require(
         HOST_CASE_ID,
-        len(credentials) == 2 and credentials[0] == "600 root root",
-        f"the credentials file is {credentials[:1] or 'absent'} instead of 600 root root",
+        credentials[:2] == ["600 root root", "600 root root"],
+        "the login note and service credentials must both be 600 root root",
     )
     require(
         HOST_CASE_ID,
-        credentials[-1].isdigit() and int(credentials[-1]) >= 3,
-        f"the credentials file holds {credentials[-1:]!r} of the three documented keys",
+        credentials[2:] == ["note-and-tokens-ok"],
+        "the login note or the management and subscription token pair failed validation",
     )
 
     lineages = [line.strip() for line in sections.get("lineages", "").splitlines() if line.strip()]
@@ -617,7 +625,7 @@ def case_api_shape(product: PanelOnlyProduct) -> Dict[str, Any]:
 
     The API is asked, not the filesystem: hosts, nodes, profiles and squads are
     the four entities a traffic plane would own, and a Panel-only install owes
-    none of them while it does owe the default user and its scoped token.
+    none of them while it does owe the default user and both service tokens.
     """
     facts = aio.panel_probe(product, API_CASE_ID, "surface")
     login = facts.get("login") or {}
@@ -666,8 +674,8 @@ def case_api_shape(product: PanelOnlyProduct) -> Dict[str, Any]:
     )
     require(
         API_CASE_ID,
-        int(tokens.get("count") or 0) >= 1,
-        f"the install provisioned no scoped API token: {tokens}",
+        tokens.get("count") == 2,
+        "the fresh install must provision exactly two API tokens",
     )
 
     result = product.host_script(STATE_SHAPE_SCRIPT)
@@ -985,8 +993,10 @@ def cases(
     product = PanelOnlyProduct(podman, distribution, panel_version=panel_version)
     if adopted is not None:
         product.adopt(adopted, source_run_id, node_registered=node_registered)
-    from tools.podman_e2e import distribution_cases, fresh_install
+    from tools.podman_e2e import distribution_cases, fresh_install, service_access
     return [
+        Case(service_access.CASE_ID, 'panel-only', lambda context: service_access.lifecycle(context, distribution, panel_version),
+             timeout_seconds=1800),
         Case(INSTALL_CASE_ID, "panel-only", lambda context: product.install(),
              timeout_seconds=INSTALL_TIMEOUT_SECONDS),
         Case(fresh_install.PANEL_ONLY_CASE_ID, "panel-only",

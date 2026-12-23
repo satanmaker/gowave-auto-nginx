@@ -9,7 +9,7 @@ promise that owns it, and the journey column lists where its step is cited.
 
 | Catalog entries | Behaviours | Journeys | Static audits | Open gaps |
 | ---: | ---: | ---: | ---: | ---: |
-| 333 | 56 | 253 | 8 | 0 |
+| 335 | 57 | 255 | 8 | 0 |
 
 ## Case catalog
 
@@ -173,6 +173,8 @@ promise that owns it, and the journey column lists where its step is cited.
 | `MN-INSTALL` | Distributed Node VPS Deployment Verification | container | incubating | multi-node | A Node is deployed without a secret and registered as it runs (happy) | The real operator runs its documented All-in-One install on a clean Panel host while a second clean supported systemd host sits beside it untouched, and the Node stays… |
 | `AIO-PACKAGES` | All-in-One Panel VPS Installation Verification | container | incubating | aio | The documented All-in-One install provisions the Panel and its node (happy) | Every prerequisite the operator documents as its own responsibility is installed by that operator on a clean host, checked against a harness-owned package list rather than the… |
 | `AIO-AUTH` | All-in-One Panel VPS Installation Verification | container | incubating | aio | The Panel API answers its documented caller and refuses the rest (happy) | The documented admin login returns a bearer token that the real Panel API accepts while the same call is refused anonymously, and the authenticated read surface reports one local… |
+| `PANEL-ACCESS-LIFECYCLE` | All-in-One Panel VPS Installation Verification | container | incubating | aio, panel-only, multi-node | Management survives password change and removal of the login note (happy) | An independent installation changes its admin password and removes the initial note before reinstall, rollback, update and archive restore. Nodes carry real client traffic under… |
+| `AIO-SERVICE-ACCESS` | All-in-One Panel VPS Installation Verification | container | incubating | aio | The Panel API answers its documented caller and refuses the rest (happy) | On the installed Panel, recovery and inventory work with the initial note out of reach, the controller sends no administrative login, and a redirected request never transmits… |
 | `AIO-CLIENT` | All-in-One Panel VPS Installation Verification | container | incubating | aio | The Panel API answers its documented caller and refuses the rest (happy) | A client is created through POST /api/users into the default squad, read back by username and by id with the same shortUuid, and deleted with DELETE /api/users/{id} returning 204… |
 | `SUB-SERVED` | Panel subscription representations | container | incubating | aio, multi-node | Every representation reaches the client family that consumes it (happy) | Every representation the Panel serves — the base64 share-link list, the Xray JSON profile list, the Mihomo and Clash YAML, and the sing-box JSON — is fetched with the User-Agent… |
 | `SUB-COMPAT` | Panel subscription representations | container | incubating | aio | Every representation reaches the client family that consumes it (happy) | On a provisioned Panel, the Xray JSON, Mihomo, sing-box and Stash endpoints are read before and after the RU-split preset replaces their `Default` rows. Every family answers 200… |
@@ -281,7 +283,7 @@ promise that owns it, and the journey column lists where its step is cited.
 | `HOSTS-BLOCK-ROUNDTRIP` | Independent All-in-One acceptance topology | container | incubating | aio | The pinned artifact chain fetches with digest verification and stops on mismatch (happy) | The decoded hosts-block payload serializes with a JSON encoder and deserializes to the identical quoted values, and both values reach the real hosts file. |
 | `VERIFIED-ARTIFACT-FETCH` | Independent All-in-One acceptance topology | container | incubating | aio | The pinned artifact chain fetches with digest verification and stops on mismatch (happy) | A pinned artifact is fetched from ordered hosts; a host that cannot deliver falls through to the next, a mismatch is terminal and the next host is never asked, no host delivering… |
 | `MN-PARTIAL-SUCCESS` | Distributed Node VPS Deployment Verification | container | incubating | multi-node | A Node is deployed without a secret and registered as it runs (error) | A real multi-node deployment where one Node fails SSH onboarding while the Panel deployment and the successful sibling continue keeps the successful node connected and registered… |
-| `MN-ADD-NODE-REFUSED` | Distributed Node VPS Deployment Verification | container | incubating | multi-node, panel-only | The Panel-only mode installs a Panel and a cover site and no traffic plane (error) | An add-node attempt against a Panel whose API identity or reachability verification fails reports the failed verification and does not begin any remote node mutation; no… |
+| `MN-ADD-NODE-REFUSED` | Distributed Node VPS Deployment Verification | container | incubating | multi-node, panel-only | Management survives password change and removal of the login note (error) | An add-node attempt against a Panel whose API identity or reachability verification fails reports the failed verification and does not begin any remote node mutation; no… |
 | `MN-WIZARD-FLOW` | Independent Multi-Node acceptance topology | container | incubating | multi-node | A Node is deployed without a secret and registered as it runs (error) | On a real Panel with a previously registered connected node and saved default-user subscription, entering a plan that adds two Nodes and whose second Node's cover domain repeats… |
 | `MN-MIGRATE` | Distributed Node VPS Deployment Verification | container | incubating | multi-node | A Node is deployed without a secret and registered as it runs (error) | A Node that still carries the legacy edge — its primary name terminating on 127.0.0.1:9443, so a management path is answered by the site's own 404 page instead of being closed —… |
 | `FW-08` | Security and network isolation verification | container | incubating | aio | The installed firewall admits only the declared paths and survives a reload (happy) | A reload does not undo the managed ingress: with the policy applied, `ufw reload`, `systemctl reload nginx` and a full restart of the web server leave the IPv4 and IPv6 rule sets… |
@@ -353,7 +355,7 @@ promise that owns it, and the journey column lists where its step is cited.
 
 | Environment | Entries |
 | --- | ---: |
-| `container` | 304 |
+| `container` | 306 |
 | `live-only` | 17 |
 | `partial` | 12 |
 
@@ -412,6 +414,7 @@ promise that owns it, and the journey column lists where its step is cited.
 | `AIO-REVOKE` | Real Panel subscription lifecycle / Subscription is issued, updated where supported, and revoked |
 | `AIO-SERVER-ROUTING` | Server routing has isolated positive and negative acceptance / Offline fixtures exercise geographic alternatives; Server routing has isolated positive and negative acceptance /… |
 | `AIO-SERVER-ROUTING-NEG` | Server routing has isolated positive and negative acceptance / Invalid category and failed activation preserve service; Server routing has isolated positive and negative… |
+| `AIO-SERVICE-ACCESS` | Real Panel subscription lifecycle (requirement note) |
 | `AIO-UNREACHABLE` | Independent All-in-One acceptance topology (requirement note) |
 | `APIC-01` | Live scenario parity (requirement note) |
 | `BOOT-02` | Live scenario parity (requirement note) |
@@ -549,6 +552,7 @@ promise that owns it, and the journey column lists where its step is cited.
 | `OWN-02` | Live scenario parity (requirement note) |
 | `OWN-03` | Live scenario parity (requirement note) |
 | `OWN-04` | Acceptance assertions are falsifiable / A mutation probe is recorded; Acceptance assertions are falsifiable / Removing the property turns the case red; Safe isolation and cleanup… |
+| `PANEL-ACCESS-LIFECYCLE` | Real Panel subscription lifecycle (requirement note) |
 | `PANEL-ASSET-VERIFICATION` | Independent All-in-One acceptance topology (requirement note) |
 | `PANEL-ENV-ATOMIC` | Safe isolation and cleanup (requirement note) |
 | `PINNED-INSTALLER-HOSTS` | Independent All-in-One acceptance topology (requirement note) |

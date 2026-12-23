@@ -1,0 +1,12 @@
+GoWave — Panel login [v1:en]
+Panel URL: https://panel.example.org/AbCd1234EfGh5678/
+Username: example-user
+Initial password: sample: a=b
+
+If you change the administrator password, this file will not be updated.
+Use your new password to sign in. Do not share the contents of this file.
+
+1. Save the URL, username and current password in a password manager on your device.
+2. Check that you can sign in with the saved credentials.
+3. We then recommend deleting this note from the server via menu item [i].
+Deleting the note will not change the password or stop the Panel or Nodes.

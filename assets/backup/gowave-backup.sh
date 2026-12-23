@@ -581,6 +581,84 @@ EOF
     echo "Node backup created successfully: $output_file (mode 0600)."
 }
 
+# This is a read-only report, not another restore transaction. Neither the
+# login note nor the service credentials belong to the v1 archive.
+report_panel_access() {
+    local snapshot="$1" healthy="$2" path
+    for path in /var/lib/gowave-auto-nginx/credentials.env /root/gowave-credentials.txt; do
+        if [[ -L "$path" ]]; then
+            log_warn "$path: symlink left untouched"
+        elif [[ -e "$path" ]]; then
+            log_info "$path: preserved"
+        else
+            log_info "$path: absent, not created"
+        fi
+    done
+
+    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+        "$snapshot/state.json" "$STATE_FILE" "$DEFAULT_GOWAVE_DIR" "$healthy" 2>/dev/null <<'PY'
+import json
+from pathlib import Path
+import sqlite3
+import sys
+
+from modules.panel_access import LOCAL, probe
+from modules.panel_credentials import local_origin, read_document, read_service, require
+
+before, current, directory, healthy = sys.argv[1:]
+# Restoring an older database can undo later revocations. Compare both
+# histories before the snapshot is discarded; never delete records here.
+retired = set()
+incomplete = False
+for path in (before, current):
+    try:
+        progress = json.loads(read_document(Path(path))[0]).get('panelAccess', {})
+        ids = progress.get('retired', [])
+        require(isinstance(ids, list) and all(isinstance(item, str) for item in ids))
+        retired.update(ids)
+    except FileNotFoundError:
+        continue
+    except Exception:
+        incomplete = True
+if incomplete:
+    print('[WARN] Revocation history incomplete.')
+try:
+    if retired:
+        uri = (Path(directory) / 'gowave.db').absolute().as_uri() + '?mode=ro'
+        with sqlite3.connect(uri, uri=True) as db:
+            returned = sum(row[0] in retired for row in db.execute('SELECT uuid FROM api_tokens'))
+        print(f'[INFO] Previously revoked records: checked {len(retired)}, restored {returned}.')
+        if returned:
+            print('[WARN] Previously revoked tokens may be active again. Review them in the Panel now.')
+    elif not incomplete:
+        print('[INFO] No recorded revocations to compare.')
+except Exception:
+    print('[WARN] Could not verify previous revocations.')
+
+# Only probe the local Panel started and verified by this restore. Do not
+# authenticate with the login note or request an administrator session.
+ready = True
+for prefix, label in (('MANAGEMENT', 'management'), ('SCOPED', 'subscriptions')):
+    try:
+        require(healthy == 'true' and directory == '/opt/gowave')
+        origin = local_origin(current, LOCAL)
+        values, _ = read_service(origin, management_only=prefix == 'MANAGEMENT')
+        status = probe(values, prefix)
+    except Exception:
+        status = 'not verified'
+    if status:
+        print(f'[WARN] Panel {label} access: not ready ({status}).')
+    else:
+        print(f'[INFO] Panel {label} access: ready.')
+    ready = ready and not status
+sys.exit(0 if ready else 1)
+PY
+    then
+        log_warn 'Panel service access incomplete. Check the local Panel and run gowave-auto.sh recover --panel-access explicitly with administrator access.'
+    fi
+    log_warn 'A database restore can undo revocations. Review previous revocations in the Panel, including those not recorded locally.'
+}
+
 cmd_restore() {
     local archive="$1"
     local expected_type="${2:-panel}"
@@ -1310,6 +1388,9 @@ PY
     # Step 5: Transition to COMMITTED
     update_restore_journal "COMMITTED"
     echo "Restore completed and verified successfully."
+    if [[ "$expected_type" == "panel" ]]; then
+        report_panel_access "$restore_snap" "${healthy:-false}"
+    fi
 }
 
 # CLI routing
