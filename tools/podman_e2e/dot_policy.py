@@ -51,7 +51,7 @@ _ENCIPHERED_PORT = "853"
 # the jump rule is removed, so the preflight resolution the step makes before
 # touching the host still answers; the restart inside the step puts it back.
 _DNS_BLOCK_CHAIN = "GOWAVE-DOT-RESTORE"
-_DNS_BLOCK_WATCHER_PID = "/run/gowave-dot-case-watcher.pid"
+_DNS_BLOCK_UNIT = "/run/systemd/system/systemd-resolved.service.d/99-gowave-dot-restore.conf"
 
 
 def _normalised_rules(product: Any, container: str, case_id: str, stage: str) -> Dict[str, str]:
@@ -111,6 +111,20 @@ for tool in iptables ip6tables; do
     $tool -A {_DNS_BLOCK_CHAIN} -p udp --dport 53 -j REJECT
     $tool -A {_DNS_BLOCK_CHAIN} -p tcp --dport 53 -j REJECT
 done
+unit={_DNS_BLOCK_UNIT}
+mkdir -p "${{unit%/*}}"
+tmp=$(mktemp "$unit.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+{{
+    echo '[Service]'
+    for tool in /usr/sbin/iptables /usr/sbin/ip6tables; do
+        echo "ExecStartPre=+/bin/sh -ec '$tool -w 5 -C OUTPUT -j {_DNS_BLOCK_CHAIN} || $tool -w 5 -I OUTPUT 1 -j {_DNS_BLOCK_CHAIN}'"
+    done
+}} > "$tmp"
+sync "$tmp"
+mv "$tmp" "$unit"
+sync "${{unit%/*}}"
+systemctl daemon-reload
 """
     result = product.podman.exec_bash(container, script, check=False, timeout=120)
     require(case_id, result.returncode == 0,
@@ -118,58 +132,15 @@ done
             f"{(result.stderr or result.stdout or '')[-400:]}")
 
 
-def _stop_dns_block_watcher(product: Any, container: str) -> None:
-    script = f"""set -u
-if [ -f {_DNS_BLOCK_WATCHER_PID} ]; then
-    pid=$(cat {_DNS_BLOCK_WATCHER_PID} 2>/dev/null || true)
-    if [ -n "$pid" ]; then kill -TERM "$pid" 2>/dev/null || true; fi
-    rm -f {_DNS_BLOCK_WATCHER_PID}
-fi
-true
-"""
-    product.podman.exec_bash(container, script, check=False, timeout=120)
-
-
-def _arm_dns_block_watcher(product: Any, container: str, case_id: str) -> None:
-    """A real process watches the service's start timestamp and inserts the jump."""
-    script = f"""set -Eeuo pipefail
-if [ -f {_DNS_BLOCK_WATCHER_PID} ]; then
-    pid=$(cat {_DNS_BLOCK_WATCHER_PID} 2>/dev/null || true)
-    if [ -n "$pid" ]; then kill -TERM "$pid" 2>/dev/null || true; fi
-fi
-initial=$(systemctl show -p ExecMainStartTimestamp --value systemd-resolved.service 2>/dev/null || true)
-setsid sh -c '
-initial="$1"; chain="$2"; pidfile="$3"
-i=0
-while [ "$i" -lt 600 ]; do
-    now=$(systemctl show -p ExecMainStartTimestamp --value systemd-resolved.service 2>/dev/null || true)
-    if [ "$now" != "$initial" ]; then
-        iptables -I OUTPUT 1 -j "$chain" 2>/dev/null || true
-        ip6tables -I OUTPUT 1 -j "$chain" 2>/dev/null || true
-        exit 0
-    fi
-    i=$((i + 1))
-    sleep 0.05
-done
-' _ "$initial" {_DNS_BLOCK_CHAIN} {_DNS_BLOCK_WATCHER_PID} </dev/null >/dev/null 2>&1 &
-echo $! > {_DNS_BLOCK_WATCHER_PID}
-"""
-    result = product.podman.exec_bash(container, script, check=False, timeout=120)
-    require(case_id, result.returncode == 0,
-            f"the case could not arm its DNS refusal watcher: "
-            f"{(result.stderr or result.stdout or '')[-400:]}")
-
-
 def _remove_dns_block(product: Any, container: str) -> None:
-    _stop_dns_block_watcher(product, container)
     script = f"""set -u
 for tool in iptables ip6tables; do
     while $tool -D OUTPUT -j {_DNS_BLOCK_CHAIN} 2>/dev/null; do :; done
     $tool -F {_DNS_BLOCK_CHAIN} 2>/dev/null || true
     $tool -X {_DNS_BLOCK_CHAIN} 2>/dev/null || true
 done
-rm -f /etc/systemd/system/systemd-resolved.service.d/99-gowave-dot-restore.conf
-systemctl daemon-reload >/dev/null 2>&1 || true
+rm -f {_DNS_BLOCK_UNIT}
+systemctl daemon-reload
 resolvectl flush-caches >/dev/null 2>&1 || true
 true
 """
@@ -178,7 +149,6 @@ true
 
 def _reset_dns_block(product: Any, container: str, case_id: str) -> None:
     """Remove the jump rule while the service is running: the next restart re-adds it."""
-    _stop_dns_block_watcher(product, container)
     script = f"""set -Eeuo pipefail
 for tool in iptables ip6tables; do
     while $tool -D OUTPUT -j {_DNS_BLOCK_CHAIN} 2>/dev/null; do :; done
@@ -428,8 +398,15 @@ def case_unverifiable_restoration(product: Any) -> Dict[str, Any]:
         _open_chain(product, container, case_id)
         for policy in ("best-effort", "required"):
             _reset_dns_block(product, container, case_id)
-            _arm_dns_block_watcher(product, container, case_id)
             step = _dot_step(product, container, case_id, policy)
+            blocked = product.podman.exec_bash(container, f"""set -Eeuo pipefail
+systemctl is-active --quiet systemd-resolved.service
+iptables -w 5 -C OUTPUT -j {_DNS_BLOCK_CHAIN}
+ip6tables -w 5 -C OUTPUT -j {_DNS_BLOCK_CHAIN}
+getent ahosts nginx.org >/dev/null && exit 1 || test "$?" -eq 2
+""", check=False, timeout=120)
+            require(case_id, blocked.returncode == 0,
+                    f"the {policy} DNS refusal was not confirmed with an active resolver")
             require(case_id,
                     step.get('status') == 'failed_unverified' and step.get('recovery') == 'failed',
                     f"the {policy} policy reported {step.get('status')!r}/"
@@ -450,6 +427,11 @@ def case_unverifiable_restoration(product: Any) -> Dict[str, Any]:
         _close_chain(product, container)
         _remove_dns_block(product, container)
     _restore_installed_policy(product, container, case_id, ipv6, port)
+    restored = product.podman.exec_bash(container, f"""set -Eeuo pipefail
+test ! -e {_DNS_BLOCK_UNIT}
+getent ahosts nginx.org >/dev/null
+""", check=False, timeout=120)
+    require(case_id, restored.returncode == 0, "DNS did not recover after removing the refusal")
     after = _normalised_rules(product, container, case_id, "after the case")
     for key, value in before.items():
         require(case_id, after.get(key) == value,

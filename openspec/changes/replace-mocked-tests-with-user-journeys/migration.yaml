@@ -505,7 +505,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/dot_policy.py
   baseline:
-    sha256: 839e438d1b2a7066ca2fe464afe334186ee90a74ccb1263b3e83db1f2395e5ab
+    sha256: ef843bb8a0f1649ef86ae58dd0b9d9dd9a82ab8d88f3d05cfd83fcbe54657fbe
     checks: []
   promise: 'Реализация tools/podman_e2e/dot_policy.py: Best-effort/required/off различимы, сбой 853 и переход policy восстанавливают прежнее состояние. '
   substitution: В тесте fake verifier/systemctl/resolved; драйвер использует настоящие network chain failures.
