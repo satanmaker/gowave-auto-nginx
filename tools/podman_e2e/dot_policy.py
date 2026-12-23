@@ -149,7 +149,10 @@ true
 
 def _reset_dns_block(product: Any, container: str, case_id: str) -> None:
     """Remove the jump rule while the service is running: the next restart re-adds it."""
+    # DOT-853 can spend all five starts in the preceding systemd rate window.
     script = f"""set -Eeuo pipefail
+systemctl is-active --quiet systemd-resolved.service
+systemctl reset-failed systemd-resolved.service
 for tool in iptables ip6tables; do
     while $tool -D OUTPUT -j {_DNS_BLOCK_CHAIN} 2>/dev/null; do :; done
 done
