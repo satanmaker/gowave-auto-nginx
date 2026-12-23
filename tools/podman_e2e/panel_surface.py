@@ -180,16 +180,18 @@ REPRESENTATIONS: Sequence[tuple[str, str, str]] = (
 )
 
 
-def read_credentials(path: Path) -> tuple[str, str]:
+def read_credentials(path: Path, origin: Optional[str] = None) -> tuple[str, str]:
     """Read the admin username and password without echoing either one."""
     import sys
     sys.path.insert(0, '/repo')
     from modules.panel_credentials import SERVICE, local_origin, read_note
 
-    origin = local_origin(SERVICE.parent / 'state.json', 'http://127.0.0.1:3000')
-    lines = Path('/opt/gowave/.env').read_text().splitlines()
-    prefix = next((line.partition('=')[2] for line in lines if line.startswith('PANEL_BASE_PATH=')), '')
-    (_, username, password), _ = read_note(origin + (prefix.rstrip('/') + '/' if prefix else ''), path)
+    if origin is None:
+        origin = local_origin(SERVICE.parent / 'state.json', 'http://127.0.0.1:3000')
+        lines = Path('/opt/gowave/.env').read_text().splitlines()
+        prefix = next((line.partition('=')[2] for line in lines if line.startswith('PANEL_BASE_PATH=')), '')
+        origin += prefix.rstrip('/') + '/' if prefix else ''
+    (_, username, password), _ = read_note(origin, path)
     return username, password
 
 

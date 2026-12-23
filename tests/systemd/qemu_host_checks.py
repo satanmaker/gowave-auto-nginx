@@ -37,7 +37,7 @@ def subscriptions_command(args: argparse.Namespace) -> int:
     payload_dir = Path(args.payload_dir)
     payload_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     payload_dir.chmod(0o700)
-    username, password = panel_surface.read_credentials(Path(args.credentials))
+    username, password = panel_surface.read_credentials(Path(args.credentials), origin=args.edge_base)
     values, skipped = panel_surface.server_secret_values_and_skips(password)
     panel = panel_surface.Panel(args.panel_url)
     login = panel_surface.login(panel, username, password)
