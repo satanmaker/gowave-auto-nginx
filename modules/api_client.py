@@ -3455,7 +3455,7 @@ def rollback_server_routing(
                     atomic_write_bytes(node_dir_path / fname, src_f.read_bytes(), mode=fmode)
         if local_verifier is None:
             from modules.server_routing_runtime import verify_runtime_readback_local
-            local_verifier = verify_runtime_readback_local
+            local_verifier = lambda doc: verify_runtime_readback_local(doc, rollback=True)
         try:
             local_verifier(before_doc)
             node_status = "ROLLED_BACK"

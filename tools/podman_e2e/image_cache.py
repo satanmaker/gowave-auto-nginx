@@ -7,8 +7,8 @@ product is exercised: on 2026-11-28 two All-in-One cells died at image init with
 
 The images are content-addressed, so they can be carried across jobs instead:
 one job pulls them once, saves them as tarballs under a cache key derived from
-`tests/cases/images.lock.yaml`, and every cell loads them from the cache and
-finds `podman pull` already satisfied.
+`tests/cases/images.lock.yaml`, and every cell loads them from the cache so the
+pinned `podman pull` that verifies the digest already has every layer present.
 
 Only the lock file decides what is carried. A digest that changes with the lock
 produces a new cache key, so a stale cache can never stand in for a new pin.
@@ -16,7 +16,6 @@ produces a new cache key, so a stale cache can never stand in for a new pin.
 
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -87,33 +86,16 @@ def save(directory: Path, runner: Runner = _default_runner,
     return written
 
 
-def verify_loaded(runner: Runner = _default_runner, lock: Optional[Dict] = None) -> None:
-    """Prove each pinned image present after a cache load has its locked digest."""
-    for reference in pinned_references(lock):
-        digest = reference.rsplit("@", 1)[1]
-        result = runner([
-            "podman", "image", "inspect", "--format", "{{json .RepoDigests}}", reference,
-        ])
-        if result.returncode != 0:
-            raise RuntimeError(
-                f"cached image {reference} cannot be inspected: "
-                f"{(result.stderr or result.stdout or '').strip()[-400:]}"
-            )
-        try:
-            digests = json.loads(result.stdout or "[]")
-        except ValueError:
-            digests = []
-        if not isinstance(digests, list) or not any(
-            str(entry).endswith(f"@{digest}") for entry in digests
-        ):
-            raise RuntimeError(
-                f"cached image {reference} reports digests {digests}; refusing to use an unverified cache"
-            )
+def load(directory: Path, runner: Runner = _default_runner) -> List[Path]:
+    """Load every tarball a previous `save` wrote, in name order.
 
-
-def load(directory: Path, runner: Runner = _default_runner,
-         lock: Optional[Dict] = None) -> List[Path]:
-    """Load every tarball a previous `save` wrote and verify its digest."""
+    `podman load` does not restore the `repository@sha256:...` identity of a
+    digest-pulled archive, so the loaded image stays unnamed.  Digest
+    enforcement is not skipped: before the first history `preparation`
+    calls `Podman.ensure_image` for every required alias, which inspects the
+    pinned reference's RepoDigests, pulls the pinned digest when the local
+    store has no matching identity, and refuses a mismatch.
+    """
     directory = Path(directory)
     loaded: List[Path] = []
     for tarball in sorted(directory.glob(f"*{TARBALL_SUFFIX}")):
@@ -123,8 +105,6 @@ def load(directory: Path, runner: Runner = _default_runner,
                 f"could not load {tarball}: {(result.stderr or result.stdout or '').strip()[-400:]}"
             )
         loaded.append(tarball)
-    if loaded:
-        verify_loaded(runner, lock)
     return loaded
 
 

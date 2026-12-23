@@ -60,6 +60,14 @@ jobs:
         tests/systemd/cold_boot.sh "${{ matrix.alias }}"
 
         '
+    - name: Upload QEMU traffic failure evidence
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: qemu-traffic-failure-${{ matrix.alias }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/qemu-evidence/qemu-traffic-failure-${{ matrix.alias }}.json
+        if-no-files-found: warn
+        retention-days: 14
     - name: Upload QEMU cold boot evidence
       uses: actions/upload-artifact@v4
       with:

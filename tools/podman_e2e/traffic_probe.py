@@ -420,6 +420,13 @@ def dial(host: str, port: int, timeout: int = REQUEST_TIMEOUT_SECONDS) -> http.c
     return connection
 
 
+class TransferFailure(SystemExit):
+    def __init__(self, message: str, request_id: str, status: Optional[int]):
+        super().__init__(message)
+        self.request_id = request_id
+        self.status = status
+
+
 def transfer(
     proxy_port: Optional[int],
     destination: str,
@@ -482,9 +489,10 @@ def transfer(
                 engine, label, request_id, status=None,
                 reason=f"{type(exc).__name__}: {sanitize(str(exc), 200)}", extra=budgets,
             )
-        raise SystemExit(
+        raise TransferFailure(
             f"the {engine} transfer through {label['network']} did not reach the endpoint: "
-            f"{type(exc).__name__}: {sanitize(str(exc), 300)}{engine_detail(log_path)}"
+            f"{type(exc).__name__}: {sanitize(str(exc), 300)}{engine_detail(log_path)}",
+            request_id, None,
         )
     finally:
         if connection is not None:
@@ -498,10 +506,11 @@ def transfer(
                 engine, label, request_id, status=status,
                 reason=f"HTTP {status} without an endpoint report", extra=budgets,
             )
-        raise SystemExit(
+        raise TransferFailure(
             f"the {engine} transfer through {label['network']} returned HTTP {status} without an "
             f"endpoint report: {sanitize(raw.decode('utf-8', errors='replace'), 300)}"
-            f"{engine_detail(log_path)}"
+            f"{engine_detail(log_path)}",
+            request_id, status,
         )
     if status != 200 or recorded.get("error"):
         # The endpoint answered but refused the payload — an unaccepted source,

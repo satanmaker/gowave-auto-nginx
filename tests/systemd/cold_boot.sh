@@ -612,7 +612,10 @@ host_traffic() {
     local label="$1"
     local work="$2"
     local result="$work/traffic-$label.json"
+    echo "QEMU_TRAFFIC distribution=$SLUG phase=$label" >&2
     PYTHONPATH="$REPO_ROOT" python3 "$HOST_CHECKS" traffic \
+        --distribution "$SLUG" --phase "$label" \
+        --failure-report "$EVIDENCE_DIR/qemu-traffic-failure-${SLUG}.json" \
         --payload-dir "$work/payloads-$label" \
         --ca "$work/ca-bundle.crt" \
         --xray "$work/bin/xray" \

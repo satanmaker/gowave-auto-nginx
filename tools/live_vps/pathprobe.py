@@ -260,6 +260,7 @@ def probe_udp_path(
     datagram_count: int = DATAGRAMS_PER_PROBE,
     control_timeout: float = CONTROL_CONNECT_TIMEOUT,
     settle_seconds: float = 0.5,
+    measurements: Optional[List[dict]] = None,
 ) -> PathVerdict:
     """Measure one (target, port): two captures, one burst, one TCP control.
 
@@ -269,26 +270,50 @@ def probe_udp_path(
     """
     host = str(getattr(ssh, "host", "") or "")
     expected_source = get_control_ingress_ip(ssh)
+    sample = {"port": port, "sent": None, "stage": "start_udp", "source": "unknown",
+              "verdict": None, "attribution": None, "unknown_reason": None,
+              "udp": {"stage": "start", "captured": None},
+              "tcp": {"stage": "not_started", "captured": None}}
+    if measurements is not None:
+        measurements.append(sample)
     udp_capture = start_ingress_capture(ssh, port, protocol="udp")
-    tcp_capture = (
-        start_ingress_capture(ssh, port, protocol="tcp") if udp_capture is not None else None
-    )
+    tcp_capture = None
     datagrams_sent = 0
     send_error = ""
     udp_evidence: Optional[Dict[str, Any]] = None
     tcp_evidence: Optional[Dict[str, Any]] = None
     try:
-        if udp_capture is not None and tcp_capture is not None:
+        if udp_capture is not None:
+            sample["stage"] = "start_tcp"
+            sample["tcp"]["stage"] = "start"
+            tcp_capture = start_ingress_capture(ssh, port, protocol="tcp")
+        if tcp_capture is not None:
+            sample["stage"] = "send"
             datagrams_sent, send_error = send_quic_datagrams(host, port, datagram_count)
+            sample["sent"] = datagrams_sent
             if not send_error:
+                sample["stage"] = "control"
                 attempt_tcp_control(host, port, control_timeout)
                 if settle_seconds > 0:
                     time.sleep(settle_seconds)
+                sample["stage"] = "read"
     finally:
-        if udp_capture is not None:
-            udp_evidence = stop_ingress_capture(ssh, udp_capture)
-        if tcp_capture is not None:
-            tcp_evidence = stop_ingress_capture(ssh, tcp_capture)
+        try:
+            if udp_capture is not None:
+                udp_evidence = stop_ingress_capture(ssh, udp_capture, diagnostic=sample["udp"])
+        finally:
+            if tcp_capture is not None:
+                tcp_evidence = stop_ingress_capture(ssh, tcp_capture, diagnostic=sample["tcp"])
+    for protocol, evidence in (("udp", udp_evidence), ("tcp", tcp_evidence)):
+        sources = evidence["sources"] if evidence else {}
+        category = "unknown"
+        if expected_source and sources:
+            category = "expected" if expected_source in sources else "foreign"
+        sample[protocol]["source"] = category
+    sample["source"] = sample["udp"]["source"]
+    if sample["stage"] == "read":
+        sample["stage"] = next((sample[p]["stage"] for p in ("udp", "tcp")
+                                if sample[p]["stage"] != "complete"), "complete")
 
     verdict = evaluate_path(
         expected_source=expected_source,
@@ -300,14 +325,10 @@ def probe_udp_path(
     if udp_capture is None or tcp_capture is None:
         # Without both captures there is no window to read: the probe says it did
         # not measure, rather than reporting an empty capture as a blocked path.
-        return replace(
-            PathVerdict(
-                verdict=UNKNOWN,
-                unknown_reason=CAPTURE_MISSING,
-                expected_source=expected_source,
-            ),
-            host=host, port=port, role=role,
-        )
+        verdict = PathVerdict(verdict=UNKNOWN, unknown_reason=CAPTURE_MISSING,
+                              expected_source=expected_source)
+    sample.update(verdict=verdict.verdict, attribution=verdict.attribution,
+                  unknown_reason=verdict.unknown_reason or None)
     return replace(verdict, host=host, port=port, role=role)
 
 
@@ -327,6 +348,7 @@ def probe_udp_paths(
     datagram_count: int = DATAGRAMS_PER_PROBE,
     control_timeout: float = CONTROL_CONNECT_TIMEOUT,
     settle_seconds: float = 0.5,
+    measurements: Optional[List[dict]] = None,
 ) -> Dict[str, Any]:
     """Measure every (target, port) and key the verdicts by host and port."""
     wanted: List[int] = sorted({int(port) for port in ports if int(port) > 0})
@@ -340,6 +362,7 @@ def probe_udp_paths(
                 datagram_count=datagram_count,
                 control_timeout=control_timeout,
                 settle_seconds=settle_seconds,
+                measurements=measurements,
             )
             record = verdict.to_record()
             verdicts[f"{verdict.host}:{port}"] = record

@@ -329,6 +329,25 @@ def collect(
         containers = []
         listing_error = "unavailable"
 
+    states = {}
+    if containers:
+        try:
+            inspected = podman._run(
+                ["container", "inspect", "--format",
+                 "{{.Name}} {{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}",
+                 *(item["name"] for item in containers)],
+                check=False, timeout=min(PROBE_TIMEOUT_SECONDS, budget_seconds),
+            )
+            for line in inspected.stdout.splitlines():
+                match = re.fullmatch(r"/?(\S+) (\w+) (-?\d+) (true|false)", line)
+                if match:
+                    code = match[3] if match[2] in ("exited", "stopped") else "unknown"
+                    states[match[1]] = f"exit={code} oom_killed={match[4]}"
+        except RunAborted:
+            raise
+        except Exception:
+            pass
+
     directory = f"diagnostics/{_safe(result.id)}"
     written: List[str] = []
     skipped = 0
@@ -389,7 +408,13 @@ def collect(
         index.append("  [none: the run owned no container when this case failed]")
     for container in containers:
         state = str(container.get("state") or "unknown")
-        index.append(f"  {state if state in ('running', 'exited', 'created', 'paused', 'stopped') else 'unknown'}")
+        state = state if state in ("running", "exited", "created", "paused", "stopped") else "unknown"
+        name = container.get("name", "")
+        role = name.rsplit("-", 1)[0]
+        if role not in ("acme-pebble", "aio", "panel", "client", "dns", "echo", "engines", "node", "untrusted"):
+            role = "unknown"
+        details = states.get(name, "exit=unknown oom_killed=unknown")
+        index.append(f"  {state} role={role} {details}")
     index.append("areas:")
     for area, path in zip(AREAS, written):
         index.append(f"  {area.name}: {path}")

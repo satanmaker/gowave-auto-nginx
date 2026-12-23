@@ -20,6 +20,7 @@ summary stays ``unknown``.
 """
 from __future__ import annotations
 
+import json
 from typing import Any, Dict
 
 from tools.podman_e2e.runner import require
@@ -37,6 +38,7 @@ import socket
 import subprocess
 import sys
 
+MEASUREMENTS = []
 MODE = sys.argv[1]
 TARGET = sys.argv[2]
 PRODUCT = "/tmp/gowave-probe"
@@ -112,7 +114,7 @@ def tc_clear(interface):
 
 def capture_legs(facts, target_ssh, expected_source):
     verdict = pathprobe.probe_udp_path(
-        target_ssh, 4443, role="panel", datagram_count=5, settle_seconds=1.0,
+        target_ssh, 4443, role="panel", datagram_count=5, measurements=MEASUREMENTS, settle_seconds=1.0,
     )
     facts["direct_verdict"] = (
         verdict.verdict == pathprobe.ARRIVED
@@ -127,7 +129,7 @@ def capture_legs(facts, target_ssh, expected_source):
     facts["direct_control_matches_ssh_source"] = verdict.expected_source == expected_source
 
     verdicts = pathprobe.probe_udp_paths(
-        [("panel", target_ssh)], [4445, 4446], settle_seconds=1.0,
+        [("panel", target_ssh)], [4445, 4446], measurements=MEASUREMENTS, settle_seconds=1.0,
     )
     keys = set(verdicts)
     facts["two_ports_independent"] = (
@@ -149,7 +151,7 @@ def capture_legs(facts, target_ssh, expected_source):
         )
         try:
             relayed = pathprobe.probe_udp_path(
-                target_ssh, 4444, role="panel", datagram_count=5, settle_seconds=1.0,
+                target_ssh, 4444, role="panel", datagram_count=5, measurements=MEASUREMENTS, settle_seconds=1.0,
             )
         finally:
             iptables(
@@ -173,7 +175,7 @@ def capture_legs(facts, target_ssh, expected_source):
     tc_drop_udp(interface, 4447)
     try:
         blocked = pathprobe.probe_udp_path(
-            target_ssh, 4447, role="panel", datagram_count=5, settle_seconds=1.0,
+            target_ssh, 4447, role="panel", datagram_count=5, measurements=MEASUREMENTS, settle_seconds=1.0,
         )
     finally:
         tc_clear(interface)
@@ -192,7 +194,7 @@ def capture_legs(facts, target_ssh, expected_source):
     try:
         self_source = get_control_ingress_ip(self_ssh)
         self_verdict = pathprobe.probe_udp_path(
-            self_ssh, 4448, role="same-host", datagram_count=5, settle_seconds=1.0,
+            self_ssh, 4448, role="same-host", datagram_count=5, measurements=MEASUREMENTS, settle_seconds=1.0,
         )
     finally:
         self_ssh.close()
@@ -206,7 +208,7 @@ def capture_legs(facts, target_ssh, expected_source):
 
 
 def degraded_legs(facts, target_ssh, expected_source):
-    ssh_port = pathprobe.probe_udp_path(target_ssh, 22, settle_seconds=0.5)
+    ssh_port = pathprobe.probe_udp_path(target_ssh, 22, measurements=MEASUREMENTS, settle_seconds=0.5)
     facts["ssh_port_unknown_capture_missing"] = (
         ssh_port.verdict == pathprobe.UNKNOWN
         and ssh_port.unknown_reason == pathprobe.CAPTURE_MISSING
@@ -217,7 +219,7 @@ def degraded_legs(facts, target_ssh, expected_source):
     target_ssh.run("mv " + tcpdump + " " + hidden, timeout=20)
     try:
         missing = pathprobe.probe_udp_path(
-            target_ssh, 4449, role="panel", datagram_count=1, settle_seconds=0.2,
+            target_ssh, 4449, role="panel", datagram_count=1, measurements=MEASUREMENTS, settle_seconds=0.2,
         )
     finally:
         target_ssh.run("mv " + hidden + " " + tcpdump, timeout=20)
@@ -242,7 +244,7 @@ def degraded_legs(facts, target_ssh, expected_source):
         tc_drop_udp(interface, 4450)
         try:
             foreign_tcp = pathprobe.probe_udp_path(
-                target_ssh, 4450, role="panel", datagram_count=5, settle_seconds=1.0,
+                target_ssh, 4450, role="panel", datagram_count=5, measurements=MEASUREMENTS, settle_seconds=1.0,
             )
         finally:
             tc_clear(interface)
@@ -267,6 +269,9 @@ def degraded_legs(facts, target_ssh, expected_source):
         tcp_evidence=None,
         send_error=error,
     )
+    MEASUREMENTS.append(dict(port=443, stage="send", sent=sent, source="unknown",
+                             udp=None, tcp=None, verdict=failed_send.verdict,
+                             unknown_reason=failed_send.unknown_reason))
     facts["real_send_failure_unknown"] = (
         sent == 0
         and bool(error)
@@ -324,27 +329,47 @@ def main():
             degraded_legs(facts, target_ssh, expected_source)
     finally:
         target_ssh.close()
-    print(json.dumps(facts, sort_keys=True))
+    return facts
 
 
 if __name__ == "__main__":
-    main()
+    facts = {}
+    try:
+        facts = main()
+    finally:
+        print(json.dumps({"facts": facts, "measurements": MEASUREMENTS}, sort_keys=True))
 '''
 
 
-def _facts(result: Any, case_id: str) -> Dict[str, Any]:
-    import json
+_EXPECTED = {
+    4443: ("direct", "arrived/direct"), 4445: ("first_port", "arrived/direct"),
+    4446: ("second_port", "arrived/direct"), 4444: ("snat", "arrived/relayed"),
+    4447: ("drop", "blocked"), 4448: ("loopback", "arrived/undetermined"),
+    22: ("ssh_port", "unknown/capture_missing"), 4449: ("no_tcpdump", "unknown/capture_missing"),
+    4450: ("foreign_tcp", "unknown/control_not_from_control_address"),
+    443: ("failed_send", "unknown/send_failed"),
+}
 
-    require(case_id, result.returncode == 0,
-            f"the UDP path probe exited {result.returncode}: "
-            f"{(result.stderr or '').strip()[-800:]}")
+
+def _facts(result: Any, case_id: str, context: Any) -> Dict[str, Any]:
     try:
-        return json.loads((result.stdout or "").strip().splitlines()[-1])
-    except (json.JSONDecodeError, IndexError) as error:
-        raise AssertionError(
-            f"{case_id}: the UDP path probe answered no JSON report: {error}; "
-            f"stdout={result.stdout[-800:]!r}, stderr={result.stderr[-800:]!r}"
-        ) from None
+        report = json.loads((result.stdout or "").strip().splitlines()[-1])
+    except (json.JSONDecodeError, IndexError):
+        raise AssertionError(f"{case_id}: missing probe report (exit {result.returncode})") from None
+    facts = report["facts"]
+    try:
+        samples = report["measurements"]
+        for sample in samples:
+            sample["variant"], sample["expected"] = _EXPECTED[sample["port"]]
+        context.evidence_text(f"{case_id}.json", json.dumps({
+            "run_id": context.run_id, "case": case_id, "measurements": samples,
+        }, sort_keys=True))
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        if result.returncode == 0 and facts and all(facts.values()):
+            raise AssertionError(f"{case_id}: measurement report: {type(error).__name__}") from None
+    require(case_id, result.returncode == 0 and bool(facts),
+            f"the UDP path probe exited {result.returncode} without completing")
+    return _evidence(facts, case_id)
 
 
 def _evidence(facts: Dict[str, Any], case_id: str) -> Dict[str, Any]:
@@ -354,13 +379,13 @@ def _evidence(facts: Dict[str, Any], case_id: str) -> Dict[str, Any]:
     return facts
 
 
-def _run_case(product: Any, case_id: str, label: str, mode: str) -> Dict[str, Any]:
+def _run_case(product: Any, context: Any, case_id: str, label: str, mode: str) -> Dict[str, Any]:
     from tools.podman_e2e import environment_gate
 
     with environment_gate._gate_host(product, case_id, f"{label}-control") as control, \
             environment_gate._gate_host(product, case_id, f"{label}-target") as target:
         install_packages(control, case_id, ("python3", "python3-yaml", "tcpdump", "iptables", "iproute2", "openssh-client"))
-        install_packages(target, case_id, ("tcpdump", "iproute2"))
+        install_packages(target, case_id, ("python3", "tcpdump", "iproute2"))
         copy_worktree(control, case_id, PRODUCT_DIR)
         key = f"{PRODUCT_DIR}/id_ed25519"
         prepared = control.ssh.run(
@@ -404,11 +429,11 @@ def _run_case(product: Any, case_id: str, label: str, mode: str) -> Dict[str, An
             f"cd {PRODUCT_DIR} && PYTHONPATH={PRODUCT_DIR} python3 probe_driver.py {mode} {target.address}",
             timeout=600,
         )
-    return _evidence(_facts(result, case_id), case_id)
+        return _facts(result, case_id, context)
 
 
 def case_probe_capture(product: Any, context: Any = None) -> Dict[str, Any]:
-    facts = _run_case(product, CASE_ID, "probe-capture", "capture")
+    facts = _run_case(product, context, CASE_ID, "probe-capture", "capture")
     return {
         "direct_verdict": facts["direct_verdict"],
         "direct_counted": facts["direct_counted"],
@@ -424,7 +449,7 @@ def case_probe_capture(product: Any, context: Any = None) -> Dict[str, Any]:
 
 
 def case_probe_degraded(product: Any, context: Any = None) -> Dict[str, Any]:
-    facts = _run_case(product, DEGRADED_CASE_ID, "probe-degraded", "degraded")
+    facts = _run_case(product, context, DEGRADED_CASE_ID, "probe-degraded", "degraded")
     return {
         "ssh_port_unknown_capture_missing": facts["ssh_port_unknown_capture_missing"],
         "missing_tcpdump_unknown": facts["missing_tcpdump_unknown"],

@@ -44,8 +44,13 @@ RUN set -eu; ok=0; \
             openssh-server; then ok=1; break; fi; \
         rm -rf /var/lib/apt/lists/*; sleep $((attempt * 10)); \
     done; \
-    [ "$ok" -eq 1 ] || { echo "package installation failed after retries" >&2; exit 1; }; \
-    rm -rf /var/lib/apt/lists/*
+    [ "$ok" -eq 1 ] || { echo "package installation failed after retries" >&2; exit 1; }
+
+# docker-clean would discard even unused archives on the installer's first update.
+ARG APT_CACHE_PACKAGES
+RUN set -eu; \
+    rm -f /etc/apt/apt.conf.d/docker-clean; \
+    apt-get --download-only --no-install-recommends -y install ${APT_CACHE_PACKAGES:?}
 
 # A container has no udev, logind seat, or tty; masking these keeps PID 1 from
 # repeatedly failing units that can never work in this environment.

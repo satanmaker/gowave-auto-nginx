@@ -736,7 +736,7 @@ def main(argv: list[str] | None = None) -> int:
             creds_path_s,
             base_url=os.environ.get("GOWAVE_PANEL_BASE_URL", "http://127.0.0.1:3000"),
             remote_verifier=remote_verifier,
-            local_verifier=lambda doc: verify_runtime_readback_local(doc, runtime_dir=local_runtime_dir),
+            local_verifier=lambda doc: verify_runtime_readback_local(doc, runtime_dir=local_runtime_dir, rollback=True),
             local_node_dir=local_node_dir,
         )
         return 0 if ok else 1

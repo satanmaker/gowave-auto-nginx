@@ -89,6 +89,34 @@ def resolve_attribution_sources(
     )
 
 
+# AppArmor can refuse SIGINT from crun to tcpdump. Give the capture its own
+# controlling terminal so both an explicit stop and the deadline use Ctrl-C.
+_TERMINAL_CAPTURE = r'''
+import fcntl, os, pty, signal, subprocess, sys, termios, threading
+
+stop = threading.Event()
+signal.signal(signal.SIGINT, lambda *_: stop.set())
+control_fd, slave = pty.openpty()
+
+def attach_terminal():
+    os.setsid()
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+process = subprocess.Popen(sys.argv[1:], stdin=slave, preexec_fn=attach_terminal)
+os.close(slave)
+try:
+    requested = stop.wait(45)
+    if process.poll() is None:
+        os.write(control_fd, b'\x03')
+        # The markers share a log with tcpdump's multi-write summary.
+        rc = process.wait(timeout=4)
+        print('TERMINAL_STOP' if requested else 'TERMINAL_DEADLINE', flush=True)
+        print('TERMINAL_EXIT', rc, flush=True)
+finally:
+    os.close(control_fd)
+'''
+
+
 def start_ingress_capture(
     ssh: SSHClient, target_port: int, protocol: str = "tcp",
 ) -> Optional[Dict[str, str]]:
@@ -114,11 +142,23 @@ def start_ingress_capture(
         capture_filter = "tcp and dst port " + str(target_port) + " and not dst port " + str(ssh.port)
     command = (
         "set -eu; umask 077; command -v tcpdump >/dev/null 2>&1 || exit 127; command -v timeout >/dev/null 2>&1 || exit 127; "
-        "nohup timeout --signal=INT 45s tcpdump -nn -i any -Q in -l " + shlex.quote(capture_filter) +
+        # Keep timeout and tcpdump under the same uid: otherwise signalling the
+        # capture after tcpdump drops privileges can require CAP_KILL.
+        "set --; if command -v setpriv >/dev/null && id tcpdump >/dev/null 2>&1; then "
+        "set -- setpriv --reuid=tcpdump --regid=\"$(id -g tcpdump)\" --clear-groups "
+        "--inh-caps=+net_raw --ambient-caps=+net_raw; fi; "
+        "launcher=${1:-direct}; mode=timeout; "
+        "if [ -r /proc/self/attr/current ] && command -v python3 >/dev/null && "
+        "grep -qE '^(crun|runc) ' /proc/self/attr/current 2>/dev/null; then "
+        "mode=terminal; set -- \"$@\" python3 -I -c " + shlex.quote(_TERMINAL_CAPTURE) + "; "
+        "else set -- \"$@\" timeout --signal=INT 45s; fi; "
+        "nohup \"$@\" tcpdump -nn -i any -Q in -l " + shlex.quote(capture_filter) +
         " > " + shlex.quote(log_path) + " 2>&1 </dev/null & "
         "echo $! > " + shlex.quote(pid_path) + "; "
+        "printf 'MODE %s\\nLAUNCH %s ' \"$mode\" \"$launcher\"; cut -d' ' -f1 /proc/uptime || true; "
         "for i in $(seq 1 30); do "
-        "grep -q 'listening on' " + shlex.quote(log_path) + " 2>/dev/null && exit 0; "
+        "if grep -q 'listening on' " + shlex.quote(log_path) + " 2>/dev/null; then "
+        "printf 'READY '; cut -d' ' -f1 /proc/uptime || true; exit 0; fi; "
         "kill -0 \"$(cat " + shlex.quote(pid_path) + ")\" 2>/dev/null || "
         "{ cat " + shlex.quote(log_path) + " 2>/dev/null || true; exit 1; }; "
         "sleep 0.1; done; cat " + shlex.quote(log_path) + " 2>/dev/null || true; exit 1"
@@ -132,7 +172,15 @@ def start_ingress_capture(
             timeout=10,
         )
         return None
-    return {"log_path": log_path, "pid_path": pid_path}
+    capture = {"log_path": log_path, "pid_path": pid_path,
+               "mode": "terminal" if "MODE terminal" in result.stdout.splitlines() else "timeout"}
+    launch = re.search(r"^LAUNCH (setpriv|direct) (\d+\.\d+)$", result.stdout, re.MULTILINE)
+    ready = re.search(r"^READY (\d+\.\d+)$", result.stdout, re.MULTILINE)
+    if launch:
+        capture.update(launcher=launch[1], launched_at=launch[2])
+    if ready:
+        capture["ready_at"] = ready[1]
+    return capture
 
 
 def parse_ingress_evidence(output: str) -> Optional[Dict[str, Any]]:
@@ -148,30 +196,71 @@ def parse_ingress_evidence(output: str) -> Optional[Dict[str, Any]]:
     return {"captured": int(summary.group(1)), "sources": sources}
 
 
-def stop_ingress_capture(ssh: SSHClient, capture: Dict[str, str]) -> Optional[Dict[str, Any]]:
+def stop_ingress_capture(
+    ssh: SSHClient, capture: Dict[str, str], *, diagnostic: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
     """Stop capture and return its summary count plus per-source packet counts.
 
     An absent tcpdump summary is not evidence, so a capture that never completed is
     reported as missing rather than as zero traffic.
     """
     log_path, pid_path = shlex.quote(capture["log_path"]), shlex.quote(capture["pid_path"])
+    terminal = capture.get("mode") == "terminal"
+    finished = '^TERMINAL_EXIT ' if terminal else '[0-9]+ packets? captured'
     command = (
-        "set -eu; if [ -f " + pid_path + " ]; then kill -INT \"$(cat " + pid_path +
-        ")\" 2>/dev/null || true; fi; "
+        "set -eu; parent=; child=; "
+        "snapshot() { printf '%s ' \"$1\"; cut -d' ' -f1 /proc/uptime || true; "
+        "for p in \"$parent\" \"$child\"; do [ -n \"$p\" ] || continue; "
+        "awk -v phase=\"$1\" '/^Name:/ {n=$2} /^State:/ {s=$2} /^Uid:/ {u=$3} "
+        "/^CapEff:/ {c=$2} /^SigIgn:/ {i=$2} /^SigCgt:/ {g=$2} "
+        "END {print phase,n,s,u,c,i,g}' 2>/dev/null /proc/\"$p\"/status || true; done; }; "
+        "if [ -f " + pid_path + " ]; then parent=$(cat " + pid_path + ") || parent=; "
+        "child=$(cut -d' ' -f1 2>/dev/null /proc/\"$parent\"/task/\"$parent\"/children || true); "
+        "snapshot BEFORE; kill -INT \"$parent\" 2>/dev/null && printf 'SIGNALLED\\n' || true; fi; "
         "for i in $(seq 1 50); do "
-        "grep -qE '[0-9]+ packets? captured' " + log_path + " 2>/dev/null && break; "
+        "grep -qE " + shlex.quote(finished) + " " + log_path + " 2>/dev/null && break; "
         "sleep 0.1; done; "
+        "grep -E '^TERMINAL_(STOP|DEADLINE|EXIT -?[0-9]+)$' " + log_path + " 2>/dev/null || true; "
         "summary=$(grep -E '^[0-9]+ packets? captured$' " + log_path + " 2>/dev/null | tail -n 1 || true); "
-        "printf 'SUMMARY %s\\n' \"${summary:-absent}\"; "
+        "snapshot READ; printf 'SUMMARY %s\\n' \"${summary:-absent}\"; "
         "sed -n 's/.* IP6\\{0,1\\} \\([^ ]*\\) > .*/\\1/p' " + log_path + " 2>/dev/null "
         "| sed -E 's/\\.[0-9]+$//' | sort | uniq -c "
         "| sed -E 's/^ *([0-9]+) (.+)$/SOURCE \\2 \\1/' || true; "
         "rm -f " + log_path + " " + pid_path
     )
     result = ssh.run(command, timeout=CAPTURE_RPC_TIMEOUT)
-    if not result.ok:
-        return None
-    return parse_ingress_evidence(result.stdout)
+    lines = result.stdout.splitlines()
+    completed = not terminal or ("TERMINAL_STOP" in lines and "TERMINAL_EXIT 0" in lines)
+    evidence = parse_ingress_evidence(result.stdout) if result.ok and completed else None
+    if diagnostic is not None:
+        diagnostic.update(signalled="SIGNALLED" in lines, captured=None, source_count=None,
+                          launcher=capture.get("launcher"), signal_received=None,
+                          mode=capture["mode"], terminal_completed=completed if terminal else None)
+        for phase in ("BEFORE", "READ"):
+            stamp = re.search(rf"^{phase} (\d+\.\d+)$", result.stdout, re.MULTILINE)
+            snapshot = {"at": stamp[1] if stamp else None, "timeout": None, "tcpdump": None, "python3": None}
+            for line in lines:
+                match = re.fullmatch(rf"{phase} (timeout|tcpdump|python3) ([A-Z]) (\d+) "
+                                     r"([0-9a-f]+) ([0-9a-f]+) ([0-9a-f]+)", line)
+                if match:
+                    snapshot[match[1]] = dict(state=match[2], euid=int(match[3]),
+                                              can_kill=bool(int(match[4], 16) & 32),
+                                              ignores_int=bool(int(match[5], 16) & 2),
+                                              handles_int=bool(int(match[6], 16) & 2))
+            diagnostic[phase.lower()] = snapshot
+        target = "python3" if terminal else "timeout"
+        diagnostic.update(launched_at=capture.get("launched_at"), ready_at=capture.get("ready_at"),
+                          signal_target=target if diagnostic["before"][target] else None)
+        if not result.ok:
+            diagnostic["stage"] = "read"
+        elif not completed:
+            diagnostic["stage"] = "stop"
+        elif evidence is None:
+            diagnostic["stage"] = "summary_missing" if "SUMMARY absent" in lines else "parse"
+        else:
+            diagnostic.update(stage="complete", captured=evidence["captured"],
+                              source_count=sum(evidence["sources"].values()))
+    return evidence
 
 
 def sweep_stale_captures(ssh: SSHClient) -> None:

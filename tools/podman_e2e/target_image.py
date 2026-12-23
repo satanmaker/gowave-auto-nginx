@@ -165,6 +165,10 @@ def build(podman, alias: str, context_dir: Optional[Path] = None) -> str:
         base_alias=alias,
         containerfile=CONTAINERFILE,
         context_dir=Path(context_dir) if context_dir else CONTAINERFILE.parent,
+        build_args={"APT_CACHE_PACKAGES": (
+            "python3 iproute2 curl ca-certificates openssl certbot python3-systemd "
+            "sqlite3 gnupg tar ufw fail2ban systemd-resolved"
+        )},
     )
     return image_tag
 
