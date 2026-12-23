@@ -33,11 +33,19 @@ def _payload_digests(directory: Path) -> dict:
     return digests
 
 
+def _note_login_url(path: Path) -> str:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    if len(lines) < 2 or ": " not in lines[1]:
+        raise SystemExit("credential note has no login URL line")
+    return lines[1].partition(": ")[2]
+
+
 def subscriptions_command(args: argparse.Namespace) -> int:
     payload_dir = Path(args.payload_dir)
     payload_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     payload_dir.chmod(0o700)
-    username, password = panel_surface.read_credentials(Path(args.credentials), origin=args.edge_base)
+    credentials = Path(args.credentials)
+    username, password = panel_surface.read_credentials(credentials, origin=_note_login_url(credentials))
     values, skipped = panel_surface.server_secret_values_and_skips(password)
     panel = panel_surface.Panel(args.panel_url)
     login = panel_surface.login(panel, username, password)
