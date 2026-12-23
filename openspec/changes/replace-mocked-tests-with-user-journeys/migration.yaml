@@ -465,7 +465,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/diagnostics.py
   baseline:
-    sha256: 062a80bceb66800a25d08958a0f612f7f907447261ce668933182b4688550ec3
+    sha256: 508973f0701ceb29e19edcd0832478d63b64ff3a758aa3e1de7a052c4b29fe8b
     checks: []
   promise: 'Реализация tools/podman_e2e/diagnostics.py: Redact-on-write, счётчики и allowlist экспорта не раскрывают секреты. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта. Настоящие writers; самосогласованность отчёта не доказательство чистоты.
@@ -1059,7 +1059,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/target_image.py
   baseline:
-    sha256: b3adebe8c93e4e99d9a4bb88550a16e43ca8295fc3c206d4c304d08d558bc8ba
+    sha256: 2b423a1f7f378a26b878166126f5ca7362497482b13d781d91dca8f6e357ff99
     checks: []
   promise: 'Реализация tools/podman_e2e/target_image.py: Target baseline чист от стека и содержит только разрешённую подготовку. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта. FakePodman/Containerfile strings в тестах.
