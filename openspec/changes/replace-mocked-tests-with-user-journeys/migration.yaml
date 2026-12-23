@@ -32,7 +32,7 @@ sources:
   replacement: proven
 - path: tests/systemd/cold_boot.sh
   baseline:
-    sha256: da51bc3ce9f35c877cb47d099b29feac55a63ad1a3d23d64d63db10011100e16
+    sha256: b625ef448d92a8f49f1b7e34aa239db0a01aa8078cc6733fc92171f084ee5726
     checks: []
   promise: 'Реальный QEMU-стенд: сборка дистрибутивного диска с ядром, установка того же runtime-кандидата, Format v1 бэкап Panel/Node, холодная загрузка того же диска, стирание/восстановление архивов и повторная холодная загрузка; три boot ID, вход в Панель, подписки и внешняя передача Xray.'
   substitution: Fake qemu/container markers и текущий rootfs с repo/copy/custom init; новый скрипт использует реальный диск, ядро дистрибутива и persistent state.
