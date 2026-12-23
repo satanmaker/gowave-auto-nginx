@@ -251,8 +251,40 @@ def install(host: topology.MultiNodeTopology, *, invalid_user_id: bool = False,
                 timeout_seconds=600,
                 name="deployment-outcome",
             )
-            if "Some nodes failed. Select a node to retry, or skip:" in terminal.transcript():
-                raise AssertionError("Wizard reported failed node onboarding and offered a retry")
+            transcript = terminal.transcript()
+            if "Some nodes failed. Select a node to retry, or skip:" in transcript:
+                phase = re.search(
+                    r": failed \(phase: (machine_binding|add_node|revoke|stop_agent|verify), reason:",
+                    transcript,
+                )
+                markers = {
+                    "deployment": "Connecting to deploy ",
+                    "hardening": "Installing prerequisites and configuring security on ",
+                    "acme": "Obtaining certificates and configuring NGINX on ",
+                    "verification": "Checking services and effective security on ",
+                    "deployment_failed": "Remote Node deployment failed;",
+                    "activation_failed": "Remote Node Phase-2 standard profile activation failed;",
+                    "ssh_reachable": "SSH reachable:",
+                    "ssh_unreachable": "SSH unreachable:",
+                    "registered": "registered in the Panel as ",
+                    "timeout": "timed out",
+                    "connection_refused": "Connection refused",
+                    "dns_failure": "Could not resolve host",
+                }
+                report = {
+                    "case": CASE_ID, "run_id": host.context.run_id,
+                    "composition": composition, "position": position,
+                    "failed_phase": phase[1] if phase else "unknown",
+                    "observed": [key for key, message in markers.items() if message in transcript],
+                }
+                try:
+                    host.context.evidence_text("cascade-onboarding-failure.json", json.dumps(report) + "\n")
+                except OSError:
+                    report["observed"].append("evidence_write_failed")
+                raise AssertionError(
+                    f"Wizard reported failed node onboarding and offered a retry: "
+                    f"phase={report['failed_phase']}, observed={report['observed']}"
+                )
             status = terminal.finish(timeout_seconds=30)
         except terminal_driver.TerminalDriverError:
             transcript = terminal.transcript()

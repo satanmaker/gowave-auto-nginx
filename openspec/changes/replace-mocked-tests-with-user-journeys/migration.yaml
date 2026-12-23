@@ -380,7 +380,7 @@ sources:
   evidence: 'Задача 7.1: подмена удалена/заменена реальной историей по successor: MN-CASCADE-INITIAL (задачи 3.1, 3.2, 5.1).. Подтверждено реальными прогонами этапов change: полный MN e5a8cf2 152/152, QEMU cold-boot на 4 ОС (docs/qemu-cold-boot), 6.3 podman-aio-20261220T140913-ebe801bf, 6.4 podman-aio-20261220T160506-bfda2cf3, а также статическими аудитами catalog/trace/gate/mock/harness_audit/source_syntax.'
   replacement: proven
   baseline:
-    sha256: 54d2b779b312596bb5b08f36ef5bee1c4a7425626d836ad3c162f9263869b259
+    sha256: 0dc0a7cea1f65b74655d375437477841d218d9fd2fa80eb1394acc7c356a4afb
     checks: []
 - path: tools/podman_e2e/cascade_probe.py
   baseline:
