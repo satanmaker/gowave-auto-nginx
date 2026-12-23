@@ -1149,7 +1149,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/transaction_recovery.py
   baseline:
-    sha256: f6134b7da17a0993aa49a9bdebd7ca2540eeca538892c1f1fd13c22f89b1bd7e
+    sha256: c4f92bf0ab6eca56ec106c0b5713a39a9df182666628088b3cd9cb0cbf53381d
     checks: []
   promise: 'Реализация tools/podman_e2e/transaction_recovery.py: Boot recovery не объявляет восстановление без file rollback и lock. '
   substitution: Прямое подключение recover_boot_files; acquire_mutation_lock/execute_file_rollback заменены функциями без реального действия.

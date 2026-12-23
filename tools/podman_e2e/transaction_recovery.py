@@ -61,7 +61,7 @@ systemctl enable --now gowave.service
 
 mkdir -p "$GOWAVE_DIR/frontend" "$RECOVERY_DIR/snap-tx-1/frontend" "$work/lock" "$work/elsewhere"
 snap="$RECOVERY_DIR/snap-tx-1"
-printf 'snapshot-db\n' > "$snap/gowave.db"; chmod 0640 "$snap/gowave.db"
+printf 'snapshot-db\n' > "$snap/gowave.db"; chmod 0600 "$snap/gowave.db"
 printf 'snapshot-env\n' > "$snap/.env"; chmod 0640 "$snap/.env"
 printf 'snapshot-creds\n' > "$snap/credentials.txt"; chmod 0600 "$snap/credentials.txt"
 printf 'snapshot-server\n' > "$snap/gowave-server"; chmod 0755 "$snap/gowave-server"
@@ -139,7 +139,7 @@ report restored_server "$(cmp -s "$snap/gowave-server" "$GOWAVE_DIR/gowave-serve
 report restored_frontend "$(cmp -s "$snap/frontend/index.html" "$GOWAVE_DIR/frontend/index.html" && echo 1 || echo 0)"
 report removed_created_frontend "$([[ ! -e "$GOWAVE_DIR/frontend/created.txt" ]] && echo 1 || echo 0)"
 report restored_state "$(cmp -s "$snap/state.json" "$STATE_FILE" && echo 1 || echo 0)"
-report restored_modes "$([[ "$(stat -c '%a' "$GOWAVE_DIR/gowave.db")" == 640 && "$(stat -c '%a' "$CREDENTIALS_FILE")" == 600 && "$(stat -c '%a' "$GOWAVE_DIR/gowave-server")" == 755 && "$(stat -c '%a' "$STATE_FILE")" == 600 ]] && echo 1 || echo 0)"
+report restored_modes "$([[ "$(stat -c '%a' "$GOWAVE_DIR/gowave.db")" == 600 && "$(stat -c '%a' "$CREDENTIALS_FILE")" == 600 && "$(stat -c '%a' "$GOWAVE_DIR/gowave-server")" == 755 && "$(stat -c '%a' "$STATE_FILE")" == 600 ]] && echo 1 || echo 0)"
 report service_active "$(systemctl is-active --quiet gowave.service && echo 1 || echo 0)"
 report journal_mode_after "$(stat -c '%a' "$JOURNAL_FILE")"
 

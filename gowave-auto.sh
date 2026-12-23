@@ -3741,7 +3741,10 @@ cmd_domain_change() {
     require_root "gowave-auto.sh domain-change" || return 1
     acquire_lock
     require_no_incomplete_journal "$JOURNAL_FILE" || return 1
-    require_panel_access || return 1
+    if ! require_panel_access; then
+        echo "Error: Panel access check failed before the rename; nothing was changed." >&2
+        return 1
+    fi
     local install_mode
     if ! install_mode=$(installation_mode_from_state); then
         # A state this release cannot read is a refusal, not a default: the mode
