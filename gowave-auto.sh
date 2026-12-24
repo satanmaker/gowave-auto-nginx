@@ -486,8 +486,9 @@ cmd_health() {
 }
 
 cmd_install() {
-    local install_mode plan_rc=0 acme_interactive=0
+    local install_mode plan_rc=0 acme_interactive=0 wizard_dialog=0
     if wizard_should_run "$@"; then
+        wizard_dialog=1
         # A cancelled plan is not a failure: no server was changed, so the
         # interactive session returns to its menu and a positional caller exits
         # 0. Every other code keeps the failure the step reported.
@@ -608,7 +609,7 @@ cmd_install() {
 
     # A failed readback cannot authorize rebuilding a previously verified Panel.
     local resume_finish=0
-    if resume_recorded_panel resume_finish "$panel_domain" "$install_mode"; then
+    if resume_recorded_panel resume_finish "$panel_domain" "$install_mode" "$wizard_dialog"; then
         return "$resume_finish"
     fi
 
@@ -1405,7 +1406,41 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
     # this is the moment the draft may call it verified. A checkpoint records a
     # verdict reached here, never a command that merely exited 0.
     draft_checkpoint panel verified complete 1 || true
-    install_finish "$panel_domain"
+    install_finish "$panel_domain" "$wizard_dialog"
+}
+
+# Single first-login summary shared by both branches of install_finish.
+# Never reads or outputs the initial password; positional runs stay pure English
+# without consulting the wizard translation catalog.
+print_install_login_block() {
+    local login_url="$1" wizard_dialog="${2:-0}"
+    local note_info="" note_state="unverified" admin_username=""
+    note_info=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -P -m modules.panel_credentials \
+        inspect-install "$STATE_FILE" "$login_url" 2>/dev/null) || note_info=$'unverified\t'
+    IFS=$'\t' read -r note_state admin_username <<< "$note_info"
+    note_state="${note_state:-unverified}"
+    if (( wizard_dialog == 1 )); then
+        wizard_print_first_login_guide "$login_url" "$note_state" "$admin_username"
+        return 0
+    fi
+    printf 'Panel Web UI:        %s\n' "$login_url"
+    case "$note_state" in
+        verified)
+            printf 'Username:            %s\n' "$admin_username"
+            printf '%s\n' "Initial password was generated automatically."
+            printf '%s\n' "To view it in the interactive menu, select [i] Panel login credentials."
+            printf '%s\n' "Already exited the menu? On the Panel server in a private root terminal, run:"
+            printf '%s\n' "cat /root/gowave-credentials.txt"
+            printf '%s\n' "The command finishes on its own and leaves the text on screen."
+            printf '%s\n' "If you change the administrator password, this note is not updated. Use your new password."
+            ;;
+        absent)
+            printf '%s\n' "Initial login note is not present on this server. Use the credentials saved in your password manager (menu item [i] Panel login credentials)."
+            ;;
+        *)
+            printf '%s\n' "Check Panel login status in an interactive root session via menu item [i] Panel login credentials."
+            ;;
+    esac
 }
 
 # Announce the Panel and finish whatever nodes the plan still holds.
@@ -1416,6 +1451,7 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
 # that did not deploy, which ends the run before this function is reached.
 install_finish() {
     local panel_domain="$1"
+    local wizard_dialog="${2:-0}"
     local nodes_planned=0 onboard_rc=0
     # The operator opens what the browser must use; the API keeps the origin.
     local login_url
@@ -1467,14 +1503,6 @@ install_finish() {
 
     if (( nodes_planned == 1 )); then
         wizard_panel_installed_notice "$login_url"
-        echo "Panel Web UI:        $login_url"
-        if [[ -f "$CREDENTIALS_FILE" && ! -L "$CREDENTIALS_FILE" ]]; then
-            echo "Initial login note:  $CREDENTIALS_FILE"
-        fi
-        # What the subscriptions now carry, in the wizard's own vocabulary.
-        wizard_routing_notice
-        echo ""
-        cmd_user_links default-user
         echo ""
         echo "Onboarding the planned remote nodes..."
         wizard_onboard_nodes "https://$panel_domain" "127.0.0.1" || onboard_rc=$?
@@ -1492,6 +1520,11 @@ install_finish() {
         # clean install (0) and from a failed Panel deployment (1). The summary
         # above already names the failed stages and what to do next.
         if (( onboard_rc != 0 )); then
+            echo ""
+            print_install_login_block "$login_url" "$wizard_dialog"
+            wizard_routing_notice
+            echo ""
+            cmd_user_links default-user
             return "$onboard_rc"
         fi
         echo ""
@@ -1500,6 +1533,11 @@ install_finish() {
         aggregate_node_security_reports || echo "Warning: security report aggregation had issues; see above." >&2
         if (( ${GOWAVE_PLAN_CASCADE_COUNT:-0} > 0 )); then
             if ! wizard_apply_cascades; then
+                echo ""
+                print_install_login_block "$login_url" "$wizard_dialog"
+                wizard_routing_notice
+                echo ""
+                cmd_user_links default-user
                 return 2
             fi
         fi
@@ -1514,16 +1552,11 @@ install_finish() {
     echo "================================================================================"
     echo "                   GoWave Auto NGINX Installation Complete                      "
     echo "================================================================================"
-    if (( nodes_planned == 0 )); then
-        echo "Panel Web UI:        $login_url"
-        if [[ -f "$CREDENTIALS_FILE" && ! -L "$CREDENTIALS_FILE" ]]; then
-            echo "Initial login note:  $CREDENTIALS_FILE"
-        fi
-        # What the subscriptions now carry, in the wizard's own vocabulary.
-        wizard_routing_notice
-        echo ""
-        cmd_user_links default-user
-    fi
+    print_install_login_block "$login_url" "$wizard_dialog"
+    # What the subscriptions now carry, in the wizard's own vocabulary.
+    wizard_routing_notice
+    echo ""
+    cmd_user_links default-user
     if (( ${GOWAVE_PLAN_CASCADE_COUNT:-0} > 0 )); then
         printf '%s\n' "$(t cascade.reapply_reminder)"
     fi
@@ -1721,7 +1754,7 @@ resume_verify_panel() {
 # code in the named variable, and 1 when there is no verified checkpoint.
 resume_recorded_panel() {
     local -n finish_out="$1"
-    local panel_domain="$2" install_mode="$3"
+    local panel_domain="$2" install_mode="$3" wizard_dialog="${4:-0}"
 
     if (( GOWAVE_DRAFT_RESUMED != 1 )) || [[ "$(draft_checkpoint_state panel)" != "verified" ]]; then
         return 1
@@ -1740,7 +1773,7 @@ resume_recorded_panel() {
     # `install_finish` returns 2 when the Panel serves and a node still has
     # work; that is this run's answer, not a reason to install the Panel again.
     finish_out=0
-    install_finish "$panel_domain" || finish_out=$?
+    install_finish "$panel_domain" "$wizard_dialog" || finish_out=$?
     return 0
 }
 
@@ -4449,9 +4482,18 @@ menu_pause() {
 # and here the failure belongs to the wrapper. The options this function needs in
 # order to survive it are its own (`local -`), so the menu's -e is intact again
 # the moment the action returns.
+menu_panel_login_info() {
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -P -m modules.panel_credentials \
+        menu-view "$STATE_FILE" "$(wizard_language)" "$JOURNAL_FILE"
+}
+
 menu_action() {
     local -
-    local code=0 err_trap
+    local own_pause=0 code=0 err_trap
+    if [[ "${1:-}" == "--no-pause" ]]; then
+        own_pause=1
+        shift
+    fi
     err_trap=$(trap -p ERR)
     trap - ERR
     set +e
@@ -4462,8 +4504,10 @@ menu_action() {
     eval "${err_trap:-trap - ERR}"
     if (( code != 0 )); then
         printf '%s\n' "$(tf menu.action.failed "$code")" >&2
+        menu_pause
+    elif (( own_pause == 0 )); then
+        menu_pause
     fi
-    menu_pause
     return 0
 }
 
@@ -4484,6 +4528,8 @@ main_menu() {
     printf ' 7) %s\n' "$(t menu.option.restore)"
     printf ' 8) %s\n' "$(t menu.option.user_links)"
     printf ' 9) %s\n' "$(t menu.option.uninstall)"
+    printf ' i) %s\n' "$(t menu.option.login_info)"
+    printf '    %s\n' "$(t menu.option.login_info_warn)"
     printf ' r) %s\n' "$(t menu.option.server_routing)"
     printf ' c) %s\n' "$(t menu.option.cascade)"
     printf ' 0) %s\n' "$(t menu.option.exit)"
@@ -4518,6 +4564,7 @@ main_menu() {
             menu_action cmd_user_links "${uid:-default-user}"
             ;;
         9) menu_action cmd_uninstall ;;
+        i|I) menu_action --no-pause menu_panel_login_info ;;
         r|R) menu_action menu_routing_action ;;
         c|C) menu_action menu_cascade_action ;;
         0) exit 0 ;;

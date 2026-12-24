@@ -993,7 +993,7 @@ def cases(
     product = PanelOnlyProduct(podman, distribution, panel_version=panel_version)
     if adopted is not None:
         product.adopt(adopted, source_run_id, node_registered=node_registered)
-    from tools.podman_e2e import distribution_cases, fresh_install, service_access
+    from tools.podman_e2e import distribution_cases, fresh_install, login_guide, service_access
     return [
         Case(service_access.CASE_ID, 'panel-only', lambda context: service_access.lifecycle(context, distribution, panel_version),
              timeout_seconds=1800),
@@ -1008,6 +1008,10 @@ def cases(
              timeout_seconds=distribution_cases.TIMEOUT_SECONDS),
         Case(HOST_CASE_ID, "panel-only", lambda context: case_host_shape(product),
              timeout_seconds=PROBE_TIMEOUT_SECONDS),
+        Case(login_guide.CASE_ID, "panel-only", lambda context: login_guide.case_login_guide(product),
+             timeout_seconds=login_guide.TIMEOUT_SECONDS),
+        Case(login_guide.NEG_CASE_ID, "panel-only", lambda context: login_guide.case_login_guide_neg(product),
+             timeout_seconds=login_guide.NEG_TIMEOUT_SECONDS),
         # The host shape's firewall half, read as an ingress decision: no Node
         # API rule and no listener on either the installed port or a port the
         # product never uses, the operator's SSH ports still public, and the

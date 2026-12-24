@@ -98,6 +98,19 @@ behaviors:
     cases: [PANEL-ACCESS-LIFECYCLE]
     error_paths: [MN-ADD-NODE-REFUSED]
 
+  - name: First-login guidance, protected terminal credential viewing and explicit note removal
+    area: installation
+    description: >-
+      Installation renders a single first-login block (translated on dialog runs, English-only on
+      positional runs), menu item [i] displays initial credentials strictly on /dev/tty with
+      single-input return, explicit confirmation deletes only a verified note after separation
+      without touching service access, and unsafe environments, legacy/corrupt notes and busy or
+      substituted deletions are refused fail-closed.
+    topology: [aio, panel-only]
+    gate: pr
+    cases: [PANEL-LOGIN-GUIDE]
+    error_paths: [PANEL-LOGIN-GUIDE-NEG]
+
   - name: Every installed component reports its exact pinned version
     area: installation
     description: >-
