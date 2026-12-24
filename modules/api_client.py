@@ -497,6 +497,10 @@ def validate_compiled_protected_routing(
                 f"Protected routing inbound {inbound.get('tag')!r} must have sniffing.routeOnly=True"
             )
 
+    trojan_tags = {
+        inbound.get("tag") for inbound in config.get("inbounds") or []
+        if isinstance(inbound, dict) and inbound.get("protocol") == "trojan" and inbound.get("tag")
+    }
     retired_checks = sorted({int(r) for r in expected_retired_routes or ()})
     seen_allow_rule = False
     early_blocked_specs = []
@@ -517,9 +521,7 @@ def validate_compiled_protected_routing(
                     f"Protected routing allow rule must carry a non-empty list of string 'user' IDs: {rule!r}"
                 )
         inbounds_list = rule.get("inboundTag") or []
-        is_trojan_only = bool(inbounds_list) and all(
-            isinstance(tag, str) and "trojan" in tag.lower() for tag in inbounds_list
-        )
+        is_trojan_only = bool(inbounds_list) and all(tag in trojan_tags for tag in inbounds_list)
         if not is_trojan_only:
             route = rule.get("vlessRoute")
             if isinstance(route, bool) or not isinstance(route, str) or not route.strip():
@@ -580,6 +582,9 @@ def apply_server_routing_to_config(
         or retired_routes
     )
     retired_only_mode = bool(protected_mode and not cascades and retired_routes)
+    shared = cstate.get("access_mode") == "shared"
+    if shared and (not cascades or direct_vless_pairs or direct_trojan_users or exit_trunk_pairs):
+        raise ValueError("Shared routing requires active Cascades without personal permissions")
 
     client_tags, managed_block_tags = extract_managed_inbound_tags(
         config, trunk_inbound_tags=trunk_inbound_tags
@@ -603,6 +608,11 @@ def apply_server_routing_to_config(
 
     existing_rules = ((config.get("routing") or {}).get("rules") or [])
     rules = [copy.deepcopy(rule) for rule in existing_rules if _is_api_rule(rule)]
+    if shared:
+        for rule in rules:
+            tags = rule.get("inboundTag")
+            if not isinstance(tags, list) or not tags or not set(tags).issubset(_API_INBOUND_TAGS):
+                raise ValueError("API rules must be isolated from shared client inbounds")
 
     # 1. Mandatory SSRF & BitTorrent protections
     rules.append({
@@ -657,6 +667,57 @@ def apply_server_routing_to_config(
             and inb.get("tag") in client_tag_set
         ]
 
+    if retired_only_mode or shared:
+        trojan_tags = _resolve_trojan_tags()
+        trojan_tag_set = set(trojan_tags)
+        non_trojan_tags = [
+            t for t in _nonempty_str_list(cstate.get("non_trojan_inbound_tags"))
+            if t not in _API_INBOUND_TAGS and t not in trojan_tag_set
+        ]
+        if shared:
+            if not non_trojan_tags or not set(non_trojan_tags).issubset(client_tag_set):
+                raise ValueError("Shared Cascade routing requires known client inbounds")
+        elif not non_trojan_tags:
+            non_trojan_tags = [t for t in client_tags if t not in trojan_tag_set]
+        if non_trojan_tags and retired_routes:
+            rules.append({
+                "type": "field",
+                "inboundTag": list(non_trojan_tags),
+                "vlessRoute": ",".join(str(r) for r in retired_routes),
+                "outboundTag": "BLOCK",
+            })
+
+    if cascades:
+        trunk_rules = []
+        for entry in cascades:
+            if not isinstance(entry, dict):
+                raise ValueError("Invalid Cascade routing record")
+            c_inbounds = [t for t in _nonempty_str_list(entry.get("inbound_tags")) if t not in _API_INBOUND_TAGS]
+            c_route = entry.get("vless_route")
+            c_trunk = entry.get("trunk_tag")
+            if not isinstance(c_route, str) or not re.fullmatch(r"[1-9][0-9]{0,4}", c_route):
+                raise ValueError("Cascade routing requires one exact decimal marker")
+            marker = int(c_route)
+            if marker > 65535 or UUIDV4_ROUTE_MIN <= marker <= UUIDV4_ROUTE_MAX or marker in retired_routes:
+                raise ValueError(f"Invalid or reserved Cascade marker {marker}")
+            if not c_inbounds or not isinstance(c_trunk, str) or not c_trunk.startswith("cascade-trunk-"):
+                raise ValueError("Missing Cascade inbounds or Trunk")
+            match = {"type": "field", "inboundTag": c_inbounds, "vlessRoute": c_route}
+            if shared:
+                if "users" in entry or c_inbounds != cstate.get("non_trojan_inbound_tags"):
+                    raise ValueError("Shared Cascade must match its client inbounds without a user list")
+            else:
+                users = _validate_user_list_strict(entry.get("users"), field_name="cascade.users")
+                if not users:
+                    continue
+                match["user"] = users
+            if direct_domains:
+                rules.append({**match, "domain": direct_domains, "outboundTag": "DIRECT"})
+            if direct_ips:
+                rules.append({**match, "ip": direct_ips, "outboundTag": "DIRECT"})
+            trunk_rules.append({**match, "outboundTag": c_trunk})
+        rules.extend(trunk_rules)
+
     if not protected_mode:
         if client_tags and direct_domains:
             rules.append({
@@ -672,26 +733,8 @@ def apply_server_routing_to_config(
                 "ip": direct_ips,
                 "outboundTag": "DIRECT",
             })
-    elif retired_only_mode:
-        trojan_tags = _resolve_trojan_tags()
-        trojan_tag_set = set(trojan_tags)
-        non_trojan_tags = [
-            t for t in _nonempty_str_list(cstate.get("non_trojan_inbound_tags"))
-            if t not in _API_INBOUND_TAGS and t not in trojan_tag_set
-        ]
-        if not non_trojan_tags:
-            non_trojan_tags = [t for t in client_tags if t not in trojan_tag_set]
-
+    elif retired_only_mode or shared:
         retired_set = set(retired_routes)
-        retired_csv = ",".join(str(r) for r in retired_routes)
-        if non_trojan_tags:
-            rules.append({
-                "type": "field",
-                "inboundTag": list(non_trojan_tags),
-                "vlessRoute": retired_csv,
-                "outboundTag": "BLOCK",
-            })
-
         emitted_pairs = set()
         for pair in exit_trunk_pairs:
             norm = _normalize_vless_pair(pair)
@@ -777,50 +820,6 @@ def apply_server_routing_to_config(
                 "outboundTag": "DIRECT",
             })
     else:
-        valid_cascades = []
-        for entry in cascades:
-            if not isinstance(entry, dict):
-                continue
-            if "users" not in entry:
-                raise ValueError("Protected cascade entry must specify 'users' list")
-            c_inbounds = [t for t in _nonempty_str_list(entry.get("inbound_tags")) if t not in _API_INBOUND_TAGS]
-            c_users = _validate_user_list_strict(entry.get("users"), field_name="cascade.users")
-            c_route = entry.get("vless_route")
-            c_trunk = entry.get("trunk_tag")
-            if isinstance(c_route, bool) or not isinstance(c_route, str) or not c_route.strip():
-                raise ValueError(f"cascade.vless_route must be a non-empty string, got {c_route!r}")
-            if not (c_inbounds and c_users and isinstance(c_trunk, str) and c_trunk):
-                continue
-            valid_cascades.append((c_inbounds, c_users, c_route, c_trunk))
-            if direct_domains:
-                rules.append({
-                    "type": "field",
-                    "inboundTag": c_inbounds,
-                    "user": c_users,
-                    "vlessRoute": c_route,
-                    "domain": direct_domains,
-                    "outboundTag": "DIRECT",
-                })
-            if direct_ips:
-                rules.append({
-                    "type": "field",
-                    "inboundTag": c_inbounds,
-                    "user": c_users,
-                    "vlessRoute": c_route,
-                    "ip": direct_ips,
-                    "outboundTag": "DIRECT",
-                })
-
-        # 5. Exact cascade trunk routes and exact direct permissions
-        for c_inbounds, c_users, c_route, c_trunk in valid_cascades:
-            rules.append({
-                "type": "field",
-                "inboundTag": c_inbounds,
-                "user": c_users,
-                "vlessRoute": c_route,
-                "outboundTag": c_trunk,
-            })
-
         if cstate.get("direct_trojan_users") is not None:
             direct_trojan_users = _validate_user_list_strict(
                 cstate.get("direct_trojan_users"), field_name="direct_trojan_users"
@@ -860,7 +859,9 @@ def apply_server_routing_to_config(
             copy.deepcopy(ob) for ob in (cstate.get("trunk_outbounds") or [])
             if isinstance(ob, dict) and ob.get("tag") not in {"DIRECT", "BLOCK", *_API_OUTBOUND_TAGS}
         ]
-        config["outbounds"] = [block_outbound, *trunk_outbounds, direct_outbound]
+        api_outbounds = [ob for ob in config.get("outbounds") or []
+                         if isinstance(ob, dict) and ob.get("tag") in _API_OUTBOUND_TAGS]
+        config["outbounds"] = [block_outbound, *trunk_outbounds, direct_outbound, *api_outbounds]
     else:
         config["outbounds"] = [direct_outbound, block_outbound]
 
@@ -875,8 +876,8 @@ def apply_server_routing_to_config(
     if protected_mode:
         validate_compiled_protected_routing(
             config,
-            require_user_allow_lists=not retired_only_mode,
-            expected_retired_routes=retired_routes if retired_only_mode else (),
+            require_user_allow_lists=not (retired_only_mode or shared),
+            expected_retired_routes=retired_routes if retired_only_mode or shared else (),
         )
 
     return json.dumps(config, indent=2) if was_string else config
@@ -1294,6 +1295,14 @@ def validate_cascade_entry(cascade_id, entry):
         "managed_host_uuids": [h.strip() for h in managed_hosts],
     }
 
+    if "access_mode" in entry:
+        mode = entry["access_mode"]
+        if mode not in ("protected", "shared"):
+            raise CascadeStateError(f"Cascade {cascade_id!r} has an invalid access_mode")
+        if mode == "shared" and "compiled_member_ids" in entry:
+            raise CascadeStateError(f"Shared Cascade {cascade_id!r} cannot store compiled_member_ids")
+        norm["access_mode"] = mode
+
     if "direct_host_refs" in entry and entry["direct_host_refs"] is not None:
         refs = entry["direct_host_refs"]
         if not isinstance(refs, dict):
@@ -1326,8 +1335,6 @@ def validate_cascade_entry(cascade_id, entry):
 
 def validate_cascade_retired_routes(retired_map):
     """Validate `state.json.cascadeRetiredRoutes` mapping Entry UUIDs to retired `vlessRouteId` ints."""
-    if retired_map is None:
-        return {}
     if not isinstance(retired_map, dict):
         raise CascadeStateError("state.json.cascadeRetiredRoutes must be an object")
     _check_no_cascade_secrets(retired_map, path="cascadeRetiredRoutes")
@@ -1343,9 +1350,12 @@ def validate_cascade_retired_routes(retired_map):
                 raise CascadeStateError(
                     f"cascadeRetiredRoutes[{entry_uuid!r}] contains invalid route {rid!r} (expected 1..65535)"
                 )
+            if UUIDV4_ROUTE_MIN <= rid <= UUIDV4_ROUTE_MAX:
+                raise CascadeStateError(f"Retired route {rid} on Entry {entry_uuid} overlaps UUIDv4 markers")
             seen.add(rid)
         if seen:
-            normalized[entry_uuid.strip()] = sorted(seen)
+            normalized.setdefault(entry_uuid.strip(), set()).update(seen)
+    normalized = {key: sorted(routes) for key, routes in normalized.items()}
     return normalized
 
 
@@ -1353,18 +1363,14 @@ def validate_cascades_state(state_data):
     """Validate additive `cascades` and `cascadeRetiredRoutes` invariants in `state.json`."""
     if not isinstance(state_data, dict):
         raise CascadeStateError("state.json root must be an object")
-    raw_cascades = state_data.get("cascades")
-    if raw_cascades is None:
-        normalized_cascades = {}
-    elif isinstance(raw_cascades, dict):
-        normalized_cascades = {
-            cid: validate_cascade_entry(cid, entry)
-            for cid, entry in raw_cascades.items()
-        }
-    else:
+    raw_cascades = state_data.get("cascades", {})
+    if not isinstance(raw_cascades, dict):
         raise CascadeStateError("state.json.cascades must be an object")
-
-    retired = validate_cascade_retired_routes(state_data.get("cascadeRetiredRoutes"))
+    normalized_cascades = {
+        cid: validate_cascade_entry(cid, entry)
+        for cid, entry in raw_cascades.items()
+    }
+    retired = validate_cascade_retired_routes(state_data.get("cascadeRetiredRoutes", {}))
 
     entry_nodes = {c["entry_node"]["uuid"] for c in normalized_cascades.values()}
     exit_nodes = {c["exit_node"]["uuid"] for c in normalized_cascades.values()}
@@ -1376,8 +1382,12 @@ def validate_cascades_state(state_data):
 
     pairs = {}
     routes_by_entry = {}
+    modes_by_entry = {}
     for cid, cdata in normalized_cascades.items():
         e_uuid = cdata["entry_node"]["uuid"]
+        mode = cdata.get("access_mode", "protected")
+        if modes_by_entry.setdefault(e_uuid, mode) != mode:
+            raise CascadeStateError(f"Entry {e_uuid} mixes protected and shared Cascade access")
         x_uuid = cdata["exit_node"]["uuid"]
         pair = (e_uuid, x_uuid)
         if pair in pairs:
@@ -2474,7 +2484,7 @@ class GoWaveClient:
         self._record_transaction_entity("node", node_uuid, "updated", {"countryCode": stored})
         self.request("PATCH", f"/api/nodes/{node_uuid}", {"countryCode": code})
 
-    def provision_internal_squad(self, squad_name, inbound_uuids):
+    def provision_internal_squad(self, squad_name, inbound_uuids, *, create_only=False):
         if not isinstance(inbound_uuids, (list, tuple)) or any(
             not isinstance(item, str) or not item for item in inbound_uuids
         ):
@@ -2487,6 +2497,8 @@ class GoWaveClient:
         if isinstance(squads_list, list):
             for s in squads_list:
                 if s.get("name") == squad_name:
+                    if create_only:
+                        raise GoWaveAPIError(f"Squad {squad_name!r} already exists; refusing adoption")
                     squad_uuid = s.get("uuid")
                     existing_inbounds = [inb.get("uuid") if isinstance(inb, dict) else inb for inb in s.get("inbounds", [])]
                     break

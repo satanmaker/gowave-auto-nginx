@@ -736,6 +736,38 @@ inspects the node-level geographic whitelist preset and custom routing rules doc
 Cascade tunnels and retired route marks without modifying Panel or node state. Combine these with
 the Panel UI and a real client connection after every meaningful change.
 
+### Choose Cascade access for an Entry node
+
+The Setup Wizard and the `cascade` → `add` menu ask about shared access **separately** from
+subscription contents and the recipient. Review all affected routes, including direct access,
+before confirming each new Exit. Check the mode with `sudo ./gowave-auto.sh cascade status`.
+
+- **Protected (`protected`, default):** choose this if users need different route permissions.
+  After editing users or groups in the Panel, run `sudo ./gowave-auto.sh cascade reapply <cascade-id> --yes`
+  to rebuild the Entry profile. Until then, a saved record may still work and a new one may not.
+- **Shared (`shared`):** every client admitted to the same Inbound can use **all its active routes**,
+  including direct access through the Entry node and every new Exit, even with `cascade-only`.
+  Manage users and groups in the Panel without `cascade reapply`, the installer or an extra service.
+  A group determines which Host records appear in the subscription and which Inbounds the client can use.
+
+**Hiding a Host does not revoke a shared route.** For example, removing the RU → NL group can hide
+NL from the next subscription, but the saved NL record still works if RU → DE grants the same Inbound.
+Remove the user's last grant to that Inbound to block new connections once the node applies the change.
+This does not guarantee that an open QUIC session ends immediately. Removing the Cascade itself retires
+its route for everyone.
+
+On the command line, pass `--shared-access` on **each** `cascade add` for a shared Entry node.
+Neither `--yes` nor a previous choice implies consent. `--no-recipients` assigns no group, but does
+not restrict clients already admitted to a shared Inbound. Without `--shared-access` the request is
+protected. Mixing modes on one Entry node is refused. Upgrades and restores keep existing protected
+installations protected. The installer does not take over Cascades created manually in the Panel.
+
+With all transports enabled, each Cascade offers VLESS REALITY Vision, VLESS TLS Vision, VLESS XHTTP,
+VLESS WebSocket and Hysteria2. Trojan gRPC is direct only. The Trunk uses only VLESS REALITY Vision
+over TCP/443. Clients keep TCP/443 and UDP/443; no extra public IP, domain, SNI or port is needed.
+Three direct nodes (RU, NL, DE) and two Cascades (RU → NL, RU → DE) give 6 + 6 + 6 + 5 + 5 = 28 records
+in each format (Xray JSON and Mihomo YAML), under one account, subscription and quota.
+
 ### Repair a v0.4.0 Cascade without `default-user` access
 
 A Cascade created by an installer v0.4.0 wizard can have published Hosts and a Trunk outbound but
@@ -756,8 +788,8 @@ Cascade or changing its route label:
 
 ### Automatic fresh-Cascade probe
 
-A fresh install that includes a Cascade and every `gowave-auto.sh cascade add` verify the route
-with a real client before recording the Cascade as committed. In the default automatic mode the
+When there is an active recipient, both the Setup Wizard and `gowave-auto.sh cascade add` verify
+the route with a real client before committing the Cascade. In the default automatic mode the
 probe needs no manually supplied binaries, receiver, or `GOWAVE_PROBE_*` variables.
 
 - `cascade add` requires an explicit recipient decision: exactly one of `--default-user-id <id>`,
@@ -776,9 +808,9 @@ probe needs no manually supplied binaries, receiver, or `GOWAVE_PROBE_*` variabl
 - The interactive `cascade` menu lists registered nodes, uses the same numbered connection-set
   choice as the setup wizard, offers `default-user` access with `[Y/n]` (default yes) and, on
   refusal, a numbered list of client internal squads with Trunk service squads filtered out. It
-  prints the final recipient and a reminder to run `gowave-auto.sh cascade reapply` after manual
-  user or group edits in the Panel web UI; the installation summary prints the same reminder when
-  Cascades were planned.
+  prints the final recipient. Both the menu and the installation summary remind operators to run
+  `gowave-auto.sh cascade reapply` after manual Panel edits only for protected Entry nodes. For
+  shared access they explain that no rebuild is needed and hiding a record does not revoke access.
 - The pinned `Xray 26.11.9` client is staged automatically into
   `/opt/gowave-auto-nginx-probe/xray`. If the binary is absent or its SHA-256 differs, the probe
   copies `/usr/local/bin/rw-core` or `/opt/gowave-node/rw-core` when the checksum matches, or
@@ -811,8 +843,9 @@ probe needs no manually supplied binaries, receiver, or `GOWAVE_PROBE_*` variabl
   unreachable UDP probe infrastructure is a probe-unavailable result. Positive delivery must be
   accompanied by an increase in the Trunk service user's `userTraffic.usedTrafficBytes` read from
   the Panel API; the negative label check treats any delivered response, even from a different
-  `source_ip`, as a route failure. Direct Host records, an unknown or foreign route label and
-  computed profiles are checked separately.
+  `source_ip`, as a route failure. Direct Host records and computed profiles are checked separately.
+  The negative probe uses an unknown label or, only in protected mode, another Cascade's label
+  that the user is not permitted to use. A hidden active route is valid on a shared Inbound.
 - Explicit overrides remain available. Set both `GOWAVE_PROBE_RECEIVER_HOST` (a non-loopback
   controlled receiver, not the entry dial name) and `GOWAVE_PROBE_EXPECTED_EGRESS`; setting only one
   of them is refused before mutation. `GOWAVE_PROBE_RECEIVER_TCP_PORT`/`GOWAVE_PROBE_RECEIVER_UDP_PORT`
