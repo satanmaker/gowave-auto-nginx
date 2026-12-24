@@ -57,6 +57,8 @@ modules/node.sh
 modules/node_installer_pin.sh
 modules/os.sh
 modules/panel.sh
+modules/panel_access.py
+modules/panel_credentials.py
 modules/preflight.sh
 modules/reachability.py
 modules/recovery.py

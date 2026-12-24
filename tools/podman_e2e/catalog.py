@@ -285,6 +285,20 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
+        "id": "PANEL-ACCESS-LIFECYCLE",
+        "requirement": "All-in-One Panel VPS Installation Verification",
+        "assertion": "An independent installation changes its admin password and removes the initial note before reinstall, rollback, update and archive restore. Nodes carry real client traffic under the selected routing rules before and after restore. Multi-node registers a Node and manages a Cascade without the note.",
+        "topology": ["aio", "panel-only", "multi-node"],
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
+    },
+    {
+        "id": "AIO-SERVICE-ACCESS",
+        "requirement": "All-in-One Panel VPS Installation Verification",
+        "assertion": "On the installed Panel, recovery and inventory work with the initial note out of reach, the controller sends no administrative login, and a redirected request never transmits service credentials to the second listener. Neither token is reissued.",
+        "topology": ["aio"],
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
+    },
+    {
         "id": "AIO-CLIENT",
         "requirement": "All-in-One Panel VPS Installation Verification",
         "assertion": "A client is created through POST /api/users into the default squad, read back by username and by id with the same shortUuid, and deleted with DELETE /api/users/{id} returning 204 after which the username is no longer served.",

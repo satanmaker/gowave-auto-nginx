@@ -26,7 +26,6 @@ from modules.api_client import (
     host_ownership,
     normalize_server_routing_policy,
     profile_geodata_cron,
-    read_admin_credentials,
 )
 from modules.cascade import (
     CASCADE_PROFILE_KEYS,
@@ -526,17 +525,6 @@ def _default_cascade_id(entry_name: str, exit_name: str, existing: dict) -> str:
     raise CascadeCliRuntimeError("Unable to derive unique Cascade identifier")
 
 
-def _build_api_client(credentials_path: Path = DEFAULT_CREDENTIALS_PATH, panel_url: str = DEFAULT_PANEL_URL) -> GoWaveClient:
-    creds = read_admin_credentials(str(credentials_path))
-    if not creds["username"] or not creds["password"]:
-        raise CascadeCliRuntimeError(
-            f"Admin credentials at {credentials_path} are missing or unreadable"
-        )
-    client = GoWaveClient(panel_url)
-    client.login(creds["username"], creds["password"])
-    return client
-
-
 def _capture_panel_before(client, profile_uuids: list[str], extra_squad_uuids: list[str] = (), extra_host_uuids: list[str] = ()) -> dict:
     profiles_before = {}
     for p_uuid in dict.fromkeys(p for p in profile_uuids if p):
@@ -796,7 +784,7 @@ def execute_cascade_add(
     if cascade_id in cascades:
         raise CascadeCliRuntimeError(f"Cascade id {cascade_id!r} already exists")
 
-    client = client_factory() if client_factory is not None else _build_api_client(Path(credentials_path))
+    client = client_factory() if client_factory is not None else GoWaveClient.management(state_path, DEFAULT_PANEL_URL)
 
     squad_target = None
     if opts.get("squad"):
@@ -1237,7 +1225,7 @@ def execute_cascade_remove(
     exit_has_retired = bool(retired_map.get(exit_uuid))
     profiles_to_touch = _dedup_preserve_order([entry_profile_uuid] + ([exit_profile_uuid] if exit_has_retired else []))
 
-    client = client_factory() if client_factory is not None else _build_api_client(Path(credentials_path))
+    client = client_factory() if client_factory is not None else GoWaveClient.management(state_path, DEFAULT_PANEL_URL)
     entry_prof = client.get_config_profile(entry_profile_uuid)
     entry_inbounds = client.list_profile_inbounds(entry_profile_uuid)
 
@@ -1451,7 +1439,7 @@ def execute_cascade_reapply(
         + exit_profile_uuids
     )
 
-    client = client_factory() if client_factory is not None else _build_api_client(Path(credentials_path))
+    client = client_factory() if client_factory is not None else GoWaveClient.management(state_path, DEFAULT_PANEL_URL)
     live_users = _verified_users_snapshot(client)
     _assert_isolated_roles(live_users, cascades)
     rec_dir = Path(recovery_dir)
@@ -1624,7 +1612,7 @@ def execute_cascade_status(
     live_error = ""
     if cascades:
         try:
-            client = client_factory() if client_factory is not None else _build_api_client(Path(credentials_path))
+            client = client_factory() if client_factory is not None else GoWaveClient.management(state_path, DEFAULT_PANEL_URL)
             live_users = _verified_users_snapshot(client)
             _assert_isolated_roles(live_users, cascades)
         except Exception as exc:
@@ -1710,7 +1698,7 @@ def execute_menu_targets(
     """Read-only Panel targets for the interactive Cascade menu."""
     state = load_state_strict(state_path)
     try:
-        client = client_factory() if client_factory is not None else _build_api_client(Path(credentials_path))
+        client = client_factory() if client_factory is not None else GoWaveClient.management(state_path, DEFAULT_PANEL_URL)
         trunk_uuids = _state_trunk_squad_uuids(state)
         squads = []
         for squad in client.list_internal_squads():

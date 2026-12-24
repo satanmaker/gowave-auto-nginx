@@ -265,6 +265,32 @@ def panel_policy_command(repository: str) -> str:
     )
 
 
+def verify_panel_files(panel_ssh: SSHClient, target_dir: str) -> bool:
+    check = '''
+from pathlib import Path
+from modules.panel_credentials import NOTE, SERVICE, local_origin, read_note, read_service, require
+from modules.panel_access import LOCAL, GoWaveClient, records, fields, verify_pair
+origin = local_origin(SERVICE.parent / 'state.json', LOCAL)
+lines = Path('/opt/gowave/.env').read_text().splitlines()
+path = next((line.partition('=')[2] for line in lines if line.startswith('PANEL_BASE_PATH=')), '')
+url = origin + (path.rstrip('/') + '/' if path else '')
+(_, username, password), _ = read_note(url)
+values, _ = read_service(origin)
+admin = GoWaveClient()
+admin.login(username, password)
+rows = records(admin)
+require(len(rows) == 2)
+for prefix in ('MANAGEMENT', 'SCOPED'):
+    row, = [r for r in rows if r['uuid'] == values[prefix + '_TOKEN_UUID']]
+    require(fields(prefix, values[prefix + '_API_TOKEN'], row).items() <= values.items())
+require(password not in SERVICE.read_text())
+require(all(values[key] not in NOTE.read_text() for key in ('MANAGEMENT_API_TOKEN', 'SCOPED_API_TOKEN')))
+verify_pair(values)
+'''
+    command = f'cd {shlex.quote(target_dir)} && python3 -B - >/dev/null 2>&1'
+    return panel_ssh.run(command, input_data=check, timeout=60).ok
+
+
 def install_panel(
     panel_ssh: SSHClient,
     config: LiveVPSConfig,
@@ -318,15 +344,8 @@ def install_panel(
     if ":3000" not in listeners_out or ":3002" not in listeners_out or ":443" not in listeners_out:
         return False, {"error": "Required port listeners (3000, 3002, 443) missing on Panel"}
 
-    # Verify credentials file mode and ownership
-    cred_chk = panel_ssh.run("stat -c '%a %U %G' /root/gowave-credentials.txt")
-    if not cred_chk.ok or cred_chk.stdout.strip() != "600 root root":
-        return False, {"error": f"Invalid credentials permissions/owner: {cred_chk.stdout}"}
-
-    # Verify credentials content has required keys
-    cred_keys = panel_ssh.run("grep -E '^(ADMIN_USERNAME|ADMIN_PASSWORD|SCOPED_API_TOKEN)=' /root/gowave-credentials.txt | wc -l")
-    if not cred_keys.ok or int(cred_keys.stdout.strip() or "0") < 3:
-        return False, {"error": "Credentials file missing required keys"}
+    if not verify_panel_files(panel_ssh, target_dir):
+        return False, {"error": "Panel note, service file or local access verification failed"}
 
     # Verify health
     health_chk = panel_ssh.run(f"{target_dir}/gowave-auto.sh health")
@@ -404,14 +423,8 @@ def _verify_panel_only_panel(
     if ":3000" not in listeners:
         return False, {"error": "The Panel does not listen on 3000 on the Panel"}
 
-    cred_chk = panel_ssh.run("stat -c '%a %U %G' /root/gowave-credentials.txt")
-    if not cred_chk.ok or cred_chk.stdout.strip() != "600 root root":
-        return False, {"error": f"Invalid credentials permissions/owner: {cred_chk.stdout}"}
-    cred_keys = panel_ssh.run(
-        "grep -E '^(ADMIN_USERNAME|ADMIN_PASSWORD|SCOPED_API_TOKEN)=' /root/gowave-credentials.txt | wc -l"
-    )
-    if not cred_keys.ok or int(cred_keys.stdout.strip() or "0") < 3:
-        return False, {"error": "Credentials file missing required keys"}
+    if not verify_panel_files(panel_ssh, target_dir):
+        return False, {"error": "Panel note, service file or local access verification failed"}
 
     health_chk = panel_ssh.run(f"{target_dir}/gowave-auto.sh health")
     if not health_chk.ok or "HEALTHY" not in health_chk.stdout:
