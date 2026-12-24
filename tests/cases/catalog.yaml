@@ -7,8 +7,8 @@ counts:
   container: 118
   partial: 12
   live_only: 17
-  podman_first: 188
-  total: 335
+  podman_first: 190
+  total: 337
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -7966,6 +7966,99 @@ cases:
       - service_unchanged
   steps:
   - id: aio-service-access
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: All-in-One Panel VPS Installation Verification
+- id: PANEL-LOGIN-GUIDE
+  requirement: All-in-One Panel VPS Installation Verification
+  live_scenario: null
+  assertion: Both interactive and positional installs print a single first-login block with the prefixed
+    Panel URL, menu item [i] displays initial credentials only on /dev/tty with single-input return, browser
+    HTTPS login succeeds before and after password change via rescue, confirmed deletion removes only
+    the verified note without altering service access, and Panel management continues without TXT.
+  assertion_sha256: 411af7f04035561d851e62d37186443be848e108735e1b1e945e46dff06a1b02
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  - panel-only
+  gate: pr
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: login_guide:case_login_guide
+      evidence:
+      - browser_login_initial_and_new_ok
+      - cat_without_sudo_ok
+      - interactive_wizard_ru_en_menu_and_install
+      - management_without_note_ok
+      - mode
+      - note_deleted_via_menu_i
+      - partial_exit_code_2_preserved
+      - positional_ru_stays_en
+      - prefix_verified
+      - service_file_unchanged
+    panel-only:
+      driver: login_guide:case_login_guide
+      evidence:
+      - browser_login_initial_and_new_ok
+      - cat_without_sudo_ok
+      - interactive_wizard_ru_en_menu_and_install
+      - management_without_note_ok
+      - mode
+      - note_deleted_via_menu_i
+      - partial_exit_code_2_preserved
+      - positional_ru_stays_en
+      - prefix_verified
+      - service_file_unchanged
+  steps:
+  - id: panel-login-guide
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: All-in-One Panel VPS Installation Verification
+- id: PANEL-LOGIN-GUIDE-NEG
+  requirement: All-in-One Panel VPS Installation Verification
+  live_scenario: null
+  assertion: Menu item [i] validates all four note/menu language combinations without mutating the file,
+    refuses non-root/non-TTY/redirected calls before opening the note, writes passwords exclusively to
+    /dev/tty with zero standard-stream/argv/xtrace/report leaks, distinguishes legacy, incomplete, missing,
+    corrupt and URL-mismatched notes with one explanation, and enforces all deletion guards including
+    lock contention, mid-dialog substitution and unlink failure.
+  assertion_sha256: 377e27f8cde53d60432c5c4be7297d1290d44b02503e90a5b8251fdeeb0afd09
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  - panel-only
+  gate: pr
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: login_guide:case_login_guide_neg
+      evidence:
+      - deletion_guards
+      - fixtures_verified
+      - i18n_parity
+      - language_combos
+      - pre_read_refusals
+      - refusals_verified
+      - tty_only_write_verified
+    panel-only:
+      driver: login_guide:case_login_guide_neg
+      evidence:
+      - deletion_guards
+      - fixtures_verified
+      - i18n_parity
+      - language_combos
+      - pre_read_refusals
+      - refusals_verified
+      - tty_only_write_verified
+  steps:
+  - id: panel-login-guide-neg
     depends_on: []
     matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification

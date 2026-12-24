@@ -2319,7 +2319,8 @@ class AioProduct:
         # to the Panel's own environment file.
         if self.outcome is not None:
             match = re.search(
-                r"Panel Web UI:\s+https://[^/\s]+/([A-Za-z0-9]+)/", self.outcome.stdout or ""
+                r"(?:Panel Web UI:|Open in your browser:|Откройте в браузере:)\s+https://[^/\s]+/([A-Za-z0-9]+)/",
+                self.outcome.stdout or "",
             )
             self._dashboard_path = f"/{match.group(1)}/" if match else "/"
             return self._dashboard_path
@@ -12736,7 +12737,7 @@ def cases(
         for inbound, client in matrix.tuples(product.matrix, vision)
     ]
     product.declare_data_plane([case_id for case_id, _inbound, _client in data_plane])
-    from tools.podman_e2e import distribution_cases, fresh_install, service_access
+    from tools.podman_e2e import distribution_cases, fresh_install, login_guide, service_access
     suite = [
         Case(service_access.CASE_ID, 'aio', lambda context: service_access.lifecycle(context, distribution, panel_version),
              timeout_seconds=2100),
@@ -12805,6 +12806,10 @@ def cases(
              timeout_seconds=ACME_OUTAGE_TIMEOUT_SECONDS),
         Case("AIO-AUTH", "aio", lambda context: case_panel_auth(product), timeout_seconds=300),
         Case("AIO-SERVICE-ACCESS", "aio", lambda context: case_service_access(product), timeout_seconds=120),
+        Case(login_guide.CASE_ID, "aio", lambda context: login_guide.case_login_guide(product),
+             timeout_seconds=login_guide.TIMEOUT_SECONDS),
+        Case(login_guide.NEG_CASE_ID, "aio", lambda context: login_guide.case_login_guide_neg(product),
+             timeout_seconds=login_guide.NEG_TIMEOUT_SECONDS),
         # Beside it and before any traffic: the same Panel is asked for four
         # credentials it did not issue, and the one it did issue still reads.
         Case(AUTH_NEGATIVE_CASE_ID, "aio", lambda context: case_panel_auth_negative(product),

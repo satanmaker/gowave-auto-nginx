@@ -31,7 +31,10 @@ for exact versions, dev builds, checksum trust and offline reentry.
 )
 ```
 
-Choose a language, then select **Deploy a new Panel (and optional nodes)**.
+Choose a language, then select **Deploy a new Panel (and optional nodes)**. After installation, the
+summary shows the full Panel login URL and points to menu item `i` (**Panel login credentials**) to
+view the initial password in `/dev/tty`, save your current credentials in a password manager, verify
+sign-in, and then optionally delete the initial login note from the VPS.
 
 **Before you deploy.** Check the VPS from the network your users are in, not only from the VPS itself: resolve the domain and try the port that already answers (`ssh` before installation), then after installation open the panel URL and connect one real client. A server that answers you is no proof that it answers your users.
 
@@ -359,9 +362,11 @@ but not tests, development tools or Git history. The root-first block below is t
 6. Confirm deployment and keep the terminal open. Package/download/ACME/provisioning steps can take
    time; a Panel-installed banner can precede remote node onboarding. Wait for the final summary.
 
-**Expected result:** a reachable HTTPS Panel, a protected credentials file, and an onboarding result for
-each planned Node. A verified registration means the Panel returned the expected node identity; it
-is not proof that a client can carry traffic. Follow the next section before declaring deployment done.
+**Expected result:** a reachable HTTPS Panel, a first-login summary naming the full prefixed Panel
+URL and menu item `i`, a versioned initial login note (`/root/gowave-credentials.txt`) plus separate
+service credentials (`/var/lib/gowave-auto-nginx/credentials.env`), and an onboarding result for each
+planned Node. A verified registration means the Panel returned the expected node identity; it is not
+proof that a client can carry traffic. Follow the next section before declaring deployment done.
 
 **On failure:** preserve the named stage and sanitized diagnostics. Do not erase the host or repeatedly
 reinstall. A Panel can be installed while one Node fails; retain successful components and use the
@@ -397,16 +402,31 @@ because there is no local traffic plane. Do not use `install` as the normal Pane
 **Execution host:** inspect credentials on the Panel VPS; open the Panel from your own browser.
 New installations store the full browser URL (including the random dashboard prefix), username and
 initial password in `/root/gowave-credentials.txt`. Changing the password does not update this note.
-Save your current credentials in a password manager and verify that you can sign in. The separate
+Save the URL, username and current password in a password manager on your device, verify that you can
+sign in, and only then delete the note from the VPS. The separate
 `/var/lib/gowave-auto-nginx/credentials.env` holds the public API origin and independent management
-and subscription tokens. Both files are root-only (**0600**). Never share the service file. Read the
-note only in a private root session:
+and subscription tokens. Both files are root-only (**0600**). Never share the service file.
+
+The primary way to view and remove the note is menu item `i` (**Panel login credentials**) in an
+interactive root terminal on the Panel server. Before selection, the menu warns that viewing displays
+the password on screen and saves it in any session recording. Item `i` writes directly to `/dev/tty`
+and returns to the main menu on a single `Enter` or `0`. Inside `i`, option `1` deletes the verified
+note only after explicit confirmation (default no); deleting it removes the ability to view the
+initial password here, leaves the administrator password, `/var/lib/gowave-auto-nginx/credentials.env`,
+Panel and Nodes untouched, and does not erase earlier copies or session recordings.
+
+If you have already exited the menu and have a **new verified v1 note** after completed credential
+separation, you can also view it manually in a private root session on the Panel server without `sudo`
+(the command finishes on its own and leaves the output on screen):
 
 ```bash
-sudo less /root/gowave-credentials.txt
+cat /root/gowave-credentials.txt
 ```
 
-To migrate a legacy combined file, run `sudo bash gowave-auto.sh recover --panel-access` on the Panel
+Do **not** use `cat /root/gowave-credentials.txt` or delete `/root/gowave-credentials.txt` if the note
+is missing, uses a legacy combined format (`ADMIN_USERNAME=` or `Admin Username:`), belongs to an
+unfinished migration, or looks suspicious or modified. To migrate a legacy combined file, run
+`sudo bash gowave-auto.sh recover --panel-access` on the Panel
 server. Confirm the split. If the original password no longer works, enter the current credentials
 in the terminal. The current password is not saved. A verified subscription token is retained;
 replacing it requires separate consent and reconfiguring external integrations. After migration,

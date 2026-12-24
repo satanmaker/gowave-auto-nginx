@@ -13,11 +13,11 @@ behaviour with no case, a behaviour covered only on its happy path, an
 area the delta spec names but no entry covers, and a case no behaviour
 names (an orphan) or two behaviours claim.
 
-Behaviours: 57 across 9 areas, naming 335 of 335 catalog cases.
+Behaviours: 58 across 9 areas, naming 337 of 337 catalog cases.
 
 | Area | Behaviours | Cases | Error-path cases |
 |---|---:|---:|---:|
-| installation | 13 | 39 | 17 |
+| installation | 14 | 40 | 18 |
 | provisioning | 9 | 33 | 20 |
 | subscription-representations | 2 | 8 | 4 |
 | data-plane | 11 | 66 | 22 |
@@ -37,6 +37,7 @@ Behaviours: 57 across 9 areas, naming 335 of 335 catalog cases.
 | The installed host keeps serving across a restart and a repeated install | aio, multi-node | pre-push | `AIO-01`, `AIO-02`, `AIO-03`, `AIO-04`, `AIO-05`, `AIO-06`, `AIO-RESTART`, `AIO-IDEMPOTENT` | `AIO-NEG-DEP` |
 | The Panel API answers its documented caller and refuses the rest | aio, multi-node | pre-push | `AIO-AUTH`, `AIO-SERVICE-ACCESS`, `AIO-CLIENT`, `APIC-01`, `AIO-AUTH-NEG` | `NEG-15` |
 | Management survives password change and removal of the login note | aio, multi-node, panel-only | pr | `PANEL-ACCESS-LIFECYCLE` | `MN-ADD-NODE-REFUSED` |
+| First-login guidance, protected terminal credential viewing and explicit note removal | aio, panel-only | pr | `PANEL-LOGIN-GUIDE` | `PANEL-LOGIN-GUIDE-NEG` |
 | Every installed component reports its exact pinned version | aio, multi-node | pre-push | `VER-01`, `VER-03` | `VER-02`, `AIO-NEG-PIN` |
 | The Panel-only mode installs a Panel and a cover site and no traffic plane | panel-only | pr | `PO-INSTALL`, `PO-INSTALL-WIZARD`, `PO-HOST`, `PO-FIREWALL`, `PO-API`, `PO-SQUAD` | `PO-SQUAD-REFUSED`, `PO-UNREACHABLE` |
 | The public edge hides its build, hands the Panel only the peer address and records no request text | aio | pre-push | `NGX-HYGIENE`, `NGX-LOG-SAFE` | `NGX-SCANNER` |

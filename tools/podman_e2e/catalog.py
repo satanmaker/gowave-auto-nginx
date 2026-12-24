@@ -299,6 +299,20 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
+        "id": "PANEL-LOGIN-GUIDE",
+        "requirement": "All-in-One Panel VPS Installation Verification",
+        "assertion": "Both interactive and positional installs print a single first-login block with the prefixed Panel URL, menu item [i] displays initial credentials only on /dev/tty with single-input return, browser HTTPS login succeeds before and after password change via rescue, confirmed deletion removes only the verified note without altering service access, and Panel management continues without TXT.",
+        "topology": ["aio", "panel-only"],
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
+    },
+    {
+        "id": "PANEL-LOGIN-GUIDE-NEG",
+        "requirement": "All-in-One Panel VPS Installation Verification",
+        "assertion": "Menu item [i] validates all four note/menu language combinations without mutating the file, refuses non-root/non-TTY/redirected calls before opening the note, writes passwords exclusively to /dev/tty with zero standard-stream/argv/xtrace/report leaks, distinguishes legacy, incomplete, missing, corrupt and URL-mismatched notes with one explanation, and enforces all deletion guards including lock contention, mid-dialog substitution and unlink failure.",
+        "topology": ["aio", "panel-only"],
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
+    },
+    {
         "id": "AIO-CLIENT",
         "requirement": "All-in-One Panel VPS Installation Verification",
         "assertion": "A client is created through POST /api/users into the default squad, read back by username and by id with the same shortUuid, and deleted with DELETE /api/users/{id} returning 204 after which the username is no longer served.",

@@ -1913,7 +1913,7 @@ wizard_collect_plan() {
         4) return 1 ;;
         *) GOWAVE_DRAFT_RESUMED=0 ;;
     esac
-    if [[ -z "${GOWAVE_WIZARD_LANG:-}" ]]; then
+    if [[ -z "${GOWAVE_WIZARD_LANG:-}" ]] || ! wizard_language_for "${GOWAVE_WIZARD_LANG:-}" >/dev/null 2>&1; then
         wizard_select_language || return 1
     fi
     if [[ -z "$GOWAVE_PLAN_VARIANT" ]]; then
@@ -3026,6 +3026,31 @@ _wizard_failure_reason() {
 # is the screen that made a running install look finished.
 wizard_panel_installed_notice() {
     printf '%s\n' "$(tf wizard.summary.panel "$1")"
+}
+
+# Localized first-login block for interactive Setup Wizard runs only.
+# Positional installs render pure English in gowave-auto.sh without calling the catalog.
+wizard_print_first_login_guide() {
+    local login_url="$1" note_state="${2:-unverified}" admin_username="${3:-}"
+    printf '%s\n' "$(t wizard.first_login.title)"
+    printf '%s\n' "$(tf wizard.first_login.open_browser "$login_url")"
+    case "$note_state" in
+        verified)
+            printf '%s\n' "$(tf wizard.first_login.username "$admin_username")"
+            printf '%s\n' "$(t wizard.first_login.password_auto)"
+            printf '%s\n' "$(t wizard.first_login.menu_hint)"
+            printf '%s\n' "$(t wizard.first_login.after_exit)"
+            printf '%s\n' "cat /root/gowave-credentials.txt"
+            printf '%s\n' "$(t wizard.first_login.cat_auto_finish)"
+            printf '%s\n' "$(t wizard.first_login.password_change_warn)"
+            ;;
+        absent)
+            printf '%s\n' "$(t wizard.first_login.note_absent)"
+            ;;
+        *)
+            printf '%s\n' "$(t wizard.first_login.note_unverified)"
+            ;;
+    esac
 }
 
 # Redact secrets from output.

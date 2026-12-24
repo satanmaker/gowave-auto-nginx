@@ -9,7 +9,7 @@ promise that owns it, and the journey column lists where its step is cited.
 
 | Catalog entries | Behaviours | Journeys | Static audits | Open gaps |
 | ---: | ---: | ---: | ---: | ---: |
-| 335 | 57 | 255 | 8 | 0 |
+| 337 | 58 | 257 | 8 | 0 |
 
 ## Case catalog
 
@@ -175,6 +175,8 @@ promise that owns it, and the journey column lists where its step is cited.
 | `AIO-AUTH` | All-in-One Panel VPS Installation Verification | container | incubating | aio | The Panel API answers its documented caller and refuses the rest (happy) | The documented admin login returns a bearer token that the real Panel API accepts while the same call is refused anonymously, and the authenticated read surface reports one local… |
 | `PANEL-ACCESS-LIFECYCLE` | All-in-One Panel VPS Installation Verification | container | incubating | aio, panel-only, multi-node | Management survives password change and removal of the login note (happy) | An independent installation changes its admin password and removes the initial note before reinstall, rollback, update and archive restore. Nodes carry real client traffic under… |
 | `AIO-SERVICE-ACCESS` | All-in-One Panel VPS Installation Verification | container | incubating | aio | The Panel API answers its documented caller and refuses the rest (happy) | On the installed Panel, recovery and inventory work with the initial note out of reach, the controller sends no administrative login, and a redirected request never transmits… |
+| `PANEL-LOGIN-GUIDE` | All-in-One Panel VPS Installation Verification | container | incubating | aio, panel-only | First-login guidance, protected terminal credential viewing and explicit note removal (happy) | Both interactive and positional installs print a single first-login block with the prefixed Panel URL, menu item [i] displays initial credentials only on /dev/tty with… |
+| `PANEL-LOGIN-GUIDE-NEG` | All-in-One Panel VPS Installation Verification | container | incubating | aio, panel-only | First-login guidance, protected terminal credential viewing and explicit note removal (error) | Menu item [i] validates all four note/menu language combinations without mutating the file, refuses non-root/non-TTY/redirected calls before opening the note, writes passwords… |
 | `AIO-CLIENT` | All-in-One Panel VPS Installation Verification | container | incubating | aio | The Panel API answers its documented caller and refuses the rest (happy) | A client is created through POST /api/users into the default squad, read back by username and by id with the same shortUuid, and deleted with DELETE /api/users/{id} returning 204… |
 | `SUB-SERVED` | Panel subscription representations | container | incubating | aio, multi-node | Every representation reaches the client family that consumes it (happy) | Every representation the Panel serves — the base64 share-link list, the Xray JSON profile list, the Mihomo and Clash YAML, and the sing-box JSON — is fetched with the User-Agent… |
 | `SUB-COMPAT` | Panel subscription representations | container | incubating | aio | Every representation reaches the client family that consumes it (happy) | On a provisioned Panel, the Xray JSON, Mihomo, sing-box and Stash endpoints are read before and after the RU-split preset replaces their `Default` rows. Every family answers 200… |
@@ -355,7 +357,7 @@ promise that owns it, and the journey column lists where its step is cited.
 
 | Environment | Entries |
 | --- | ---: |
-| `container` | 306 |
+| `container` | 308 |
 | `live-only` | 17 |
 | `partial` | 12 |
 
@@ -555,6 +557,8 @@ promise that owns it, and the journey column lists where its step is cited.
 | `PANEL-ACCESS-LIFECYCLE` | Real Panel subscription lifecycle (requirement note) |
 | `PANEL-ASSET-VERIFICATION` | Independent All-in-One acceptance topology (requirement note) |
 | `PANEL-ENV-ATOMIC` | Safe isolation and cleanup (requirement note) |
+| `PANEL-LOGIN-GUIDE` | Real Panel subscription lifecycle (requirement note) |
+| `PANEL-LOGIN-GUIDE-NEG` | Real Panel subscription lifecycle (requirement note) |
 | `PINNED-INSTALLER-HOSTS` | Independent All-in-One acceptance topology (requirement note) |
 | `PO-API` | Independent Panel-only acceptance topology / Panel-only clean installation |
 | `PO-CASCADE-AUTO` | Podman acceptance gate verifies M x N Cascade topologies across 5 transports (requirement note) |

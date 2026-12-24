@@ -539,7 +539,7 @@ def composed_wizard(context: RunContext, distribution: str, panel_version: str |
     )
     prompts = [
         prompt('language', r'Select language / Выберите язык \[en/ru\]: ', 'en'),
-        prompt('menu-install', r'Select option \[0-9/r/c\]: ', '2'),
+        prompt('menu-install', r'Select option \[0-9/i/r/c\]: ', '2'),
         prompt('deployment', r'Select deployment scheme[^\n]*\n(?:[^\n]*\n)+?> ', '3'),
         prompt('panel', r'Panel domain \([^\n]*\): ', host.panel_domain),
         prompt('local-reality', r'REALITY domain \(SNI;[^\n]*\): ', host.reality_domain),
@@ -584,7 +584,7 @@ def composed_wizard(context: RunContext, distribution: str, panel_version: str |
         prompt('retry-country', country, 'DE', timeout_seconds=180),
         prompt('retry-name', r'Node name in the Panel and subscriptions \([^\n]*\): ', NODE2_NAME),
         prompt('menu-return', r'Press Enter to return to the menu: ', '', timeout_seconds=1800),
-        prompt('menu-exit', r'Select option \[0-9/r/c\]: ', '0', timeout_seconds=300),
+        prompt('menu-exit', r'Select option \[0-9/i/r/c\]: ', '0', timeout_seconds=300),
     ]
     observed = {}
 
@@ -694,7 +694,7 @@ def composed_wizard(context: RunContext, distribution: str, panel_version: str |
             'the final summary did not count both new nodes')
     require(case_id, 'The action exited with status' not in output,
             'the menu reported a failed action after the retry')
-    require(case_id, 'Select option [0-9/r/c]: ' in output
+    require(case_id, 'Select option [0-9/i/r/c]: ' in output
             and 'GoWave Auto NGINX Manager' in output,
             'the wizard did not return to the menu after the retry')
     for question, expected in (

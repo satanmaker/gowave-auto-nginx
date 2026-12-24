@@ -25,23 +25,109 @@ no traffic plane, so the fourth positional argument is refused.
 Running `gowave-auto.sh` without arguments (and with a terminal) enters the interactive mode:
 
 1. **Language selection** — `ru` or `en`, before any menu text is rendered
-2. **Menu** — numbered options for all lifecycle operations:
-   - Show installation status
-   - Deploy a new Panel (and optional nodes)
-   - Connect a remote server as a node to the existing Panel
-   - Change domains
-   - Switch channel (stable ↔ dev)
-   - Create Backup
-   - Restore Backup
-   - Show User Subscription Links
-   - Configure server routing / geodata refresh
-   - Uninstall
-   - Exit
+2. **Menu** — numbered and lettered options for all lifecycle operations:
+   - `1` Show installation status
+   - `2` Deploy a new Panel (and optional nodes)
+   - `3` Connect a remote server as a node to the existing Panel
+   - `4` Change domains
+   - `5` Switch channel (stable ↔ dev)
+   - `6` Create Backup
+   - `7` Restore Backup
+   - `8` Show User Subscription Links
+   - `9` Uninstall
+   - `i` Panel login credentials (with a pre-selection warning that viewing displays the initial password on screen and saves it in any session recording)
+   - `r` Configure server routing / geodata refresh
+   - `c` Manage Cascade routing (M x N)
+   - `0` Exit
 
-Every action stays on screen until Enter is pressed, and only then does the menu redraw: the menu starts
-with a clear, so a status report or a result that ended the branch would otherwise be erased before it
-could be read. End of input (Ctrl-D) leaves the menu the way Exit does. The positional `status` command
-never waits, because a script or a CI case has nobody to press Enter.
+Every standard action stays on screen until Enter is pressed, and only then does the menu redraw: the
+menu starts with a clear, so a status report or a result that ended the branch would otherwise be
+erased before it could be read. Menu option `i` manages its own protected dialog directly on
+`/dev/tty` and returns to the main menu on a single `Enter` or `0` without a second pause, so the next
+keystroke is read directly by the main menu. End of input (Ctrl-D) leaves the menu the way Exit does.
+The positional `status` command never waits, because a script or a CI case has nobody to press Enter.
+
+## First Panel login, menu option `i` and note removal / Первый вход в Панель, пункт `i` и удаление памятки
+
+After Panel installation finishes, `install_finish` prints a single first-login block without
+displaying the password or tokens and without adding an installer re-run command. Interactive runs
+started from the menu or via `gowave-auto.sh install` without arguments translate this block to the
+selected wizard language; positional `install` runs with arguments stay in English (preserving
+`Panel Web UI:` with the full prefixed URL) even when `GOWAVE_WIZARD_LANG=ru` is set, and never prompt
+for input. On a partial multi-node result (Panel installed, at least one remote node failed), the
+login block stays available alongside the onboarding summary and preserves exit code `2`.
+
+Manual reading via `cat /root/gowave-credentials.txt` (without `sudo` in a private root session on the
+Panel server; finishes on its own and leaves the text on screen) is recommended **only** when the
+versioned `[v1:ru]` / `[v1:en]` login note has been verified after completed credential separation.
+For a missing, legacy mixed (`ADMIN_USERNAME=` / `Admin Username:`), unfinished-migration, or
+suspicious file, neither the `cat` hint nor note removal is offered.
+
+Menu option `i` (**Panel login credentials** / **Данные для входа в Панель**) reads `/root/gowave-credentials.txt`
+through the shared `Versioned administrator note` validator without modifying the file or launching
+migration:
+
+- **Protected terminal gate:** before opening any credential file, `i` verifies root privilege, a
+  controlling terminal, and that streams `0`, `1` and `2` all belong to that controlling terminal.
+  Non-root calls, missing controlling terminals, and redirected streams are refused before reading
+  `/root/gowave-credentials.txt`. Verified output is written exclusively to `/dev/tty`, never to
+  stdout, stderr, process arguments, Bash trace, journals, drafts, or reports.
+- **Language independence:** the note is validated using the language declared in its first line
+  (`[v1:ru]` or `[v1:en]`), while the `i` screen renders in the active menu language without rewriting
+  the file.
+- **Initial password notice:** changing the administrator password in GoWave does not update
+  `/root/gowave-credentials.txt`; `i` always labels the stored value as the initial password and
+  advises saving the URL, username and current password in a password manager on your own device,
+  verifying sign-in, and only then deleting the note from the VPS.
+- **Explicit deletion (`1` inside `i`) — consequences and limitations:** deletion is enabled only
+  after confirmed credential separation (`split-panel-credentials`) on a verified v1 note, requires
+  separate explicit confirmation in the dialog language with default refusal (`[y/N]` / `[д/Н]`), and
+  re-verifies locks, incomplete recovery journal, state, service credentials and file identity before
+  unlinking and syncing `/root`. After deletion, viewing the initial password via `i` is no longer
+  possible (`i` stays available, shows the active Panel URL and advises using your password manager,
+  and neither recovers the password nor recreates the note). Deleting the note does **not** change the
+  administrator password, does **not** alter `/var/lib/gowave-auto-nginx/credentials.env`, does **not**
+  stop the Panel or Nodes, and does **not** erase earlier copies, off-host backups, or terminal session
+  recordings.
+
+После завершения установки Панели `install_finish` один раз выводит блок первого входа без пароля,
+токенов и команды повторного запуска установщика. Интерактивный запуск из меню или через
+`gowave-auto.sh install` без аргументов переводит этот блок на выбранный язык Мастера настройки;
+позиционный `install` с аргументами остаётся на английском (сохраняет `Panel Web UI:` с полным
+адресом и префиксом) даже при `GOWAVE_WIZARD_LANG=ru` и не запрашивает ввод. При частичном результате
+(Панель установлена, часть удалённых нод не подключена) подсказка входа остаётся доступной вместе со
+сводкой и сохраняет код завершения `2`.
+
+Ручной просмотр командой `cat /root/gowave-credentials.txt` (без `sudo` в личном сеансе root на
+сервере Панели; команда завершается сама и оставляет вывод на экране) рекомендуется **только** для
+новой проверенной памятки `[v1:ru]` / `[v1:en]` после завершённого разделения данных. Для
+отсутствующего, старого смешанного (`ADMIN_USERNAME=` / `Admin Username:`), незавершённого или
+подозрительного файла подсказка `cat` и совет удаления не показываются.
+
+Пункт меню `i` (**Данные для входа в Панель**) читает `/root/gowave-credentials.txt` общим
+валидатором `Versioned administrator note`, не изменяя файл и не запуская переход:
+
+- **Защищённый вывод в терминал:** до открытия любых файлов учётных данных пункт `i` проверяет права
+  root, наличие управляющего терминала и принадлежность потоков `0`, `1` и `2` этому терминалу. Вызов
+  без root, без управляющего терминала или при перенаправлении любого потока отклоняется до чтения
+  файла. Проверенные данные пишутся непосредственно в `/dev/tty` и не попадают в stdout, stderr,
+  аргументы процессов, трассировку Bash, журналы, черновики и отчёты.
+- **Независимость языка:** формат памятки проверяется по языку её заголовка (`[v1:ru]` или `[v1:en]`),
+  а экран `i` отображается на языке меню без перезаписи файла.
+- **Предупреждение о начальном пароле:** при смене пароля администратора файл
+  `/root/gowave-credentials.txt` не обновляется; экран `i` подписывает значение как начальный пароль и
+  рекомендует сначала сохранить адрес, логин и действующий пароль в менеджере паролей на своём
+  устройстве, проверить вход и только затем удалить памятку с сервера.
+- **Подтверждённое удаление (`1` внутри `i`) — последствия и ограничения:** удаление доступно только
+  после подтверждённого разделения данных (`split-panel-credentials`) для проверенной памятки v1,
+  требует отдельного явного согласия на языке диалога с отказом по умолчанию (`[д/Н]` / `[y/N]`) и под
+  блокировкой повторно сверяет отсутствие незавершённой операции, состояние, служебный файл и
+  идентичность файла перед удалением и синхронизацией `/root`. После удаления посмотреть начальный
+  пароль через `i` больше нельзя (пункт `i` остаётся доступным, показывает актуальный адрес Панели и
+  советует использовать менеджер паролей, не восстанавливая пароль и не создавая памятку заново).
+  Удаление памятки **не** меняет пароль администратора, **не** затрагивает
+  `/var/lib/gowave-auto-nginx/credentials.env`, **не** останавливает Панель и ноды и **не** стирает
+  ранее сделанные копии, резервные копии или записи терминального сеанса.
 
 ## The three deployment variants
 
