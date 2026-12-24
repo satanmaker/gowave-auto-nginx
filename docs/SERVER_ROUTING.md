@@ -4,6 +4,10 @@
 
 Server routing controls outbound destination decisions inside Xray-core on each GoWave Node independently of NGINX SNI routing and client subscription templates. It supports an explicit geographic whitelist (`off`, `RU`, `CN`, `IR`) plus custom domain and IP allow/block rules, and works both on standalone Nodes and as the single per-node policy across Cascade routes.
 
+Apply and rollback use the Panel server's local management token, not the administrator's password
+or subscription token. Keep `/var/lib/gowave-auto-nginx/credentials.env` on the Panel server only.
+If management access fails, restore it before retrying. Do not copy the file to a Node.
+
 ## 1. Geographic Whitelist Catalogue
 
 Geographic presets mirror the destination conditions of the v2rayNG whitelist templates without copying client-side LAN, DNS, BitTorrent, or UDP/443 actions. On an ordinary standalone Node with only `DIRECT` and `BLOCK` outbounds, matched and unmatched allowed destinations both egress from that Node; the setting is still persisted so future Cascade links share the same node policy.

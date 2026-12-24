@@ -180,6 +180,30 @@ class SSHClient:
             cmd.append(remote_cmd)
         return cmd
 
+    def panel_management_token(self, domain: str) -> str:
+        import shlex
+        from modules.panel_credentials import token_metadata
+        from .redaction import register_secret
+
+        check = '''
+import sys
+from modules.panel_credentials import SERVICE, local_origin, read_service, require
+origin = local_origin(SERVICE.parent / 'state.json', 'http://127.0.0.1:3000')
+require(origin == 'https://' + sys.argv[1])
+values, _ = read_service(origin, management_only=True)
+sys.stdout.write(values['MANAGEMENT_API_TOKEN'])
+'''
+        command = self._build_ssh_cmd('cd /opt/gowave-auto-nginx && python3 -B - ' + shlex.quote(domain))
+        assert_no_secrets_in_argv(command)
+        result = subprocess.run(command, input=check.encode(), stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=10)
+        if result.returncode:
+            raise RuntimeError('Cannot verify local Panel service access')
+        token = result.stdout.decode('ascii')
+        token_metadata(token)
+        register_secret(token)
+        return token
+
     def run(
         self,
         remote_cmd: str,

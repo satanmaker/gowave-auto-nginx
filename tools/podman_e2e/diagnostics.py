@@ -60,8 +60,8 @@ echo "== operator identity =="
 id 2>&1
 echo "== root home =="
 ls -la /root 2>&1 | head -40
-echo "== credential file =="
-stat -c '%a %U:%G %s %y %n' /root/gowave-credentials.txt 2>&1
+echo "== Panel login note and service file (metadata only) =="
+stat -c '%a %U:%G %n' /root/gowave-credentials.txt /var/lib/gowave-auto-nginx/credentials.env 2>&1
 echo "== panel installation =="
 ls -la /opt/gowave 2>&1 | head -30
 echo "== panel environment keys (values withheld) =="

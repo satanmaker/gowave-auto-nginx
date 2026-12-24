@@ -167,11 +167,13 @@ cleanup_directories() {
 }
 
 cleanup_credentials() {
-    msg "Removing credentials file..."
-    if [[ -f "$CREDENTIALS_FILE" ]]; then
-        shred -u "$CREDENTIALS_FILE" 2>/dev/null || rm -f "$CREDENTIALS_FILE"
+    msg "Removing the administrator note..."
+    rm -f -- "$CREDENTIALS_FILE"
+    if [[ -e "$STATE_DIR/credentials.env" || -L "$STATE_DIR/credentials.env" ]]; then
+        echo "Service credentials still present after directory cleanup." >&2
+        return 1
     fi
-    msg "Credentials removed."
+    msg "Administrator note and service credentials removed."
 }
 
 cleanup_ufw_rules() {

@@ -61,7 +61,7 @@ systemctl enable --now gowave.service
 
 mkdir -p "$GOWAVE_DIR/frontend" "$RECOVERY_DIR/snap-tx-1/frontend" "$work/lock" "$work/elsewhere"
 snap="$RECOVERY_DIR/snap-tx-1"
-printf 'snapshot-db\n' > "$snap/gowave.db"; chmod 0640 "$snap/gowave.db"
+printf 'snapshot-db\n' > "$snap/gowave.db"; chmod 0600 "$snap/gowave.db"
 printf 'snapshot-env\n' > "$snap/.env"; chmod 0640 "$snap/.env"
 printf 'snapshot-creds\n' > "$snap/credentials.txt"; chmod 0600 "$snap/credentials.txt"
 printf 'snapshot-server\n' > "$snap/gowave-server"; chmod 0755 "$snap/gowave-server"
@@ -70,7 +70,8 @@ printf '{"snapshot":true}\n' > "$snap/state.json"; chmod 0600 "$snap/state.json"
 
 printf 'mutated-db\n' > "$GOWAVE_DIR/gowave.db"; chmod 0600 "$GOWAVE_DIR/gowave.db"
 printf 'mutated-env\n' > "$GOWAVE_DIR/.env"
-printf 'mutated-creds\n' > "$CREDENTIALS_FILE"
+printf 'mutated-creds\n' > "$CREDENTIALS_FILE"; chmod 0600 "$CREDENTIALS_FILE"
+cp -p "$CREDENTIALS_FILE" "$work/current-note"
 printf 'mutated-server\n' > "$GOWAVE_DIR/gowave-server"
 printf 'mutated-frontend\n' > "$GOWAVE_DIR/frontend/index.html"
 printf 'created\n' > "$GOWAVE_DIR/frontend/created.txt"
@@ -133,12 +134,12 @@ report recovery_names_the_state_it_found "$(grep -q 'Detected interrupted update
 report rollback_delegate_called "$(grep -q 'Rolling back GoWave files from snapshot' "$work/recover.combined" && echo 1 || echo 0)"
 report restored_db "$(cmp -s "$snap/gowave.db" "$GOWAVE_DIR/gowave.db" && echo 1 || echo 0)"
 report restored_env "$(cmp -s "$snap/.env" "$GOWAVE_DIR/.env" && echo 1 || echo 0)"
-report restored_creds "$(cmp -s "$snap/credentials.txt" "$CREDENTIALS_FILE" && echo 1 || echo 0)"
+report preserved_current_note "$(cmp -s "$work/current-note" "$CREDENTIALS_FILE" && echo 1 || echo 0)"
 report restored_server "$(cmp -s "$snap/gowave-server" "$GOWAVE_DIR/gowave-server" && echo 1 || echo 0)"
 report restored_frontend "$(cmp -s "$snap/frontend/index.html" "$GOWAVE_DIR/frontend/index.html" && echo 1 || echo 0)"
 report removed_created_frontend "$([[ ! -e "$GOWAVE_DIR/frontend/created.txt" ]] && echo 1 || echo 0)"
 report restored_state "$(cmp -s "$snap/state.json" "$STATE_FILE" && echo 1 || echo 0)"
-report restored_modes "$([[ "$(stat -c '%a' "$GOWAVE_DIR/gowave.db")" == 640 && "$(stat -c '%a' "$CREDENTIALS_FILE")" == 600 && "$(stat -c '%a' "$GOWAVE_DIR/gowave-server")" == 755 && "$(stat -c '%a' "$STATE_FILE")" == 600 ]] && echo 1 || echo 0)"
+report restored_modes "$([[ "$(stat -c '%a' "$GOWAVE_DIR/gowave.db")" == 600 && "$(stat -c '%a' "$CREDENTIALS_FILE")" == 600 && "$(stat -c '%a' "$GOWAVE_DIR/gowave-server")" == 755 && "$(stat -c '%a' "$STATE_FILE")" == 600 ]] && echo 1 || echo 0)"
 report service_active "$(systemctl is-active --quiet gowave.service && echo 1 || echo 0)"
 report journal_mode_after "$(stat -c '%a' "$JOURNAL_FILE")"
 
@@ -252,7 +253,7 @@ def case_interrupted_mutation_leaves_a_validated_journal(
         "journal_unchanged_while_locked": values.get("journal_unchanged_while_locked") == "1",
         "restored_db": values.get("restored_db") == "1",
         "restored_env": values.get("restored_env") == "1",
-        "restored_creds": values.get("restored_creds") == "1",
+        "preserved_current_note": values.get("preserved_current_note") == "1",
         "restored_server": values.get("restored_server") == "1",
         "restored_frontend": values.get("restored_frontend") == "1",
         "removed_created_frontend": values.get("removed_created_frontend") == "1",
@@ -286,7 +287,7 @@ def case_interrupted_mutation_leaves_a_validated_journal(
     for key, message in (
         ("restored_db", "the database was not restored"),
         ("restored_env", "the environment file was not restored"),
-        ("restored_creds", "the credentials file was not restored"),
+        ("preserved_current_note", "rollback replaced the current note with legacy credentials"),
         ("restored_server", "the Panel binary was not restored"),
         ("restored_frontend", "the frontend tree was not restored"),
         ("removed_created_frontend", "a file created after the snapshot survived the rollback"),

@@ -1482,6 +1482,12 @@ journeys_by_requirement:
   - id: AIO-AUTH
     steps: [aio-auth]
     topologies: [aio]
+  - id: PANEL-ACCESS-LIFECYCLE
+    steps: [panel-access-lifecycle]
+    topologies: [aio, panel-only, multi-node]
+  - id: AIO-SERVICE-ACCESS
+    steps: [aio-service-access]
+    topologies: [aio]
   reason: the documented admin login, its bearer token and the authenticated read surface are what every subscription call
     consumes; the spec states the subscription scenarios and not the token underneath them
 - requirement: Panel subscription representations

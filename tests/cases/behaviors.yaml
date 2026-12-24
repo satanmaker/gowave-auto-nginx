@@ -85,8 +85,18 @@ behaviors:
       scoped CA, and an anonymous, forged or expired credential is refused.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [AIO-AUTH, AIO-CLIENT, APIC-01, AIO-AUTH-NEG]
+    cases: [AIO-AUTH, AIO-SERVICE-ACCESS, AIO-CLIENT, APIC-01, AIO-AUTH-NEG]
     error_paths: [NEG-15]
+
+  - name: Management survives password change and removal of the login note
+    area: installation
+    description: >-
+      Each topology reinstalls, rolls back, switches channel and restores an archive without the note.
+      Serving Nodes carry client traffic after routing changes and recovery.
+    topology: [aio, multi-node, panel-only]
+    gate: pr
+    cases: [PANEL-ACCESS-LIFECYCLE]
+    error_paths: [MN-ADD-NODE-REFUSED]
 
   - name: Every installed component reports its exact pinned version
     area: installation
@@ -122,7 +132,7 @@ behaviors:
     topology: [panel-only]
     gate: pr
     cases: [PO-INSTALL, PO-INSTALL-WIZARD, PO-HOST, PO-FIREWALL, PO-API, PO-SQUAD]
-    error_paths: [PO-SQUAD-REFUSED, MN-ADD-NODE-REFUSED, PO-UNREACHABLE]
+    error_paths: [PO-SQUAD-REFUSED, PO-UNREACHABLE]
 
   - name: The public edge hides its build, hands the Panel only the peer address and records no request text
     area: installation

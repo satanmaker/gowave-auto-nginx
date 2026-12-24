@@ -30,6 +30,7 @@ from .tls import verify_staging_roots
 # leaves no room for the kill/wait work that produces the packet summary.
 CAPTURE_RPC_TIMEOUT = 20
 CAPTURE_PATH_PREFIX = "/run/gowave-e2e-ingress-"
+BACKGROUND_SAMPLE_SECONDS = 2.5
 
 
 def find_free_port() -> int:
@@ -183,6 +184,37 @@ def start_ingress_capture(
     return capture
 
 
+def _endpoint_source_ip(endpoint: str) -> Optional[str]:
+    host, separator, port = endpoint.rpartition(".")
+    if not separator or not port.isdigit():
+        return None
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return None
+    return str(address) if address.version == 4 else None
+
+
+def sample_ingress_endpoints(
+    ssh: SSHClient, capture: Dict[str, Any],
+) -> List[str]:
+    """Flows already active before the request, from their source ip:port."""
+    log_path = shlex.quote(capture["log_path"])
+    command = (
+        "sed -n 's/.* IP6\\{0,1\\} \\([^ ]*\\) > .*/\\1/p' "
+        + log_path + " 2>/dev/null | sort -u || true"
+    )
+    result = ssh.run(command, timeout=10)
+    if not result.ok:
+        return []
+    endpoints = []
+    for line in result.stdout.splitlines():
+        endpoint = line.strip()
+        if _endpoint_source_ip(endpoint) is not None:
+            endpoints.append(endpoint)
+    return endpoints
+
+
 def parse_ingress_evidence(output: str) -> Optional[Dict[str, Any]]:
     """Parse the stop-capture report into a total count and per-source packet counts."""
     summary = re.search(r"^SUMMARY (\d+) packets? captured$", output, re.MULTILINE)
@@ -193,7 +225,12 @@ def parse_ingress_evidence(output: str) -> Optional[Dict[str, Any]]:
         count = int(match.group(2))
         if count > 0:
             sources[match.group(1)] = sources.get(match.group(1), 0) + count
-    return {"captured": int(summary.group(1)), "sources": sources}
+    endpoints: Dict[str, int] = {}
+    for match in re.finditer(r"^ENDPOINT (\S+) (\d+)$", output, re.MULTILINE):
+        count = int(match.group(2))
+        if count > 0:
+            endpoints[match.group(1)] = endpoints.get(match.group(1), 0) + count
+    return {"captured": int(summary.group(1)), "sources": sources, "endpoints": endpoints}
 
 
 def stop_ingress_capture(
@@ -226,6 +263,9 @@ def stop_ingress_capture(
         "sed -n 's/.* IP6\\{0,1\\} \\([^ ]*\\) > .*/\\1/p' " + log_path + " 2>/dev/null "
         "| sed -E 's/\\.[0-9]+$//' | sort | uniq -c "
         "| sed -E 's/^ *([0-9]+) (.+)$/SOURCE \\2 \\1/' || true; "
+        "sed -n 's/.* IP6\\{0,1\\} \\([^ ]*\\) > .*/\\1/p' " + log_path + " 2>/dev/null "
+        "| sort | uniq -c "
+        "| sed -E 's/^ *([0-9]+) (.+)$/ENDPOINT \\2 \\1/' || true; "
         "rm -f " + log_path + " " + pid_path
     )
     result = ssh.run(command, timeout=CAPTURE_RPC_TIMEOUT)
@@ -286,6 +326,11 @@ def capture_pair_ingress(
     if node_capture is None:
         stop_ingress_capture(panel_ssh, panel_capture)
         return None
+    # Another device behind the same NAT can hold its own flow to the proxy port.
+    # A flow already sending before this request cannot be the request's leak.
+    time.sleep(BACKGROUND_SAMPLE_SECONDS)
+    panel_capture["background_endpoints"] = sample_ingress_endpoints(panel_ssh, panel_capture)
+    node_capture["background_endpoints"] = sample_ingress_endpoints(node_ssh, node_capture)
     return panel_capture, node_capture
 
 
@@ -311,8 +356,10 @@ def finish_pair_ingress(
     node = stop_ingress_capture(node_ssh, captures[1])
     if panel is None and node is None:
         return None
-    panel_side = _side_evidence(panel, panel_source)
-    node_side = _side_evidence(node, node_source)
+    panel_side = _side_evidence(
+        panel, panel_source, set(captures[0].get("background_endpoints", ())))
+    node_side = _side_evidence(
+        node, node_source, set(captures[1].get("background_endpoints", ())))
     if is_node_endpoint:
         target_side, target_source = node_side, node_source
         offload_side, offload_source = panel_side, panel_source
@@ -347,12 +394,16 @@ def finish_pair_ingress(
         "offload_unmeasured_reason": _count_reason(offload_side, offload_source),
         "panel_evidence": panel_side,
         "node_evidence": node_side,
-        "evidence_method": f"tcpdump inbound {proto_label} by destination port, attributed to the control IPv4 each target reports",
+        "evidence_method": (
+            f"tcpdump inbound {proto_label} by destination port, attributed to the "
+            "control IPv4 each target reports; flows active before the request excluded"
+        ),
     }
 
 
 def _side_evidence(
     evidence: Optional[Dict[str, Any]], expected_source: Optional[str],
+    background_endpoints: Optional[set] = None,
 ) -> Dict[str, Any]:
     """One capture side as the report keeps it, with its own counts or its absence.
 
@@ -361,6 +412,11 @@ def _side_evidence(
     count, and a zero would read as "nothing reached this host" and let a case
     with a dead tcpdump pass. Each side carries the address it was attributed
     against, because the two hosts may see us differently.
+
+    A control public address can be shared by another machine behind the same
+    NAT. Flows from that address already active before the request are
+    background and excluded by endpoint; only a flow present during the request
+    and absent from the baseline counts.
     """
     if evidence is None:
         return {
@@ -369,16 +425,32 @@ def _side_evidence(
             "sources": {},
             "packets_from_control": None,
             "expected_source": expected_source or "",
+            "background_excluded_packets": 0,
         }
     sources = dict(sorted(evidence["sources"].items(), key=lambda item: (-item[1], item[0])))
+    background = set(background_endpoints or ())
+    excluded = 0
+    if expected_source and evidence.get("endpoints"):
+        count = 0
+        for endpoint, packets in evidence["endpoints"].items():
+            if _endpoint_source_ip(endpoint) != expected_source:
+                continue
+            if endpoint in background:
+                excluded += packets
+            else:
+                count += packets
+        packets_from_control: Optional[int] = count
+    else:
+        packets_from_control = (
+            evidence["sources"].get(expected_source, 0) if expected_source else None
+        )
     return {
         "status": "ok",
         "captured": evidence["captured"],
         "sources": sources,
-        "packets_from_control": (
-            evidence["sources"].get(expected_source, 0) if expected_source else None
-        ),
+        "packets_from_control": packets_from_control,
         "expected_source": expected_source or "",
+        "background_excluded_packets": excluded,
     }
 
 

@@ -157,12 +157,12 @@ Panel that is already deployed. The flow is:
    Panel host, and there is no second Panel to name.
 2. **Panel API verification** — Before any SSH credentials are collected or the Node is mutated,
    the Panel API this host runs is verified over the loopback: plaintext HTTP to
-   `127.0.0.1:3000/api/system/health`, and then the credentials file plus an authenticated node
-   read. The Panel itself speaks plaintext on 3000; TLS is terminated by the NGINX in front of it.
-   An unreachable API is rejected before any Node access or credential transmission. A health
-   response alone does not pass: a Panel with no usable admin credentials, or one that cannot list
-   its nodes, is reported as incomplete provisioning or an unreadable inventory and the action
-   stops before asking for the Node password or authorising a key. Resume means finishing the
+   `127.0.0.1:3000/api/system/health`, followed by a node inventory request using the management
+   token in `/var/lib/gowave-auto-nginx/credentials.env`. The initial password note and subscription
+   token are not required. The Panel itself speaks plaintext on 3000; NGINX terminates TLS.
+   A health response alone does not pass. Incomplete setup, unavailable management access and an
+   unreadable node list are reported separately. The wizard stops before asking for the Node
+   password or authorising a key. Resume means finishing the
    Panel install (`install` and the authenticated readback it already performs) or repairing
    `gowave.service`; there is no partial add-node state to undo because nothing was sent.
 3. **Node details** — Node name, IP, domain, and REALITY domain are prompted. The name is

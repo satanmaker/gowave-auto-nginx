@@ -395,17 +395,33 @@ because there is no local traffic plane. Do not use `install` as the normal Pane
 ### Sign in privately
 
 **Execution host:** inspect credentials on the Panel VPS; open the Panel from your own browser.
-The installer saves `/root/gowave-credentials.txt` with mode **0600**, containing the API origin
-(`PANEL_URL`), the browser login address (`PANEL_LOGIN_URL`, which carries the random dashboard prefix
-on new installations), admin username/password and, when generated, a scoped API token. Read it only in
-a private root session:
+New installations store the full browser URL (including the random dashboard prefix), username and
+initial password in `/root/gowave-credentials.txt`. Changing the password does not update this note.
+Save your current credentials in a password manager and verify that you can sign in. The separate
+`/var/lib/gowave-auto-nginx/credentials.env` holds the public API origin and independent management
+and subscription tokens. Both files are root-only (**0600**). Never share the service file. Read the
+note only in a private root session:
 
 ```bash
 sudo less /root/gowave-credentials.txt
 ```
 
-Do not paste that file into tickets, chat, screenshots or logs. Open the saved `PANEL_LOGIN_URL` (it
-equals `PANEL_URL` on a deployment without a prefix), verify the
+To migrate a legacy combined file, run `sudo bash gowave-auto.sh recover --panel-access` on the Panel
+server. Confirm the split. If the original password no longer works, enter the current credentials
+in the terminal. The current password is not saved. A verified subscription token is retained;
+replacing it requires separate consent and reconfiguring external integrations. After migration,
+do not roll back to an installer that reads passwords from the note.
+
+For management or subscription access failures, run the same command in a root terminal. It checks both
+roles. Confirm replacement of the failed token and enter your current login and password. Update external
+integrations after subscription token replacement. If the network fails, restore Panel connectivity and retry.
+If retirement of a managed token was interrupted, repeat the command to reconcile it.
+
+If issuance was interrupted, repeat the command. Review every matching entry in the Panel. Names
+alone do not prove ownership. Remove only confirmed unused records manually. When in doubt, keep
+them. Retry after reconciliation: issuing again requires no matches and your explicit consent.
+
+Do not paste that file into tickets, chat, screenshots or logs. Open the saved Panel URL, verify the
 browser's certificate and sign in using the saved credentials. Secure your admin account and store
 recovery credentials privately. A browser certificate warning on a normal production deployment is a
 reason to investigate DNS/issuance, not to disable verification globally.
@@ -875,6 +891,13 @@ verified `geodata-manifest.json` (never node binaries or the full Panel database
 archives remain valid). Keep the repository, compatible upstream releases and a host/DNS inventory
 available for rebuilding services.
 
+Format v1 excludes the login note and `credentials.env`. Restore neither replaces nor creates them.
+On the original host check both paths and the separate management and subscription access results.
+On a clean compatible host or if access fails, run `sudo bash gowave-auto.sh recover --panel-access`
+with the restored Panel's current administrator login. Update integrations after replacing a subscription token.
+Restoring an old database can reactivate revoked tokens. Review the warnings and check the Panel for prior
+revocations, including those not recorded locally. A successful restore does not imply access is ready.
+
 Panel restore preflight validates SQLite schema compatibility via column introspection
 (`config_profiles`, `nodes`), reconciles the archived DB against archived `state.json` (or preserved
 live `state.json` if omitted), and checks local `.dat` categories only for an All-in-One local Node
@@ -1045,7 +1068,8 @@ for the pinned pair, and a deployment that follows upstream can change under you
 | --- | --- |
 | `/opt/gowave` | Panel executable/frontend, `.env` and `gowave.db`; sensitive application state |
 | `/opt/gowave-node` | Node installation, `.env` and `rw-core`; Xray supervised by Node, not a second watchdog unit |
-| `/root/gowave-credentials.txt` | Root-only bootstrap credentials, the dashboard login URL and the scoped token |
+| `/root/gowave-credentials.txt` | Optional initial login note for the administrator (root only) |
+| `/var/lib/gowave-auto-nginx/credentials.env` | API origin, management and subscription tokens, UUIDs and expiry dates (root only) |
 | `/var/lib/gowave-auto-nginx/state.json` | Installer inventory and initial-user identifier; keep private |
 | `/var/lib/gowave-auto-nginx/recovery` | Recovery journal and snapshots; do not discard during unresolved failure |
 | `/var/backups/gowave` | Default unencrypted secret-bearing Format v1 archives |

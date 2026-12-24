@@ -14,7 +14,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from modules.api_client import GoWaveClient, GoWaveAPIError
-from .redaction import register_secret
 
 
 def configured_api_timeout() -> int:
@@ -51,21 +50,9 @@ class E2EPanelClient:
             timeout=self.timeout,
         )
 
-    def login(self, username: str, password: str) -> str:
-        """Authenticate with username and password, storing accessToken."""
-        payload = {"username": username, "password": password}
-        resp = self.client.request(
-            method="POST",
-            endpoint="/api/auth/login",
-            data=payload,
-            authenticate=False,
-        )
-        token = None
-        if isinstance(resp, dict):
-            token = resp.get("accessToken") or resp.get("token") or (resp.get("response", {}).get("accessToken"))
-        if not token:
-            raise GoWaveAPIError("Login response did not contain an accessToken")
+    def use_management_token(self, token: str) -> str:
         self.client.token = token
+        self.client.list_nodes()
         return token
 
     def get_nodes(self) -> List[Dict[str, Any]]:
@@ -140,38 +127,6 @@ class E2EPanelClient:
         return False
 
 
-def read_panel_credentials(panel_ssh: Any) -> Dict[str, str]:
-    """Read generated Panel credentials without putting secret values in argv.
-
-    The file is trusted only when it is root-owned and has exact mode 0600.
-    Values are registered for redaction immediately after parsing.
-    """
-    result = panel_ssh.run(
-        "test -f /root/gowave-credentials.txt && test ! -L /root/gowave-credentials.txt && "
-        "test \"$(stat -c '%F:%a:%u' /root/gowave-credentials.txt)\" = 'regular file:600:0' && "
-        "cat -- /root/gowave-credentials.txt",
-        timeout=10,
-    )
-    if not result.ok:
-        raise GoWaveAPIError(
-            "Cannot read root-owned mode-0600 /root/gowave-credentials.txt on Panel"
-        )
-
-    values: Dict[str, str] = {}
-    for line in result.stdout.splitlines():
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        if key in ("ADMIN_USERNAME", "ADMIN_PASSWORD", "SCOPED_API_TOKEN"):
-            values[key] = value.strip()
-
-    missing = [key for key in ("ADMIN_USERNAME", "ADMIN_PASSWORD", "SCOPED_API_TOKEN")
-               if not values.get(key)]
-    if missing:
-        raise GoWaveAPIError(
-            "Panel credentials file is missing required fields: " + ", ".join(missing)
-        )
-
-    register_secret(values["ADMIN_PASSWORD"])
-    register_secret(values["SCOPED_API_TOKEN"])
-    return values
+def read_panel_credentials(panel_ssh: Any, domain: str) -> Dict[str, str]:
+    """Transfer only the management token over the authenticated SSH channel."""
+    return {'MANAGEMENT_API_TOKEN': panel_ssh.panel_management_token(domain)}

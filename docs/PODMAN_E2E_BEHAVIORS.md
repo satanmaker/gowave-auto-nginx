@@ -13,11 +13,11 @@ behaviour with no case, a behaviour covered only on its happy path, an
 area the delta spec names but no entry covers, and a case no behaviour
 names (an orphan) or two behaviours claim.
 
-Behaviours: 56 across 9 areas, naming 333 of 333 catalog cases.
+Behaviours: 57 across 9 areas, naming 335 of 335 catalog cases.
 
 | Area | Behaviours | Cases | Error-path cases |
 |---|---:|---:|---:|
-| installation | 12 | 37 | 17 |
+| installation | 13 | 39 | 17 |
 | provisioning | 9 | 33 | 20 |
 | subscription-representations | 2 | 8 | 4 |
 | data-plane | 11 | 66 | 22 |
@@ -35,9 +35,10 @@ Behaviours: 56 across 9 areas, naming 333 of 333 catalog cases.
 | A disposable host is accepted or refused before it is touched | aio, multi-node | pre-push | `ENV-01`, `VIS-GATE` | `ENV-02` |
 | The documented All-in-One install provisions the Panel and its node | aio | pre-push | `AIO-INSTALL`, `AIO-INSTALL-WIZARD`, `AIO-PACKAGES`, `AIO-PRESTART-WINDOW` | `AIO-NEG-PORT`, `AIO-UNREACHABLE`, `DIST-BOOTSTRAP` |
 | The installed host keeps serving across a restart and a repeated install | aio, multi-node | pre-push | `AIO-01`, `AIO-02`, `AIO-03`, `AIO-04`, `AIO-05`, `AIO-06`, `AIO-RESTART`, `AIO-IDEMPOTENT` | `AIO-NEG-DEP` |
-| The Panel API answers its documented caller and refuses the rest | aio, multi-node | pre-push | `AIO-AUTH`, `AIO-CLIENT`, `APIC-01`, `AIO-AUTH-NEG` | `NEG-15` |
+| The Panel API answers its documented caller and refuses the rest | aio, multi-node | pre-push | `AIO-AUTH`, `AIO-SERVICE-ACCESS`, `AIO-CLIENT`, `APIC-01`, `AIO-AUTH-NEG` | `NEG-15` |
+| Management survives password change and removal of the login note | aio, multi-node, panel-only | pr | `PANEL-ACCESS-LIFECYCLE` | `MN-ADD-NODE-REFUSED` |
 | Every installed component reports its exact pinned version | aio, multi-node | pre-push | `VER-01`, `VER-03` | `VER-02`, `AIO-NEG-PIN` |
-| The Panel-only mode installs a Panel and a cover site and no traffic plane | panel-only | pr | `PO-INSTALL`, `PO-INSTALL-WIZARD`, `PO-HOST`, `PO-FIREWALL`, `PO-API`, `PO-SQUAD` | `PO-SQUAD-REFUSED`, `MN-ADD-NODE-REFUSED`, `PO-UNREACHABLE` |
+| The Panel-only mode installs a Panel and a cover site and no traffic plane | panel-only | pr | `PO-INSTALL`, `PO-INSTALL-WIZARD`, `PO-HOST`, `PO-FIREWALL`, `PO-API`, `PO-SQUAD` | `PO-SQUAD-REFUSED`, `PO-UNREACHABLE` |
 | The public edge hides its build, hands the Panel only the peer address and records no request text | aio | pre-push | `NGX-HYGIENE`, `NGX-LOG-SAFE` | `NGX-SCANNER` |
 | An incomplete install request is refused before the installed host is touched | aio | pre-push | `PRE-INPUTS` | `PRE-INPUTS-BAD` |
 | A Cloudflare-proxied name is refused before any certificate request | aio | pre-push | `PRE-PROXY-CIDR` | `PRE-PROXY-CIDR-OVERRIDE` |

@@ -551,6 +551,9 @@ cmd_install() {
     else
         require_no_incomplete_journal "$JOURNAL_FILE" || return 1
     fi
+    if [[ -e "$STATE_FILE" || -L "$STATE_FILE" ]]; then
+        require_panel_access install || return 1
+    fi
     local panel_domain="${GOWAVE_INSTALL_POSITIONAL[0]:-}"
     local reality_domain="${GOWAVE_INSTALL_POSITIONAL[1]:-}"
     local admin_email="${GOWAVE_INSTALL_POSITIONAL[2]:-}"
@@ -1033,23 +1036,6 @@ PY
     # Step 9: REST API Provisioning
     CURRENT_STEP="install: provisioning"
     echo "Executing REST API bootstrapping and MVP profile provisioning..."
-    # A repeated install must keep the credentials the running Panel accepts: a
-    # freshly generated password would be refused by the existing admin, and the
-    # credentials file would no longer hold the password the operator needs.
-    local admin_user="admin"
-    local admin_pass=""
-    if [[ -r "$CREDENTIALS_FILE" ]]; then
-        local stored_user
-        stored_user=$(grep -s '^ADMIN_USERNAME=' "$CREDENTIALS_FILE" | cut -d= -f2- || true)
-        admin_pass=$(grep -s '^ADMIN_PASSWORD=' "$CREDENTIALS_FILE" | cut -d= -f2- || true)
-        if [[ -n "$stored_user" ]]; then
-            admin_user="$stored_user"
-        fi
-    fi
-    if [[ -z "$admin_pass" ]]; then
-        admin_pass=$(openssl rand -hex 16)
-        save_credentials "$admin_user" "$admin_pass" "https://$panel_domain" "" "$CREDENTIALS_FILE" "$panel_login_url"
-    fi
 
     local local_ipv6_enabled="0"
     if declare -F check_kernel_ipv6 >/dev/null 2>&1 && check_kernel_ipv6 /proc/net/if_inet6 2>/dev/null; then
@@ -1092,15 +1078,15 @@ PY
         GOWAVE_NODE_PLAN_KEY="local-node" \
         GOWAVE_SERVER_ROUTING_PRESET="${GOWAVE_SERVER_ROUTING_PRESET:-${GOWAVE_PLAN_SERVER_ROUTING_PRESET:-}}" \
         python3 - \
-        "$SCRIPT_DIR" "$panel_domain" "$reality_domain" "$admin_user" \
-        "$JOURNAL_FILE" "$STATE_FILE" "$CREDENTIALS_FILE" "$vision_domain" "$install_mode" 3<<< "$admin_pass" <<'PY'
+        "$SCRIPT_DIR" "$panel_domain" "$reality_domain" "$(wizard_language)" \
+        "$JOURNAL_FILE" "$STATE_FILE" "$vision_domain" "$install_mode" <<'PY'
 import json
 import os
 import sys
 import time
 
-(script_dir, panel_domain, reality_domain, admin_user,
- journal_path, state_path, credentials_path, *extra) = sys.argv[1:]
+(script_dir, panel_domain, reality_domain, language,
+ journal_path, state_path, *extra) = sys.argv[1:]
 vision_domain = extra[0] if extra and extra[0] else None
 mode = extra[1] if len(extra) > 1 and extra[1] else "all-in-one"
 # The name the operator chose for this server. It reaches profile tags and Host
@@ -1108,10 +1094,9 @@ mode = extra[1] if len(extra) > 1 and extra[1] else "all-in-one"
 # here; an installation without a plan keeps the name earlier versions wrote.
 local_node_name = (os.environ.get("GOWAVE_LOCAL_NODE_NAME") or "").strip() or "local-node"
 panel_login_url = (os.environ.get("GOWAVE_PANEL_LOGIN_URL") or "").strip() or None
-admin_password = os.fdopen(3, "r", encoding="utf-8").read().rstrip("\n")
-
 sys.path.insert(0, script_dir)
-from modules.api_client import DEFAULT_GEODATA_CRON, GoWaveClient, atomic_write_state, confirmed_country, save_credentials
+from modules.api_client import DEFAULT_GEODATA_CRON, atomic_write_state, confirmed_country
+from modules.panel_access import AccessStopped, bootstrap
 from modules.cascade import (
     direct_node_squad_name,
     grant_squad_to_user,
@@ -1129,9 +1114,12 @@ journal = {
 }
 write_journal_atomically(journal_path, journal)
 
-client = GoWaveClient("http://127.0.0.1:3000")
-client.register_initial_admin(admin_user, admin_password)
-client.login(admin_user, admin_password)
+try:
+    client = bootstrap(state_path, panel_domain, panel_login_url, language)
+except AccessStopped as exc:
+    raise SystemExit(str(exc)) from None
+except Exception as exc:
+    raise SystemExit(f"Cannot establish Panel service access ({type(exc).__name__}).") from None
 
 def persist_transaction_entities(entities):
     journal["state"] = "PROVISION_APPLYING"
@@ -1153,19 +1141,6 @@ if routing_choice != "none":
     applied_routing = subscription_presets.apply_preset(
         client, subscription_presets.prepare(routing_choice))
     routing_records = subscription_presets.state_records(routing_choice, applied_routing)
-
-
-def stored_credentials(path):
-    values = {}
-    try:
-        with open(path, encoding="utf-8") as handle:
-            for line in handle:
-                key, separator, value = line.partition("=")
-                if separator:
-                    values[key.strip()] = value.strip()
-    except FileNotFoundError:
-        pass
-    return values
 
 
 PROFILE_NAME = f"GoWave Node {local_node_name} Profile"
@@ -1209,14 +1184,8 @@ if mode == "panel-only":
     # creates the profile, the inbounds, the squad, and the host records.
     short_uuid = client.provision_user("default-user", None)
     default_user = client.get_user_by_username("default-user") or {}
-    token_info = client.ensure_api_token(
-        existing_token=stored_credentials(credentials_path).get("SCOPED_API_TOKEN", "")
-    )
     journal["entities"] = client.transaction_entities
     write_journal_atomically(journal_path, journal)
-
-    save_credentials(admin_user, admin_password, f"https://{panel_domain}",
-                     token_info["token"], credentials_path, login_url=panel_login_url)
 
     # This write owns the provisioning fields, not the whole document: an earlier
     # step recorded domain ownership (and certificate lineages) here, and a fresh
@@ -1323,14 +1292,8 @@ short_uuid = client.provision_user("default-user", None if cascade_planned else 
 default_user = client.get_user_by_username("default-user") or {}
 if direct_squad_uuid:
     grant_squad_to_user(client, "default-user", direct_squad_uuid)
-token_info = client.ensure_api_token(
-    existing_token=stored_credentials(credentials_path).get("SCOPED_API_TOKEN", "")
-)
 journal["entities"] = client.transaction_entities
 write_journal_atomically(journal_path, journal)
-
-save_credentials(admin_user, admin_password, f"https://{panel_domain}",
-                 token_info["token"], credentials_path, login_url=panel_login_url)
 
 hysteria2_record = {
     "enabled": True,
@@ -1442,7 +1405,7 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
     # this is the moment the draft may call it verified. A checkpoint records a
     # verdict reached here, never a command that merely exited 0.
     draft_checkpoint panel verified complete 1 || true
-    install_finish "$panel_domain" "$admin_user"
+    install_finish "$panel_domain"
 }
 
 # Announce the Panel and finish whatever nodes the plan still holds.
@@ -1452,7 +1415,7 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
 # batch's own code otherwise. It never returns 1: that code belongs to a Panel
 # that did not deploy, which ends the run before this function is reached.
 install_finish() {
-    local panel_domain="$1" admin_user="$2"
+    local panel_domain="$1"
     local nodes_planned=0 onboard_rc=0
     # The operator opens what the browser must use; the API keeps the origin.
     local login_url
@@ -1505,8 +1468,9 @@ install_finish() {
     if (( nodes_planned == 1 )); then
         wizard_panel_installed_notice "$login_url"
         echo "Panel Web UI:        $login_url"
-        echo "Admin Username:      $admin_user"
-        echo "Saved Credentials:   $CREDENTIALS_FILE (mode 0600)"
+        if [[ -f "$CREDENTIALS_FILE" && ! -L "$CREDENTIALS_FILE" ]]; then
+            echo "Initial login note:  $CREDENTIALS_FILE"
+        fi
         # What the subscriptions now carry, in the wizard's own vocabulary.
         wizard_routing_notice
         echo ""
@@ -1552,8 +1516,9 @@ install_finish() {
     echo "================================================================================"
     if (( nodes_planned == 0 )); then
         echo "Panel Web UI:        $login_url"
-        echo "Admin Username:      $admin_user"
-        echo "Saved Credentials:   $CREDENTIALS_FILE (mode 0600)"
+        if [[ -f "$CREDENTIALS_FILE" && ! -L "$CREDENTIALS_FILE" ]]; then
+            echo "Initial login note:  $CREDENTIALS_FILE"
+        fi
         # What the subscriptions now carry, in the wizard's own vocabulary.
         wizard_routing_notice
         echo ""
@@ -1563,15 +1528,6 @@ install_finish() {
         printf '%s\n' "$(t cascade.reapply_reminder)"
     fi
     return 0
-}
-
-# The administrative login this host's credentials file records.
-panel_admin_user() {
-    local user=""
-    if [[ -r "$CREDENTIALS_FILE" ]]; then
-        user=$(grep -s '^ADMIN_USERNAME=' "$CREDENTIALS_FILE" | cut -d= -f2- || true)
-    fi
-    printf '%s' "${user:-admin}"
 }
 
 # Classify the Panel and the local node the draft calls verified.
@@ -1784,7 +1740,7 @@ resume_recorded_panel() {
     # `install_finish` returns 2 when the Panel serves and a node still has
     # work; that is this run's answer, not a reason to install the Panel again.
     finish_out=0
-    install_finish "$panel_domain" "$(panel_admin_user)" || finish_out=$?
+    install_finish "$panel_domain" || finish_out=$?
     return 0
 }
 
@@ -1965,10 +1921,8 @@ cleanup_removed_node_server_routing() {
     local state_file="${1:-$STATE_FILE}"
     local target_ip="${2:-}"
     [[ -f "$state_file" && -n "$target_ip" && "$target_ip" != "127.0.0.1" ]] || return 0
-    GOWAVE_CREDENTIALS_FILE="${GOWAVE_CREDENTIALS_FILE:-${CREDENTIALS_FILE:-/root/gowave-credentials.txt}}" \
     PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$state_file" "$target_ip" <<'PY'
 import json
-import os
 import sys
 from modules.api_client import atomic_write_state
 
@@ -2005,40 +1959,25 @@ if changed:
     atomic_write_state(state, state_path)
 
 if removed_names:
-    creds_path = os.environ.get("GOWAVE_CREDENTIALS_FILE") or "/root/gowave-credentials.txt"
     try:
-        from modules.api_client import GoWaveClient, read_admin_credentials
+        from modules.api_client import GoWaveClient
         from modules.cascade import (
             direct_node_squad_name,
             find_internal_squad_by_name,
             remove_node_direct_access,
         )
-        creds = read_admin_credentials(creds_path)
-        if creds.get("username") and creds.get("password"):
-            api = GoWaveClient("http://127.0.0.1:3000")
-            api.login(creds["username"], creds["password"])
-            for node_name in removed_names:
-                squad = find_internal_squad_by_name(api, direct_node_squad_name(node_name))
-                if squad is None:
-                    continue
-                previous_user = api.get_user_by_username("default-user")
-                try:
-                    remove_node_direct_access(api, node_name)
-                except Exception as exc:
-                    if isinstance(previous_user, dict):
-                        try:
-                            user_key = previous_user.get("uuid") or previous_user.get("id")
-                            if user_key is not None:
-                                api.set_user_active_squads(
-                                    user_key,
-                                    previous_user.get("activeInternalSquads") or [],
-                                )
-                        except Exception:
-                            pass
-                    print(
-                        f"Warning: could not remove Direct access group for node {node_name}: {exc}",
-                        file=sys.stderr,
-                    )
+        api = GoWaveClient.management(state_path)
+        for node_name in removed_names:
+            squad = find_internal_squad_by_name(api, direct_node_squad_name(node_name))
+            if squad is None:
+                continue
+            previous_user = api.get_user_by_username("default-user")
+            try:
+                remove_node_direct_access(api, node_name)
+            except Exception:
+                if isinstance(previous_user, dict) and previous_user.get('id') is not None:
+                    api.set_user_active_squads(previous_user['id'], previous_user.get('activeInternalSquads') or [])
+                raise
     except Exception as exc:
         print(f"Warning: Direct access cleanup skipped: {exc}", file=sys.stderr)
 PY
@@ -2050,20 +1989,10 @@ converge_node_standard_profile() {
     local host_ip="$3"
     local ssh_port="$4"
     local ssh_user="$5"
-    local admin_user="$6"
-    local state_file="$7"
-    local known_hosts="$8"
-    local ssh_key="${9:-}"
-    local is_local="${10:-0}"
-
-    local admin_pass=""
-    if [[ -r "$CREDENTIALS_FILE" ]]; then
-        admin_pass=$(grep -s '^ADMIN_PASSWORD=' "$CREDENTIALS_FILE" | cut -d= -f2- || true)
-    fi
-    if [[ -z "$admin_pass" ]]; then
-        echo "Error: Panel admin password is missing from $CREDENTIALS_FILE; cannot converge node '$name'." >&2
-        return 1
-    fi
+    local state_file="$6"
+    local known_hosts="$7"
+    local ssh_key="${8:-}"
+    local is_local="${9:-0}"
 
     local workdir
     workdir=$(mktemp -d "/tmp/gowave-node-converge-XXXXXX") || return 1
@@ -2072,15 +2001,14 @@ converge_node_standard_profile() {
 
     if ! GOWAVE_NODE_SERVER_ROUTING_PRESET="${GOWAVE_NODE_SERVER_ROUTING_PRESET:-}" \
         PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
-        "$state_file" "$name" "$admin_user" "$mode" \
+        "$state_file" "$name" "$mode" \
         "$workdir/before.json" "$workdir/candidate.json" "$workdir/meta.env" \
-        3<<< "$admin_pass" <<'PY'
+        <<'PY'
 import json
 import os
 import sys
 
-state_path, node_name, admin_user, mode, before_out, candidate_out, meta_out = sys.argv[1:8]
-admin_password = os.fdopen(3, "r", encoding="utf-8").read().rstrip("\n")
+state_path, node_name, mode, before_out, candidate_out, meta_out = sys.argv[1:7]
 
 from modules.api_client import GoWaveClient, get_node_server_routing, get_server_routing_map, normalize_server_routing_policy
 from modules.server_routing_runtime import (
@@ -2116,8 +2044,7 @@ if policy_entry is None:
     policy_entry = normalize_server_routing_policy({"preset": "off"})
 preset = str(policy_entry.get("preset") or "off")
 
-client = GoWaveClient("http://127.0.0.1:3000")
-client.login(admin_user, admin_password)
+client = GoWaveClient.management(state_path)
 
 check_profile_shared_with_other_nodes(client, profile_uuid, node_uuid)
 profile = client.get_config_profile(profile_uuid)
@@ -2164,19 +2091,17 @@ PY
     fi
 
     if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
-        "$admin_user" "$CONVERGE_PROFILE_UUID" "$CONVERGE_PROFILE_NAME" "$workdir/candidate.json" \
-        3<<< "$admin_pass" <<'PY'
+        "$state_file" "$CONVERGE_PROFILE_UUID" "$CONVERGE_PROFILE_NAME" "$workdir/candidate.json" \
+        <<'PY'
 import json
 import os
 import sys
 from modules.api_client import GoWaveClient
 
-admin_user, profile_uuid, profile_name, candidate_path = sys.argv[1:5]
-admin_password = os.fdopen(3, "r", encoding="utf-8").read().rstrip("\n")
+state_path, profile_uuid, profile_name, candidate_path = sys.argv[1:5]
 with open(candidate_path, encoding="utf-8") as handle:
     candidate = json.load(handle)
-client = GoWaveClient("http://127.0.0.1:3000")
-client.login(admin_user, admin_password)
+client = GoWaveClient.management(state_path)
 client.patch_config_profile(profile_uuid, profile_name, candidate)
 PY
     then
@@ -2200,19 +2125,17 @@ PY
     if (( readback_ok == 0 )); then
         echo "Error: runtime readback failed after PATCH for '$name'; restoring pre-PATCH profile snapshot..." >&2
         PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
-            "$admin_user" "$CONVERGE_PROFILE_UUID" "$workdir/before.json" \
-            3<<< "$admin_pass" <<'PY' || true
+            "$state_file" "$CONVERGE_PROFILE_UUID" "$workdir/before.json" \
+            <<'PY' || true
 import json
 import os
 import sys
 from modules.api_client import GoWaveClient
 
-admin_user, profile_uuid, before_path = sys.argv[1:4]
-admin_password = os.fdopen(3, "r", encoding="utf-8").read().rstrip("\n")
+state_path, profile_uuid, before_path = sys.argv[1:4]
 with open(before_path, encoding="utf-8") as handle:
     before = json.load(handle)
-client = GoWaveClient("http://127.0.0.1:3000")
-client.login(admin_user, admin_password)
+client = GoWaveClient.management(state_path)
 client.patch_config_profile(profile_uuid, before["name"], before["config"])
 PY
         release_temp_dir "$workdir"
@@ -2454,13 +2377,9 @@ cmd_node() {
 
             echo "Provisioning Distributed Node '$name' ($ip)..."
 
-            # 1. Read admin credentials
-            local admin_user="admin" admin_pass=""
-            if [[ -f "$CREDENTIALS_FILE" ]]; then
-                admin_pass=$(grep '^ADMIN_PASSWORD=' "$CREDENTIALS_FILE" | cut -d= -f2- || true)
-            fi
+            require_panel_access || return 1
+            wizard_verify_panel_api || return 1
 
-            # 2. Authenticate and register node via API
             # Validate SSH target and pin before mutating the GoWave API.
             if [[ ! "$ssh_port" =~ ^[0-9]+$ ]] || (( ssh_port < 1 || ssh_port > 65535 )); then
                 echo "Error: SSH port must be between 1 and 65535." >&2
@@ -2537,7 +2456,7 @@ PY
                 GOWAVE_NODE_PLAN_KEY="${GOWAVE_NODE_PLAN_KEY:-}" \
                 python3 - \
                 "$SCRIPT_DIR" "$name" "$ip" "$node_domain" "$reality_domain" \
-                "$node_port" "$admin_user" "$JOURNAL_FILE" "$STATE_FILE" "$vision_domain" 3<<< "$admin_pass" <<'PY' || register_rc=$?
+                "$node_port" "$JOURNAL_FILE" "$STATE_FILE" "$vision_domain" <<'PY' || register_rc=$?
 import ipaddress
 import json
 import os
@@ -2545,9 +2464,8 @@ import re
 import sys
 import time
 
-(script_dir, name, address, node_domain, reality_domain, port, admin_user,
+(script_dir, name, address, node_domain, reality_domain, port,
  journal_path, state_path, vision_domain) = sys.argv[1:]
-admin_password = os.fdopen(3, "r", encoding="utf-8").read().rstrip("\n")
 
 if not name.strip() or len(name) > 64 or any(not character.isprintable() for character in name):
     raise SystemExit("Invalid node name; use a non-blank name of up to 64 characters without control characters.")
@@ -2577,8 +2495,6 @@ if vision_domain:
         raise SystemExit("Vision domain must be distinct from Node and REALITY domains.")
 if not port.isdigit() or not 1 <= int(port) <= 65535:
     raise SystemExit("Invalid Node API port.")
-if not admin_password:
-    raise SystemExit("Panel admin password is missing; refusing node registration.")
 
 sys.path.insert(0, script_dir)
 from modules.api_client import (GoWaveClient, GoWaveNodeNameTaken, atomic_write_state,
@@ -2619,8 +2535,7 @@ for index, known in enumerate(nodes):
     )
 node_country = confirmed_country(os.environ.get("GOWAVE_NODE_COUNTRY"), previous_country)
 
-client = GoWaveClient("http://127.0.0.1:3000")
-client.login(admin_user, admin_password)
+client = GoWaveClient.management(state_path)
 
 # The Panel is the authority on names, and a name it already holds belongs to
 # that node: adopting it would rewrite another server's address and move its
@@ -2829,7 +2744,7 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
                 return 1
             fi
 
-            if ! converge_node_standard_profile add "$name" "$ip" "$ssh_port" "$ssh_user" "$admin_user" "$STATE_FILE" "$known_hosts" "${GOWAVE_SSH_KEY:-}" 0; then
+            if ! converge_node_standard_profile add "$name" "$ip" "$ssh_port" "$ssh_user" "$STATE_FILE" "$known_hosts" "${GOWAVE_SSH_KEY:-}" 0; then
                 echo "Remote Node Phase-2 standard profile activation failed; rolling back Node host configuration and Panel API entities." >&2
                 finalize_failed_node_add "$name" "$ip" "$ssh_port" \
                     "$node_domain" "$reality_domain" "$ssh_user" "$acme_tx_id" || true
@@ -3012,6 +2927,7 @@ except ValueError:
             fi
             require_root "gowave-auto.sh node $subcmd" || return 1
             require_no_incomplete_journal "$JOURNAL_FILE" || return 1
+            require_panel_access || return 1
             PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.cascade_cli guard-node-remove \
                 --state "$STATE_FILE" "$ip" "$node_domain" "$reality_domain" || return $?
             local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
@@ -3033,6 +2949,7 @@ except ValueError:
             require_root "gowave-auto.sh node reapply" || return 1
             acquire_lock
             require_no_incomplete_journal "$JOURNAL_FILE" || return 1
+            require_panel_access || return 1
             if [[ -z "$name" ]]; then
                 echo "Usage: gowave-auto.sh node reapply <node-name> [ssh-user] [ssh-port]" >&2
                 return 1
@@ -3122,7 +3039,7 @@ PY
                 fi
                 echo "Re-applying standard profile and geodata on local Node '$name'..."
                 converge_node_standard_profile reapply "$name" "$ip" "$ssh_port" "$ssh_user" \
-                    "$(panel_admin_user)" "$STATE_FILE" "${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}" \
+                    "$STATE_FILE" "${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}" \
                     "${GOWAVE_SSH_KEY:-}" 1 || return 1
                 echo "Local Node '$name' re-applied."
                 return 0
@@ -3194,7 +3111,7 @@ PY
                 return 1
             fi
             if ! converge_node_standard_profile reapply "$name" "$ip" "$ssh_port" "$ssh_user" \
-                "$(panel_admin_user)" "$STATE_FILE" "$known_hosts" "${GOWAVE_SSH_KEY:-}" 0; then
+                "$STATE_FILE" "$known_hosts" "${GOWAVE_SSH_KEY:-}" 0; then
                 echo "Error: standard profile convergence failed during re-apply of Node '$name'." >&2
                 return 1
             fi
@@ -3254,6 +3171,7 @@ print("yes\t" + ("1" if d.get("yes") else "0"))
     require_root "gowave-auto.sh routing $subcmd" || return 1
     acquire_lock
     require_no_incomplete_journal "$JOURNAL_FILE" || return 1
+    require_panel_access || return 1
 
     if [[ -n "$ssh_key" && ( -L "$ssh_key" || ! -f "$ssh_key" ) ]]; then
         echo "Error: SSH key path is missing or unsafe: $ssh_key" >&2
@@ -3332,15 +3250,6 @@ print("isLocal\t" + ("1" if d.get("isLocal") else "0"))
         return 0
     fi
 
-    local admin_pass=""
-    if [[ -r "$CREDENTIALS_FILE" ]]; then
-        admin_pass=$(grep -s '^ADMIN_PASSWORD=' "$CREDENTIALS_FILE" | cut -d= -f2- || true)
-    fi
-    if [[ -z "$admin_pass" ]]; then
-        echo "Error: Panel admin password is missing from $CREDENTIALS_FILE." >&2
-        return 1
-    fi
-
     if [[ "$subcmd" == "set" && "${preset^^}" != "OFF" ]]; then
         printf '%s\n' "$(t routing.warn.sni_spoof)" >&2
         if [[ -t 0 ]] && (( yes_flag == 0 )); then
@@ -3360,7 +3269,7 @@ print("isLocal\t" + ("1" if d.get("isLocal") else "0"))
 
     if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli prepare \
         "$subcmd" "$STATE_FILE" "$JOURNAL_FILE" "$CREDENTIALS_FILE" "$RECOVERY_DIR" "$workdir" \
-        "$node_sel" "${preset:-off}" "$rules_file" 3<<< "$admin_pass"; then
+        "$node_sel" "${preset:-off}" "$rules_file"; then
         release_temp_dir "$workdir"
         return 1
     fi
@@ -3402,7 +3311,7 @@ PY
         "$JOURNAL_FILE" "SERVER_ROUTING_APPLYING" || { release_temp_dir "$workdir"; return 1; }
 
     if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli patch-profile \
-        "$workdir/meta.json" "$workdir/candidate.json" 3<<< "$admin_pass"; then
+        "$workdir/meta.json" "$workdir/candidate.json" "$STATE_FILE"; then
         PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli rollback \
             "$JOURNAL_FILE" "$STATE_FILE" "$CREDENTIALS_FILE" "$SCRIPT_DIR/gowave-node-auto.sh" \
             "$meta_addr" "$ssh_port" "$ssh_user" "$known_hosts" "$ssh_key" "$runtime_dir" "$node_dir" || true
@@ -3535,6 +3444,7 @@ cmd_cascade() {
     require_root "gowave-auto.sh cascade $subcmd" || return 1
     acquire_lock
     require_no_incomplete_journal "$JOURNAL_FILE" || return 1
+    require_panel_access || return 1
     GOWAVE_STATE_FILE="$STATE_FILE" \
     GOWAVE_CREDENTIALS_FILE="$CREDENTIALS_FILE" \
     GOWAVE_RECOVERY_DIR="$RECOVERY_DIR" \
@@ -3831,6 +3741,10 @@ cmd_domain_change() {
     require_root "gowave-auto.sh domain-change" || return 1
     acquire_lock
     require_no_incomplete_journal "$JOURNAL_FILE" || return 1
+    if ! require_panel_access; then
+        echo "Error: Panel access check failed before the rename; nothing was changed." >&2
+        return 1
+    fi
     local install_mode
     if ! install_mode=$(installation_mode_from_state); then
         # A state this release cannot read is a refusal, not a default: the mode
@@ -3956,7 +3870,7 @@ PY
         # could not put them back has not rolled back.
         if (( restored == 1 )) && [[ -f "$snap_dir/panel-records.json" ]] \
             && ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
-                "$snap_dir/panel-records.json" "$CREDENTIALS_FILE" <<'PY'
+                "$snap_dir/panel-records.json" "$STATE_FILE" <<'PY'
 import sys
 
 from modules.api_client import restore_domain_change_records
@@ -3994,7 +3908,6 @@ import sys
 
 from modules.api_client import (
     GoWaveAPIError, GoWaveClient, capture_domain_change_records, domain_change_identity,
-    read_admin_credentials,
 )
 
 state_path, credentials_path, snapshot_path = sys.argv[1:4]
@@ -4003,15 +3916,8 @@ with open(state_path, encoding="utf-8") as handle:
 if not isinstance(state, dict):
     raise SystemExit("state.json is not an object; refusing a rename it cannot record.")
 identity = domain_change_identity(state)
-credentials = read_admin_credentials(credentials_path)
-if not credentials["username"] or not credentials["password"]:
-    raise SystemExit(
-        "the credentials file holds no administrative login; refusing a rename whose "
-        "Host records cannot be captured."
-    )
 try:
-    client = GoWaveClient("http://127.0.0.1:3000")
-    client.login(credentials["username"], credentials["password"])
+    client = GoWaveClient.management(state_path)
     captured = capture_domain_change_records(client, identity, snapshot_path)
 except GoWaveAPIError as error:
     raise SystemExit(f"Error: {error}")
@@ -4114,7 +4020,7 @@ import json
 import sys
 
 from modules.api_client import (
-    GoWaveAPIError, GoWaveClient, read_admin_credentials, rename_host_domains,
+    GoWaveAPIError, GoWaveClient, rename_host_domains,
     rename_profile_domains,
 )
 
@@ -4122,15 +4028,8 @@ state_path, credentials_path, identity_path, new_panel, new_reality, new_panel_l
 with open(identity_path, encoding="utf-8") as handle:
     identity = json.load(handle)
 previous = identity["previous"]
-credentials = read_admin_credentials(credentials_path)
-if not credentials["username"] or not credentials["password"]:
-    raise SystemExit(
-        "the credentials file holds no administrative login; refusing a rename whose "
-        "Panel records cannot be rewritten."
-    )
 try:
-    client = GoWaveClient("http://127.0.0.1:3000")
-    client.login(credentials["username"], credentials["password"])
+    client = GoWaveClient.management(state_path)
     hosts = rename_host_domains(
         client, identity, previous["panelDomain"], previous["realityDomain"],
         new_panel, new_reality,
@@ -4185,10 +4084,14 @@ PY
         || { rollback_domain_change "recording domain ownership failed"; return 1; }
     sed -i "s/^PANEL_DOMAIN=.*/PANEL_DOMAIN=$new_panel_domain/" "$GOWAVE_DIR/.env"
     sed -i "s|^SUB_PUBLIC_DOMAIN=.*|SUB_PUBLIC_DOMAIN=$new_panel_domain/api/sub|" "$GOWAVE_DIR/.env"
-    # The saved login URL follows the rename and keeps the stored prefix; the
-    # snapshot taken above carries the old file, so a failed change restores it.
-    if [[ -r "$CREDENTIALS_FILE" ]] && grep -qs '^PANEL_LOGIN_URL=' "$CREDENTIALS_FILE"; then
-        sed -i "s|^PANEL_LOGIN_URL=.*|PANEL_LOGIN_URL=$(panel_login_url "$new_panel_domain" "$(panel_env_base_path "$GOWAVE_DIR")")|" "$CREDENTIALS_FILE"
+    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+        "$STATE_FILE" "$previous_panel_domain" "$(panel_env_base_path "$GOWAVE_DIR")" <<'PY'
+import sys
+from modules.panel_credentials import reconcile_domain
+reconcile_domain(*sys.argv[1:])
+PY
+    then
+        rollback_domain_change "updating the Panel access URLs failed"; return 1
     fi
 
     PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$JOURNAL_FILE" <<'PY'
@@ -4219,7 +4122,7 @@ import json
 import sys
 
 from modules.api_client import (
-    GoWaveAPIError, GoWaveClient, read_admin_credentials, verify_domain_change,
+    GoWaveAPIError, GoWaveClient, verify_domain_change,
 )
 
 state_path, credentials_path, identity_path, new_panel, new_reality = sys.argv[1:6]
@@ -4227,15 +4130,8 @@ with open(state_path, encoding="utf-8") as handle:
     state = json.load(handle)
 with open(identity_path, encoding="utf-8") as handle:
     identity = json.load(handle)
-credentials = read_admin_credentials(credentials_path)
-if not credentials["username"] or not credentials["password"]:
-    raise SystemExit(
-        "the credentials file holds no administrative login; the persisted identity "
-        "cannot be read back."
-    )
 try:
-    client = GoWaveClient("http://127.0.0.1:3000")
-    client.login(credentials["username"], credentials["password"])
+    client = GoWaveClient.management(state_path)
     report = verify_domain_change(
         client, identity, state, new_panel, new_reality, credentials_path,
     )
@@ -4467,6 +4363,7 @@ wizard_add_node_to_panel() {
 
     # Verify the Panel API over the loopback before collecting SSH credentials
     # or mutating the Node.
+    (acquire_lock && require_panel_access wizard) || return 1
     if ! wizard_verify_panel_api "$panel_domain"; then
         return 1
     fi
@@ -4692,6 +4589,11 @@ else
             ;;
         recover)
             case "${2:-}" in
+                --panel-access)
+                    require_root "gowave-auto.sh recover --panel-access" || exit 1
+                    acquire_lock
+                    require_panel_access recover || exit 1
+                    ;;
                 --boot-files)
                     require_root "gowave-auto.sh recover --boot-files" || exit 1
                     recover_boot_files
@@ -4702,7 +4604,7 @@ else
                     ;;
                 *)
                     # The same silence: an unknown flag read as a successful run.
-                    echo "Usage: gowave-auto.sh recover {--boot-files|--boot-provision}" >&2
+                    echo "Usage: gowave-auto.sh recover {--boot-files|--boot-provision|--panel-access}" >&2
                     exit 1
                     ;;
             esac

@@ -93,7 +93,7 @@ from tools.live_vps.versions import output_matches_expected_version, version_tok
 # The redaction contract is one filter, so both contours register into the same
 # registry: a secret the case registered is redacted from every artifact the run
 # writes afterwards, wherever it was written.
-from tools.live_vps.redaction import register_secret
+from tools.live_vps.redaction import redact, register_secret
 # The live controller's diagnostics collector is the same function both contours
 # run, so the case that hands it a hostile answer is the container proof of the
 # live suite's output boundary and contacts no production VPS.
@@ -201,6 +201,7 @@ UNITS: Sequence[str] = (
 )
 
 CREDENTIALS_FILE = "/root/gowave-credentials.txt"
+SERVICE_CREDENTIALS_FILE = "/var/lib/gowave-auto-nginx/credentials.env"
 UPDATE_UNIT = "/etc/systemd/system/gowave-update.service"
 UPDATE_PATH_UNIT = "/etc/systemd/system/gowave-update.path"
 UPDATE_RUNTIME_DIR = "/run/gowave"
@@ -253,13 +254,18 @@ DIAGNOSTIC_HOSTILE_ANSWERS = (
     ("uname -r", 0, "6.8.0-gowave"),
     ("dpkg-query -W -f='${Version}' nginx", 0, "1.24.0-2ubuntu7"),
 )
-# The fields the credentials file names. The installer writes the two secrets
-# and the scoped token; the case withholds every value and keeps the names.
-CREDENTIAL_FIELDS = (
-    "ADMIN_USERNAME", "ADMIN_PASSWORD", "SCOPED_API_TOKEN",
-    "PANEL_URL", "PANEL_LOGIN_URL",
+# Keep the acceptance allowlist independent of the product's reader.
+SERVICE_FIELDS = (
+    "PANEL_URL", "MANAGEMENT_API_TOKEN", "MANAGEMENT_TOKEN_UUID", "MANAGEMENT_TOKEN_EXPIRES_AT",
+    "SCOPED_API_TOKEN", "SCOPED_TOKEN_UUID", "SCOPED_TOKEN_EXPIRES_AT",
 )
-CREDENTIAL_SECRET_FIELDS = ("ADMIN_PASSWORD", "SCOPED_API_TOKEN")
+# The runtime archive mounts test helpers separately; Podman rewrites /repo/tools/.
+NOTE_READER = f"""import sys
+from pathlib import Path
+sys.path.insert(0, str(Path('{PANEL_SURFACE_SCRIPT}').parent))
+from panel_surface import read_credentials
+username, password = read_credentials(Path('{CREDENTIALS_FILE}'))
+"""
 
 # What each YAML representation is expected to carry, per the shipped generators.
 # GenerateMihomo skips only kcp, so Mihomo receives one proxy per inbound.
@@ -405,7 +411,9 @@ INVENTORY_SCRIPT = (
     "(cd /etc/nginx 2>/dev/null && find nginx.conf conf.d sites-enabled stream-enabled"
     " modules-enabled -type f 2>/dev/null | sort | xargs -r sha256sum) || true\n"
     "echo '==credentials'\n"
-    f"stat -c '%U %a' {CREDENTIALS_FILE} 2>/dev/null || echo missing\n"
+    f"stat -c '%U %a' {CREDENTIALS_FILE} {SERVICE_CREDENTIALS_FILE} 2>/dev/null || echo missing\n"
+    "echo '==credential-digests'\n"
+    f"sha256sum {CREDENTIALS_FILE} {SERVICE_CREDENTIALS_FILE} 2>/dev/null || echo missing\n"
     "echo '==environment'\n"
     "(sha256sum /opt/gowave/.env 2>/dev/null || echo missing)\n"
 )
@@ -2951,18 +2959,14 @@ def _login_preamble() -> str:
     """
     return (
         "umask 077\n"
-        f"creds={CREDENTIALS_FILE}\n"
         'body=$(mktemp)\nresp=$(mktemp)\ncfg=$(mktemp)\n'
         "trap 'rm -f \"$body\" \"$resp\" \"$cfg\"' EXIT\n"
-        'python3 - "$creds" > "$body" <<\'PY\'\n'
-        "import json, sys\n"
-        "values = {}\n"
-        "for line in open(sys.argv[1], encoding='utf-8'):\n"
-        "    key, _, value = line.partition('=')\n"
-        "    values[key.strip()] = value.strip()\n"
-        "print(json.dumps({'username': values['ADMIN_USERNAME'], 'password': values['ADMIN_PASSWORD']}))\n"
+        'python3 - > "$body" <<\'PY\' || exit 1\n'
+        f"{NOTE_READER}"
+        "import json\n"
+        "print(json.dumps({'username': username, 'password': password}))\n"
         "PY\n"
-        f'login=$(curl -sS -o "$resp" -w \'%{{http_code}}\' -X POST {LOOPBACK_PANEL}/api/auth/login '
+        f'login=$(curl -q --noproxy "*" -sS -o "$resp" -w \'%{{http_code}}\' -X POST {LOOPBACK_PANEL}/api/auth/login '
         '-H \'Content-Type: application/json\' -d @"$body")\n'
         'token=$(python3 - "$resp" <<\'PY\'\n'
         "import json, sys\n"
@@ -2995,7 +2999,7 @@ def panel_probe_script() -> str:
     """Log in over loopback, call ``/api/nodes`` with the token, report both codes."""
     return (
         _login_preamble()
-        + 'api=$(curl -sS -K "$cfg" -o "$resp" -w \'%{http_code}\' '
+        + 'api=$(curl -q --noproxy "*" -sS -K "$cfg" -o "$resp" -w \'%{http_code}\' '
         f'{LOOPBACK_PANEL}/api/nodes)\n'
         + 'printf \'login=%s api=%s token_length=%s\\n\' "$login" "$api" "${#token}"\n'
     )
@@ -3023,7 +3027,7 @@ def identity_probe_script() -> str:
     return (
         "set -euo pipefail\n"
         + _login_preamble()
-        + f'curl -sS -K "$cfg" -o "$resp" {LOOPBACK_PANEL}/api/users/by-username/default-user\n'
+        + f'curl -q --noproxy "*" -sS -K "$cfg" -o "$resp" {LOOPBACK_PANEL}/api/users/by-username/default-user\n'
         + "python3 - \"$resp\" <<'PY'\n"
         "import json, sys\n"
         "data = json.load(open(sys.argv[1], encoding='utf-8'))\n"
@@ -3407,32 +3411,16 @@ def case_panel_ready(product: AioProduct) -> Dict[str, Any]:
 
 
 def case_credentials(product: AioProduct) -> Dict[str, Any]:
-    """AIO-03: the credentials file is root-owned 0600 and holds the expected keys."""
-    script = (
-        f"test -f {CREDENTIALS_FILE} && stat -c '%U %a %s' {CREDENTIALS_FILE} || echo missing\n"
-        f"grep -c '^ADMIN_USERNAME=' {CREDENTIALS_FILE} 2>/dev/null || true\n"
-        f"grep -c '^ADMIN_PASSWORD=' {CREDENTIALS_FILE} 2>/dev/null || true\n"
-        f"grep -c '^SCOPED_API_TOKEN=' {CREDENTIALS_FILE} 2>/dev/null || true\n"
-        f"grep -c '^SHORT_UUID=' {CREDENTIALS_FILE} 2>/dev/null || true"
-    )
-    result = product.host_script(script)
-    require("AIO-03", result.returncode == 0, f"credentials probe failed: {result.stderr.strip()}")
-    lines = (result.stdout or "").splitlines()
-    require("AIO-03", lines and lines[0].startswith("root"), f"credentials file stat: {lines[:1]}")
-    owner, mode, _size = (lines[0].split() + ["", "", ""])[:3]
-    require("AIO-03", owner == "root", f"credentials file owner is {owner!r}")
-    require("AIO-03", mode == "600", f"credentials file mode is {mode!r}")
-    counters = [int(value) for value in lines[1:5] if value.strip().isdigit()]
-    require("AIO-03", len(counters) >= 4, "credentials file key probe produced no counts")
-    require("AIO-03", all(count >= 1 for count in counters[:3]),
-            "credentials file is missing ADMIN_USERNAME, ADMIN_PASSWORD, or SCOPED_API_TOKEN")
+    """AIO-03: check both documents and exercise each token against the local Panel."""
+    facts = credential_documents(product, "AIO-03")
     return {
-        "owner": owner,
-        "mode": mode,
-        "has_admin_username": counters[0] >= 1,
-        "has_admin_password": counters[1] >= 1,
-        "has_scoped_api_token": counters[2] >= 1,
-        "has_short_uuid_key": counters[3] >= 1,
+        "owner": "root" if facts["owner"] == 0 else "unknown",
+        "mode": facts["mode"],
+        "has_admin_username": facts["has_admin_username"],
+        "has_admin_password": facts["has_admin_password"],
+        "has_scoped_api_token": "SCOPED_API_TOKEN" in facts["fields"],
+        "has_management_api_token": "MANAGEMENT_API_TOKEN" in facts["fields"],
+        "has_short_uuid_key": "SHORT_UUID" in facts["fields"],
     }
 
 
@@ -3462,14 +3450,12 @@ def case_tls_and_identity(product: AioProduct) -> Dict[str, Any]:
     values = _parse_key_values(identity.stdout or "")
     require("AIO-05", int(values.get("short_uuid_length") or 0) > 0,
             "the default user has no shortUuid from the Panel API")
-    # The assertion forbids taking the identity from the credentials file, so the
-    # absence of that key there is itself worth reporting.
+    # grep returns 1 only when both documents were readable and neither matched.
     key_probe = product.host_script(
-        f"grep -c '^SHORT_UUID=' {CREDENTIALS_FILE} 2>/dev/null || true"
+        f"grep -s '^SHORT_UUID=' {CREDENTIALS_FILE} {SERVICE_CREDENTIALS_FILE} >/dev/null"
     )
-    key_count = (key_probe.stdout or "").strip()
-    require("AIO-05", key_count in ("", "0"),
-            f"the credentials file carries a SHORT_UUID key ({key_count}) and must not")
+    require("AIO-05", key_probe.returncode == 1,
+            "a credential document is unreadable or carries a SHORT_UUID key")
     return {
         "lineages": checks,
         "short_uuid_length": values.get("short_uuid_length"),
@@ -3805,6 +3791,9 @@ def case_panel_auth(product: AioProduct) -> Dict[str, Any]:
     require("AIO-AUTH", hosts.get("inbound_digest") == profiles.get("inbound_digest"),
             "the published hosts do not cover exactly the profile's inbounds")
 
+    tokens = surface.get("tokens") or {}
+    require("AIO-AUTH", tokens.get("status") == 200 and tokens.get("count") == 2,
+            "the Panel did not report exactly two service tokens")
     default_user = surface.get("default_user") or {}
     require("AIO-AUTH", default_user.get("status") == 200,
             f"/api/users/by-username/default-user returned {default_user.get('status')!r}")
@@ -3955,75 +3944,144 @@ def case_panel_api_client_trust(product: AioProduct) -> Dict[str, Any]:
     }
 
 
-def credentials_probe_script() -> str:
-    """Print the credentials file the way a careless diagnostic dump would.
+def credential_documents(product: AioProduct, case_id: str) -> Dict[str, Any]:
+    """Validate on the host. Only RED-01 needs the actual documents in memory."""
+    script = f"""python3 - <<'PY'
+{NOTE_READER}
+import json, stat
+from modules.panel_access import verify_pair
+from modules.panel_credentials import local_origin, read_document, read_service, service_text, note_text
 
-    The accident this case exists for is one ``cat`` of the file: the operator's
-    administrator password in a bundle that gets copied off the host. So the
-    script prints exactly what such a dump prints — the stat line the product's
-    own hardening reads, then the file — and the case is the writer that has to
-    stand between the two.
-    """
-    return (
-        "set -u\n"
-        f"path={CREDENTIALS_FILE}\n"
-        'if [ ! -f "$path" ] || [ -L "$path" ]; then printf \'unreadable\\n\'; exit 3; fi\n'
-        "stat -c 'mode=%a' \"$path\"\n"
-        "stat -c 'owner=%u' \"$path\"\n"
-        "stat -c 'type=%F' \"$path\"\n"
-        "printf -- '--file--\\n'\n"
-        'cat -- "$path"\n'
-    )
+note, info = read_document(Path('{CREDENTIALS_FILE}'))
+path = Path('{SERVICE_CREDENTIALS_FILE}')
+origin = local_origin(path.parent / 'state.json', '{LOOPBACK_PANEL}')
+values, service_info = read_service(origin, path)
+service, _ = read_document(path)
+url = note.splitlines()[1].partition(': ')[2]
+if service != service_text(values, origin) or not any(
+        note == note_text(lang, url, username, password) for lang in ('ru', 'en')):
+    raise SystemExit('unexpected credential document content')
+if not all(stat.S_ISREG(s.st_mode) and s.st_uid == 0 and stat.S_IMODE(s.st_mode) == 0o600
+           for s in (info, service_info)):
+    raise SystemExit('unsafe credential file')
+if set(values) != set({SERVICE_FIELDS!r}) or not all(values.values()):
+    raise SystemExit('unexpected service fields')
+tokens = [values['MANAGEMENT_API_TOKEN'], values['SCOPED_API_TOKEN']]
+if not username or not password or password in service or len(set(tokens)) != 2 or any(t in note for t in tokens):
+    raise SystemExit('invalid credential separation')
+verify_pair(values)
+facts = dict(owner=info.st_uid, mode=format(stat.S_IMODE(info.st_mode), 'o'), fields=list(values),
+             has_admin_username=bool(username), has_admin_password=bool(password))
+if {case_id == REDACTION_CASE_ID!r}:
+    facts.update(body=note.replace(url, '[REDACTED]').replace(username, '[REDACTED]') + '\\n' +
+                 ''.join(key + '=' + (value if value in tokens else '[REDACTED]') + '\\n' for key, value in values.items()),
+                 secrets=[password, *tokens],
+                 labels=[line.partition(': ')[0] for line in note.splitlines()[1:4]])
+print(json.dumps(facts))
+PY"""
+    result = product.host_script(script)
+    require(case_id, result.returncode == 0,
+            "credential document validation or live service token check failed")
+    return json.loads(result.stdout)
+
+
+def case_service_access(product: AioProduct) -> Dict[str, Any]:
+    script = r'''set -Eeuo pipefail
+cd /repo
+python3 -B - <<'PY'
+import json, os, socket, subprocess, tempfile, threading
+from pathlib import Path
+from modules.panel_credentials import NOTE, SERVICE, read_document
+
+before = read_document(SERVICE)
+seen = []
+stop = threading.Event()
+with socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(0x800)) as capture:
+    capture.bind(('lo', 0))
+    capture.settimeout(0.1)
+    def monitor():
+        while not stop.is_set():
+            try:
+                packet = capture.recv(128)
+            except TimeoutError:
+                continue
+            if len(packet) < 40 or packet[9] != 6:
+                continue
+            offset = (packet[0] & 15) * 4
+            if packet[offset+2:offset+4] != (3000).to_bytes(2, 'big') or len(packet) <= offset+12:
+                continue
+            start = offset + (packet[offset+12] >> 4) * 4
+            for route in (b'GET /api/nodes ', b'POST /api/auth/'):
+                if packet.startswith(route, start):
+                    seen.append(route)
+    thread = threading.Thread(target=monitor)
+    thread.start()
+    try:
+        with tempfile.TemporaryDirectory(dir='/root') as work:
+            held = Path(work) / 'note'
+            NOTE.rename(held)
+            try:
+                for command in (['bash', 'gowave-auto.sh', 'recover', '--panel-access'],
+                                ['bash', '-c', 'source modules/wizard.sh; wizard_panel_inventory_names'],
+                                ['python3', '-m', 'modules.resume_reconcile', '--probe']):
+                    answer = subprocess.run(command, capture_output=True, timeout=18, check=True)
+                assert json.loads(answer.stdout)['nodes'] and not os.path.lexists(NOTE)
+            finally:
+                held.rename(NOTE)
+    finally:
+        stop.set()
+        thread.join()
+assert seen.count(b'GET /api/nodes ') >= 3 and b'POST /api/auth/' not in seen
+after = read_document(SERVICE)
+assert after[0] == before[0] and os.path.samestat(after[1], before[1]) and after[1].st_ctime_ns == before[1].st_ctime_ns
+PY
+unshare -n python3 -B - <<'PY'
+import socket, subprocess, tempfile, time
+from pathlib import Path
+subprocess.run(['ip', 'link', 'set', 'lo', 'up'], check=True)
+with tempfile.TemporaryDirectory(dir='/root') as work, socket.socket() as dest:
+    dest.bind(('127.0.0.1', 0))
+    dest.listen()
+    dest.settimeout(0.5)
+    config = Path(work) / 'nginx.conf'
+    config.write_text('events {} http { access_log off; server { listen 127.0.0.1:3000; return 307 http://127.0.0.1:%s/; } }' % dest.getsockname()[1])
+    nginx = subprocess.Popen(['nginx', '-p', work, '-c', str(config), '-g', 'daemon off; pid nginx.pid;'])
+    try:
+        for attempt in range(50):
+            try:
+                socket.create_connection(('127.0.0.1', 3000), timeout=1).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            raise SystemExit(1)
+        result = subprocess.run(['bash', 'gowave-auto.sh', 'recover', '--panel-access'], capture_output=True, timeout=18)
+        assert result.returncode and nginx.poll() is None
+        try:
+            dest.accept()
+        except TimeoutError:
+            pass
+        else:
+            raise SystemExit(1)
+    finally:
+        nginx.terminate()
+        nginx.wait(timeout=5)
+PY'''
+    result = product.host_script(script, timeout=100)
+    require('AIO-SERVICE-ACCESS', result.returncode == 0, 'local service access or redirect isolation failed')
+    return {'note_absent': True, 'admin_requests': 0, 'redirect_connections': 0, 'service_unchanged': True}
 
 
 def case_redacted_credentials(product: AioProduct) -> Dict[str, Any]:
-    """RED-01: the credentials file reaches an artifact as names, never values.
-
-    The case reads the real file, registers both secret values with the run's own
-    filter, and writes the raw dump through the writer every artifact goes
-    through. Then it reads the tree back: the field names must survive, both
-    values must be `[REDACTED]`, and the run's own audit must call the whole
-    artifact directory a fixed point of the filter. A case that only inspected a
-    redacted string it built itself would prove nothing about the writer, and one
-    that trusted the writer without reading the file back would pass on a writer
-    that was never wired to the filter.
-    """
-    result = product.host_script(credentials_probe_script())
-    require(REDACTION_CASE_ID, result.returncode == 0,
-            f"the credentials probe exited {result.returncode}: "
-            f"{(result.stderr or '').strip()[-400:]}")
-    lines = (result.stdout or "").splitlines()
-    require(REDACTION_CASE_ID, "--file--" in lines,
-            "the credentials probe printed no file marker")
-    split_at = lines.index("--file--")
-    stat_fields = dict(
-        tuple(line.split("=", 1)) for line in lines[:split_at] if "=" in line
-    )
-    require(REDACTION_CASE_ID, stat_fields.get("mode"),
-            "the credentials probe printed no stat line for the file")
-    require(REDACTION_CASE_ID, stat_fields.get("type") == "regular file",
-            f"the credentials file is {stat_fields.get('type')!r}, not a regular file")
-    require(REDACTION_CASE_ID, stat_fields.get("mode") == "600",
-            f"the credentials file is mode {stat_fields.get('mode')!r}, not 600")
-    require(REDACTION_CASE_ID, stat_fields.get("owner") == "0",
-            f"the credentials file is owned by uid {stat_fields.get('owner')!r}, not root")
-
-    body = "\n".join(lines[split_at + 1:])
-    values: Dict[str, str] = {}
-    for line in body.splitlines():
-        name, separator, value = line.partition("=")
-        if separator and name in CREDENTIAL_FIELDS:
-            values[name] = value.strip()
-    missing = [name for name in CREDENTIAL_FIELDS if not values.get(name)]
-    require(REDACTION_CASE_ID, not missing,
-            "the credentials file does not name " + ", ".join(missing)
-            + " (field names only; no value is reported)")
-
-    # From here the two secret values are registered with the run's filter and
-    # never printed: the raw dump goes through the writer, and the case reads
-    # back what the writer made of it.
-    for name in CREDENTIAL_SECRET_FIELDS:
-        register_secret(values[name])
+    """RED-01: read back the real writer's output for both credential documents."""
+    facts = credential_documents(product, REDACTION_CASE_ID)
+    body = facts["body"]
+    fields = facts["labels"] + facts["fields"]
+    for secret in facts["secrets"]:
+        register_secret(secret)
+    preview = redact(body)
+    require(REDACTION_CASE_ID, all(secret not in preview for secret in facts["secrets"]),
+            "credential dump is unsafe to send to the evidence writer")
     # The dashboard prefix is not a secret: the installer prints the login URL in
     # its completion banner on purpose, so registering it would make every
     # captured artifact change under redaction and prove nothing about secrets.
@@ -4031,22 +4089,22 @@ def case_redacted_credentials(product: AioProduct) -> Dict[str, Any]:
         f"diagnostics/{REDACTION_CASE_ID}/credentials.txt", body
     )
     written = path.read_text(encoding="utf-8")
-    require(REDACTION_CASE_ID, "[REDACTED]" in written,
-            "the evidence writer kept the credentials text unchanged")
-    for name in CREDENTIAL_SECRET_FIELDS:
-        require(REDACTION_CASE_ID, values[name] not in written,
-                f"the {name} value survived the evidence writer")
-    require(REDACTION_CASE_ID, all(name in written for name in CREDENTIAL_FIELDS),
+    require(REDACTION_CASE_ID, written.count("[REDACTED]") >= 3,
+            "the evidence writer did not mask the password and both service tokens")
+    for secret in facts["secrets"]:
+        require(REDACTION_CASE_ID, secret in body and secret not in written,
+                "a credential was absent from the source or survived the evidence writer")
+    require(REDACTION_CASE_ID, all(name in written for name in fields),
             "the redacted copy does not name every field it withheld")
 
     audit = redaction_audit(product.context.artifact_dir)
     require(REDACTION_CASE_ID, not audit.get("offences"),
             "artifacts that change when redacted: " + ", ".join(audit.get("offences") or []))
     return {
-        "credential_fields": ",".join(CREDENTIAL_FIELDS),
-        "file_mode": stat_fields.get("mode"),
-        "file_owner": stat_fields.get("owner"),
-        "file_type": stat_fields.get("type"),
+        "credential_fields": ",".join(fields),
+        "file_mode": facts["mode"],
+        "file_owner": str(facts["owner"]),
+        "file_type": "regular file",
         "redacted_markers": written.count("[REDACTED]"),
         "audited_files": audit.get("files"),
         "audit_offences": len(audit.get("offences") or []),
@@ -4633,9 +4691,17 @@ def case_idempotent(
                  if baseline_host.get(area) != current_host.get(area)]
     require("AIO-IDEMPOTENT", not rewritten,
             "the repeated install changed host resources: " + ", ".join(rewritten))
-    require("AIO-IDEMPOTENT", current_host.get("credentials") == ["root 600"],
-            f"the credentials file is {current_host.get('credentials')!r} after the repeated "
-            "install instead of root-owned mode 600")
+    for inventory, surface in ((baseline_host, baseline), (current_host, current)):
+        require("AIO-IDEMPOTENT", inventory.get("credentials") == ["root 600", "root 600"],
+                "both credential files must be owned by root with mode 600")
+        tokens = surface.get("tokens") or {}
+        require("AIO-IDEMPOTENT", tokens.get("status") == 200 and tokens.get("count") == 2,
+                "the Panel did not report exactly two service tokens")
+    digests = baseline_host.get("credential-digests") or []
+    require("AIO-IDEMPOTENT", len(digests) == 2 and "missing" not in digests
+            and digests == current_host.get("credential-digests"),
+            "the repeated install changed the administrator note or service credentials")
+    credential_documents(product, "AIO-IDEMPOTENT")
 
     after_subscription = panel_probe(
         product, "AIO-IDEMPOTENT", "subscriptions", f"--payload-dir {topology.PAYLOAD_MOUNT}",
@@ -8450,6 +8516,9 @@ def _inventory_changes(before: Dict[str, List[str]],
         new = after.get(section) or []
         if old == new:
             continue
+        if section == "credential-digests":
+            changes.append(section)
+            continue
         removed = [line for line in old if line not in new]
         added = [line for line in new if line not in old]
         detail = "; ".join(
@@ -10882,7 +10951,6 @@ import hashlib, json, os, subprocess, urllib.error, urllib.request
 
 STATE = "/var/lib/gowave-auto-nginx/state.json"
 JOURNAL = "/var/lib/gowave-auto-nginx/recovery/journal.json"
-CREDENTIALS = "/root/gowave-credentials.txt"
 PANEL = "http://127.0.0.1:3000"
 REPO = "REPO_PLACEHOLDER"
 
@@ -10895,17 +10963,12 @@ def load(path, default):
         return default
 
 
-def credentials():
-    values = {}
-    try:
-        with open(CREDENTIALS, encoding="utf-8") as handle:
-            for line in handle:
-                key, separator, value = line.partition("=")
-                if separator and not key.lstrip().startswith("#"):
-                    values[key.strip()] = value.strip()
-    except OSError:
-        pass
-    return values.get("ADMIN_USERNAME", ""), values.get("ADMIN_PASSWORD", "")
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+local = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
 
 def call(method, path, token="", payload=None):
@@ -10915,7 +10978,7 @@ def call(method, path, token="", payload=None):
     if token:
         request.add_header("Authorization", "Bearer " + token)
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
+        with local.open(request, timeout=15) as response:
             return response.status, json.loads(response.read().decode() or "{}")
     except urllib.error.HTTPError as error:
         return error.code, {}
@@ -10937,7 +11000,7 @@ journal = load(JOURNAL, {})
 snapshot = journal.get("snapshot_dir") or ""
 snapshot_identity = load(os.path.join(snapshot, "identity.json"), {}) if snapshot else {}
 
-username, password = credentials()
+""" + NOTE_READER + r"""
 login_status, login = call(
     "POST", "/api/auth/login", payload={"username": username, "password": password},
 )
@@ -12673,8 +12736,10 @@ def cases(
         for inbound, client in matrix.tuples(product.matrix, vision)
     ]
     product.declare_data_plane([case_id for case_id, _inbound, _client in data_plane])
-    from tools.podman_e2e import distribution_cases, fresh_install
+    from tools.podman_e2e import distribution_cases, fresh_install, service_access
     suite = [
+        Case(service_access.CASE_ID, 'aio', lambda context: service_access.lifecycle(context, distribution, panel_version),
+             timeout_seconds=2100),
         Case(INSTALL_CASE_ID, "aio", lambda context: product.install(),
              timeout_seconds=INSTALL_TIMEOUT_SECONDS),
         Case(fresh_install.AIO_CASE_ID, "aio",
@@ -12739,6 +12804,7 @@ def cases(
         Case(ACME_OUTAGE_CASE_ID, "aio", lambda context: case_acme_outage(product),
              timeout_seconds=ACME_OUTAGE_TIMEOUT_SECONDS),
         Case("AIO-AUTH", "aio", lambda context: case_panel_auth(product), timeout_seconds=300),
+        Case("AIO-SERVICE-ACCESS", "aio", lambda context: case_service_access(product), timeout_seconds=120),
         # Beside it and before any traffic: the same Panel is asked for four
         # credentials it did not issue, and the one it did issue still reads.
         Case(AUTH_NEGATIVE_CASE_ID, "aio", lambda context: case_panel_auth_negative(product),

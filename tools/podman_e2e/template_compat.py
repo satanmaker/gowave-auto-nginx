@@ -12,7 +12,7 @@ is classified where it happens:
 * `client-load` — the body came back but cannot be parsed or carries no route.
 
 Nothing is printed except statuses, byte counts, booleans and the family names.
-The bodies and the administrator's credentials stay on the host, and every row
+The bodies and the management token stay on the host, and every row
 the probe touched is restored in a `finally` block.
 """
 from __future__ import annotations
@@ -51,19 +51,6 @@ def before_image(row: dict) -> dict:
         "templateJson": "" if value is None else str(value),
         "encodedTemplateYaml": str(row.get("encodedTemplateYaml") or ""),
     }
-
-
-def read_credentials(path: Path) -> tuple[str, str]:
-    values = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        key, sep, value = line.partition("=")
-        if sep and not key.lstrip().startswith("#"):
-            values[key.strip()] = value.strip()
-    username = values.get("ADMIN_USERNAME", "")
-    password = values.get("ADMIN_PASSWORD", "")
-    if not username or not password:
-        raise SystemExit("the credentials file holds no administrator login")
-    return username, password
 
 
 def short_uuid_for(client: GoWaveClient, username: str) -> str:
@@ -190,14 +177,11 @@ def restore(client: GoWaveClient, snapshot: dict) -> list:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="http://127.0.0.1:3000")
-    parser.add_argument("--credentials", default="/root/gowave-credentials.txt")
     parser.add_argument("--choice", default="split-ru")
     parser.add_argument("--username", default=panel_surface.DEFAULT_USER)
     options = parser.parse_args(argv)
 
-    username, password = read_credentials(Path(options.credentials))
-    client = GoWaveClient(options.base)
-    client.login(username, password)
+    client = GoWaveClient.management("/var/lib/gowave-auto-nginx/state.json", options.base)
     short_uuid = short_uuid_for(client, options.username)
 
     baseline = {}

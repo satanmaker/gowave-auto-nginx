@@ -679,9 +679,7 @@ def main() -> int:
             """
             nonlocal panel_credentials
             if panel_credentials is None:
-                panel_credentials = read_panel_credentials(panel_ssh)
-                register_secret(panel_credentials["ADMIN_PASSWORD"])
-                register_secret(panel_credentials["SCOPED_API_TOKEN"])
+                panel_credentials = read_panel_credentials(panel_ssh, config.panel_domain)
             return panel_credentials
 
         # Phase: Verify
@@ -697,7 +695,7 @@ def main() -> int:
 
             credentials = panel_credentials_once()
             # Login to Panel
-            token = panel_client.login(credentials["ADMIN_USERNAME"], credentials["ADMIN_PASSWORD"])
+            token = panel_client.use_management_token(credentials["MANAGEMENT_API_TOKEN"])
             register_secret(token)
 
             # mTLS verification
@@ -786,7 +784,7 @@ def main() -> int:
                 return 2
 
             credentials = panel_credentials_once()
-            token = panel_client.login(credentials["ADMIN_USERNAME"], credentials["ADMIN_PASSWORD"])
+            token = panel_client.use_management_token(credentials["MANAGEMENT_API_TOKEN"])
             short_uuid = get_default_user_short_uuid(panel_client)
 
             # Drop capture files a previously interrupted case may have leaked; a live
@@ -954,7 +952,7 @@ def main() -> int:
             if lock_lost("negative"):
                 return 2
             credentials = panel_credentials_once()
-            token = panel_client.login(credentials["ADMIN_USERNAME"], credentials["ADMIN_PASSWORD"])
+            token = panel_client.use_management_token(credentials["MANAGEMENT_API_TOKEN"])
             short_uuid = get_default_user_short_uuid(panel_client)
             neg_res = run_negative_suite(
                 config=config,
@@ -984,7 +982,7 @@ def main() -> int:
                 return 2
             if not getattr(panel_client.client, "token", None):
                 credentials = panel_credentials_once()
-                tok = panel_client.login(credentials["ADMIN_USERNAME"], credentials["ADMIN_PASSWORD"])
+                tok = panel_client.use_management_token(credentials["MANAGEMENT_API_TOKEN"])
                 register_secret(tok)
             cas_panel_source, cas_node_source, _ = resolve_attribution_sources(panel_ssh, node_ssh)
             cas_paths = (

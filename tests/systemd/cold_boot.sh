@@ -42,6 +42,14 @@ cleanup() {
         ip addr del "${ECHO_ALIAS}/32" dev lo >/dev/null 2>&1
     fi
     hosts_remove "$hosts_marker"
+    if [[ -n "${CREDENTIALS_DIR:-}" ]]; then
+        case "$CREDENTIALS_DIR" in
+            /run/gowave-qemu-credentials-*)
+                rm -f -- "$CREDENTIALS_DIR"/credentials-*.txt
+                rmdir -- "$CREDENTIALS_DIR" 2>/dev/null
+                ;;
+        esac
+    fi
     local unmount_failed=0
     for mount_point in "${MOUNTS[@]:-}"; do
         [[ -n "$mount_point" ]] || continue
@@ -594,16 +602,21 @@ host_subscriptions() {
     local result="$work/subscriptions-$label.json"
     mkdir -p "$payloads"
     chmod 0700 "$payloads"
-    ssh_run "cat /root/gowave-credentials.txt" > "$work/credentials-$label.txt"
-    chmod 0600 "$work/credentials-$label.txt"
+    local creds_dir
+    creds_dir="$(mktemp -d /run/gowave-qemu-credentials-XXXXXX)"
+    CREDENTIALS_DIR="$creds_dir"
+    ssh_run "cat /root/gowave-credentials.txt" > "$creds_dir/credentials-$label.txt"
+    chmod 0600 "$creds_dir/credentials-$label.txt"
     PYTHONPATH="$REPO_ROOT" python3 "$HOST_CHECKS" subscriptions \
         --panel-url "http://127.0.0.1:13002" \
-        --credentials "$work/credentials-$label.txt" \
+        --credentials "$creds_dir/credentials-$label.txt" \
         --edge-base "https://panel.qemu.testbed.internal" \
         --ca "$work/ca-bundle.crt" \
         --payload-dir "$payloads" \
         --result "$result" >/dev/null
-    rm -f "$work/credentials-$label.txt"
+    rm -f -- "$creds_dir/credentials-$label.txt"
+    rmdir -- "$creds_dir"
+    CREDENTIALS_DIR=""
     stop_tunnel "$tunnel_pid"
     SUBS_RESULT="$result"
 }

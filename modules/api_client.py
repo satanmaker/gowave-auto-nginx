@@ -1657,9 +1657,30 @@ def _same_node_configuration(node, payload):
     return stored_inbounds == wanted_inbounds
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class GoWaveClient:
+    @classmethod
+    def management(cls, state_path, base_url="http://127.0.0.1:3000"):
+        from modules.panel_credentials import local_origin, read_service
+
+        try:
+            origin = local_origin(state_path, base_url)
+            data, _ = read_service(origin, management_only=True)
+        except (OSError, ValueError):
+            raise GoWaveAPIError("Check local Panel domain, loopback and service file; use recover --panel-access") from None
+        return cls(base_url, token=data["MANAGEMENT_API_TOKEN"])
+
     def __init__(self, base_url="http://127.0.0.1:3000", token=None, ssl_context=None, timeout=15):
         self.base_url = base_url.rstrip("/")
+        self.service_access = token is not None
+        if self.service_access and (not token or base_url != 'http://127.0.0.1:3000'):
+            raise GoWaveAPIError('Invalid local Panel service destination or token')
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect(),
+                                                 urllib.request.HTTPSHandler(context=ssl_context))
         self.token = token
         self.token_expiry = 0
         self.username = None
@@ -1702,6 +1723,26 @@ class GoWaveClient:
             self.transaction_callback(self.transaction_entities)
 
     def request(self, method, endpoint, data=None, headers=None, authenticate=True):
+        if self.service_access and (not endpoint.startswith('/api/') or endpoint.startswith('/api/auth/')):
+            raise GoWaveAPIError('Administrative login is not available in service mode')
+        # Forward changes and journal replays share the collection-only scope keys.
+        match = re.fullmatch(r'/api/(nodes|config-profiles|users)/([^/]+)', endpoint)
+        if method == 'PATCH' and match:
+            resource, identifier = match.groups()
+            endpoint = '/api/' + resource
+            data = dict(data)
+            if resource == 'users':
+                if not identifier.isdecimal():
+                    raise GoWaveAPIError('Panel user update requires a numeric ID')
+                data['id'] = int(identifier)
+            else:
+                data['uuid'] = identifier
+            if resource == 'nodes' and isinstance(data.get('configProfile'), dict):
+                profile = data['configProfile'].copy()
+                if 'activeInbounds' in profile:
+                    profile['activeInbounds'] = [item['uuid'] if isinstance(item, dict) else item
+                                                 for item in profile['activeInbounds']]
+                data['configProfile'] = profile
         url = f"{self.base_url}{endpoint}"
         req_headers = {
             "Accept": "application/json",
@@ -1741,10 +1782,7 @@ class GoWaveClient:
         max_retries = 3 if retryable_method else 2
         for attempt in range(max_retries):
             try:
-                urlopen_kwargs = {"timeout": self.timeout}
-                if self.ssl_context is not None:
-                    urlopen_kwargs["context"] = self.ssl_context
-                with urllib.request.urlopen(req, **urlopen_kwargs) as resp:
+                with self.opener.open(req, timeout=self.timeout) as resp:
                     resp_body = resp.read().decode("utf-8")
                     content_type = resp.headers.get("Content-Type", "")
                     if "application/json" in content_type:
@@ -1756,7 +1794,7 @@ class GoWaveClient:
             except urllib.error.HTTPError as e:
                 err_body = e.read().decode("utf-8", errors="replace")
                 # Handle 401 re-login (never re-login if the failing endpoint is login itself)
-                if e.code == 401 and self.username and self.password and attempt == 0 and endpoint != "/api/auth/login":
+                if not self.service_access and e.code == 401 and self.username and self.password and attempt == 0 and endpoint != "/api/auth/login":
                     self.login(self.username, self.password)
                     req_headers["Authorization"] = f"Bearer {self.token}"
                     req = urllib.request.Request(url, data=encoded_data, headers=req_headers, method=method)
@@ -2233,7 +2271,15 @@ class GoWaveClient:
         reads it before it writes anything, so a name that is already taken is
         refused instead of adopted.
         """
-        return _extract_list(self.request("GET", "/api/nodes"), "nodes")
+        result = self.request('GET', '/api/nodes')
+        data = result.get('response', result) if isinstance(result, dict) else result
+        nodes = data.get('nodes') if isinstance(data, dict) else data
+        if not isinstance(nodes, list) or not all(
+            isinstance(node, dict) and isinstance(node.get('name'), str) and node['name']
+            and isinstance(node.get('uuid'), str) and node['uuid'] for node in nodes
+        ):
+            raise GoWaveAPIError('The Panel returned an unreadable node inventory')
+        return nodes
 
     def verify_node_associations(self, node_uuid, profile_uuid, host_uuids, cascade_host_uuids=None):
         if not node_uuid or not isinstance(profile_uuid, str) or not profile_uuid:
@@ -2764,31 +2810,6 @@ class GoWaveClient:
             raise
 
 
-def read_admin_credentials(credentials_path):
-    """The administrative login a credentials file records.
-
-    The credentials file is written by the install and read by the resume; both
-    have to accept the same spelling, including the older ``Admin Username:``
-    form the backup restore still writes.
-    """
-    values = {}
-    try:
-        text = Path(credentials_path).read_text(encoding="utf-8")
-    except OSError:
-        return {"username": "", "password": ""}
-    for line in text.splitlines():
-        key, separator, value = line.partition("=")
-        if separator and not key.lstrip().startswith("#"):
-            values[key.strip()] = value.strip()
-            continue
-        key, separator, value = line.partition(":")
-        if separator:
-            values[key.strip()] = value.strip()
-    username = values.get("ADMIN_USERNAME") or values.get("Admin Username") or ""
-    password = values.get("ADMIN_PASSWORD") or values.get("Admin Password") or ""
-    return {"username": username, "password": password}
-
-
 def _read_state_document(state_path):
     """state.json as the resume reads it: a regular file this product wrote."""
     path = Path(state_path)
@@ -2820,11 +2841,7 @@ def resume_live_inventory(credentials_path, state_path=None, base_url="http://12
     its state cannot be read: the caller reports that as `unreachable`, never
     as a missing component.
     """
-    credentials = read_admin_credentials(credentials_path)
-    if not credentials["username"] or not credentials["password"]:
-        raise GoWaveAPIError("the credentials file holds no administrative login")
-    client = GoWaveClient(base_url)
-    client.login(credentials["username"], credentials["password"])
+    client = GoWaveClient.management(state_path or '/var/lib/gowave-auto-nginx/state.json', base_url)
     inventory = {
         "reachable": True,
         "nodes": client.list_nodes(),
@@ -2875,11 +2892,7 @@ def reapply_node_identity(credentials_path, state_path, node_uuid, profile_uuid=
         raise GoWaveAPIError(f"state.json records no profile for node {node_uuid}")
     squad_uuid = str(state.get("squadUuid") or "")
 
-    credentials = read_admin_credentials(credentials_path)
-    if not credentials["username"] or not credentials["password"]:
-        raise GoWaveAPIError("the credentials file holds no administrative login")
-    client = GoWaveClient(base_url)
-    client.login(credentials["username"], credentials["password"])
+    client = GoWaveClient.management(state_path or '/var/lib/gowave-auto-nginx/state.json', base_url)
     inbounds = client.list_profile_inbounds(profile_uuid)
     inbound_uuids = [str(item.get("uuid")) for item in inbounds if item.get("uuid")]
     if not inbound_uuids:
@@ -3137,56 +3150,19 @@ def rollback_provisioning(journal_path="/var/lib/gowave-auto-nginx/recovery/jour
             print(message, file=sys.stderr)
         return False
 
-    # Read credentials
-    username = "admin"
-    password = ""
-    creds_file = Path(credentials_path)
-    if creds_file.exists():
-        try:
-            for line in creds_file.read_text().splitlines():
-                if line.startswith("ADMIN_USERNAME="):
-                    username = line.split("=", 1)[1].strip()
-                elif line.startswith("ADMIN_PASSWORD="):
-                    password = line.split("=", 1)[1].strip()
-                elif line.startswith("Admin Username:"):
-                    username = line.split(":", 1)[1].strip()
-                elif line.startswith("Admin Password:"):
-                    password = line.split(":", 1)[1].strip()
-        except Exception as e:
-            print(f"Warning reading credentials file ({type(e).__name__}).", file=sys.stderr)
-
-    if not password:
-        env_file = Path("/opt/gowave/.env")
-        if env_file.exists():
-            try:
-                for line in env_file.read_text().splitlines():
-                    if line.startswith("ADMIN_PASSWORD="):
-                        password = line.split("=", 1)[1].strip()
-            except Exception as exc:
-                print(f"Warning reading environment credentials ({type(exc).__name__}).", file=sys.stderr)
-    if not password:
-        errors = pending_create_errors + ["Cannot reconcile recorded API mutations: no admin password is available."]
-        journal_data["state"] = "PROVISION_ROLLBACK_REQUIRED" if op == "provision" else "NODE_ADD_ROLLBACK_REQUIRED"
-        journal_data["rollback_errors"] = errors
-        journal_data["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    try:
+        client = GoWaveClient.management(state_path, base_url)
+        client.list_nodes()
+    except (GoWaveAPIError, OSError, ValueError) as exc:
+        status = getattr(exc, 'status_code', None)
+        reason = f'HTTP {status}' if status else type(exc).__name__
+        message = f'Cannot verify Panel access for rollback ({reason}).'
+        journal_data['state'] = 'PROVISION_ROLLBACK_REQUIRED' if op == 'provision' else 'NODE_ADD_ROLLBACK_REQUIRED'
+        journal_data['rollback_errors'] = pending_create_errors + [message]
+        journal_data['timestamp'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
         write_journal_atomically(str(journal_file), journal_data)
-        print("Refusing API rollback: no admin password is available.", file=sys.stderr)
+        print(message, file=sys.stderr)
         return False
-
-    client = GoWaveClient(base_url)
-    if username and password:
-        try:
-            client.login(username, password)
-        except Exception as e:
-            status = getattr(e, "status_code", None)
-            suffix = f", HTTP {status}" if isinstance(status, int) and not isinstance(status, bool) else ""
-            errors = pending_create_errors + [f"Cannot reconcile recorded API mutations: login failed ({type(e).__name__}{suffix})."]
-            journal_data["state"] = "PROVISION_ROLLBACK_REQUIRED" if op == "provision" else "NODE_ADD_ROLLBACK_REQUIRED"
-            journal_data["rollback_errors"] = errors
-            journal_data["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-            write_journal_atomically(str(journal_file), journal_data)
-            print(f"Warning: Login failed during rollback ({type(e).__name__}{suffix}).", file=sys.stderr)
-            return False
 
     # Node-add rollback must also reconcile the local state file. Prefer the
     # committed state.json, but recover from a valid atomic-write temp file if
@@ -3420,16 +3396,8 @@ def rollback_server_routing(
         write_journal_atomically(str(jpath), journal_data)
         return False
 
-    credentials = read_admin_credentials(credentials_path)
-    if not credentials["username"] or not credentials["password"]:
-        journal_data["state"] = "SERVER_ROUTING_ROLLBACK_REQUIRED"
-        journal_data["rollback_error"] = "Panel admin credentials unavailable for API rollback."
-        write_journal_atomically(str(jpath), journal_data)
-        return False
-
     try:
-        client = GoWaveClient(base_url)
-        client.login(credentials["username"], credentials["password"])
+        client = GoWaveClient.management(state_path, base_url)
         client.patch_config_profile(prof_uuid, prof_name, before_raw)
         if before_state_file.is_file() and not os.path.islink(before_state_file):
             before_state = json.loads(before_state_file.read_text(encoding="utf-8"))
@@ -3474,43 +3442,6 @@ def rollback_server_routing(
                 node_status = "INCOMPLETE"
 
     return record_rollback_sides(str(jpath), node_status, "ROLLED_BACK")
-
-
-def save_credentials(username, password, panel_url, token=None, creds_path="/root/gowave-credentials.txt", login_url=None):
-    path = Path(creds_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.parent / f"{path.name}.tmp"
-
-    content = f"""# GoWave Auto NGINX Administrative Credentials
-# Generated at {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
-PANEL_URL={panel_url}
-ADMIN_USERNAME={username}
-ADMIN_PASSWORD={password}
-"""
-    if login_url:
-        content += f"PANEL_LOGIN_URL={login_url}\n"
-    if token:
-        content += f"SCOPED_API_TOKEN={token}\n"
-
-    # Credentials are secret material: reject temporary symlinks and set
-    # restrictive permissions before writing any bytes.
-    fd = os.open(
-        str(tmp_path),
-        os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
-        0o600,
-    )
-    with os.fdopen(fd, "w", encoding="utf-8") as stream:
-        os.fchmod(stream.fileno(), 0o600)
-        stream.write(content)
-        stream.flush()
-        os.fsync(stream.fileno())
-
-    os.replace(tmp_path, path)
-    dir_fd = os.open(str(path.parent), os.O_DIRECTORY)
-    try:
-        os.fsync(dir_fd)
-    finally:
-        os.close(dir_fd)
 
 
 # ---------------------------------------------------------------------------
@@ -4186,18 +4117,8 @@ def verify_domain_change(client, identity, state_data, new_panel, new_reality,
     subscription = f"https://{new_panel}/api/sub/{short_uuid}" if short_uuid else ""
 
     if credentials_path:
-        try:
-            with open(credentials_path, encoding="utf-8") as handle:
-                saved = handle.read().splitlines()
-        except OSError:
-            saved = []
-        for line in saved:
-            if line.startswith("PANEL_LOGIN_URL="):
-                login_url = line.split("=", 1)[1]
-                if not login_url.startswith(f"https://{new_panel}/"):
-                    raise GoWaveAPIError(
-                        f"the saved login URL still names {login_url!r}, not {new_panel}"
-                    )
+        from modules.panel_credentials import read_service
+        read_service('https://' + new_panel)
 
     return {
         "panelDomain": new_panel,
@@ -4255,7 +4176,7 @@ def restore_domain_change_identity(identity_path, state_path):
     return True
 
 
-def restore_domain_change_records(path, credentials_path="/root/gowave-credentials.txt",
+def restore_domain_change_records(path, state_path="/var/lib/gowave-auto-nginx/state.json",
                                   base_url="http://127.0.0.1:3000"):
     """PATCH the Host and profile payloads a failed rename captured.
 
@@ -4274,14 +4195,7 @@ def restore_domain_change_records(path, credentials_path="/root/gowave-credentia
     if not hosts and not profiles:
         return 0
 
-    credentials = read_admin_credentials(credentials_path)
-    if not credentials["username"] or not credentials["password"]:
-        raise GoWaveAPIError(
-            "the credentials file holds no administrative login; the Panel records this "
-            "rename rewrote cannot be restored"
-        )
-    client = GoWaveClient(base_url)
-    client.login(credentials["username"], credentials["password"])
+    client = GoWaveClient.management(state_path, base_url)
 
     for profile in profiles:
         if not isinstance(profile, dict) or not profile.get("uuid"):

@@ -549,7 +549,7 @@ import json
 import sys
 
 REPO = "REPO_PLACEHOLDER"
-CREDENTIALS = "/root/gowave-credentials.txt"
+STATE = "/var/lib/gowave-auto-nginx/state.json"
 NAME = "NAME_PLACEHOLDER"
 COUNTRY = "COUNTRY_PLACEHOLDER"
 RESTORE = "RESTORE_PLACEHOLDER"
@@ -557,19 +557,6 @@ FIXTURE = "COUNTRY_PLACEHOLDER 1"
 
 sys.path.insert(0, REPO)
 from modules.api_client import GoWaveClient
-
-
-def credentials():
-    values = {}
-    try:
-        with open(CREDENTIALS, encoding="utf-8") as handle:
-            for line in handle:
-                key, separator, value = line.partition("=")
-                if separator and not key.lstrip().startswith("#"):
-                    values[key.strip()] = value.strip()
-    except OSError:
-        pass
-    return values.get("ADMIN_USERNAME", ""), values.get("ADMIN_PASSWORD", "")
 
 
 def find(client, name):
@@ -581,8 +568,7 @@ def country_of(client, node_uuid):
                  if node.get("uuid") == node_uuid), "")
 
 
-client = GoWaveClient("http://127.0.0.1:3000")
-client.login(*credentials())
+client = GoWaveClient.management(STATE)
 # The deployment's own Node lends its profile and inbounds; it is never written
 # to, so nothing this case does can reach the node the later cases read.
 node = find(client, NAME)
@@ -10587,6 +10573,11 @@ def require_backup_archive(case_id: str, role: str, facts: Dict[str, Any],
         )
         require(
             case_id,
+            not paths.intersection({"root/gowave-credentials.txt", "var/lib/gowave-auto-nginx/credentials.env"}),
+            "the Panel archive must exclude both local credential files",
+        )
+        require(
+            case_id,
             not any(path.startswith("opt/gowave-node/") for path in paths),
             "the Panel archive carries the Node's credentials, so the two role "
             "archives are mixed",
@@ -10699,7 +10690,7 @@ def restore_clean_target_script(role: str) -> str:
             "set -Eeuo pipefail\n"
             "systemctl stop gowave.service 2>/dev/null || true\n"
             "rm -f /opt/gowave/gowave.db /opt/gowave/gowave.db-wal /opt/gowave/gowave.db-shm "
-            "/opt/gowave/.env /var/lib/gowave-auto-nginx/state.json /root/gowave-credentials.txt\n"
+            "/opt/gowave/.env /var/lib/gowave-auto-nginx/state.json\n"
             "rm -f /etc/nginx/conf.d/gowave-*.conf /etc/nginx/stream-enabled/gowave-*.conf\n"
             "rm -rf /etc/letsencrypt/archive /etc/letsencrypt/live /etc/letsencrypt/renewal\n"
             "nginx -t && systemctl reload nginx\n"
@@ -10716,6 +10707,7 @@ def restore_clean_target_script(role: str) -> str:
             "test -s /opt/gowave/gowave.db && test ! -e /opt/gowave/.env "
             "&& test ! -e /var/lib/gowave-auto-nginx/state.json "
             "&& test ! -e /root/gowave-credentials.txt "
+            "&& test ! -e /var/lib/gowave-auto-nginx/credentials.env "
             "&& test -z \"$(find /etc/letsencrypt -type f 2>/dev/null | head -n 1)\" "
             "&& test -z \"$(find /etc/nginx -name 'gowave-*.conf' -type f 2>/dev/null | head -n 1)\"\n"
             "python3 - <<'PY'\n"
@@ -10989,12 +10981,19 @@ def case_backup_restore(product: MultiNodeProduct) -> Dict[str, Any]:
         f"the Node environment did not change after the injected marker: {env_edited}",
     )
 
-    credentials_file = product.podman.exec(
-        host.target_name, ["cat", "/root/gowave-credentials.txt"], check=False, timeout=15,
-    ).stdout
+    # The operator keeps both files separately from format v1. Move them out of
+    # the installation on the host itself; neither secret crosses stdout.
+    saved = product.podman.exec_bash(
+        host.target_name,
+        "set -Eeuo pipefail\n"
+        "mkdir -m 0700 /root/mn-restore-access\n"
+        "mv /root/gowave-credentials.txt /root/mn-restore-access/\n"
+        "mv /var/lib/gowave-auto-nginx/credentials.env /root/mn-restore-access/\n",
+        check=False, timeout=15,
+    )
     require(
-        case_id, bool(credentials_file.strip()),
-        "the Panel credentials file is unreadable before the clean-target wipe",
+        case_id, saved.returncode == 0,
+        "the operator could not set aside the Panel login note and service credentials",
     )
     for role, container in (("panel", host.target_name), ("node", host.node_name)):
         wiped = product.podman.exec_bash(
@@ -11042,14 +11041,26 @@ def case_backup_restore(product: MultiNodeProduct) -> Dict[str, Any]:
         }
 
     # ---------------------------------------------------------------- verify
-    credentials_written = product.podman.exec(
+    credentials_written = product.podman.exec_bash(
         host.target_name,
-        ["bash", "-c", "umask 077; cat > /root/gowave-credentials.txt; chmod 0600 /root/gowave-credentials.txt"],
-        input_text=credentials_file, check=False, timeout=15,
+        "set -Eeuo pipefail\n"
+        "test ! -e /root/gowave-credentials.txt\n"
+        "test ! -e /var/lib/gowave-auto-nginx/credentials.env\n"
+        "mv /root/mn-restore-access/gowave-credentials.txt /root/\n"
+        "mv /root/mn-restore-access/credentials.env /var/lib/gowave-auto-nginx/\n"
+        "rmdir /root/mn-restore-access\n"
+        "PYTHONPATH=/repo python3 - <<'PY'\n"
+        "from modules.panel_credentials import SERVICE, local_origin, read_service\n"
+        "from modules.panel_access import verify_pair\n"
+        "origin = local_origin(SERVICE.parent / 'state.json', 'http://127.0.0.1:3000')\n"
+        "values, _ = read_service(origin)\n"
+        "verify_pair(values)\n"
+        "PY\n",
+        check=False, timeout=30,
     )
     require(
         case_id, credentials_written.returncode == 0,
-        "the operator credentials file could not be placed on the restored clean target",
+        "the operator could not restore both local files and verify both tokens against the restored Panel",
     )
     verify = product.podman.exec_bash(
         host.target_name, restore_step_script("verify"), check=False,
@@ -12163,8 +12174,10 @@ def cases(
         product.adopt(adopted, source_run_id, node_registered=node_registered)
     data_plane = data_plane_cases(product)
     product.declare_data_plane([case_id for case_id, _inbound, _client, _node in data_plane])
-    from tools.podman_e2e import distribution_cases
+    from tools.podman_e2e import distribution_cases, service_access
     suite = [
+        Case(service_access.CASE_ID, 'multi-node', lambda context: service_access.lifecycle(context, distribution, panel_version),
+             timeout_seconds=2700),
         Case(INSTALL_CASE_ID, "multi-node", lambda context: product.install(),
              timeout_seconds=aio.INSTALL_TIMEOUT_SECONDS),
         Case(distribution_cases.CASE_ID, 'multi-node', lambda context: distribution_cases.case_runtime(product),

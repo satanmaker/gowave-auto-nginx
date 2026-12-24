@@ -7,8 +7,8 @@ counts:
   container: 118
   partial: 12
   live_only: 17
-  podman_first: 186
-  total: 333
+  podman_first: 188
+  total: 335
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -1491,6 +1491,7 @@ cases:
       evidence:
       - has_admin_password
       - has_admin_username
+      - has_management_api_token
       - has_scoped_api_token
       - has_short_uuid_key
       - mode
@@ -4905,12 +4906,12 @@ cases:
       - outside_root_left_state
       - outside_root_names_the_root
       - outside_root_refused
+      - preserved_current_note
       - recovered_state
       - recovery_exit
       - recovery_names_the_state_it_found
       - recovery_takes_the_mutation_lock
       - removed_created_frontend
-      - restored_creds
       - restored_db
       - restored_env
       - restored_frontend
@@ -4942,12 +4943,12 @@ cases:
       - outside_root_left_state
       - outside_root_names_the_root
       - outside_root_refused
+      - preserved_current_note
       - recovered_state
       - recovery_exit
       - recovery_names_the_state_it_found
       - recovery_takes_the_mutation_lock
       - removed_created_frontend
-      - restored_creds
       - restored_db
       - restored_env
       - restored_frontend
@@ -7895,6 +7896,76 @@ cases:
       - unauthenticated_nodes_status
   steps:
   - id: aio-auth
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: All-in-One Panel VPS Installation Verification
+- id: PANEL-ACCESS-LIFECYCLE
+  requirement: All-in-One Panel VPS Installation Verification
+  live_scenario: null
+  assertion: An independent installation changes its admin password and removes the initial note before
+    reinstall, rollback, update and archive restore. Nodes carry real client traffic under the selected
+    routing rules before and after restore. Multi-node registers a Node and manages a Cascade without
+    the note.
+  assertion_sha256: fb0f29fa934fce314269e66b03b1d8fb9ae0996d410ac65cb4477776b71ab7a3
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  - panel-only
+  - multi-node
+  gate: pr
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: service_access:lifecycle
+      evidence:
+      - nodes
+      - note_absent
+      - verified_steps
+    multi-node:
+      driver: service_access:lifecycle
+      evidence:
+      - nodes
+      - note_absent
+      - verified_steps
+    panel-only:
+      driver: service_access:lifecycle
+      evidence:
+      - nodes
+      - note_absent
+      - verified_steps
+  steps:
+  - id: panel-access-lifecycle
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: All-in-One Panel VPS Installation Verification
+- id: AIO-SERVICE-ACCESS
+  requirement: All-in-One Panel VPS Installation Verification
+  live_scenario: null
+  assertion: On the installed Panel, recovery and inventory work with the initial note out of reach, the
+    controller sends no administrative login, and a redirected request never transmits service credentials
+    to the second listener. Neither token is reissued.
+  assertion_sha256: c1ad2cda0b6016e792d258eee8dadad90d7117dea9c0a23178026d4e17851a15
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: aio:case_service_access
+      evidence:
+      - admin_requests
+      - note_absent
+      - redirect_connections
+      - service_unchanged
+  steps:
+  - id: aio-service-access
     depends_on: []
     matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification

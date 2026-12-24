@@ -1242,7 +1242,7 @@ wizard_verify_panel_api() {
     local inventory_rc=0
 
     printf '%s\n' "$(tf wizard.add_node.panel_checking "$panel_address")"
-    if ! curl -fsS --max-time 10 -o /dev/null "$health" 2>/dev/null; then
+    if ! curl -q --noproxy '*' -fsS --max-time 10 -o /dev/null "$health" 2>/dev/null; then
         printf '%s\n' "$(t wizard.add_node.panel_unreachable)" >&2
         return 1
     fi
@@ -1252,6 +1252,10 @@ wizard_verify_panel_api() {
     wizard_panel_inventory_names >/dev/null || inventory_rc=$?
     case "$inventory_rc" in
         0) ;;
+        4)
+            printf '%s\n' "$(t wizard.add_node.panel_access_unavailable)" >&2
+            return 1
+            ;;
         3)
             printf '%s\n' "$(t wizard.add_node.panel_inventory_unreadable)" >&2
             return 1
@@ -2459,14 +2463,7 @@ wizard_apply_plan() {
 # The nodes the Panel already holds, one
 # "name<TAB>address<TAB>port<TAB>uuid<TAB>countryCode" per line.
 #
-# The read is a capability of this host rather than a flag: the administrative
-# credentials that read the Panel live in this host's credentials file and
-# address it on the loopback, so an inventory exists exactly where this host
-# runs the Panel. The read authenticates the way the registration does, with
-# `ADMIN_USERNAME`/`ADMIN_PASSWORD`, because the scoped API token in the same
-# file is issued for external subscription consumers and carries no
-# `nodes:read`: a readback behind that token answers 403 and would report every
-# registered node as unconfirmed.
+# Only the management token can confirm the inventory before SSH access.
 # 0 is a read inventory, 1 a Panel that did not answer — never a "the name is
 # free" answer.
 # Args: optional state file and node uuid, for an association check.
@@ -2475,26 +2472,19 @@ wizard_panel_inventory_names() {
     local -a association_args=("$@")
     root=$(cd "$_wizard_dir/.." && pwd)
     PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}" python3 - \
-        "${CREDENTIALS_FILE:-/root/gowave-credentials.txt}" "${association_args[@]}" <<'PY'
+        "${STATE_FILE:-/var/lib/gowave-auto-nginx/state.json}" "${association_args[@]}" <<'PY'
 import json
 import sys
+from pathlib import Path
 
 from modules.api_client import GoWaveAPIError, GoWaveClient
 
-values = {}
+if not Path(sys.argv[1]).is_file():
+    raise SystemExit(2)
 try:
-    with open(sys.argv[1], encoding="utf-8") as handle:
-        for line in handle:
-            key, sep, value = line.partition("=")
-            if sep and not key.lstrip().startswith("#"):
-                values[key.strip()] = value.strip()
-except OSError:
-    raise SystemExit(2)
-username = values.get("ADMIN_USERNAME", "")
-password = values.get("ADMIN_PASSWORD", "")
-if not username or not password:
-    raise SystemExit(2)
-client = GoWaveClient("http://127.0.0.1:3000")
+    client = GoWaveClient.management(sys.argv[1])
+except GoWaveAPIError:
+    raise SystemExit(4)
 if len(sys.argv) == 4:
     try:
         with open(sys.argv[2], encoding="utf-8") as handle:
@@ -2507,20 +2497,14 @@ if len(sys.argv) == 4:
         profile_uuid = node.get("profileUuid")
         if node_uuid == state.get("localNodeUuid"):
             profile_uuid = state.get("profileUuid")
-        client.login(username, password)
         raise SystemExit(0 if client.verify_node_associations(node_uuid, profile_uuid, node.get("hostUuids")) else 1)
     except (GoWaveAPIError, OSError, ValueError, KeyError, AttributeError, TypeError):
         raise SystemExit(1)
-# Distinct exits for the add-node readiness check: credentials this host cannot
-# use are a provisioning problem, while an authenticated Panel that cannot list
-# its nodes is an unreadable inventory. Neither is a wrong Node.
-try:
-    client.login(username, password)
-except (GoWaveAPIError, OSError, ValueError):
-    raise SystemExit(2)
 try:
     nodes = client.list_nodes()
-except (GoWaveAPIError, OSError, ValueError, KeyError, AttributeError, TypeError):
+except GoWaveAPIError as exc:
+    raise SystemExit(4 if exc.status_code in (401, 403) else 3)
+except (OSError, ValueError, KeyError, AttributeError, TypeError):
     raise SystemExit(3)
 for node in nodes:
     if isinstance(node, dict) and node.get("name"):

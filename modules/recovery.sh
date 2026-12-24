@@ -158,12 +158,6 @@ prepare_update_snapshot() {
     if [[ -f "$STATE_FILE" ]]; then
         cp -p "$STATE_FILE" "$snap_dir/state.json"
     fi
-    # The saved login URL names the domain and dashboard prefix this snapshot
-    # describes. Without it, a failed domain change restores .env and leaves the
-    # credentials file pointing at a dashboard the restored Panel does not serve.
-    if [[ -f "$CREDENTIALS_FILE" ]]; then
-        cp -p "$CREDENTIALS_FILE" "$snap_dir/credentials.txt"
-    fi
 
     # A domain change replaces the deployment's persisted identity, and that
     # identity lives in state.json as data rather than in a tree a file copy
@@ -275,7 +269,7 @@ execute_file_rollback() {
     if [[ -f "$snap_dir/gowave.db" ]]; then
         local db_tmp="$GOWAVE_DIR/.gowave.db.rollback"
         if ! cp -p "$snap_dir/gowave.db" "$db_tmp" \
-           || ! chmod 0640 "$db_tmp" \
+           || ! chmod 0600 "$db_tmp" \
            || ! rm -f "$GOWAVE_DIR/gowave.db-wal" "$GOWAVE_DIR/gowave.db-shm" \
            || ! mv -f "$db_tmp" "$GOWAVE_DIR/gowave.db"; then
             echo "Rollback could not restore the database snapshot." >&2
@@ -300,12 +294,6 @@ execute_file_rollback() {
             fi
         fi
     fi
-    if [[ -f "$snap_dir/credentials.txt" ]]; then
-        if ! install -m 0600 "$snap_dir/credentials.txt" "$CREDENTIALS_FILE"; then
-            echo "Rollback could not restore the saved credentials file." >&2
-            return 1
-        fi
-    fi
     if [[ -f "$snap_dir/gowave-server" ]]; then
         if ! install -m 0755 "$snap_dir/gowave-server" "$GOWAVE_DIR/gowave-server"; then
             echo "Rollback could not restore the Panel binary." >&2
@@ -320,7 +308,39 @@ execute_file_rollback() {
         fi
     fi
     if [[ -f "$snap_dir/state.json" ]]; then
-        if ! install -m 0600 "$snap_dir/state.json" "$STATE_FILE"; then
+        if ! python3 - "$snap_dir/state.json" "$STATE_FILE" <<'PY'
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+source, target = map(Path, sys.argv[1:])
+raw = source.read_bytes()
+restored = json.loads(raw)
+try:
+    current = json.loads(target.read_bytes())
+except (FileNotFoundError, ValueError):
+    current = {}
+# Keep a newer local rotation, but a truncated state must recover the snapshot byte for byte.
+if isinstance(current, dict) and 'panelAccess' in current and current['panelAccess'] != restored.get('panelAccess'):
+    restored['panelAccess'] = current['panelAccess']
+    raw = json.dumps(restored, ensure_ascii=False, indent=2).encode() + b'\n'
+with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as out:
+    try:
+        out.write(raw)
+        out.flush()
+        os.fsync(out.fileno())
+        os.replace(out.name, target)
+        parent = os.open(target.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(parent)
+        finally:
+            os.close(parent)
+    finally:
+        Path(out.name).unlink(missing_ok=True)
+PY
+        then
             echo "Rollback could not restore state.json." >&2
             return 1
         fi
@@ -332,12 +352,17 @@ execute_file_rollback() {
     # taken from a document a later step had already rewritten.
     if [[ -f "$snap_dir/identity.json" ]]; then
         if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
-            "$snap_dir/identity.json" "$STATE_FILE" <<'PY'
+            "$snap_dir/identity.json" "$STATE_FILE" "$JOURNAL_FILE" "$(panel_env_base_path "$GOWAVE_DIR")" <<'PY'
 import sys
 
 from modules.api_client import restore_domain_change_identity
+from modules.panel_credentials import reconcile_domain
+from modules.recovery import load_journal_file
 
 restore_domain_change_identity(sys.argv[1], sys.argv[2])
+change = load_journal_file(sys.argv[3]).get('domain_change')
+if change:
+    reconcile_domain(sys.argv[2], change['target']['panelDomain'], sys.argv[4])
 PY
         then
             echo "Rollback could not restore the recorded domain identity." >&2
@@ -596,6 +621,7 @@ switch_channel() {
         fi
     fi
 
+    require_panel_access || return 1
     local snap_dir
     snap_dir=$(prepare_update_snapshot "$target_channel")
 
@@ -644,6 +670,10 @@ switch_channel() {
         return 1
     fi
 
+    if ! require_panel_access; then
+        rollback_channel_switch "$snap_dir" "the Panel rejected management access after switching channels" || return 1
+        return 1
+    fi
     update_journal_state "COMMITTED"
     PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -c "
 from modules.recovery import prune_snapshots

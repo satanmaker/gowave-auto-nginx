@@ -180,17 +180,19 @@ REPRESENTATIONS: Sequence[tuple[str, str, str]] = (
 )
 
 
-def read_credentials(path: Path) -> tuple[str, str]:
+def read_credentials(path: Path, origin: Optional[str] = None) -> tuple[str, str]:
     """Read the admin username and password without echoing either one."""
-    values: Dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        key, separator, value = line.partition("=")
-        if separator:
-            values[key.strip()] = value.strip()
-    missing = [name for name in ("ADMIN_USERNAME", "ADMIN_PASSWORD") if not values.get(name)]
-    if missing:
-        raise SystemExit(f"credentials file {path} is missing: {', '.join(missing)}")
-    return values["ADMIN_USERNAME"], values["ADMIN_PASSWORD"]
+    import sys
+    sys.path.insert(0, '/repo')
+    from modules.panel_credentials import SERVICE, local_origin, read_note
+
+    if origin is None:
+        origin = local_origin(SERVICE.parent / 'state.json', 'http://127.0.0.1:3000')
+        lines = Path('/opt/gowave/.env').read_text().splitlines()
+        prefix = next((line.partition('=')[2] for line in lines if line.startswith('PANEL_BASE_PATH=')), '')
+        origin += prefix.rstrip('/') + '/' if prefix else ''
+    (_, username, password), _ = read_note(origin, path)
+    return username, password
 
 
 def digest(identifiers: Sequence[Any]) -> str:
@@ -1541,7 +1543,11 @@ def api_client_trust(edge_base: str, ca_file: str, credentials: Path) -> Dict[st
         sys.path.insert(0, str(product_dir))
     from live_vps.panel_api import E2EPanelClient, configured_api_timeout
 
-    username, password = read_credentials(credentials)
+    from modules.panel_credentials import SERVICE, local_origin, read_service
+    origin = local_origin(SERVICE.parent / 'state.json', 'http://127.0.0.1:3000')
+    if origin != 'https://' + domain:
+        raise SystemExit('Panel test target does not match local configuration')
+    values, _ = read_service(origin, management_only=True)
     bundle = ssl.create_default_context(cafile=ca_file)
     facts: Dict[str, Any] = {
         "verify_mode": bundle.verify_mode.name,
@@ -1552,7 +1558,7 @@ def api_client_trust(edge_base: str, ca_file: str, credentials: Path) -> Dict[st
     def refusal(client: Any) -> str:
         """The class of the refusal, or ``accepted`` when the client got through."""
         try:
-            client.login(username, password)
+            client.use_management_token(values['MANAGEMENT_API_TOKEN'])
             client.get_nodes()
         except Exception as error:  # noqa: BLE001 - the class is the fact
             return type(error).__name__
@@ -2120,10 +2126,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(json.dumps(facts, sort_keys=True))
         return 0
 
-    username, password = read_credentials(Path(args.credentials))
+    sys.path.insert(0, '/repo')
+    without_note = args.scope == 'subscriptions' and not os.path.lexists(args.credentials)
+    username, password = ('', '') if without_note else read_credentials(Path(args.credentials))
     secret_values, secret_skips = server_secret_values_and_skips(password)
+    from modules.panel_credentials import SERVICE, local_origin, read_service
+    origin = local_origin(SERVICE.parent / 'state.json', 'http://127.0.0.1:3000')
+    service, _ = read_service(origin)
+    secret_values.extend(service[key] for key in ('MANAGEMENT_API_TOKEN', 'SCOPED_API_TOKEN'))
     panel = Panel(args.panel_url)
-    facts = {"login": login(panel, username, password)}
+    if args.scope == 'subscriptions':
+        if args.panel_url.rstrip('/') != 'http://127.0.0.1:3000':
+            raise SystemExit('subscription probe requires local Panel')
+        panel.token = service['MANAGEMENT_API_TOKEN']
+        facts = {}
+    else:
+        facts = {'login': login(panel, username, password)}
     if args.scope in ("surface", "all"):
         facts["surface"] = surface(panel)
     if args.scope == "cluster":
