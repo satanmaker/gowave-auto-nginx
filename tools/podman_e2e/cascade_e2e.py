@@ -180,8 +180,6 @@ def _probe_engine(
         "python3",
         f"{topology.REPO_IN_CONTAINER}/tools/podman_e2e/cascade_probe.py",
         engine,
-        "--sub-url",
-        sub_url,
         "--ca",
         f"{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}",
         "--echo-ip",
@@ -207,7 +205,7 @@ def _probe_engine(
         cmd.extend(["--http-host", http_host])
     if tamper_route_id is not None and engine == "xray":
         cmd.extend(["--tamper-route-id", str(tamper_route_id)])
-    proc = host.podman.exec(eng, cmd, check=False, timeout=60)
+    proc = host.podman.exec(eng, cmd, input_text=sub_url, check=False, timeout=60)
     try:
         data = json.loads((proc.stdout or "{}").strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -266,8 +264,6 @@ def _probe_open_quic(
         "python3",
         f"{topology.REPO_IN_CONTAINER}/tools/podman_e2e/cascade_probe.py",
         "open-quic",
-        "--sub-url",
-        sub_url,
         "--ca",
         f"{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}",
         "--echo-ip",
@@ -287,7 +283,7 @@ def _probe_open_quic(
         "--marker-after",
         marker_after,
     ]
-    proc = host.podman.exec(eng, cmd, check=False, timeout=int(observe_seconds) + 60)
+    proc = host.podman.exec(eng, cmd, input_text=sub_url, check=False, timeout=int(observe_seconds) + 60)
     try:
         return json.loads((proc.stdout or "{}").strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -341,13 +337,12 @@ def _fetch_sub_on_engine(product: Any, url: str, ua: str) -> str:
             "python3",
             f"{topology.REPO_IN_CONTAINER}/tools/podman_e2e/cascade_probe.py",
             "fetch-sub",
-            "--sub-url",
-            url,
             "--ca",
             f"{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}",
             "--ua",
             ua,
         ],
+        input_text=url,
         check=True,
         timeout=30,
     )
@@ -735,9 +730,7 @@ def case_po_cascade_pair_neg(product: Any) -> Dict[str, Any]:
     require(PO_PAIR_NEG_CASE_ID, _run_gowave_cli(product, "cascade reapply pair-cas --yes")[0] == 0, "cascade reapply failed")
     wait_for_node_sync(product)
     xray_sub_url = f"https://{host.panel_domain}/api/sub/{u_neg['shortUuid']}/v2ray-json"
-    cached_sub_file = "/tmp/cas_neg_cached_xray.json"
     cached_raw = _fetch_sub_on_engine(product, xray_sub_url, "v2rayNG/1.9.0")
-    host.podman.exec(host.engine_client(), ["bash", "-c", f"cat > {cached_sub_file}"], input_text=cached_raw, check=True, timeout=20)
     ctrl_direct_sub = f"https://{host.panel_domain}/api/sub/{_user_record(product, 'cas_ctrl_direct')['shortUuid']}/v2ray-json"
 
     before_reqs = len((_echo_diagnostics(product)).get("requests") or [])
@@ -771,7 +764,7 @@ def case_po_cascade_pair_neg(product: Any) -> Dict[str, Any]:
             f"{topology.REPO_IN_CONTAINER}/tools/podman_e2e/cascade_probe.py",
             "xray",
             "--config-file",
-            cached_sub_file,
+            "-",
             "--ca",
             f"{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}",
             "--echo-ip",
@@ -779,10 +772,10 @@ def case_po_cascade_pair_neg(product: Any) -> Dict[str, Any]:
             "--remarks",
             "→,VLESS-REALITY",
         ],
+        input_text=cached_raw,
         check=False,
         timeout=30,
     )
-    host.podman.exec(host.engine_client(), ["rm", "-f", cached_sub_file], check=False, timeout=15)
     try:
         require(PO_PAIR_NEG_CASE_ID, cached_probe_proc.returncode != 0, f"Revoked user still passed cached Cascade: {cached_probe_proc.stdout!r}")
         require(PO_PAIR_NEG_CASE_ID, _receiver_ids(product) == receiver_before_revoked,
@@ -1774,6 +1767,10 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
     c_f1 = state["cascades"]["fan-1"]
     c_f2 = state["cascades"]["fan-2"]
     u_fan = _create_user_with_squads(product, "cas_fan_u1", [c_f1["client_squad_uuid"], c_f2["client_squad_uuid"]])
+    control = _create_user_with_squads(product, "cas_fan_control", [c_f1["client_squad_uuid"]])
+    default = _user_record(product, "default-user")
+    require(PO_FANOUT_CASE_ID, state["squadUuid"] in _user_squad_ids(default),
+            "default-user lost the original MVP group before the direct control")
     rc_fr, out_fr, err_fr = _run_gowave_cli(product, "cascade reapply --yes")
     require(PO_FANOUT_CASE_ID, rc_fr == 0, f"cascade reapply fan-out failed: {out_fr}\n{err_fr}")
     wait_for_node_sync(product)
@@ -1799,6 +1796,35 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
     p_exit3 = wait_for_probe_ok(product, engine="xray", sub_url=sub_url, target_substr="→,node-3")
     require(PO_FANOUT_CASE_ID, p_exit1.get("http", {}).get("source_ip") == str(host.plan.data_node_ip), f"fan-1 wrong exit IP: {p_exit1!r}")
     require(PO_FANOUT_CASE_ID, p_exit3.get("http", {}).get("source_ip") == str(host.plan.data_third_node_ip), f"fan-2 wrong exit IP: {p_exit3!r}")
+
+    baseline = {"panel": product.require_panel_version()["panel_version"], "routes": {}}
+    for route, container, domain, expected, probe in (
+        ("A", host.context.resource_name("node2"), topology.NODE2_DOMAIN, host.plan.data_second_node_ip, None),
+        ("B", host.node_name, host.node_domain, host.plan.data_node_ip, p_exit1),
+        ("C", n3_name, topology.NODE3_DOMAIN, host.plan.data_third_node_ip, p_exit3),
+    ):
+        if probe is None:
+            probe = wait_for_probe_ok(
+                product, engine="xray", sub_url=f"https://{host.panel_domain}/api/sub/{default['shortUuid']}/v2ray-json",
+                target_substr="node-2,VLESS-REALITY", exclude_substr="→",
+            )
+        http = probe.get("http") or {}
+        require(PO_FANOUT_CASE_ID, http.get("source_ip") == str(expected) and http.get("request_id") in _receiver_ids(product)[0],
+                f"Missing receiver confirmation for {route}")
+        listeners = host.podman.exec(container, ["ss", "-Hlnut"], check=True, timeout=15).stdout.splitlines()
+        versions = [host.podman.exec(container, [f"/opt/gowave-node/{binary}", "version"], check=True, timeout=15).stdout.splitlines()[0]
+                    for binary in ("gowave-node", "rw-core")]
+        baseline["routes"][route] = {
+            "domain": domain, "versions": versions, "source": http["source_ip"], "request": http["request_id"],
+            "listeners": sorted({(line.split()[0], line.split()[4]) for line in listeners}),
+        }
+    independent = wait_for_probe_ok(
+        product, engine="xray", sub_url=f"https://{host.panel_domain}/api/sub/{control['shortUuid']}/v2ray-json",
+        target_substr="→,node-1,VLESS-REALITY",
+    ).get("http") or {}
+    require(PO_FANOUT_CASE_ID, independent.get("source_ip") == str(host.plan.data_node_ip)
+            and independent.get("request_id") in _receiver_ids(product)[0], "Independent B control failed")
+    baseline["control_request"] = independent["request_id"]
 
     # Task 4.3: Joint 1 -> 2 server-routing + Cascade verification
     host.add_dns_records({
@@ -2125,6 +2151,7 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
     evidence["joint_fault_rollback_restored"] = joint_evidence["joint_fault_rollback_restored"]
     evidence["joint_foreign_retired_receiver_blocked"] = joint_evidence["joint_foreign_retired_receiver_blocked"]
     evidence["po_fanout_trunk_service_users_excluded"] = True
+    evidence["po_fanout_access_baseline"] = baseline
     evidence["po_fanout_exit1_ip"] = p_exit1["http"].get("source_ip")
     evidence["po_fanout_exit3_ip"] = p_exit3["http"].get("source_ip")
     evidence["po_fanin_shared_service_user"] = svc_u_fan2

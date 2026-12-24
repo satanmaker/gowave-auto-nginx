@@ -12976,6 +12976,7 @@ cases:
       - joint_trunk_outage_isolated
       - po_fanin_shared_service_user
       - po_fanin_surviving_exit_ip
+      - po_fanout_access_baseline
       - po_fanout_exit1_ip
       - po_fanout_exit3_ip
       - po_fanout_trunk_service_users_excluded

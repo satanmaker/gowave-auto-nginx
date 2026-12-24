@@ -518,7 +518,6 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_xray = sub.add_parser("xray")
-    p_xray.add_argument("--sub-url", default="")
     p_xray.add_argument("--config-file", default="")
     p_xray.add_argument("--ca", required=True)
     p_xray.add_argument("--echo-ip", required=True)
@@ -535,7 +534,6 @@ def main(argv: list[str] | None = None) -> int:
     p_xray.add_argument("--ua", default="v2rayNG/1.9.0")
 
     p_mih = sub.add_parser("mihomo")
-    p_mih.add_argument("--sub-url", default="")
     p_mih.add_argument("--config-file", default="")
     p_mih.add_argument("--ca", required=True)
     p_mih.add_argument("--echo-ip", required=True)
@@ -550,12 +548,10 @@ def main(argv: list[str] | None = None) -> int:
     p_mih.add_argument("--ua", default="ClashMeta/1.19.0")
 
     p_fetch = sub.add_parser("fetch-sub")
-    p_fetch.add_argument("--sub-url", required=True)
     p_fetch.add_argument("--ca", required=True)
     p_fetch.add_argument("--ua", required=True)
 
     p_quic = sub.add_parser("open-quic")
-    p_quic.add_argument("--sub-url", required=True)
     p_quic.add_argument("--ca", required=True)
     p_quic.add_argument("--echo-ip", required=True)
     p_quic.add_argument("--echo-http-port", type=int, default=18080)
@@ -569,11 +565,18 @@ def main(argv: list[str] | None = None) -> int:
     p_quic.add_argument("--ua", default="ClashMeta/1.19.0")
 
     args = parser.parse_args(argv)
+    os.umask(0o077)
     try:
+        config = getattr(args, "config_file", "")
+        if config == "-":
+            raw = sys.stdin.read()
+        elif config:
+            raw = Path(config).read_text(encoding="utf-8")
+        else:
+            raw = fetch_sub_raw(sys.stdin.read().strip(), args.ca, args.ua)
         if args.cmd == "fetch-sub":
-            sys.stdout.write(fetch_sub_raw(args.sub_url, args.ca, args.ua))
+            sys.stdout.write(raw)
             return 0
-        raw = Path(args.config_file).read_text(encoding="utf-8") if getattr(args, "config_file", "") else fetch_sub_raw(args.sub_url, args.ca, args.ua)
         if args.cmd == "xray":
             out = probe_xray(
                 raw,
@@ -621,7 +624,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(out))
         return 0
     except Exception as exc:
-        print(json.dumps({"ok": False, "error": str(exc)}))
+        print(json.dumps({"ok": False, "error": type(exc).__name__}))
         return 1
 
 

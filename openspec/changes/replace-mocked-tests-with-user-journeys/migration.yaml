@@ -367,7 +367,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/cascade_e2e.py
   baseline:
-    sha256: c01fb6ac065e0ccb664869ba520c8c2efe497c1663db4f14086b2fdc0aac1029
+    sha256: 37dbc27eae261e295b3e5c40070420e1f15e8bd5481352273c61d54dc9310eb4
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_e2e.py: User и route ID проверяются вместе; retired/unknown labels не открывают путь, состав и service identity корректны.  Исключения: Создание _create_user_with_squads/_create_ephemeral_user и cascade reapply — административная подготовка, не fresh install. Сохранить quota/revoke/QUIC/client измерения в PO-CASCADE-PAIR/PAIR-NEG, PO-CASCADE-FANOUT/FANOUT-NEG, MN-CASCADE-2SERVER/2SERVER-NEG, CAS-01..03 по 5.1–5.2. Отдельно 3.1 default-user без назначения прав и 3.2 чувствительность без разрешения; существующий ID не доказательство замены.'
   substitution: Настоящие Panel/SSH/clients; _create_user_with_squads и cascade reapply административно назначают права до измерения. Не доказательство fresh default-user.
@@ -388,7 +388,7 @@ sources:
     checks: []
 - path: tools/podman_e2e/cascade_probe.py
   baseline:
-    sha256: 239aaf7c92663a144f27e0d5eb69b88747f8cca94ed8b01c89ed4acd6ec22932
+    sha256: 0aa7f0cd8e8d7e8dc3098b622e511b26328eccd7ac5804a1562bfb92691bfc9e
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_probe.py: Выбор каскадной записи не уходит молча на прямой выход. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта. Настоящие client/receiver exchanges; сам probe не доказывает fresh права.
