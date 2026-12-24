@@ -9,7 +9,7 @@ promise that owns it, and the journey column lists where its step is cited.
 
 | Catalog entries | Behaviours | Journeys | Static audits | Open gaps |
 | ---: | ---: | ---: | ---: | ---: |
-| 337 | 58 | 257 | 8 | 0 |
+| 339 | 58 | 259 | 8 | 0 |
 
 ## Case catalog
 
@@ -306,6 +306,8 @@ promise that owns it, and the journey column lists where its step is cited.
 | `PO-CASCADE-PAIR-NEG` | Real client data-plane verification | container | incubating | panel-only | Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages (error) | On a 3-server standalone Panel deployment, `node remove` and `node rollback` refuse on dependent Cascade nodes, an Exit Trunk outage fails closed without Entry-DIRECT fallback… |
 | `PO-CASCADE-DIRECT` | Real client data-plane verification | container | incubating | panel-only | Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages (happy) | On a standalone Panel deployment with two Vision-enabled remote nodes (`panel`, `node-2` Entry, `node-3` Exit), `cascade add --default-user-id --composition custom --direct-entry… |
 | `PO-CASCADE-AUTO` | Real client data-plane verification | container | incubating | panel-only | Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages (happy) | On a standalone Panel deployment with two fresh remote nodes, a fresh setup-wizard plan with a planned Cascade and an interactive `cascade add` menu flow run in automatic probe… |
+| `PO-CASCADE-SHARED` | Real client data-plane verification | container | incubating | panel-only | Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages (happy) | On an explicitly shared Entry, the Wizard and menu publish two Cascades without per-user rules. Xray and Mihomo verify direct and Cascade egress, including Hysteria2. Panel-only… |
+| `PO-CASCADE-UPGRADE` | Real client data-plane verification | container | incubating | panel-only | Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages (error) | A protected installation keeps its access restrictions across update and restore, without switching to shared access or falling back to subscription credentials after a… |
 | `PO-CASCADE-FANOUT` | Real client data-plane verification | container | incubating | panel-only | Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages (happy) | On a 4-server standalone Panel deployment (`panel`, `node-1`, `node-2`, `node-3`), 1 -> 2 fan-out delivers disambiguated routes to distinct Exit IPs (`data_node_ip` vs… |
 | `PO-CASCADE-FANOUT-NEG` | Real client data-plane verification | container | incubating | panel-only | Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages (error) | On a 4-server standalone Panel deployment, non-bipartite `cascade add` refuses before mutating state and removing the last Cascade targeting an Exit deletes its Trunk service… |
 | `MN-CASCADE-INITIAL` | Real client data-plane verification | container | incubating | multi-node | Two-server Cascade placements propagate domain-change and refuse unsafe Panel restore preflight (happy) | On a clean target, argument-free install without a terminal refuses before writing deployment state. In the interactive install, the Wizard warns about using the local Entry and… |
@@ -357,7 +359,7 @@ promise that owns it, and the journey column lists where its step is cited.
 
 | Environment | Entries |
 | --- | ---: |
-| `container` | 308 |
+| `container` | 310 |
 | `live-only` | 17 |
 | `partial` | 12 |
 
@@ -567,6 +569,8 @@ promise that owns it, and the journey column lists where its step is cited.
 | `PO-CASCADE-FANOUT-NEG` | Podman acceptance gate verifies M x N Cascade topologies across 5 transports / Fan-out isolates valid routes and fan-in preserves service identity |
 | `PO-CASCADE-PAIR` | Podman acceptance gate verifies M x N Cascade topologies across 5 transports / Both two-server placements carry Cascade traffic; Podman acceptance gate verifies M x N Cascade… |
 | `PO-CASCADE-PAIR-NEG` | Podman acceptance gate verifies M x N Cascade topologies across 5 transports / Outage, accounting, revocation and lifecycle |
+| `PO-CASCADE-SHARED` | Podman acceptance gate verifies M x N Cascade topologies across 5 transports / Fan-out isolates valid routes and fan-in preserves service identity |
+| `PO-CASCADE-UPGRADE` | Podman acceptance gate verifies M x N Cascade topologies across 5 transports / Fan-out isolates valid routes and fan-in preserves service identity |
 | `PO-FIREWALL` | Security and network isolation verification / Unauthorized management access |
 | `PO-HOST` | Default Hysteria2 installation and rollback are observable / Fresh nodes support both traffic planes without Vision; Independent Panel-only acceptance topology / Panel-only clean… |
 | `PO-INSTALL` | Harness ceilings never decide a product verdict / A slow legitimate step keeps its ceiling; Independent Panel-only acceptance topology / Panel-only clean installation |

@@ -23,6 +23,7 @@ PO_PAIR_CASE_ID = "PO-CASCADE-PAIR"
 PO_PAIR_NEG_CASE_ID = "PO-CASCADE-PAIR-NEG"
 PO_DIRECT_PROBE_CASE_ID = "PO-CASCADE-DIRECT"
 PO_AUTO_CASE_ID = "PO-CASCADE-AUTO"
+PO_SHARED_CASE_ID = "PO-CASCADE-SHARED"
 PO_FANOUT_CASE_ID = "PO-CASCADE-FANOUT"
 PO_FANOUT_NEG_CASE_ID = "PO-CASCADE-FANOUT-NEG"
 MN_2SERVER_CASE_ID = "MN-CASCADE-2SERVER"
@@ -173,6 +174,7 @@ def _probe_engine(
     udp_marker: str = "",
     http_host: str = "",
     tamper_route_id: Optional[int] = None,
+    saved_config: bool = False,
 ) -> dict:
     host = _host(product)
     eng = host.engine_client()
@@ -205,6 +207,8 @@ def _probe_engine(
         cmd.extend(["--http-host", http_host])
     if tamper_route_id is not None and engine == "xray":
         cmd.extend(["--tamper-route-id", str(tamper_route_id)])
+    if saved_config:
+        cmd.extend(["--config-file", "-"])
     proc = host.podman.exec(eng, cmd, input_text=sub_url, check=False, timeout=60)
     try:
         data = json.loads((proc.stdout or "{}").strip().splitlines()[-1])
@@ -1171,6 +1175,7 @@ def _auto_wizard_prompts(
     node2_password: str,
     node3_fingerprint: str,
     node3_password: str,
+    *, shared: bool = False,
 ) -> List[terminal_driver.Prompt]:
     p = terminal_driver.Prompt
     prompts = [
@@ -1196,6 +1201,7 @@ def _auto_wizard_prompts(
         p("cascade-entry", r"Select Entry node \[1-2\] \(0 to finish\): ", "1"),
         p("cascade-exit", r"Select Exit node for [^\n]* \[1-1\]: ", "1"),
         p("cascade-composition", r"Cascade subscription composition for [^\n]*\[1\]: ", ""),
+        p("cascade-access", r"Enable shared access\? \[y/N\]: ", "n"),
         p("apply", r"Choose an action: ", "1"),
         p("node1-fingerprint",
           r"Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ", node2_fingerprint,
@@ -1210,6 +1216,21 @@ def _auto_wizard_prompts(
         p("node2-country", AUTO_COUNTRY_PROMPT, "NL", timeout_seconds=180),
         p("node2-name", r"Node name in the Panel and subscriptions \([^\n]*\): ", "node-three"),
     ]
+    if shared:
+        for index, domain in ((1, topology.NODE2_VISION_DOMAIN), (2, topology.NODE3_VISION_DOMAIN)):
+            name = f"node{index}-vision"
+            pos = next(i for i, step in enumerate(prompts) if step.name == name)
+            prompts[pos:pos + 1] = [
+                p(name, prompts[pos].pattern, "y"),
+                p(name + "-domain", r"Vision domain \(empty — skip\): ", domain),
+            ]
+        pos = next(i for i, step in enumerate(prompts) if step.name == "cascade-composition")
+        prompts[pos:pos + 2] = [
+            p("cascade-composition", prompts[pos].pattern, "3"),
+            p("direct-entry", r"Grant direct Entry access in this Cascade's squad\? \[y/N\]: ", "y"),
+            p("direct-exit", r"Grant direct Exit access in this Cascade's squad\? \[Y/n\]: ", "y"),
+            p("cascade-access", prompts[pos + 1].pattern, "y"),
+        ]
     return prompts
 
 
@@ -1223,6 +1244,7 @@ def _auto_menu_prompts(entry_selector: str, exit_selector: str) -> List[terminal
         p("cascade-exit", r"Exit node UUID or unique name: ", exit_selector),
         p("cascade-id", r"Cascade ID \(optional on add/reapply, required on remove\): ", "menu-cas"),
         p("cascade-composition", r"Cascade subscription composition for [^\n]*\[1\]: ", ""),
+        p("cascade-access", r"Enable shared access\? \[y/N\]: ", "n"),
         p("recipient", r"Grant this Cascade access to default-user\? \[Y/n\]: ", ""),
         p("menu-return", r"Press Enter to return to the menu: ", "", timeout_seconds=900),
         p("menu-exit", r"Select option \[0-9/i/r/c\]: ", "0"),
@@ -1245,6 +1267,7 @@ def _auto_menu_squad_prompts(
         p("cascade-exit", r"Exit node UUID or unique name: ", exit_selector),
         p("cascade-id", r"Cascade ID \(optional on add/reapply, required on remove\): ", cascade_id),
         p("cascade-composition", r"Cascade subscription composition for [^\n]*\[1\]: ", ""),
+        p("cascade-access", r"Enable shared access\? \[y/N\]: ", "n"),
         p("recipient", r"Grant this Cascade access to default-user\? \[Y/n\]: ", "n"),
         p("menu-squad", rf"Select a client internal squad \[1-{squad_count}\] \(0 to cancel\): ", str(squad_choice)),
         p("menu-return", r"Press Enter to return to the menu: ", "", timeout_seconds=900),
@@ -1266,6 +1289,7 @@ def _auto_menu_failure_prompts(
         p("cascade-exit", r"Exit node UUID or unique name: ", exit_selector),
         p("cascade-id", r"Cascade ID \(optional on add/reapply, required on remove\): ", cascade_id),
         p("cascade-composition", r"Cascade subscription composition for [^\n]*\[1\]: ", ""),
+        p("cascade-access", r"Enable shared access\? \[y/N\]: ", "n"),
         p("menu-pause", r"Press Enter to return to the menu: ", ""),
         p("menu-exit", r"Select option \[0-9/i/r/c\]: ", "0"),
     ]
@@ -1320,6 +1344,25 @@ def _subscription_remarks_for_cascade(product: Any, case_id: str, cascade_id: st
         f"default-user subscription records differ from the selected set: served={served!r} expected={expected!r}",
     )
     return expected, sub_url
+
+
+def case_po_cascade_shared(product: Any) -> Dict[str, Any]:
+    """Fresh shared Entry, two Exits, browser-only grants, user lifecycle and retired routes."""
+    from . import cascade_shared, fresh_install
+
+    isolated, _, host, isolated_product, delivery = fresh_install._panel_only_stand(
+        product.context, product.distribution, product.panel_version, "shared-cascade",
+    )
+    try:
+        observed = cascade_shared.verify_shared_entry(isolated_product, delivery["entrypoint"])
+    finally:
+        require(PO_SHARED_CASE_ID, not isolated.run_cleanup(), "shared Cascade stand cleanup failed")
+    return {
+        "po_shared_transfers": observed["transfers"],
+        "po_shared_ui_grants": observed["ui_grants"],
+        "po_shared_lifecycle": observed["lifecycle"],
+        "po_shared_route_isolation": observed["isolation"],
+    }
 
 
 def case_po_cascade_auto(product: Any) -> Dict[str, Any]:

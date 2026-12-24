@@ -319,13 +319,19 @@ def probe_xray(
         proc = spawn_engine_process(["xray", "run", "-c", str(cfg_p)], log_p, timeout=30.0)
         try:
             traffic_probe.wait_port(socks_port, 15, "xray", log_p)
-            http_res = _http_via_socks5(
-                socks_port,
-                echo_ip,
-                echo_http_port,
-                post_bytes=post_bytes,
-                http_host=http_host,
-            )
+            try:
+                http_res = _http_via_socks5(
+                    socks_port,
+                    echo_ip,
+                    echo_http_port,
+                    post_bytes=post_bytes,
+                    http_host=http_host,
+                )
+            except (OSError, RuntimeError, http.client.HTTPException) as exc:
+                if proc.poll() is not None:
+                    raise
+                return {"ok": False, "error": type(exc).__name__, "stage": "delivery",
+                        "remarks": selected.get("remarks", "")}
             udp_res = None
             if send_udp:
                 marker = udp_marker or f"xray-udp-{uuid.uuid4().hex[:10]}"
@@ -622,7 +628,7 @@ def main(argv: list[str] | None = None) -> int:
                 marker_after=args.marker_after,
             )
         print(json.dumps(out))
-        return 0
+        return 0 if out.get("ok") else 1
     except Exception as exc:
         print(json.dumps({"ok": False, "error": type(exc).__name__}))
         return 1

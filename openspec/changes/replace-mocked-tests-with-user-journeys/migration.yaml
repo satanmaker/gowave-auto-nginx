@@ -367,7 +367,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/cascade_e2e.py
   baseline:
-    sha256: 37dbc27eae261e295b3e5c40070420e1f15e8bd5481352273c61d54dc9310eb4
+    sha256: c4ba1d3e171b62458bd078e17eb95b7398fe227f870cbd363b33aee89a834cbc
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_e2e.py: User и route ID проверяются вместе; retired/unknown labels не открывают путь, состав и service identity корректны.  Исключения: Создание _create_user_with_squads/_create_ephemeral_user и cascade reapply — административная подготовка, не fresh install. Сохранить quota/revoke/QUIC/client измерения в PO-CASCADE-PAIR/PAIR-NEG, PO-CASCADE-FANOUT/FANOUT-NEG, MN-CASCADE-2SERVER/2SERVER-NEG, CAS-01..03 по 5.1–5.2. Отдельно 3.1 default-user без назначения прав и 3.2 чувствительность без разрешения; существующий ID не доказательство замены.'
   substitution: Настоящие Panel/SSH/clients; _create_user_with_squads и cascade reapply административно назначают права до измерения. Не доказательство fresh default-user.
@@ -384,11 +384,11 @@ sources:
   evidence: 'Задача 7.1: подмена удалена/заменена реальной историей по successor: MN-CASCADE-INITIAL (задачи 3.1, 3.2, 5.1).. Подтверждено реальными прогонами этапов change: полный MN e5a8cf2 152/152, QEMU cold-boot на 4 ОС (docs/qemu-cold-boot), 6.3 podman-aio-20261220T140913-ebe801bf, 6.4 podman-aio-20261220T160506-bfda2cf3, а также статическими аудитами catalog/trace/gate/mock/harness_audit/source_syntax.'
   replacement: proven
   baseline:
-    sha256: 0dc0a7cea1f65b74655d375437477841d218d9fd2fa80eb1394acc7c356a4afb
+    sha256: 1c2dbac6b99dfb37ec166f2b9408c75c6ab5f22fca830b3868f7d998450ec97a
     checks: []
 - path: tools/podman_e2e/cascade_probe.py
   baseline:
-    sha256: 0aa7f0cd8e8d7e8dc3098b622e511b26328eccd7ac5804a1562bfb92691bfc9e
+    sha256: 7fb2f42ccde7b0c5018afc0ceaacafcf21f49d928712f14af75454b27e6649cf
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_probe.py: Выбор каскадной записи не уходит молча на прямой выход. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта. Настоящие client/receiver exchanges; сам probe не доказывает fresh права.
@@ -396,9 +396,29 @@ sources:
   successor: 'Задачи 3.1, 5.1–5.2; receiver path и контроль прямого/каскадного трафика. '
   evidence: 'Задача 7.1: подмена удалена/заменена реальной историей по successor: Задачи 3.1, 5.1–5.2; receiver path и контроль прямого/каскадного трафика. . Подтверждено реальными прогонами этапов change: полный MN e5a8cf2 152/152, QEMU cold-boot на 4 ОС (docs/qemu-cold-boot), 6.3 podman-aio-20261220T140913-ebe801bf, 6.4 podman-aio-20261220T160506-bfda2cf3, а также статическими аудитами catalog/trace/gate/mock/harness_audit/source_syntax.'
   replacement: proven
+- path: tools/podman_e2e/cascade_shared.py
+  promise: Новые пользователи общего входа работают без пересборки маршрутов.
+  substitution: Настоящие браузер, Панель, Xray, Mihomo и независимый получатель.
+  decision: journey
+  successor: PO-CASCADE-SHARED
+  evidence: Доставка по 28 записям каждого формата и проверка жизненного цикла в PO-CASCADE-SHARED.
+  replacement: pending
+  baseline:
+    sha256: d6d75c9b2318b59da4bc83311388f605823a21e5b758d2865a956a14b934edbb
+    checks: []
+- path: tools/podman_e2e/cascade_upgrade.py
+  promise: Защищённый каскад сохраняет ограничения после обновления и восстановления.
+  substitution: Настоящие старая и новая поставки, Панель, сохранённая подписка и получатель.
+  decision: journey
+  successor: PO-CASCADE-UPGRADE
+  evidence: Результаты реальной доставки и отказов в PO-CASCADE-UPGRADE.
+  replacement: pending
+  baseline:
+    sha256: d8a78a619108e10323265b9f1e2d37bb7502c808921c8b23f73b0da77200fbfb
+    checks: []
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: 8afd548fa06e692e8e1e3fb03360de33ea8e0544622413db1aa96174774ee464
+    sha256: b1edd5d4213072b8b192bcfb443985f2bbd58ac7c629690e7d42ecade1c00261
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup registry полны. '
   substitution: Внутренние таблицы/fixtures не доказывают CLI отказ.
@@ -853,7 +873,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/panel_only.py
   baseline:
-    sha256: 373fa155add8a4df01f9f4b27632d89e9c44d2c18d8f6d50b6125b84d1b67736
+    sha256: 201731dcae44a470bc0012862bc21d60cf749fa115c632cfde0701c441195930
     checks: []
   promise: 'Реализация tools/podman_e2e/panel_only.py: Panel-only не создаёт local node и корректно связывает Host/API/группы. '
   substitution: В тесте StubHost/probes; драйвер реальный, отсутствие слова mock ещё не полный semantic audit.
