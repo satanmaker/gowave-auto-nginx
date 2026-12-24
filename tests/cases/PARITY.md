@@ -252,6 +252,8 @@ be published.
 - **AIO-AUTH** — promotion target: All-in-One Panel VPS Installation Verification
 - **PANEL-ACCESS-LIFECYCLE** — promotion target: All-in-One Panel VPS Installation Verification
 - **AIO-SERVICE-ACCESS** — promotion target: All-in-One Panel VPS Installation Verification
+- **PANEL-LOGIN-GUIDE** — promotion target: All-in-One Panel VPS Installation Verification
+- **PANEL-LOGIN-GUIDE-NEG** — promotion target: All-in-One Panel VPS Installation Verification
 - **AIO-CLIENT** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **SUB-SERVED** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **SUB-COMPAT** — promotion target: Real Subscription Delivery and User-Agent Policy

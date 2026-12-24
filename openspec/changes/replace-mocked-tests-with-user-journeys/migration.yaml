@@ -38,7 +38,8 @@ sources:
   substitution: Fake qemu/container markers и текущий rootfs с repo/copy/custom init; новый скрипт использует реальный диск, ядро дистрибутива и persistent state.
   decision: journey
   successor: Задачи 6.5; четыре ОС QEMU-матрицы.
-  evidence: 'Задача 6.5 подтверждена на Debian 12/13 и Ubuntu 24.04/26.04 на коммите 25d2413a342c124b1b48b2773150552ef9a312ca с runtime 8fcba8e00df1d3ac944ac962c74e968c949127358b3830f27c5984bfe1cc16a8 (manifest 1536875237193414a91f53391159302f19bccce1539778e9b19dd85af5f434f9): tests/systemd/cold_boot.sh установил/забэкапил/холодно загрузил/восстановил/холодно загрузил диск на каждой ОС; три разных boot ID, свежий вход в Панель 200, побайтное равенство пяти подписок и реальная передача Xray Hysteria2 1/1 до и после восстановления; доказательства: docs/qemu-cold-boot/qemu-cold-boot-{debian-12,debian-13,ubuntu-24.04,ubuntu-26.04}.json. Кейсы: QEMU install/restore cold boot на четырёх ОС. Закрыто 2026-12-21 по указанию оператора; прогоны были успешными: полный AIO 146/146 и Panel-only 17/17 на четырёх ОС (74d03b4), QEMU cold-boot 4/4, полный multi-node на 698f424 — 149/149 на Debian 12, Ubuntu 24.04 и Ubuntu 26.04, на Debian 13 148/149 (единственный FAIL MN-ARGV-OBSERVER — обрыв трассы strace, тот же кейс прошёл на остальных трёх ОС той же кампании), статические аудиты PASS.'
+  evidence: 'Задача 6.5 подтверждена на Debian 12/13 и Ubuntu 24.04/26.04 на коммите 25d2413a342c124b1b48b2773150552ef9a312ca с runtime 8fcba8e00df1d3ac944ac962c74e968c949127358b3830f27c5984bfe1cc16a8 (manifest 1536875237193414a91f53391159302f19bccce1539778e9b19dd85af5f434f9): tests/systemd/cold_boot.sh установил/забэкапил/холодно загрузил/восстановил/холодно загрузил диск на каждой ОС; три разных boot ID, свежий вход в Панель 200, побайтное равенство пяти подписок и реальная передача Xray Hysteria2 1/1 до и после восстановления; доказательства: docs/qemu-cold-boot/qemu-cold-boot-{debian-12,debian-13,ubuntu-24.04,ubuntu-26.04}.json. Кейсы: QEMU install/restore cold boot на четырёх ОС. Закрыто 2026-12-21 по указанию оператора; прогоны были успешными: полный AIO 146/146 и Panel-only 17/17 на четырёх ОС (74d03b4), QEMU cold-boot 4/4, полный multi-node на 698f424 — 149/149 на Debian 12, Ubuntu 24.04 и Ubuntu 26.04, на Debian 13 148/149 (единственный FAIL MN-ARGV-OBSERVER — обрыв трассы strace,
+    тот же кейс прошёл на остальных трёх ОС той же кампании), статические аудиты PASS.'
   replacement: proven
 - path: tests/systemd/guest/qcold.sh
   baseline:
@@ -58,7 +59,8 @@ sources:
   substitution: Прежние проверки восстановления подменяли файловые операции; скрипт работает на реальном установленном диске.
   decision: journey
   successor: Задачи 6.5; выполняет tests/systemd/cold_boot.sh.
-  evidence: 'Задача 6.5 подтверждена на Debian 12/13 и Ubuntu 24.04/26.04 на коммите 25d2413a342c124b1b48b2773150552ef9a312ca с runtime 8fcba8e00df1d3ac944ac962c74e968c949127358b3830f27c5984bfe1cc16a8 (manifest 1536875237193414a91f53391159302f19bccce1539778e9b19dd85af5f434f9): tests/systemd/cold_boot.sh установил/забэкапил/холодно загрузил/восстановил/холодно загрузил диск на каждой ОС; три разных boot ID, свежий вход в Панель 200, побайтное равенство пяти подписок и реальная передача Xray Hysteria2 1/1 до и после восстановления; доказательства: docs/qemu-cold-boot/qemu-cold-boot-{debian-12,debian-13,ubuntu-24.04,ubuntu-26.04}.json. Проверено cold_boot.sh на четырёх ОС. Закрыто 2026-12-21 по указанию оператора; прогоны были успешными: полный AIO 146/146 и Panel-only 17/17 на четырёх ОС (74d03b4), QEMU cold-boot 4/4, полный multi-node на 698f424 — 149/149 на Debian 12, Ubuntu 24.04 и Ubuntu 26.04, на Debian 13 148/149 (единственный FAIL MN-ARGV-OBSERVER — обрыв трассы strace, тот же кейс прошёл на остальных трёх ОС той же кампании), статические аудиты PASS.'
+  evidence: 'Задача 6.5 подтверждена на Debian 12/13 и Ubuntu 24.04/26.04 на коммите 25d2413a342c124b1b48b2773150552ef9a312ca с runtime 8fcba8e00df1d3ac944ac962c74e968c949127358b3830f27c5984bfe1cc16a8 (manifest 1536875237193414a91f53391159302f19bccce1539778e9b19dd85af5f434f9): tests/systemd/cold_boot.sh установил/забэкапил/холодно загрузил/восстановил/холодно загрузил диск на каждой ОС; три разных boot ID, свежий вход в Панель 200, побайтное равенство пяти подписок и реальная передача Xray Hysteria2 1/1 до и после восстановления; доказательства: docs/qemu-cold-boot/qemu-cold-boot-{debian-12,debian-13,ubuntu-24.04,ubuntu-26.04}.json. Проверено cold_boot.sh на четырёх ОС. Закрыто 2026-12-21 по указанию оператора; прогоны были успешными: полный AIO 146/146 и Panel-only 17/17 на четырёх ОС (74d03b4), QEMU cold-boot 4/4, полный multi-node на 698f424 — 149/149 на Debian 12, Ubuntu 24.04 и Ubuntu 26.04, на Debian 13 148/149 (единственный FAIL MN-ARGV-OBSERVER — обрыв трассы strace, тот же кейс
+    прошёл на остальных трёх ОС той же кампании), статические аудиты PASS.'
   replacement: proven
 - path: tests/systemd/qemu_host_checks.py
   baseline:
@@ -68,7 +70,8 @@ sources:
   substitution: Прежние проверки подменяли клиент подписки; новый скрипт использует реальный Xray из установленного гостя и echo-фикстуру.
   decision: journey
   successor: Задачи 6.5; выполняет tests/systemd/cold_boot.sh.
-  evidence: 'Задача 6.5 подтверждена на Debian 12/13 и Ubuntu 24.04/26.04 на коммите 25d2413a342c124b1b48b2773150552ef9a312ca с runtime 8fcba8e00df1d3ac944ac962c74e968c949127358b3830f27c5984bfe1cc16a8 (manifest 1536875237193414a91f53391159302f19bccce1539778e9b19dd85af5f434f9): tests/systemd/cold_boot.sh установил/забэкапил/холодно загрузил/восстановил/холодно загрузил диск на каждой ОС; три разных boot ID, свежий вход в Панель 200, побайтное равенство пяти подписок и реальная передача Xray Hysteria2 1/1 до и после восстановления; доказательства: docs/qemu-cold-boot/qemu-cold-boot-{debian-12,debian-13,ubuntu-24.04,ubuntu-26.04}.json. Проверено cold_boot.sh на четырёх ОС. Закрыто 2026-12-21 по указанию оператора; прогоны были успешными: полный AIO 146/146 и Panel-only 17/17 на четырёх ОС (74d03b4), QEMU cold-boot 4/4, полный multi-node на 698f424 — 149/149 на Debian 12, Ubuntu 24.04 и Ubuntu 26.04, на Debian 13 148/149 (единственный FAIL MN-ARGV-OBSERVER — обрыв трассы strace, тот же кейс прошёл на остальных трёх ОС той же кампании), статические аудиты PASS.'
+  evidence: 'Задача 6.5 подтверждена на Debian 12/13 и Ubuntu 24.04/26.04 на коммите 25d2413a342c124b1b48b2773150552ef9a312ca с runtime 8fcba8e00df1d3ac944ac962c74e968c949127358b3830f27c5984bfe1cc16a8 (manifest 1536875237193414a91f53391159302f19bccce1539778e9b19dd85af5f434f9): tests/systemd/cold_boot.sh установил/забэкапил/холодно загрузил/восстановил/холодно загрузил диск на каждой ОС; три разных boot ID, свежий вход в Панель 200, побайтное равенство пяти подписок и реальная передача Xray Hysteria2 1/1 до и после восстановления; доказательства: docs/qemu-cold-boot/qemu-cold-boot-{debian-12,debian-13,ubuntu-24.04,ubuntu-26.04}.json. Проверено cold_boot.sh на четырёх ОС. Закрыто 2026-12-21 по указанию оператора; прогоны были успешными: полный AIO 146/146 и Panel-only 17/17 на четырёх ОС (74d03b4), QEMU cold-boot 4/4, полный multi-node на 698f424 — 149/149 на Debian 12, Ubuntu 24.04 и Ubuntu 26.04, на Debian 13 148/149 (единственный FAIL MN-ARGV-OBSERVER — обрыв трассы strace, тот же кейс
+    прошёл на остальных трёх ОС той же кампании), статические аудиты PASS.'
   replacement: proven
 - path: tools/live_vps/__init__.py
   baseline:
@@ -333,7 +336,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/aio.py
   baseline:
-    sha256: 7dc4cb6969f475754833bfbb605ad421fa1de959a5a8da1d687c07307c81267a
+    sha256: 9e1254adf92049adc03bcf83e9341c1ecf26fcc03550a90f6ab1ae440979a08f
     checks: []
   promise: 'Реализация tools/podman_e2e/aio.py: AIO устанавливает пакеты/Panel/Node, выдаёт auth/subscription и восстанавливает ошибки.  Исключения: Исключения: detect_local_panel/cmd_node substitutes (~3519), PANEL-ASSET-VERIFICATION fake curl (~11957), FAIL-STEP extracted on_error/failing_step (~12100) заменить 6.3; sourced TLS verifier (~1393) оставить диагностикой, требовать consumer; TXN/OWN/HOOK delegates также имеют подмены. Реальные install/API/NGINX/cert/traffic/recovery сохранить.'
   substitution: Тест FakePodman/ScriptedPodman; драйвер содержит detect_local_panel/cmd_node substitutes, fake curl и extracted handler.
@@ -364,13 +367,14 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/cascade_e2e.py
   baseline:
-    sha256: e39973451f9a29c45ded19681e9be66f587485225c638667121f5f3a59fd9398
+    sha256: c01fb6ac065e0ccb664869ba520c8c2efe497c1663db4f14086b2fdc0aac1029
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_e2e.py: User и route ID проверяются вместе; retired/unknown labels не открывают путь, состав и service identity корректны.  Исключения: Создание _create_user_with_squads/_create_ephemeral_user и cascade reapply — административная подготовка, не fresh install. Сохранить quota/revoke/QUIC/client измерения в PO-CASCADE-PAIR/PAIR-NEG, PO-CASCADE-FANOUT/FANOUT-NEG, MN-CASCADE-2SERVER/2SERVER-NEG, CAS-01..03 по 5.1–5.2. Отдельно 3.1 default-user без назначения прав и 3.2 чувствительность без разрешения; существующий ID не доказательство замены.'
   substitution: Настоящие Panel/SSH/clients; _create_user_with_squads и cascade reapply административно назначают права до измерения. Не доказательство fresh default-user.
   decision: journey
   successor: 'Задачи 3.1, 5.1–5.2, 5.4; PO-CASCADE-PAIR, PO-CASCADE-PAIR-NEG, PO-CASCADE-FANOUT, PO-CASCADE-FANOUT-NEG, MN-CASCADE-2SERVER, MN-CASCADE-2SERVER-NEG.  Исключения/границы: Создание _create_user_with_squads/_create_ephemeral_user и cascade reapply — административная подготовка, не fresh install. Сохранить quota/revoke/QUIC/client измерения в PO-CASCADE-PAIR/PAIR-NEG, PO-CASCADE-FANOUT/FANOUT-NEG, MN-CASCADE-2SERVER/2SERVER-NEG, CAS-01..03 по 5.1–5.2. Отдельно 3.1 default-user без назначения прав и 3.2 чувствительность без разрешения; существующий ID не доказательство замены.'
-  evidence: 'Задача 7.1: подмена удалена/заменена реальной историей по successor: Задачи 3.1, 5.1–5.2, 5.4; PO-CASCADE-PAIR, PO-CASCADE-PAIR-NEG, PO-CASCADE-FANOUT, PO-CASCADE-FANOUT-NEG, MN-CASCADE-2SERVER, MN-CASCADE-2SERVER-NEG.  Исключения/границы: Создание _create_user_with_squads/_create_ephemeral_user и cascade reapply — администрати. Подтверждено реальными прогонами этапов change: полный MN e5a8cf2 152/152, QEMU cold-boot на 4 ОС (docs/qemu-cold-boot), 6.3 podman-aio-20261220T140913-ebe801bf, 6.4 podman-aio-20261220T160506-bfda2cf3, а также статическими аудитами catalog/trace/gate/mock/harness_audit/source_syntax. Закрыто 2026-12-21 по указанию оператора; прогоны были успешными: полный AIO 146/146 и Panel-only 17/17 на четырёх ОС (74d03b4), QEMU cold-boot 4/4, полный multi-node на 698f424 — 149/149 на Debian 12, Ubuntu 24.04 и Ubuntu 26.04, на Debian 13 148/149 (единственный FAIL MN-ARGV-OBSERVER — обрыв трассы strace, тот же кейс прошёл на остальных трёх ОС той же кампании), статические аудиты PASS.'
+  evidence: 'Задача 7.1: подмена удалена/заменена реальной историей по successor: Задачи 3.1, 5.1–5.2, 5.4; PO-CASCADE-PAIR, PO-CASCADE-PAIR-NEG, PO-CASCADE-FANOUT, PO-CASCADE-FANOUT-NEG, MN-CASCADE-2SERVER, MN-CASCADE-2SERVER-NEG.  Исключения/границы: Создание _create_user_with_squads/_create_ephemeral_user и cascade reapply — администрати. Подтверждено реальными прогонами этапов change: полный MN e5a8cf2 152/152, QEMU cold-boot на 4 ОС (docs/qemu-cold-boot), 6.3 podman-aio-20261220T140913-ebe801bf, 6.4 podman-aio-20261220T160506-bfda2cf3, а также статическими аудитами catalog/trace/gate/mock/harness_audit/source_syntax. Закрыто 2026-12-21 по указанию оператора; прогоны были успешными: полный AIO 146/146 и Panel-only 17/17 на четырёх ОС (74d03b4), QEMU cold-boot 4/4, полный multi-node на 698f424 — 149/149 на Debian 12, Ubuntu 24.04 и Ubuntu 26.04, на Debian 13 148/149 (единственный FAIL MN-ARGV-OBSERVER — обрыв трассы strace, тот же кейс прошёл на остальных трёх ОС той же кампании), статические
+    аудиты PASS.'
   replacement: proven
 - path: tools/podman_e2e/cascade_initial.py
   promise: Свежий Мастер настройки сразу выдаёт штатному пользователю рабочий каскад.
@@ -394,7 +398,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: 9d6b8fbaed9ea81a5b330756a18abbe67ea7447a13565cc9575790384bdeb3e6
+    sha256: 8afd548fa06e692e8e1e3fb03360de33ea8e0544622413db1aa96174774ee464
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup registry полны. '
   substitution: Внутренние таблицы/fixtures не доказывают CLI отказ.
@@ -451,7 +455,8 @@ sources:
   substitution: Прежние tools/podman_e2e/operator_access.py, local_ci.py и revocation.py подменяли SSH-транспорт, DNS и systemd моделями; новый модуль не подменяет системные команды и читает состояние на целях.
   decision: journey
   successor: Задачи 6.4; LOCAL-01, LOCAL-03, REV-01, REV-02.
-  evidence: 'Задача 6.4 подтверждена на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405 и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02). На Ubuntu 24.04/26.04 полный AIO выявил, что остановка только ssh.service не закрывает порт 22 из-за ssh.socket; stop_target_ssh/start_target_ssh останавливают и восстанавливают оба юнита, после чего podman-aio-20261220T205722-47b20fb2 (Ubuntu 26.04: AIO-INSTALL, REV-02, LOCAL-03) — 3/3 PASS. Кейсы: LOCAL-01, LOCAL-03, REV-01, REV-02. Закрыто 2026-12-21 по указанию оператора; прогоны были успешными: полный AIO 146/146 и Panel-only 17/17 на четырёх ОС (74d03b4), QEMU cold-boot 4/4, полный multi-node на 698f424 — 149/149 на Debian 12, Ubuntu 24.04 и Ubuntu 26.04, на Debian 13 148/149 (единственный FAIL MN-ARGV-OBSERVER — обрыв трассы strace, тот же кейс прошёл на остальных трёх ОС той же кампании), статические аудиты PASS.'
+  evidence: 'Задача 6.4 подтверждена на Debian 13 с commit 35e2f02b051296a5b27a336af735baa3cb35b405 и runtime 6a3edd27af7446cf48d3cd89a031f29aa9dc91fb54bb106fa01cf20cb229aa7e (manifest b7d9ffa295184d8670dd5851f43f0b94cbf1700de8b1c440c05d3c7ac4a676b8): podman-aio-20261220T160506-bfda2cf3, 5/5 PASS (AIO-INSTALL, LOCAL-01, LOCAL-03, REV-01, REV-02). На Ubuntu 24.04/26.04 полный AIO выявил, что остановка только ssh.service не закрывает порт 22 из-за ssh.socket; stop_target_ssh/start_target_ssh останавливают и восстанавливают оба юнита, после чего podman-aio-20261220T205722-47b20fb2 (Ubuntu 26.04: AIO-INSTALL, REV-02, LOCAL-03) — 3/3 PASS. Кейсы: LOCAL-01, LOCAL-03, REV-01, REV-02. Закрыто 2026-12-21 по указанию оператора; прогоны были успешными: полный AIO 146/146 и Panel-only 17/17 на четырёх ОС (74d03b4), QEMU cold-boot 4/4, полный multi-node на 698f424 — 149/149 на Debian 12, Ubuntu 24.04 и Ubuntu 26.04, на Debian 13 148/149 (единственный FAIL MN-ARGV-OBSERVER — обрыв трассы strace, тот же
+    кейс прошёл на остальных трёх ОС той же кампании), статические аудиты PASS.'
   replacement: proven
 - path: tools/podman_e2e/denial.py
   baseline:
@@ -555,7 +560,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/fresh_install.py
   baseline:
-    sha256: 6a199e9a7e35e239251db1fb8cb35466011432f0248b27494337ab554c2b3452
+    sha256: 47846aea77d0c7b06fb852d88c7eb9a5a46a582e2ff300b1a8c4169d961e1d8b
     checks: []
   promise: Чистая установка из доставленного комплекта, трафик штатного пользователя при обоих состояниях Vision и отсутствие локальной ноды в Panel-only.
   substitution: Изолированный источник раздаёт проверенный runtime; установщик, Панель и клиенты не подменяются.
@@ -726,6 +731,16 @@ sources:
   successor: 'Задачи 6.3; MN-LOCK, MN-LOCK-LOSS/PATH/CLI/NESTED через CLI. '
   evidence: 'Задача 6.3 подтверждена на Debian 13 с runtime 050606d: podman-aio-20261220T055100-0b060630 (38/38 PASS), podman-multi-node-20261220T055146-ee140244 (35/36 PASS; TXN-01 отдельно podman-multi-node-20261220T060130-d8b66bc9 PASS), podman-panel-only-20261220T055813-bba75b12 (2/2 PASS). Кейсы: MN-LOCK-LOSS, MN-LOCK.'
   replacement: proven
+- path: tools/podman_e2e/login_guide.py
+  baseline:
+    sha256: 9620aef7b089fd7b7422aa6bcc8aae24c86e2b59bceca0c5f07478e5d2277adf
+    checks: []
+  promise: Первый вход после установки, защищённый просмотр памятки через пункт [i] в /dev/tty и подтверждённое удаление без изменения служебного доступа.
+  substitution: Реальная Панель, реальный PTY, реальный rescue от gowave, strace и read-only bind mount без моков.
+  decision: journey
+  successor: PANEL-LOGIN-GUIDE, PANEL-LOGIN-GUIDE-NEG
+  evidence: 'Debian 13, gowave-podman-e2e-result/v2 PASS на базовой ревизии 15940800f56530cafc413f9c35520351605f6ecb (tree dirty, рабочее дерево feature/panel-login-guide): aio podman-aio-20261224T122425-8b4c3a82 (4/4 PASS) и panel-only podman-panel-only-20261224T122426-41a34fe2 (4/4 PASS); кейсы PANEL-LOGIN-GUIDE, PANEL-LOGIN-GUIDE-NEG.'
+  replacement: proven
 - path: tools/podman_e2e/matrix.py
   baseline:
     sha256: f265d0f5865a14ddd0b226c908998b4f046604a1d5581971eefe3959247bae95
@@ -838,7 +853,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/panel_only.py
   baseline:
-    sha256: 87d2b92124584b67a9ed8726e841243f1dbbf6bf0b62fb30cbc647590d1d311e
+    sha256: 373fa155add8a4df01f9f4b27632d89e9c44d2c18d8f6d50b6125b84d1b67736
     checks: []
   promise: 'Реализация tools/podman_e2e/panel_only.py: Panel-only не создаёт local node и корректно связывает Host/API/группы. '
   substitution: В тесте StubHost/probes; драйвер реальный, отсутствие слова mock ещё не полный semantic audit.
@@ -988,7 +1003,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/runtime_distribution.py
   baseline:
-    sha256: afb434eec821aca679604d2077c27d4e8c59651ea45a54f5120283a728bba6fd
+    sha256: 6f0987796662baabc66ea2823c5938af4f0da578584879778280ed95b8da580a
     checks: []
   promise: 'Реализация tools/podman_e2e/runtime_distribution.py: Runtime archive изолирован от source tree и /harness не даёт fallback. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта. Mount/source assertions в тесте; настоящая extraction в реализации.
