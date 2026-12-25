@@ -4,6 +4,7 @@ Adheres strictly to API_CONTRACTS.md and Section 2 of design.md.
 """
 import base64
 import copy
+import hashlib
 import ipaddress
 import json
 import os
@@ -1297,6 +1298,12 @@ def validate_cascade_entry(cascade_id, entry):
         "managed_host_uuids": [h.strip() for h in managed_hosts],
     }
 
+    if "routing_sha256" in entry:
+        digest = entry["routing_sha256"]
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise CascadeStateError(f"Cascade {cascade_id!r} has an invalid routing fingerprint")
+        norm["routing_sha256"] = digest
+
     if "access_mode" in entry:
         mode = entry["access_mode"]
         if mode not in ("protected", "shared"):
@@ -1525,6 +1532,17 @@ def get_server_routing_map(state_data):
 def get_node_server_routing(state_data, node_uuid):
     """Return the validated serverRouting entry for `node_uuid`, or None."""
     return get_server_routing_map(state_data).get(str(node_uuid or ""))
+
+
+def cascade_routing_digest(config):
+    rules = json.dumps(config["routing"], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(rules.encode()).hexdigest()
+
+
+def record_cascade_routing(state, node_uuid, config):
+    for link in (state.get("cascades") or {}).values():
+        if link["entry_node"]["uuid"] == node_uuid:
+            link["routing_sha256"] = cascade_routing_digest(config)
 
 
 def set_node_server_routing(state_data, node_uuid, entry):

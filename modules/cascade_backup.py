@@ -412,6 +412,11 @@ def preflight_panel_cascade_restore(
         ent_cfg = db_profiles[ent_profile_uuid]["config"]
         shared = cdata.get("access_mode") == "shared"
         try:
+            if "routing_sha256" in cdata:
+                from modules.api_client import cascade_routing_digest
+
+                if cdata["routing_sha256"] != cascade_routing_digest(ent_cfg):
+                    raise ValueError("Entry routing differs from the archived installer state")
             validate_compiled_protected_routing(ent_cfg, require_user_allow_lists=not shared)
             if shared:
                 from modules.api_client import get_node_server_routing

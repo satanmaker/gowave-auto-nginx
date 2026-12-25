@@ -379,6 +379,32 @@ print(response['response']['uuid'])
     require(CASE, operator.returncode == 0, 'could not create independent operator Cascade profile')
     operator_uuid = operator.stdout.strip()
     operator_profile = _profile(product, operator_uuid)
+    before = cas._panel_state(product)
+    profile_id = old['entry_node']['profile_uuid']
+    original = _profile(product, profile_id)
+    change = '''
+import json, sys
+sys.path.insert(0, '/repo')
+from modules.cascade_cli import GoWaveClient, DEFAULT_STATE_PATH, DEFAULT_PANEL_URL
+client = GoWaveClient.management(DEFAULT_STATE_PATH, DEFAULT_PANEL_URL)
+uid, config = json.load(sys.stdin)
+client.patch_config_profile(uid, client.get_config_profile(uid)['name'], config)
+'''
+    def patch(config):
+        host.podman.exec(host.target_name, ['python3', '-c', change],
+                         input_text=json.dumps([profile_id, config]), timeout=60)
+
+    edited = json.loads(json.dumps(original))
+    edited['routing']['rules'].insert(1, {'type': 'field', 'domain': ['full:operator.invalid'], 'outboundTag': 'BLOCK'})
+    try:
+        patch(edited)
+        rc, _, err = cas._run_gowave_cli(product, 'cascade remove menu-cas --yes')
+        require(CASE, rc != 0 and 'operator rules' in err and _profile(product, profile_id) == edited
+                and cas._panel_state(product) == before, 'operator rule overwritten or conflict not diagnosed')
+    finally:
+        patch(original)
+    cas.wait_for_node_sync(product)
+    _wait_positive(product, default, layout, 'menu-cas')
     rc, _, _ = cas._run_gowave_cli(product, 'cascade remove menu-cas --yes')
     require(CASE, rc == 0, 'could not remove one shared Cascade')
     state = cas._panel_state(product)

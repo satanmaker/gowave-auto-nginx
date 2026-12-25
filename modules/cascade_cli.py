@@ -22,6 +22,8 @@ from modules.api_client import (
     _write_private_json,
     apply_server_routing_to_config,
     atomic_write_state,
+    cascade_routing_digest,
+    record_cascade_routing,
     get_cascade_retired_routes_map,
     get_cascades_map,
     get_node_server_routing,
@@ -793,14 +795,40 @@ def _check_cascade_ownership(client, state, cascades, node_ids, users, hosts):
             baseline = apply_server_routing_to_config(cfg, policy, include_ads_block=True)
             if any(cfg.get(key) != baseline[key] for key in ("routing", "outbounds")):
                 raise CascadeCliRuntimeError("Routing differs from the managed profile; refusing to overwrite operator rules")
-        elif links and all(c.get("access_mode") == "shared" for c in links.values()):
+        else:
             baseline = compile_entry_cascade_profile(
                 cfg, uid, get_node_server_routing(state, uid) or {"preset": "off"}, state, users, hosts,
                 {cid: lookup_trunk_service_vless_uuid(client, c["trunk"]["service_user_name"]) for cid, c in links.items()},
                 entry_inbounds=client.list_profile_inbounds(profile),
             )
-            if cfg["routing"] != baseline["routing"]:
-                raise CascadeCliRuntimeError("Shared routing changed outside the installer; refusing to overwrite operator rules")
+            if cfg["outbounds"] != baseline["outbounds"]:
+                raise CascadeCliRuntimeError("Outbound changed outside the installer; refusing to overwrite operator settings")
+            fingerprints = {c.get("routing_sha256") for c in links.values()}
+            if fingerprints and fingerprints != {None}:
+                if fingerprints != {cascade_routing_digest(cfg)}:
+                    raise CascadeCliRuntimeError("Entry rules changed outside the installer; refusing to overwrite operator rules")
+            elif cfg["routing"] != baseline["routing"]:
+                if any(c.get("access_mode") == "shared" for c in links.values()):
+                    raise CascadeCliRuntimeError("Shared routing changed outside the installer; refusing to overwrite operator rules")
+                # Membership and direct UUID markers may legitimately drift before protected reapply.
+                markers = {str(c["vless_route_id"]): f"cascade-trunk-{cid}" for cid, c in links.items()}
+                def fixed_rules(routing):
+                    fixed = []
+                    for rule in routing["rules"]:
+                        if "user" not in rule:
+                            fixed.append(rule)
+                            continue
+                        marker = rule.get("vlessRoute")
+                        outbound = rule.get("outboundTag")
+                        if (rule.get("type") != "field" or not rule.get("inboundTag") or not rule["user"]
+                                or set(rule) - {"type", "inboundTag", "outboundTag", "user", "vlessRoute", "domain", "ip"}
+                                or (outbound != "DIRECT" and outbound != markers.get(marker))
+                                or (("domain" in rule or "ip" in rule) and marker not in markers)):
+                            raise CascadeCliRuntimeError("Unmanaged personal rule on protected profile")
+                    return {**routing, "rules": fixed}
+
+                if fixed_rules(cfg["routing"]) != fixed_rules(baseline["routing"]):
+                    raise CascadeCliRuntimeError("Unmanaged rules on protected profile; refusing to overwrite operator rules")
 
 
 def execute_cascade_add(
@@ -1177,6 +1205,7 @@ def execute_cascade_add(
             entry_inbounds=entry_inbounds,
             geodata_cron=geo_cron or None,
         )
+        record_cascade_routing(next_state, entry_meta["uuid"], compiled_cfg)
         client.patch_config_profile(
             entry_meta["profile_uuid"],
             entry_prof["name"],
@@ -1406,6 +1435,7 @@ def execute_cascade_remove(
             entry_inbounds=entry_inbounds,
             geodata_cron=geo_cron or None,
         )
+        record_cascade_routing(next_state, entry_uuid, compiled_cfg)
         client.patch_config_profile(
             entry_profile_uuid,
             entry_prof["name"],
@@ -1548,7 +1578,8 @@ def execute_cascade_reapply(
         write_journal_atomically(str(journal_path), j_base)
 
         next_state = copy.deepcopy(state)
-        next_cascades = dict(cascades)
+        next_cascades = copy.deepcopy(cascades)
+        next_state["cascades"] = next_cascades
         live_hosts = client.list_hosts()
         exit_inb_cache: dict[str, dict] = {}
         entry_meta_cache: dict[str, dict] = {}
@@ -1603,6 +1634,7 @@ def execute_cascade_reapply(
                 entry_inbounds=entry_inbounds,
                 geodata_cron=geo_cron or None,
             )
+            record_cascade_routing(next_state, e_uuid, compiled_cfg)
             client.patch_config_profile(
                 entry_prof_uuid,
                 entry_prof["name"],

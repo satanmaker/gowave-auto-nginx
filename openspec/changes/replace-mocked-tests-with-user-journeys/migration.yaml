@@ -404,7 +404,7 @@ sources:
   evidence: Доставка по 28 записям каждого формата и проверка жизненного цикла в PO-CASCADE-SHARED.
   replacement: pending
   baseline:
-    sha256: 78409d686aa974bf3cb0cb624ade5cb07430fee2c2892a6272d3077dac5ae8e1
+    sha256: 77c2e37263022c8d88880767dd0bf8559b317d9c76f41fd0e9ff9b7ba1f97191
     checks: []
 - path: tools/podman_e2e/cascade_upgrade.py
   promise: Защищённый каскад сохраняет ограничения после обновления и восстановления.
