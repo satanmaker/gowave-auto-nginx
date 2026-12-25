@@ -44,9 +44,15 @@ registry can read them.
    obligation maps to an id in `tools/podman_e2e/trace.py::AUDITS` whose command
    exists and runs in `lint-and-nonroot.yml`.
 4. **Touch the matrix only for a new data-plane combination.**
-5. **Declare and implement the case** in the suite module: no semantic
-   substitutes (`unittest.mock`, FakePodman, shadowed system binaries). A case
-   that only needs a static source contract belongs in an audit, not here.
+5. **Declare and implement the case** in the suite module: no unit tests,
+   mocks, fakes, shadowed system binaries, prepared verdict dictionaries or
+   isolated calls to internal functions. Faults come from real files, processes
+   or network conditions, and a measured outcome is observed from a real
+   target. A case that only needs a static source contract belongs in an audit,
+   not here. When a check is added or changed, update
+   `tests/cases/check-inventory.yaml` and run `python3 -m tools.mock_audit`;
+   explain the real observation in the pull request if the interaction is
+   ambiguous.
 6. **Regenerate and run the cheap gates** cheapest first.
 
 ## Commands
@@ -59,6 +65,7 @@ python3 -m tools.test_map generate
 python3 -m tools.podman_e2e.catalog check
 python3 -m tools.podman_e2e.trace --strict
 python3 -m tools.podman_e2e.gate --check
+python3 -m tools.mock_audit
 python3 -m tools.mock_audit --self-check
 python3 -m tools.podman_e2e.harness_audit --self-check
 ```

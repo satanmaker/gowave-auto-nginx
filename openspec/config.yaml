@@ -5,29 +5,35 @@ skillsScope: project
 # Add only constraints that should guide OpenSpec artifacts and workflows.
 # Include constraints an agent cannot infer by reading the code.
 # Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
+context: |
+  Verification is integration-only: new unit tests are prohibited in every
+  language and form, including inside self-checks, audits, embedded scripts and
+  CI steps. Every behaviour change names a real Podman/QEMU/live-VPS journey or
+  a public tool command running as a separate process on real files, states
+  which observed defect fails before the fix and which real outcome passes
+  after it, and never substitutes a measured result with a fixture's prepared
+  answer. Static contracts on real files stay static. Every executable check is
+  accounted in tests/cases/check-inventory.yaml and verified with
+  `python3 -m tools.mock_audit`; its baseline_violations list may only shrink
+  and must be empty before acceptance. Ambiguous cases need an explicit pull
+  request analysis of the interaction, the observation and why nothing
+  observable is lost before acceptance.
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+rules:
+  proposal:
+    - Name the observable outcome, the real journey or tool process that proves it, and any ambiguous interaction that needs pull-request analysis.
+    - Do not propose unit tests, mocks, fakes, shadowed commands or prepared verdict dictionaries as verification.
+  design:
+    - Describe how a defect is observed failing before the change and passing after it using real processes, files or measurements.
+  tasks:
+    - Include updating tests/cases/check-inventory.yaml and running `python3 -m tools.mock_audit` whenever a check is added, changed or replaced.
+    - For a replaced isolated check, keep its coverage until the real journey or process proves both the defect and the fixed outcome.
 
 # Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+operations:
+  apply:
+    guidance:
+      - After adding or changing a check, run `python3 -m tools.mock_audit` and update only the affected inventory fingerprints; never add a new baseline violation.
+      - Report which real scenario and observation proved each behaviour change and name any check that did not run.

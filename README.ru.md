@@ -1301,14 +1301,21 @@ sudo journalctl -u gowave-update.service --since '30 minutes ago' -n 100 --no-pa
 ### Самостоятельные статические контракты и приёмка пользовательских историй
 
 Старые unittest-наборы с разделением привилегий и их реестр классов удалены в
-ходе перехода. Быстрые проверки — самостоятельные команды над реальными файлами,
-каталогом случаев и цепочкой CI:
+ходе перехода. Новые модульные тесты и смысловые подмены запрещены на любом
+языке и в любой форме, включая самопроверки, аудиты, встроенные heredoc и шаги
+CI; поведение доказывают реальная история Podman/QEMU/live или штатная команда
+инструмента на настоящих процессах и файлах. Каждая исполняемая проверка учтена
+в `tests/cases/check-inventory.yaml` и сверяется `tools.mock_audit` (переходный
+остаток нарушений может только сокращаться и перед приёмкой пуст). Быстрые
+проверки — самостоятельные команды над реальными файлами, каталогом случаев и
+цепочкой CI:
 
 ```bash
 python3 -m tools.source_syntax --self-check
 python3 -m tools.terminology_guard --self-check
 python3 -m tools.readme_audit --self-check
 python3 -m tools.ci_audit --self-check
+python3 -m tools.mock_audit
 python3 -m tools.mock_audit --self-check
 python3 -m tools.runtime_inventory --self-check
 openspec validate --all --strict

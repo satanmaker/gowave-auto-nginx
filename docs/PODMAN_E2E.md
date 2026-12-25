@@ -296,14 +296,21 @@ Panel. `MN-ARGV-OBSERVER` сканирует короткие секреты в 
 запускает настоящий `pre_push_e2e` под uid 65534: отказ с кодом 2 до запуска
 набора и без заявления о пройденном прогоне, при этом статические `--list` и
 `catalog check` проходят. `REACH-OPT-IN` на настоящем pty и `REACH-PROVIDER`
-как отдельный процесс против локального HTTPS-фикстура проверяют, что без
-согласия, терминала, при `never` и неверной стране запросов нет, а
-измеренный, частичный, недоступный, DNS-only, no-coverage и ошибка провайдера
-различаются кодом и выводом. `PROBE-CAPTURE` и `PROBE-DEGRADED` запускают
-настоящие `tcpdump`-захваты на одноразовой цели через реальный SSH: direct,
-relayed через NAT, blocked через egress-drop UDP при дошедшем TCP,
-undetermined через loopback SSH, а неполный захват, отсутствующий `tcpdump`,
-чужой TCP и настоящая ошибка send остаются `unknown`.
+как отдельный процесс против локального HTTPS-провайдера проверяют, что без
+согласия, терминала, при `never` и неверной стране запросов нет. Фикстура
+провайдера не подставляет результат: отдельный probe-процесс измеряет DNS,
+ICMP и HTTPS на действующих целях стенда (`panel.testbed.internal` и
+`plan.target_ip`), а условия меняются реально — недоступный адрес, DNS-имя на
+чёрную дыру, отсутствующее имя, отсутствующий probe-процесс, отсутствие
+покрытия страны и настоящий HTTP 503. Вывод клиента сопоставляется с
+измерениями в журнале провайдера, а измерение локального стенда никогда не
+выдаётся за подтверждение из другой страны. `PROBE-CAPTURE` и `PROBE-DEGRADED`
+запускают настоящие `tcpdump`-захваты на одноразовой цели через реальный SSH:
+direct, relayed через NAT, blocked через egress-drop UDP при дошедшем TCP,
+undetermined через loopback SSH; неполный захват, отсутствующий `tcpdump`,
+чужой TCP, настоящая ошибка send, а также реально завершённые UDP/TCP-захваты
+без сводки и чужой датаграммой рядом с нашей остаются `unknown`/`direct` по
+фактическим наблюдениям.
 
 Задача 6.4 вынесла контроллер из подмен: `LOCAL-01` проверяет независимый
 статический аудит всей CI-цепочки (работы, композитные действия, отсутствие
@@ -884,9 +891,11 @@ python3 -m tools.podman_e2e.gate --artifacts artifacts/podman-e2e
 ```
 
 The harness itself is checked without root by the standalone audits and the
-real-process `harness_audit`:
+real-process `harness_audit`. New unit tests and substitutes are prohibited;
+`mock_audit` parses the whole tree and verifies `tests/cases/check-inventory.yaml`:
 
 ```bash
+python3 -m tools.mock_audit
 python3 -m tools.mock_audit --self-check
 python3 -m tools.podman_e2e.harness_audit --self-check
 python3 -m tools.podman_e2e.catalog check

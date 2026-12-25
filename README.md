@@ -1249,14 +1249,21 @@ This README does not claim a current runtime PASS or convert specification count
 ### Standalone static contracts and real user-journey acceptance
 
 The old privilege-separated unittest suites and their class registry were removed
-during the user-journey migration. The fast checks are standalone commands that
-read real files, the checked-in case catalog and the CI chain:
+during the user-journey migration. New unit tests and semantic substitutes are
+prohibited in every language and form, including inside self-checks, audits,
+embedded heredocs and CI steps; behaviour is proved by a real Podman/QEMU/live
+journey or a public tool process on real files. Every executable check is
+accounted in `tests/cases/check-inventory.yaml` and checked by `tools.mock_audit`
+(its transitional baseline may only shrink and is empty before acceptance).
+The fast checks are standalone commands that read real files, the checked-in
+case catalog and the CI chain:
 
 ```bash
 python3 -m tools.source_syntax --self-check
 python3 -m tools.terminology_guard --self-check
 python3 -m tools.readme_audit --self-check
 python3 -m tools.ci_audit --self-check
+python3 -m tools.mock_audit
 python3 -m tools.mock_audit --self-check
 python3 -m tools.runtime_inventory --self-check
 openspec validate --all --strict
