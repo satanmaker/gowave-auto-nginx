@@ -1003,7 +1003,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/runner.py
   baseline:
-    sha256: fcf43b52e9aafd8422340b8482351921cfa753b0d217a77cea5eb2297972193a
+    sha256: 1b3657e7d78d8db266b9fb96f907e8c4c789c76350e184e9d111622d58c20929
     checks: []
   promise: 'Реализация tools/podman_e2e/runner.py: Blocked dependency, bounded wait и завершение детей отражаются в результате. '
   substitution: Предзаданные исключения/outcomes вместо реального CLI исполнения.
