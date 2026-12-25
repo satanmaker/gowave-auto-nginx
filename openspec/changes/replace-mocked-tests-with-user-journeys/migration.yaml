@@ -783,7 +783,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/multi_node.py
   baseline:
-    sha256: 90a2e5d4f180f30a6a3654e18c1bb88f8a8e1b54136026f3fe5f2e7d51bd0336
+    sha256: 646dcb7d93f6cc46e0c405acc44576608e82c6513f353a5aa32d55a9570c775f
     checks: []
   promise: 'Реализация tools/podman_e2e/multi_node.py: SSH deployment, wizard partial success и selective retry сохраняют UUID/identity.  Исключения: resume переписывает machine-id; MN-ADD-NODE-REFUSED использует aio.add_node_refusal_script с detect_local_panel/cmd_node (заменить 6.3).'
   substitution: Тест FakePodman/StubHost; resume переписывает machine-id; MN-ADD-NODE-REFUSED использует add_node_refusal_script (detect_local_panel/cmd_node).

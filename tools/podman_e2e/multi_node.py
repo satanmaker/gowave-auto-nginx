@@ -7380,11 +7380,14 @@ def case_acme80(product: MultiNodeProduct) -> Dict[str, Any]:
         host.target_name, node_reapply_script(host.node_node_name),
         check=False, timeout=ACME80_REAPPLY_TIMEOUT_SECONDS,
     )
+    product.context.evidence_text("mn-acme80-reapply.stdout.log", changed.stdout or "")
+    product.context.evidence_text("mn-acme80-reapply.stderr.log", changed.stderr or "")
     require(
         case_id,
         changed.returncode == 0,
         f"re-applying the Node payload with `node reapply` exited {changed.returncode}: "
-        f"{(changed.stderr or changed.stdout or '').strip()[-600:]}",
+        f"stdout: {(changed.stdout or '').strip()[-600:]}\n"
+        f"stderr: {(changed.stderr or '').strip()[-600:]}",
     )
     evidence["reapply"] = {
         "command": node_reapply_script(host.node_node_name).strip(),

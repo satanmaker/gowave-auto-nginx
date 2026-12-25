@@ -2506,19 +2506,19 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_acme80
   kind: function
-  fingerprint: ed13157a0eb74d352b007e718f0644552cc47edb4ca9dbc96613d3bc1ed0a742
+  fingerprint: f274d3fbb536f529b8c4d798205ea1403861c10d1c2a51b89d6abf14f78d79b0
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NGX-NODE-ACME80: NGX-NODE-ACME80: port 80 keeps revalidating across a re-provision..'
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Cover site and certificate lineage
-- id: CHK-5e2e2aa35bf0
+- id: CHK-b393c50007ad
   path: tools/podman_e2e/multi_node.py
-  location: case_acme80:inline@7484
+  location: case_acme80:inline@7487
   kind: embedded
   fingerprint: 3a7c5e3ef31127fda3135903131a3c3bf68487a2910814cd1c1b030d73198737
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт case_acme80:inline@7484 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт case_acme80:inline@7487 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
   requirement: Independent Optional Vision Domains; Pinned Version Fidelity; Effective Panel service policy on the Panel;
@@ -3199,13 +3199,13 @@ entries:
     post-installation; Server and client Xray versions are independently pinned; Panel reports the effective service policy;
     SECRET_KEY is absent from a complete process argv trace; Long argv string is not truncated; Later argv elements are not
     abbreviated; Node regis
-- id: CHK-17b32cd0ab87
+- id: CHK-1c648c888507
   path: tools/podman_e2e/multi_node.py
-  location: restore_clean_target_script:inline@10690
+  location: restore_clean_target_script:inline@10693
   kind: embedded
   fingerprint: c2e05758dbb0c629533208329f9c0e86b73ede815375312941c4971628183110
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт restore_clean_target_script:inline@10690 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт restore_clean_target_script:inline@10693 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
   requirement: Independent Optional Vision Domains; Pinned Version Fidelity; Effective Panel service policy on the Panel;
