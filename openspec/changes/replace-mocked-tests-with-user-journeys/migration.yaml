@@ -893,7 +893,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/pathprobe_case.py
   baseline:
-    sha256: 623c147c4fed82bc10f87c25a47c27ac29ec6fb54a783ec27621777889c62a40
+    sha256: ea7fd97fb42f07208ebc9287273a2c565bc0052dc4b71d63ca3b47e0a3a4b665
     checks: []
   promise: 'Реализация tools/podman_e2e/pathprobe_case.py: PROBE-CAPTURE и PROBE-DEGRADED запускают настоящие tcpdump-захваты на одноразовой цели через реальный SSH: direct, relayed через NAT, blocked через egress-drop UDP при дошедшем TCP, undetermined через loopback SSH, а неполный захват, отсутствующий tcpdump, чужой TCP и настоящая ошибка send остаются unknown.'
   substitution: Прежние tests/test_live_vps_pathprobe.py подменяли SSH и сводки tcpdump; новый кейс использует настоящую сеть, tcpdump и процессы. Реальный прогон вскрыл отсутствие разбора единственного числа сводки tcpdump (`1 packet captured`) в `tools/live_vps/traffic.py` и `tools/live_vps/cascade.py`; исправление проверено этими же настоящими захватами.

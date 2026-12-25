@@ -3486,7 +3486,7 @@ entries:
   path: tools/podman_e2e/pathprobe_case.py
   location: module:_DRIVER
   kind: embedded
-  fingerprint: eb8a142aa77ff0343dec25b11715aa1203391faba96f6424952ad28226f3ab87
+  fingerprint: 1deeca44dea9d4c55852d19e53ad584eee760b703d3398a2a738b37203346cf4
   category: embedded-check
   behavior: Встроенный исполняемый скрипт module:_DRIVER разобран статически (Python heredoc/shell).
   decision: keep

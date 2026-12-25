@@ -97,11 +97,17 @@ def remove_foreign_alias(alias):
 
 
 def sabotage_capture(target_ssh, port, protocol):
-    """Kill only the real tcpdump process for one protocol/port after it listens.
+    """End one real capture after it listens, without a completed summary.
 
-    The capture wrapper has already returned READY to the probe, so the probe
-    starts and later reads a real capture whose process died before writing a
-    summary. Nothing in the product or capture helper is replaced.
+    Under AppArmor ``tcpdump`` runs in its own profile: its cmdline cannot be
+    read and signals cannot be delivered from the container profile. The
+    capture controller (``python3``) stays in the container profile, and its
+    command line carries the exact filter; killing it releases the PTY, so the
+    real tcpdump exits on SIGHUP without the controller printing its terminal
+    markers. In the timeout mode there is no PTY, so the real ``tcpdump`` child
+    is killed directly instead. The probe observes an incomplete capture with
+    no accepted summary instead of zero packets. Nothing in the product or
+    capture helper is replaced.
     """
     needle = "%s and dst port %s" % (protocol, port)
     script = r"""
@@ -117,28 +123,36 @@ while time.time() < deadline:
             with open(log_path) as stream:
                 if "listening on" not in stream.read():
                     continue
+            cmdline = open("/proc/%%d/cmdline" %% wrapper, "rb").read().split(b"\0")
         except (OSError, ValueError):
             continue
-        queue = [wrapper]
-        seen = set()
-        while queue:
-            pid = queue.pop(0)
-            if pid in seen:
-                continue
-            seen.add(pid)
+        argv = [part.decode(errors="ignore") for part in cmdline if part]
+        if not any(needle in arg for arg in argv):
+            continue
+        if argv and os.path.basename(argv[0]) == "timeout":
             try:
-                cmdline = open("/proc/%%d/cmdline" %% pid, "rb").read().split(b"\0")
-                children = open("/proc/%%d/task/%%d/children" %% (pid, pid)).read().split()
+                children = [int(child) for child in
+                            open("/proc/%%d/task/%%d/children" %% (wrapper, wrapper)).read().split()
+                            if child.isdigit()]
             except OSError:
-                continue
-            argv = [part.decode(errors="ignore") for part in cmdline if part]
-            if argv and os.path.basename(argv[0]) == "tcpdump" and any(needle in arg for arg in argv):
+                children = []
+            for child in children:
                 try:
-                    os.kill(pid, signal.SIGKILL)
+                    child_argv = [part.decode(errors="ignore") for part in
+                                  open("/proc/%%d/cmdline" %% child, "rb").read().split(b"\0") if part]
                 except OSError:
-                    pass
-                raise SystemExit(0)
-            queue.extend(int(child) for child in children if child.isdigit())
+                    continue
+                if (child_argv and os.path.basename(child_argv[0]) == "tcpdump"
+                        and any(needle in arg for arg in child_argv)):
+                    try:
+                        os.kill(child, signal.SIGKILL)
+                    except OSError:
+                        pass
+        try:
+            os.kill(wrapper, signal.SIGKILL)
+        except OSError:
+            pass
+        raise SystemExit(0)
     time.sleep(0.01)
 raise SystemExit(1)
 """ % needle
