@@ -38,8 +38,10 @@ print(json.dumps(dict(url=url, login=login, password=password)))
 '''], check=False, timeout=20)
     require(CASE, credentials.returncode == 0, 'could not read administrative note for UI login')
     settings = json.loads(credentials.stdout)
-    for value in settings.values():
-        register_secret(value)
+    register_secret(settings['password'])
+    register_secret(settings['url'])
+    if settings['login'] != 'admin':
+        register_secret(settings['login'])
     pin = host.podman.exec_bash(host.target_name,
         'set -o pipefail; openssl x509 -in /etc/letsencrypt/live/panel.testbed.internal/cert.pem '
         '-noout -pubkey | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64',
