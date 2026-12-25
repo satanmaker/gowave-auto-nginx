@@ -528,6 +528,8 @@ def verify_shared_entry(product, entrypoint):
             'shared profile contains per-user rules or an incomplete layout')
     user = cas._user_record(product, 'default-user')
     saved = _subscription(product, user)
+    for key in ('node-two', 'node-three', 'node-one', 'cascade-1', 'menu-cas'):
+        _wait_positive(product, saved, layout, key)
     transfers = []
     for engine, raw in [('xray', saved), ('mihomo', _subscription(product, user, 'mihomo'))]:
         require(CASE, _records(raw, engine) == Counter(layout.keys()), f'{engine}: records differ from 6+6+6+5+5')
