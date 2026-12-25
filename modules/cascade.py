@@ -217,8 +217,8 @@ def extract_uuid_vless_route_id(vless_uuid: str) -> int:
     """Return unsigned 16-bit integer from UUID bytes 6–7 (UUIDv4 produces 16384..20479)."""
     try:
         parsed = uuid.UUID(str(vless_uuid).strip())
-    except (ValueError, TypeError, AttributeError) as exc:
-        raise CascadeRouteCollisionError(f"Invalid vlessUuid {vless_uuid!r}: {exc}") from exc
+    except (ValueError, TypeError, AttributeError):
+        raise CascadeRouteCollisionError("Invalid vlessUuid in Panel user record") from None
     return int.from_bytes(parsed.bytes[6:8], "big")
 
 
@@ -509,7 +509,12 @@ def provision_trunk_service_user(
                 f"Existing Trunk service user {username!r} holds unexpected squads {sorted(user_squads)}; "
                 f"expected strictly [{squad_uuid}]"
             )
-        squad_uuid = client.provision_internal_squad(squad_name, [exit_reality_inbound_uuid])
+        user_id = str(existing_user.get("uuid") or existing_user.get("id") or "")
+        if any(t["service_squad_uuid"] != squad_uuid or t["service_user_uuid"] != user_id
+               for t in recorded_trunk_users):
+            raise CascadeTrunkCollisionError("Trunk service identity differs from recorded ownership")
+        if {_node_ref_id(i) for i in existing_squad.get("inbounds") or []} != {exit_reality_inbound_uuid}:
+            raise CascadeTrunkCollisionError("Trunk squad must grant only the recorded Exit REALITY inbound")
         vless_uuid = str(existing_user.get("vlessUuid") or "").strip()
         if not vless_uuid:
             raise CascadeTrunkCollisionError(f"Trunk service user {username!r} is missing vlessUuid")
@@ -521,7 +526,9 @@ def provision_trunk_service_user(
             "service_squad_uuid": squad_uuid,
         }
 
-    squad_uuid = client.provision_internal_squad(squad_name, [exit_reality_inbound_uuid])
+    if recorded_trunk_users:
+        raise CascadeTrunkCollisionError("Recorded Trunk service user is missing; refusing replacement")
+    squad_uuid = client.provision_internal_squad(squad_name, [exit_reality_inbound_uuid], create_only=True)
     pending = client._record_pending_create("user")
     res = client.request("POST", "/api/users", {
         "username": username,
@@ -779,12 +786,54 @@ def compile_entry_cascade_profile(
         if cdata["entry_node"]["uuid"] == entry_node_uuid
     ]
 
+    shared = bool(entry_cascades and entry_cascades[0][1].get("access_mode") == "shared")
     inb_source = entry_inbounds if entry_inbounds is not None else (config_obj.get("inbounds") or [])
     classified = classify_entry_cascade_inbounds(inb_source)
     non_trojan_tags = [_inbound_tag_from_entry(classified[k]) for k in CASCADE_PROFILE_KEYS if k in classified]
     trojan_inbounds = find_entry_trojan_inbounds(inb_source)
     trojan_tags = _dedup_preserve_order([_inbound_tag_from_entry(inb) for inb in trojan_inbounds if _inbound_tag_from_entry(inb)])
 
+    compiled_cascades = []
+    trunk_outbounds = []
+    for cid, cdata in entry_cascades:
+        v_uuid = str(trunk_vless_uuids.get(cid) or "").strip()
+        trunk_outbounds.append(build_trunk_outbound(cid, cdata["trunk"], v_uuid))
+        compiled_cascades.append({
+            "inbound_tags": list(non_trojan_tags),
+            "vless_route": str(cdata["vless_route_id"]),
+            "trunk_tag": f"cascade-trunk-{cid}",
+        })
+
+    cascade_state = {
+        "protected_mode": bool(entry_cascades or retired_marks),
+        "retained_derived_marks": bool(retired_marks),
+        "retired_routes": sorted(retired_marks),
+        "trunk_outbounds": trunk_outbounds,
+        "cascades": compiled_cascades,
+        "trojan_inbound_tags": list(trojan_tags),
+        "non_trojan_inbound_tags": list(non_trojan_tags),
+    }
+    if shared:
+        cascade_state["access_mode"] = "shared"
+    else:
+        _add_personal_permissions(cascade_state, entry_cascades, cascades, entry_node_uuid,
+                                  inb_source, panel_users, panel_hosts)
+
+    ads_flag = profile_has_ads_block(config_obj) if include_ads_block is None else bool(include_ads_block)
+    cron_val = profile_geodata_cron(config_obj) if geodata_cron is None else geodata_cron
+    return apply_server_routing_to_config(
+        entry_raw_config,
+        server_routing_policy,
+        include_ads_block=ads_flag,
+        geodata_cron=cron_val or None,
+        cascade_state=cascade_state,
+    )
+
+
+def _add_personal_permissions(cascade_state, entry_cascades, cascades, entry_node_uuid,
+                              inb_source, panel_users, panel_hosts):
+    non_trojan_tags = cascade_state["non_trojan_inbound_tags"]
+    trojan_tags = cascade_state["trojan_inbound_tags"]
     inbound_uuid_to_tag = {}
     inbound_uuid_to_squads = {}
     for item in inb_source:
@@ -803,8 +852,6 @@ def compile_entry_cascade_profile(
     ]
 
     # Map direct Hosts on this Entry node (`vlessRouteId is None`) to allowed squads per inbound tag.
-    non_trojan_tag_set = set(non_trojan_tags)
-    trojan_tag_set = set(trojan_tags)
     direct_host_squads_by_tag: dict[str, set[str] | None] = {}
     for host in panel_hosts or []:
         if not isinstance(host, dict) or host.get("isDisabled") is True:
@@ -830,13 +877,9 @@ def compile_entry_cascade_profile(
         else:
             direct_host_squads_by_tag.setdefault(h_tag, set()).update(allowed)
 
-    compiled_cascades = []
-    trunk_outbounds = []
-    for cid, cdata in entry_cascades:
+    for route, (_, cdata) in zip(cascade_state["cascades"], entry_cascades, strict=True):
         c_squad = cdata["client_squad_uuid"]
-        v_uuid = str(trunk_vless_uuids.get(cid) or "").strip()
-        trunk_outbounds.append(build_trunk_outbound(cid, cdata["trunk"], v_uuid))
-        member_ids = sorted(
+        route["users"] = sorted(
             {
                 str(int(u["id"]))
                 for u in active_users
@@ -844,12 +887,6 @@ def compile_entry_cascade_profile(
             },
             key=int,
         )
-        compiled_cascades.append({
-            "inbound_tags": list(non_trojan_tags),
-            "users": member_ids,
-            "vless_route": str(cdata["vless_route_id"]),
-            "trunk_tag": f"cascade-trunk-{cid}",
-        })
 
     exit_trunk_allow: dict[str, set[str]] = {}
     for cdata in cascades.values():
@@ -891,27 +928,10 @@ def compile_entry_cascade_profile(
         if allowed_trojan and u.get("trojanPassword"):
             direct_trojan_users.append(uid_str)
 
-    ads_flag = profile_has_ads_block(config_obj) if include_ads_block is None else bool(include_ads_block)
-    cron_val = profile_geodata_cron(config_obj) if geodata_cron is None else geodata_cron
-
-    cascade_state = {
-        "protected_mode": bool(entry_cascades or retired_marks),
-        "retained_derived_marks": bool(retired_marks),
-        "retired_routes": sorted(retired_marks),
-        "trunk_outbounds": trunk_outbounds,
-        "cascades": compiled_cascades,
-        "direct_trojan_users": direct_trojan_users,
-        "trojan_inbound_tags": list(trojan_tags),
-        "non_trojan_inbound_tags": list(non_trojan_tags),
-        "direct_vless_pairs": direct_vless_pairs,
-        "exit_trunk_pairs": exit_trunk_pairs,
-    }
-    return apply_server_routing_to_config(
-        entry_raw_config,
-        server_routing_policy,
-        include_ads_block=ads_flag,
-        geodata_cron=cron_val or None,
-        cascade_state=cascade_state,
+    cascade_state.update(
+        direct_trojan_users=direct_trojan_users,
+        direct_vless_pairs=direct_vless_pairs,
+        exit_trunk_pairs=exit_trunk_pairs,
     )
 
 
@@ -964,10 +984,13 @@ def apply_cascade_hosts_and_squad(
                 squad_inbounds.append(inb_uuid)
             direct_host_refs[side].append(str(huuid))
 
+    for rec in all_hosts:
+        own = host_ownership(rec)
+        if own is not None and entry_node_uuid in own[2] and own[3] == vless_route_id:
+            raise CascadeRouteCollisionError(f"Entry already has a Host with route {vless_route_id}; refusing adoption")
     squad_inbounds = _dedup_preserve_order(squad_inbounds)
-    squad_uuid = client.provision_internal_squad(cascade_squad_name(cascade_id), squad_inbounds)
+    squad_uuid = client.provision_internal_squad(cascade_squad_name(cascade_id), squad_inbounds, create_only=True)
 
-    # Publish/reconcile the 5 Cascade Hosts strictly keyed by 4-tuple (profile, inbound, node, vlessRouteId).
     projected = cascade_host_projection(
         entry_panel_domain,
         entry_reality_domain,
@@ -979,12 +1002,6 @@ def apply_cascade_hosts_and_squad(
         entry_vision_domain=entry_vision_domain,
         disambiguate=disambiguate,
     )
-    by_ownership = {}
-    for rec in all_hosts:
-        own = host_ownership(rec)
-        if own is not None:
-            by_ownership.setdefault(own, []).append(rec)
-
     managed_host_uuids = []
     for key in CASCADE_PROFILE_KEYS:
         if key not in classified:
@@ -1016,27 +1033,13 @@ def apply_cascade_hosts_and_squad(
         if "mihomoX25519" in cfg:
             payload["mihomoX25519"] = cfg["mihomoX25519"]
 
-        own_key = (entry_profile_uuid, inb_uuid, (entry_node_uuid,), vless_route_id)
-        matches = by_ownership.get(own_key, [])
-        if len(matches) > 1:
-            raise CascadeError(f"Multiple Cascade Hosts already claim {own_key}")
-        if matches:
-            existing = matches[0]
-            h_uuid = str(existing["uuid"])
-            fields = _host_record_fields(existing)
-            if not all(k in existing for k in fields):
-                raise CascadeError(f"Cannot safely update Cascade Host {h_uuid}: snapshot incomplete")
-            client._record_transaction_entity("host", h_uuid, "updated", {k: existing[k] for k in fields})
-            payload["uuid"] = h_uuid
-            client.request("PATCH", "/api/hosts", payload)
-        else:
-            pending = client._record_pending_create("host")
-            res = client.request("POST", "/api/hosts", payload)
-            data = res.get("response", res) if isinstance(res, dict) else res
-            h_uuid = str(data.get("uuid") or "")
-            if not h_uuid:
-                raise CascadeError(f"Panel created Cascade Host for {key} without UUID")
-            client._complete_pending_create(pending, h_uuid)
+        pending = client._record_pending_create("host")
+        res = client.request("POST", "/api/hosts", payload)
+        data = res.get("response", res) if isinstance(res, dict) else res
+        h_uuid = str(data.get("uuid") or "")
+        if not h_uuid:
+            raise CascadeError(f"Panel created Cascade Host for {key} without UUID")
+        client._complete_pending_create(pending, h_uuid)
         managed_host_uuids.append(h_uuid)
 
     # Additively grant `squad_uuid` onto selected direct Hosts without altering their other squads or identity.

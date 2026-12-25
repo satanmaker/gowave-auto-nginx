@@ -217,7 +217,12 @@ def preflight_panel_cascade_restore(
         for src_map in (archived_retired, live_retired):
             for entry_uuid, ids in src_map.items():
                 all_retired.setdefault(entry_uuid, set()).update(ids)
+        restored_modes = {c["entry_node"]["uuid"]: c.get("access_mode", "protected")
+                          for c in active_cascades.values()}
         for live_cid, live_c in live_cascades.items():
+            mode = restored_modes.get(live_c["entry_node"]["uuid"])
+            if mode and mode != live_c.get("access_mode", "protected"):
+                raise CascadeBackupPreflightError("Restore would change the access mode of an existing Entry")
             ent_u = live_c["entry_node"]["uuid"]
             exit_u = live_c["exit_node"]["uuid"]
             rid = int(live_c["vless_route_id"])
@@ -405,8 +410,29 @@ def preflight_panel_cascade_restore(
                 )
 
         ent_cfg = db_profiles[ent_profile_uuid]["config"]
+        shared = cdata.get("access_mode") == "shared"
         try:
-            validate_compiled_protected_routing(ent_cfg)
+            if "routing_sha256" in cdata:
+                from modules.api_client import cascade_routing_digest
+
+                if cdata["routing_sha256"] != cascade_routing_digest(ent_cfg):
+                    raise ValueError("Entry routing differs from the archived installer state")
+            validate_compiled_protected_routing(ent_cfg, require_user_allow_lists=not shared)
+            if shared:
+                from modules.api_client import get_node_server_routing
+                from modules.cascade import compile_entry_cascade_profile
+
+                service_ids = {
+                    key: db_users_by_name[link["trunk"]["service_user_name"]]["uuid"]
+                    for key, link in active_cascades.items() if link["entry_node"]["uuid"] == ent_uuid
+                    and link["trunk"]["service_user_name"] in db_users_by_name
+                }
+                expected = compile_entry_cascade_profile(
+                    ent_cfg, ent_uuid, get_node_server_routing(effective_state, ent_uuid) or {"preset": "off"},
+                    effective_state, [], [], service_ids, include_ads_block=True,
+                )
+                if ent_cfg["routing"] != expected["routing"]:
+                    raise ValueError("Shared Entry rules do not match archived routes")
         except ValueError as exc:
             raise CascadeBackupPreflightError(
                 f"Cascade {cid!r} Entry profile {ent_profile_uuid!r} in archived DB failed protected routing check: {exc}"

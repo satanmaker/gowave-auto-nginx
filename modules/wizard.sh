@@ -75,6 +75,7 @@ GOWAVE_PLAN_CASCADE_EXITS=()
 GOWAVE_PLAN_CASCADE_COMPOSITIONS=()
 GOWAVE_PLAN_CASCADE_DIRECT_ENTRY=()
 GOWAVE_PLAN_CASCADE_DIRECT_EXIT=()
+GOWAVE_PLAN_CASCADE_ACCESS=()
 # The client-routing preset the operator chose: `none` leaves every Panel
 # subscription template as it is. It is asked at review, so a resumed plan and a
 # positional install both start from `none`. The default is `:-` because this
@@ -113,6 +114,7 @@ wizard_reset_plan() {
     GOWAVE_PLAN_CASCADE_COMPOSITIONS=()
     GOWAVE_PLAN_CASCADE_DIRECT_ENTRY=()
     GOWAVE_PLAN_CASCADE_DIRECT_EXIT=()
+    GOWAVE_PLAN_CASCADE_ACCESS=()
 }
 
 # The wizard is the only entrypoint that reads answers, and only when the
@@ -1404,7 +1406,7 @@ _wizard_cascade_next_id() {
 }
 
 _wizard_cascade_prune_invalid() {
-    local -a valid_keys=() new_ids=() new_entries=() new_exits=() new_comps=() new_d_entry=() new_d_exit=()
+    local -a valid_keys=() new_ids=() new_entries=() new_exits=() new_comps=() new_d_entry=() new_d_exit=() new_access=()
     local k i ent ext found_ent found_ext
     while IFS= read -r k; do
         [[ -n "$k" ]] && valid_keys+=("$k")
@@ -1425,6 +1427,7 @@ _wizard_cascade_prune_invalid() {
             new_comps+=("${GOWAVE_PLAN_CASCADE_COMPOSITIONS[$i]}")
             new_d_entry+=("${GOWAVE_PLAN_CASCADE_DIRECT_ENTRY[$i]}")
             new_d_exit+=("${GOWAVE_PLAN_CASCADE_DIRECT_EXIT[$i]}")
+            new_access+=("${GOWAVE_PLAN_CASCADE_ACCESS[$i]:-protected}")
         fi
     done
     GOWAVE_PLAN_CASCADE_IDS=("${new_ids[@]}")
@@ -1433,7 +1436,32 @@ _wizard_cascade_prune_invalid() {
     GOWAVE_PLAN_CASCADE_COMPOSITIONS=("${new_comps[@]}")
     GOWAVE_PLAN_CASCADE_DIRECT_ENTRY=("${new_d_entry[@]}")
     GOWAVE_PLAN_CASCADE_DIRECT_EXIT=("${new_d_exit[@]}")
+    GOWAVE_PLAN_CASCADE_ACCESS=("${new_access[@]}")
     GOWAVE_PLAN_CASCADE_COUNT=${#GOWAVE_PLAN_CASCADE_ENTRIES[@]}
+}
+
+_wizard_cascade_exits() {
+    local entry="$1" i destinations=""
+    for ((i = 0; i < GOWAVE_PLAN_CASCADE_COUNT; i++)); do
+        [[ "${GOWAVE_PLAN_CASCADE_ENTRIES[$i]}" == "$entry" ]] || continue
+        destinations+="${destinations:+, }$(_wizard_plan_node_display "${GOWAVE_PLAN_CASCADE_EXITS[$i]}")"
+    done
+    printf '%s' "$destinations"
+}
+
+cascade_prompt_access() {
+    local entry="$1" destinations="$2" previous="$3" answer
+    printf '%s\n' "$(tf cascade.shared_scope "$entry" "$destinations")" "$(t cascade.shared_warning)" >&2
+    answer=$(_wizard_prompt_read "$(t cascade.shared_prompt)") || return 1
+    case "${answer,,}" in
+        y|yes|д|да) CASCADE_PROMPT_ACCESS=shared ;;
+        ""|n|no|н|нет) CASCADE_PROMPT_ACCESS=protected ;;
+        *) printf '%s\n' "$(t wizard.yes_no.invalid)" >&2; return 1 ;;
+    esac
+    if [[ -n "$previous" && "$previous" != "$CASCADE_PROMPT_ACCESS" ]]; then
+        printf '%s\n' "$(tf cascade.mode_conflict "$previous")" >&2
+        return 1
+    fi
 }
 
 wizard_cascade_summary() {
@@ -1458,7 +1486,14 @@ wizard_cascade_summary() {
         if [[ "$d_exit" == "yes" ]]; then
             perms="$perms, direct Exit ($ext)"
         fi
-        printf '%s\n' "$(tf wizard.cascade.summary_permissions "$cid" "$perms")"
+        if [[ "${GOWAVE_PLAN_CASCADE_ACCESS[$i]:-protected}" == shared ]]; then
+            printf '%s\n' "$(tf cascade.shared_records "$cid" "$perms")"
+            printf '%s\n' "$(tf cascade.shared_scope "$ent" "$(_wizard_cascade_exits "$ent")")"
+            printf '%s\n' "$(t cascade.shared_reminder)"
+        else
+            printf '%s\n' "$(tf wizard.cascade.summary_permissions "$cid" "$perms")"
+            printf '%s\n' "$(t cascade.reapply_reminder)"
+        fi
         if [[ "$ent" == "local-node" ]]; then
             printf '%s\n' "$(t wizard.cascade.local_entry_warn)"
         fi
@@ -1593,6 +1628,16 @@ wizard_collect_cascades() {
         comp="$CASCADE_PROMPT_COMPOSITION"
         d_entry="$CASCADE_PROMPT_DIRECT_ENTRY"
         d_exit="$CASCADE_PROMPT_DIRECT_EXIT"
+        local i previous="" destinations=""
+        for ((i = 0; i < GOWAVE_PLAN_CASCADE_COUNT; i++)); do
+            if [[ "${GOWAVE_PLAN_CASCADE_ENTRIES[$i]}" == "$entry_key" ]]; then
+                previous="${GOWAVE_PLAN_CASCADE_ACCESS[$i]:-protected}"
+                break
+            fi
+        done
+        destinations=$(_wizard_cascade_exits "$entry_key")
+        cascade_prompt_access "$(_wizard_plan_node_display "$entry_key")" \
+            "${destinations:+$destinations, }$(_wizard_plan_node_display "$exit_key")" "$previous" || return 1
 
         cid=$(_wizard_cascade_next_id)
         GOWAVE_PLAN_CASCADE_IDS+=("$cid")
@@ -1601,6 +1646,7 @@ wizard_collect_cascades() {
         GOWAVE_PLAN_CASCADE_COMPOSITIONS+=("$comp")
         GOWAVE_PLAN_CASCADE_DIRECT_ENTRY+=("$d_entry")
         GOWAVE_PLAN_CASCADE_DIRECT_EXIT+=("$d_exit")
+        GOWAVE_PLAN_CASCADE_ACCESS+=("$CASCADE_PROMPT_ACCESS")
         GOWAVE_PLAN_CASCADE_COUNT=${#GOWAVE_PLAN_CASCADE_ENTRIES[@]}
         draft_save_plan || true
 
@@ -1723,6 +1769,11 @@ PY
                 cmd+=(--no-direct-exit)
             fi
         fi
+        case "${GOWAVE_PLAN_CASCADE_ACCESS[$i]:-protected}" in
+            shared) cmd+=(--shared-access) ;;
+            protected) ;;
+            *) return 1 ;;
+        esac
         cmd+=(--default-user-id "$default_user_id" --yes)
         if ! "${cmd[@]}"; then
             printf '%s\n' "$(tf wizard.cascade.apply_failed "$cid")" >&2
@@ -2395,6 +2446,7 @@ wizard_review_plan() {
                     GOWAVE_PLAN_CASCADE_COMPOSITIONS=()
                     GOWAVE_PLAN_CASCADE_DIRECT_ENTRY=()
                     GOWAVE_PLAN_CASCADE_DIRECT_EXIT=()
+                    GOWAVE_PLAN_CASCADE_ACCESS=()
                     wizard_collect_cascades || return 1
                     draft_save_plan || true
                 else

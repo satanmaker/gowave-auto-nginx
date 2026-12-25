@@ -120,6 +120,7 @@ def wizard_prompts(
                 "y" if de else "n")
             add(f"{prefix}direct-exit", r"Grant direct Exit access in this Cascade's squad\? \[Y/n\]: ",
                 "y" if dx else "n")
+        add(f"{prefix}shared-access", r"Enable shared access\? \[y/N\]: ", "n")
 
     cascade("default-", "")
     default = composition == "cascade+direct-exit"

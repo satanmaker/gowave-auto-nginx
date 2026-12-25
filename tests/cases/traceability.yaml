@@ -1377,6 +1377,12 @@ requirements:
     - id: PO-CASCADE-FANOUT-NEG
       steps: [po-cascade-fanout-neg]
       topologies: [panel-only]
+    - id: PO-CASCADE-SHARED
+      steps: [po-cascade-shared]
+      topologies: [panel-only]
+    - id: PO-CASCADE-UPGRADE
+      steps: [po-cascade-upgrade]
+      topologies: [panel-only]
     jobs: [Panel-only Podman Acceptance]
   - scenario: Subscription modes and existing direct access coexist
     journeys:

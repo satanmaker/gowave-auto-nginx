@@ -1558,7 +1558,7 @@ install_finish() {
     echo ""
     cmd_user_links default-user
     if (( ${GOWAVE_PLAN_CASCADE_COUNT:-0} > 0 )); then
-        printf '%s\n' "$(t cascade.reapply_reminder)"
+        wizard_cascade_summary
     fi
     return 0
 }
@@ -3526,8 +3526,34 @@ PY
     done <<< "$rows"
 }
 
+cascade_menu_access() {
+    local entry="$1" exit_node="$2" previous
+    previous=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$STATE_FILE" "$entry" <<'PY'
+import sys
+from modules.api_client import get_cascades_map
+from modules.cascade_cli import CascadeCliRuntimeError, load_state_strict, resolve_node_in_state
+
+try:
+    state = load_state_strict(sys.argv[1])
+    entry = resolve_node_in_state(state, sys.argv[2])
+except CascadeCliRuntimeError as exc:
+    sys.exit(str(exc))
+links = [link for link in get_cascades_map(state).values() if link['entry_node']['uuid'] == entry['uuid']]
+if links:
+    print(links[0].get('access_mode', 'protected'))
+    print(', '.join(link['exit_node']['name'] for link in links))
+PY
+    ) || return 1
+    local mode="" destinations="$exit_node"
+    if [[ -n "$previous" ]]; then
+        mode="${previous%%$'\n'*}"
+        destinations="${previous#*$'\n'}, $exit_node"
+    fi
+    cascade_prompt_access "$entry" "$destinations" "$mode"
+}
+
 menu_cascade_action() {
-    printf '%s\n' "$(t cascade.reapply_reminder)"
+    printf '%s\n' "$(t cascade.reapply_reminder)" "$(t cascade.shared_reminder)"
     local c_action="" c_entry="" c_exit="" c_id="" c_comp=""
     read -r -p "$(t menu.prompt.cascade_action)" c_action
     case "$c_action" in
@@ -3561,6 +3587,13 @@ menu_cascade_action() {
                 else
                     cas_args+=(--no-direct-exit)
                 fi
+            fi
+            if ! cascade_menu_access "$c_entry" "$c_exit"; then
+                printf '%s\n' "$(t menu.cascade.cancelled)"
+                return 1
+            fi
+            if [[ "$CASCADE_PROMPT_ACCESS" == shared ]]; then
+                cas_args+=(--shared-access)
             fi
             local targets_json="" default_user_id="" default_user_error=""
             if ! targets_json=$(cascade_menu_targets_json); then
@@ -3636,7 +3669,11 @@ sys.stdout.buffer.write(("\0".join(fields) + "\0").encode())' <<< "$targets_json
             local add_rc=0
             cmd_cascade "${cas_args[@]}" || add_rc=$?
             if (( add_rc == 0 )); then
-                printf '%s\n' "$(t cascade.reapply_reminder)"
+                if [[ "$CASCADE_PROMPT_ACCESS" == shared ]]; then
+                    printf '%s\n' "$(t cascade.shared_reminder)"
+                else
+                    printf '%s\n' "$(t cascade.reapply_reminder)"
+                fi
             fi
             return "$add_rc"
             ;;

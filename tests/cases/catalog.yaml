@@ -7,8 +7,8 @@ counts:
   container: 118
   partial: 12
   live_only: 17
-  podman_first: 190
-  total: 337
+  podman_first: 192
+  total: 339
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -12942,6 +12942,63 @@ cases:
     depends_on: []
     matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: PO-CASCADE-SHARED
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: On an explicitly shared Entry, the Wizard and menu publish two Cascades without per-user
+    rules. Xray and Mihomo verify direct and Cascade egress, including Hysteria2. Panel-only account changes
+    do not require reapply, hiding a record does not revoke a route and retired markers cannot reach another
+    exit.
+  assertion_sha256: 41f34a1738d65dd609fe22e9c38ee02802f0af1dd4ad3d6e7c410999623751b0
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - panel-only
+  gate: pr
+  driver_status: implemented
+  drivers:
+    panel-only:
+      driver: cascade_e2e:case_po_cascade_shared
+      evidence:
+      - po_shared_lifecycle
+      - po_shared_route_isolation
+      - po_shared_transfers
+      - po_shared_ui_grants
+  steps:
+  - id: po-cascade-shared
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: PO-CASCADE-UPGRADE
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: A protected installation keeps its access restrictions across update and restore, without
+    switching to shared access or falling back to subscription credentials after a management token failure.
+  assertion_sha256: 8c2f515e2cd7531781c128adafda8f6e641b7e2539ac2587e0b5271967daad86
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - panel-only
+  gate: pr
+  driver_status: implemented
+  drivers:
+    panel-only:
+      driver: cascade_upgrade:case_po_cascade_upgrade
+      evidence:
+      - management_refusal
+      - previous_installer
+      - previous_requests
+      - protected_paths
+      - route_id
+  steps:
+  - id: po-cascade-upgrade
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: PO-CASCADE-FANOUT
   requirement: Real client data-plane verification
   live_scenario: null
@@ -12976,6 +13033,7 @@ cases:
       - joint_trunk_outage_isolated
       - po_fanin_shared_service_user
       - po_fanin_surviving_exit_ip
+      - po_fanout_access_baseline
       - po_fanout_exit1_ip
       - po_fanout_exit3_ip
       - po_fanout_trunk_service_users_excluded

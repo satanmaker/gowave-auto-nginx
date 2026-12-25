@@ -564,9 +564,15 @@ def main(argv: list[str] | None = None) -> int:
         if has_entry_cascades or has_retired_routes:
             from modules.cascade import compile_entry_cascade_profile, lookup_trunk_service_vless_uuid
 
+            from modules.cascade_cli import _assert_isolated_roles, _check_cascade_ownership, _verified_users_snapshot
+            from modules.api_client import get_cascades_map
+
             entry_inbounds = client.list_profile_inbounds(profile_uuid)
-            all_users = client.list_users()
+            all_users = _verified_users_snapshot(client)
             all_hosts = client.list_hosts()
+            cascades = get_cascades_map(state_data)
+            _assert_isolated_roles(all_users, cascades)
+            _check_cascade_ownership(client, state_data, cascades, {node_uuid}, all_users, all_hosts)
             trunk_vless_uuids = {
                 cid: lookup_trunk_service_vless_uuid(client, cdata["trunk"]["service_user_name"])
                 for cid, cdata in (state_data.get("cascades") or {}).items()
@@ -670,6 +676,11 @@ def main(argv: list[str] | None = None) -> int:
             }
         entry = build_server_routing_state_entry(next_policy, meta["profileUuid"], **geo_kwargs)
         set_node_server_routing(state_data, meta["nodeUuid"], entry)
+        if state_data.get("cascades"):
+            from modules.api_client import record_cascade_routing
+
+            candidate = _read_regular_json_strict(Path(meta_path_s).with_name("candidate.json"))
+            record_cascade_routing(state_data, meta["nodeUuid"], candidate)
         atomic_write_state(state_data, state_path_s)
         jdata = load_journal_file(journal_path_s)
         jdata["state"] = "SERVER_ROUTING_COMMITTED"

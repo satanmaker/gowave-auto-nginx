@@ -336,15 +336,24 @@ def verify_runtime_readback_local(
 def check_profile_shared_with_other_nodes(client, profile_uuid: str, target_node_uuid: str) -> None:
     """Refuse migrating a config profile that is also active on another Panel node."""
     other_nodes = []
+    target_found = False
     for node in client.list_nodes():
-        if not isinstance(node, dict):
-            continue
-        node_uuid = str(node.get("uuid") or "")
-        if not node_uuid or node_uuid == str(target_node_uuid):
-            continue
-        active_profile = (node.get("configProfile") or {}).get("activeConfigProfileUuid") or node.get("profileUuid")
-        if str(active_profile or "") == str(profile_uuid):
+        if not isinstance(node, dict) or not node.get("uuid"):
+            raise ServerRoutingRuntimeError("Cannot verify node identity for profile ownership")
+        node_uuid = str(node["uuid"])
+        config = node.get("configProfile") or {}
+        active_profile = config.get("activeConfigProfileUuid") or node.get("profileUuid")
+        inbounds = config.get("activeInbounds")
+        if not isinstance(inbounds, list) or any(not isinstance(i, dict) or not i.get("profileUuid") for i in inbounds):
+            raise ServerRoutingRuntimeError(f"Cannot verify inbound profile links for node {node_uuid}")
+        if node_uuid == str(target_node_uuid):
+            if target_found or active_profile != profile_uuid or not inbounds or any(i["profileUuid"] != profile_uuid for i in inbounds):
+                raise ServerRoutingRuntimeError(f"Ambiguous active profile for node {node_uuid}")
+            target_found = True
+        elif active_profile == profile_uuid or any(i["profileUuid"] == profile_uuid for i in inbounds):
             other_nodes.append(str(node.get("name") or node_uuid))
+    if not target_found:
+        raise ServerRoutingRuntimeError("Target node missing while checking profile ownership")
     if other_nodes:
         raise ServerRoutingRuntimeError(
             f"Config profile {profile_uuid} is shared with other nodes ({', '.join(other_nodes)}); "

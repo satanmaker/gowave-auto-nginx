@@ -16,10 +16,14 @@ from modules.api_client import (
     CASCADE_COMPOSITIONS,
     GoWaveAPIError,
     GoWaveClient,
+    _API_OUTBOUND_TAGS,
     _domain_key,
     _host_record_fields,
     _write_private_json,
+    apply_server_routing_to_config,
     atomic_write_state,
+    cascade_routing_digest,
+    record_cascade_routing,
     get_cascade_retired_routes_map,
     get_cascades_map,
     get_node_server_routing,
@@ -53,6 +57,7 @@ from modules.cascade import (
     trunk_service_username,
 )
 from modules import cascade_live_probe
+from modules.server_routing_runtime import ServerRoutingRuntimeError, check_profile_shared_with_other_nodes
 from modules.recovery import (
     load_journal_file,
     prune_snapshots,
@@ -166,6 +171,11 @@ def parse_cascade_args(argv: list[str]) -> dict:
                 raise CascadeCliUsageError(f"Unsupported --composition {comp!r}; expected {', '.join(CASCADE_COMPOSITIONS)}")
             opts["composition"] = comp
             i += 1 if "=" in tok else 2
+        elif tok == "--shared-access":
+            if subcmd != "add" or opts.get("shared_access"):
+                raise CascadeCliUsageError("--shared-access is only allowed once on 'cascade add'")
+            opts["shared_access"] = True
+            i += 1
         elif tok == "--direct-entry":
             if subcmd != "add":
                 raise CascadeCliUsageError("--direct-entry is only supported on 'cascade add'")
@@ -744,6 +754,83 @@ def _existing_group_uuid(client, name: str) -> str | None:
     return str(match["uuid"]) if match else None
 
 
+def _check_cascade_ownership(client, state, cascades, node_ids, users, hosts):
+    groups = {g["uuid"]: g for g in client.list_internal_squads()}
+    identities = {u["username"]: str(u.get("uuid") or u["id"]) for u in users}
+    for link in cascades.values():
+        if not node_ids.intersection((link["entry_node"]["uuid"], link["exit_node"]["uuid"])):
+            continue
+        trunk = link["trunk"]
+        if (link["client_squad_uuid"] not in groups or trunk["service_squad_uuid"] not in groups
+                or identities.get(trunk["service_user_name"]) != trunk["service_user_uuid"]):
+            raise CascadeCliRuntimeError("Cannot confirm managed Cascade groups or Trunk identity")
+    for uid in node_ids:
+        meta = resolve_node_in_state(state, uid)
+        profile = meta["profile_uuid"]
+        check_profile_shared_with_other_nodes(client, profile, uid)
+        links = {cid: c for cid, c in cascades.items() if c["entry_node"]["uuid"] == uid}
+        expected = {h: c["vless_route_id"] for c in links.values() for h in c["managed_host_uuids"]}
+        if not client.verify_node_associations(uid, profile, meta["host_uuids"], expected):
+            raise CascadeCliRuntimeError("Cannot confirm managed Hosts and active inbounds for Cascade node")
+        for host in hosts:
+            owner = host_ownership(host)
+            if not owner:
+                if (host.get("inbound") or {}).get("configProfileUuid") == profile:
+                    raise CascadeCliRuntimeError("Incomplete Host ownership on managed profile")
+                continue
+            if owner[0] != profile and uid not in owner[2]:
+                continue
+            hid = host.get("uuid")
+            if owner[0] != profile or owner[2] != (uid,):
+                raise CascadeCliRuntimeError("Conflicting Host profile or node assignment")
+            if owner[3] is not None and expected.get(hid) != owner[3]:
+                raise CascadeCliRuntimeError("Unmanaged Cascade Host on target profile; refusing to change routes")
+        cfg = client.get_config_profile(profile)["config"]
+        tags = {"DIRECT", "BLOCK", *(f"cascade-trunk-{cid}" for cid in links)}
+        actual = [ob.get("tag") for ob in cfg["outbounds"] if ob.get("tag") not in _API_OUTBOUND_TAGS]
+        if set(actual) != tags or len(actual) != len(tags):
+            raise CascadeCliRuntimeError("Unmanaged outbound or missing Trunk on target profile")
+        if not links and not (state.get("cascadeRetiredRoutes") or {}).get(uid):
+            policy = get_node_server_routing(state, uid) or {"preset": "off"}
+            baseline = apply_server_routing_to_config(cfg, policy, include_ads_block=True)
+            if any(cfg.get(key) != baseline[key] for key in ("routing", "outbounds")):
+                raise CascadeCliRuntimeError("Routing differs from the managed profile; refusing to overwrite operator rules")
+        else:
+            baseline = compile_entry_cascade_profile(
+                cfg, uid, get_node_server_routing(state, uid) or {"preset": "off"}, state, users, hosts,
+                {cid: lookup_trunk_service_vless_uuid(client, c["trunk"]["service_user_name"]) for cid, c in links.items()},
+                entry_inbounds=client.list_profile_inbounds(profile),
+            )
+            if cfg["outbounds"] != baseline["outbounds"]:
+                raise CascadeCliRuntimeError("Outbound changed outside the installer; refusing to overwrite operator settings")
+            fingerprints = {c.get("routing_sha256") for c in links.values()}
+            if fingerprints and fingerprints != {None}:
+                if fingerprints != {cascade_routing_digest(cfg)}:
+                    raise CascadeCliRuntimeError("Entry rules changed outside the installer; refusing to overwrite operator rules")
+            elif cfg["routing"] != baseline["routing"]:
+                if any(c.get("access_mode") == "shared" for c in links.values()):
+                    raise CascadeCliRuntimeError("Shared routing changed outside the installer; refusing to overwrite operator rules")
+                # Membership and direct UUID markers may legitimately drift before protected reapply.
+                markers = {str(c["vless_route_id"]): f"cascade-trunk-{cid}" for cid, c in links.items()}
+                def fixed_rules(routing):
+                    fixed = []
+                    for rule in routing["rules"]:
+                        if "user" not in rule:
+                            fixed.append(rule)
+                            continue
+                        marker = rule.get("vlessRoute")
+                        outbound = rule.get("outboundTag")
+                        if (rule.get("type") != "field" or not rule.get("inboundTag") or not rule["user"]
+                                or set(rule) - {"type", "inboundTag", "outboundTag", "user", "vlessRoute", "domain", "ip"}
+                                or (outbound != "DIRECT" and outbound != markers.get(marker))
+                                or (("domain" in rule or "ip" in rule) and marker not in markers)):
+                            raise CascadeCliRuntimeError("Unmanaged personal rule on protected profile")
+                    return {**routing, "rules": fixed}
+
+                if fixed_rules(cfg["routing"]) != fixed_rules(baseline["routing"]):
+                    raise CascadeCliRuntimeError("Unmanaged rules on protected profile; refusing to overwrite operator rules")
+
+
 def execute_cascade_add(
     opts: dict,
     *,
@@ -766,7 +853,11 @@ def execute_cascade_add(
     if entry_meta["uuid"] == exit_meta["uuid"]:
         raise CascadeCliRuntimeError("Entry node and Exit node cannot be the same node")
     cascades = copy.deepcopy(get_cascades_map(state) if "cascades" in state else {})
+    shared = opts.get("shared_access") is True
     for cid, existing in cascades.items():
+        if (existing["entry_node"]["uuid"] == entry_meta["uuid"]
+                and (existing.get("access_mode") == "shared") != shared):
+            raise CascadeCliRuntimeError(f"Entry access mode conflicts with Cascade {cid!r}; cannot mix protected and shared routes")
         if existing["entry_node"]["uuid"] == exit_meta["uuid"] or existing["exit_node"]["uuid"] == entry_meta["uuid"]:
             raise CascadeCliRuntimeError(
                 f"Cascade graph violates Entry ∩ Exit = ∅ (node conflict with {cid!r})"
@@ -822,6 +913,13 @@ def execute_cascade_add(
 
     all_hosts = client.list_hosts()
     all_users = _verified_users_snapshot(client)
+    _check_cascade_ownership(client, state, cascades, {entry_meta["uuid"], exit_meta["uuid"]}, all_users, all_hosts)
+    if _existing_group_uuid(client, cascade_squad_name(cascade_id)):
+        raise CascadeCliRuntimeError("Cascade group name already in use; refusing to adopt an existing group")
+    trunk_group = _existing_group_uuid(client, trunk_service_squad_name(exit_meta["name"]))
+    if trunk_group and not any(c["exit_node"]["uuid"] == exit_meta["uuid"] and
+                               c["trunk"]["service_squad_uuid"] == trunk_group for c in cascades.values()):
+        raise CascadeCliRuntimeError("Unmanaged Trunk service group; refusing to adopt it")
     default_user_id = opts.get("default_user_id")
     default_groups = None
     if default_user_id is not None:
@@ -936,12 +1034,14 @@ def execute_cascade_add(
         direct_entry_hosts = [
             str(h["uuid"])
             for h in all_hosts
-            if (own := host_ownership(h)) is not None and own[2] == (entry_meta["uuid"],) and own[3] is None
+            if h.get("uuid") in entry_meta["host_uuids"]
+            and (own := host_ownership(h)) is not None and own[2] == (entry_meta["uuid"],) and own[3] is None
         ]
         direct_exit_hosts = [
             str(h["uuid"])
             for h in all_hosts
-            if (own := host_ownership(h)) is not None and own[2] == (exit_meta["uuid"],) and own[3] is None
+            if h.get("uuid") in exit_meta["host_uuids"]
+            and (own := host_ownership(h)) is not None and own[2] == (exit_meta["uuid"],) and own[3] is None
         ]
 
         disamb_preview = compute_cascade_disambiguation({
@@ -1064,8 +1164,11 @@ def execute_cascade_add(
             "managed_host_uuids": host_apply["managed_host_uuids"],
             "direct_host_refs": host_apply["direct_host_refs"],
             "profile_compiled_at": compiled_at,
-            "compiled_member_ids": member_ids,
         }
+        if shared:
+            new_entry["access_mode"] = "shared"
+        else:
+            new_entry["compiled_member_ids"] = member_ids
 
         next_state = copy.deepcopy(state)
         next_cascades = dict(cascades)
@@ -1102,6 +1205,7 @@ def execute_cascade_add(
             entry_inbounds=entry_inbounds,
             geodata_cron=geo_cron or None,
         )
+        record_cascade_routing(next_state, entry_meta["uuid"], compiled_cfg)
         client.patch_config_profile(
             entry_meta["profile_uuid"],
             entry_prof["name"],
@@ -1226,6 +1330,9 @@ def execute_cascade_remove(
     profiles_to_touch = _dedup_preserve_order([entry_profile_uuid] + ([exit_profile_uuid] if exit_has_retired else []))
 
     client = client_factory() if client_factory is not None else GoWaveClient.management(state_path, DEFAULT_PANEL_URL)
+    users = _verified_users_snapshot(client)
+    _assert_isolated_roles(users, cascades)
+    _check_cascade_ownership(client, state, cascades, {entry_uuid, exit_uuid}, users, client.list_hosts())
     entry_prof = client.get_config_profile(entry_profile_uuid)
     entry_inbounds = client.list_profile_inbounds(entry_profile_uuid)
 
@@ -1328,6 +1435,7 @@ def execute_cascade_remove(
             entry_inbounds=entry_inbounds,
             geodata_cron=geo_cron or None,
         )
+        record_cascade_routing(next_state, entry_uuid, compiled_cfg)
         client.patch_config_profile(
             entry_profile_uuid,
             entry_prof["name"],
@@ -1442,6 +1550,8 @@ def execute_cascade_reapply(
     client = client_factory() if client_factory is not None else GoWaveClient.management(state_path, DEFAULT_PANEL_URL)
     live_users = _verified_users_snapshot(client)
     _assert_isolated_roles(live_users, cascades)
+    affected = set(entry_uuids) | {c["exit_node"]["uuid"] for c in cascades.values() if c["entry_node"]["uuid"] in entry_uuids}
+    _check_cascade_ownership(client, state, cascades, affected, live_users, client.list_hosts())
     rec_dir = Path(recovery_dir)
     snap_dir = rec_dir / f"cascade-reapply-{int(time.time())}-{os.getpid()}"
     snap_dir.mkdir(parents=True, exist_ok=True)
@@ -1468,7 +1578,8 @@ def execute_cascade_reapply(
         write_journal_atomically(str(journal_path), j_base)
 
         next_state = copy.deepcopy(state)
-        next_cascades = dict(cascades)
+        next_cascades = copy.deepcopy(cascades)
+        next_state["cascades"] = next_cascades
         live_hosts = client.list_hosts()
         exit_inb_cache: dict[str, dict] = {}
         entry_meta_cache: dict[str, dict] = {}
@@ -1509,7 +1620,8 @@ def execute_cascade_reapply(
 
                 trunk_vless_uuids[cid] = lookup_trunk_service_vless_uuid(client, cdata["trunk"]["service_user_name"])
                 cdata["profile_compiled_at"] = _utc_now()
-                cdata["compiled_member_ids"] = _verified_member_ids(live_users, cdata["client_squad_uuid"])
+                if cdata.get("access_mode") != "shared":
+                    cdata["compiled_member_ids"] = _verified_member_ids(live_users, cdata["client_squad_uuid"])
 
             compiled_cfg = compile_entry_cascade_profile(
                 entry_prof["config"],
@@ -1522,6 +1634,7 @@ def execute_cascade_reapply(
                 entry_inbounds=entry_inbounds,
                 geodata_cron=geo_cron or None,
             )
+            record_cascade_routing(next_state, e_uuid, compiled_cfg)
             client.patch_config_profile(
                 entry_prof_uuid,
                 entry_prof["name"],
@@ -1628,7 +1741,11 @@ def execute_cascade_status(
         compiled_ids = list(cdata.get("compiled_member_ids") or [])
         compiled_at = str(cdata.get("profile_compiled_at") or "")
         drift = None
-        if live_users is not None:
+        access_mode = cdata.get("access_mode", "protected")
+        if access_mode == "shared":
+            subscription_members = (len(_verified_member_ids(live_users, cdata["client_squad_uuid"]))
+                                    if live_users is not None else None)
+        elif live_users is not None:
             current_ids = _verified_member_ids(live_users, cdata["client_squad_uuid"])
             added = sorted(set(current_ids) - set(compiled_ids), key=int)
             removed = sorted(set(compiled_ids) - set(current_ids), key=int)
@@ -1665,7 +1782,9 @@ def execute_cascade_status(
             "vless_route_id": cdata["vless_route_id"],
             "shared_server_routing_preset": sr.get("preset", "off"),
             "profile_compiled_at": compiled_at,
-            "compiled_member_ids": compiled_ids,
+            "access_mode": access_mode,
+            **({"subscription_members": subscription_members} if access_mode == "shared"
+               else {"compiled_member_ids": compiled_ids}),
             "membership_sync": drift,
         })
 
@@ -1779,7 +1898,11 @@ def _format_status_text(report: dict) -> str:
     for row in rows:
         sync = row.get("membership_sync")
         sync_label = "unknown (Panel membership not confirmed)"
-        if isinstance(sync, dict):
+        if row["access_mode"] == "shared":
+            count = row["subscription_members"]
+            sync_label = (f"subscription group: {count if count is not None else 'unknown'}; "
+                          "all Entry clients can use all routes, including hidden ones; delivery not tested")
+        elif isinstance(sync, dict):
             if not sync.get("known", True):
                 sync_label = "unknown (Panel membership not confirmed)"
             elif sync["in_sync"]:
@@ -1794,7 +1917,7 @@ def _format_status_text(report: dict) -> str:
         lines.append(
             f"  - {row['id']}: {row['entry']} -> {row['exit']} "
             f"[{row['composition']}, route={row['vless_route_id']}, entry-policy={row['shared_server_routing_preset']}, "
-            f"compiled={row['profile_compiled_at'] or 'unrecorded'}, members={sync_label}]"
+            f"mode={row['access_mode']}, compiled={row['profile_compiled_at'] or 'unrecorded'}, members={sync_label}]"
         )
     return "\n".join(lines)
 
@@ -1878,7 +2001,7 @@ def main(argv: list[str] | None = None) -> int:
     except CascadeCliUsageError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
-    except CascadeCliRuntimeError as exc:
+    except (CascadeCliRuntimeError, ServerRoutingRuntimeError, CascadeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
