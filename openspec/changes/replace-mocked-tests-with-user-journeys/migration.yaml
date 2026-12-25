@@ -22,7 +22,7 @@ sources:
   replacement: proven
 - path: tests/install_client_artifact.py
   baseline:
-    sha256: 48edf27d5499baa43cc6d7feff644c47f0d14a2c2f2026071d8e55cc6169176a
+    sha256: 62733305fe8799c40849630dbd57ccbcd92ef7de0e6267decdfcfe3cede74e04
     checks: []
   promise: 'Опорный исполняемый компонент install_client_artifact.py: Закреплённый клиент скачивается, проверяется checksum, извлекается и сообщает версию; cached digest обязателен. Сохранить реальные download/checksum/extraction/version; cached digest обязателен, задача 2.6.'
   substitution: Настоящий download/checksum/extraction/version helper, подмены продукта нет; сохранить механизм.

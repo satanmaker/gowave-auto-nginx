@@ -24,6 +24,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -34,9 +36,23 @@ DOWNLOAD_TIMEOUT_SECONDS = 180
 
 
 def download(url: str, destination: Path) -> None:
-    with urllib.request.urlopen(url, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response:
-        with destination.open("wb") as handle:
-            shutil.copyfileobj(response, handle, CHUNK)
+    deadline = time.monotonic() + DOWNLOAD_TIMEOUT_SECONDS
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(url, timeout=max(1, deadline - time.monotonic())) as response:
+                with destination.open("wb") as handle:
+                    shutil.copyfileobj(response, handle, CHUNK)
+            return
+        except (urllib.error.URLError, ConnectionError, TimeoutError) as error:
+            if isinstance(error, urllib.error.HTTPError):
+                transient = error.code in (408, 429, 500, 502, 503, 504)
+                error.close()
+            else:
+                transient = isinstance(getattr(error, "reason", error), (ConnectionError, TimeoutError))
+            delay = 2 ** attempt
+            if not transient or attempt == 3 or time.monotonic() + delay >= deadline:
+                raise
+            time.sleep(delay)
 
 
 def sha256_of(path: Path) -> str:

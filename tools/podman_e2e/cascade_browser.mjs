@@ -66,11 +66,20 @@ try {
     const {targetId} = await call('Target.createTarget', {url:'about:blank'});
     ({sessionId} = await call('Target.attachToTarget', {targetId, flatten:true}));
     await call('Page.navigate', {url});
-    await wait('login-form', el('input[type=password]'));
-    await fill('login', el('input:not([type=password]):not([type=hidden])'), login);
-    await fill('password', el('input[type=password]'), password);
-    await evaluate(`document.querySelector('input[type=password]').form.requestSubmit()`);
-    await click('open-users', byText('a,button','Users'));
+    const form = el('form input[name=password]');
+    const usersMenu = byText('a,button','Users');
+    for (let attempt = 0; attempt < 2; ++attempt) {
+        await wait('login-form', `document.readyState === 'complete' && ${form}`);
+        const documentId = await evaluate('performance.timeOrigin');
+        await fill('login', el('form input[name=username]'), login);
+        await fill('password', form, password);
+        await evaluate(`${form}.form.requestSubmit()`);
+        // A fresh browser profile can reload the login page before the session is persisted.
+        const reloaded = `performance.timeOrigin !== ${documentId} && performance.getEntriesByType('navigation')[0]?.type === 'reload' && ${form}`;
+        await wait('login-result', `(${usersMenu}) || (${reloaded})`);
+        if (!await evaluate(`Boolean(${reloaded})`)) break;
+    }
+    await click('open-users', usersMenu);
     await wait('user-table', el('tr.user-row'));
     console.log('ready');
     for await (const line of input) {

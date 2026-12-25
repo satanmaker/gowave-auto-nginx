@@ -6010,8 +6010,10 @@ run_upstream_node_installer() {
     # leaves no installer temp file behind.
     install_pinned_xray_core "/opt/gowave-node" || return 1
     tmp_inst=$(mktemp "/tmp/gowave-node-install-XXXXXX.sh")
-    if ! curl -fsSL --retry 2 --connect-timeout 15 --max-time 60 \
-        "https://raw.githubusercontent.com/aaaSaZaN/gowave-node/$GOWAVE_NODE_INSTALLER_COMMIT/install.sh" -o "$tmp_inst"; then
+    if ! curl -fsSL --retry 4 --retry-max-time 60 --connect-timeout 15 --max-time 60 \
+        "https://raw.githubusercontent.com/aaaSaZaN/gowave-node/$GOWAVE_NODE_INSTALLER_COMMIT/install.sh" -o "$tmp_inst" &&
+       ! curl -fsSL --retry 2 --connect-timeout 15 --max-time 60 -H 'Accept: application/vnd.github.raw+json' \
+        "https://api.github.com/repos/aaaSaZaN/gowave-node/contents/install.sh?ref=$GOWAVE_NODE_INSTALLER_COMMIT" -o "$tmp_inst"; then
         rm -f "$tmp_inst"
         echo "Fatal: failed to fetch the pinned GoWave Node installer." >&2
         return 1
