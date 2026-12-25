@@ -4317,7 +4317,7 @@ resolved_violations:
   reason: 'isolated in-process call: self_check() calls audit() directly; run the CLI as a separate process with --root on
     real files'
   decision: replace
-  evidence: Отдельные CLI-процессы с --root на временных деревьях; mock_audit --self-check PASS.
+  evidence: 'Отдельные CLI-процессы с --root на временных деревьях; mock_audit --self-check PASS (8 сценариев, включая отказ на изолированном вызове, скрытом коде, неизвестном формате и неполном перечне).'
 - id: CHK-c0f27faa7edc
   path: tools/podman_e2e/harness_audit.py
   location: _heavy_timeout_synthetic_controls
@@ -4325,8 +4325,7 @@ resolved_violations:
   base: fa3b57c
   reason: 'isolated synthetic check helper _heavy_timeout_synthetic_controls(): uses prepared data for a direct internal call'
   decision: replace
-  evidence: 'Заменено реальными копиями multi_node.py и CLI --heavy-timeout-only: чистая копия проходит, удалённый и ниже
-    порога timeout отклоняются.'
+  evidence: 'Заменено реальными копиями multi_node.py и CLI --heavy-timeout-only: чистая копия проходит, удалённый и ниже порога timeout отклоняются; harness_audit --self-check PASS.'
 - id: CHK-e7fd8a24e4a1
   path: tools/podman_e2e/harness_audit.py
   location: check_traffic_capture_parser
@@ -4335,8 +4334,7 @@ resolved_violations:
   reason: 'isolated call with prepared values: parse_ingress_evidence() receives only literal or locally constructed data
     inside a verification function'
   decision: replace
-  evidence: 'Удалено как дубликат: реальные PROBE-CAPTURE/PROBE-DEGRADED читают настоящие сводки tcpdump (1, 0 и 5 пакетов)
-    и отсутствие сводки; PROBE-CAPTURE и PROBE-DEGRADED PASS на debian-13.'
+  evidence: 'Удалено как дубликат: реальные PROBE-CAPTURE/PROBE-DEGRADED читают настоящие сводки tcpdump (1, 0 и 5 пакетов) и отсутствие сводки; PROBE-CAPTURE и PROBE-DEGRADED PASS на 4 ОС (чистый прогон 6f98e49).'
 - id: CHK-7dac89733b2e
   path: tools/podman_e2e/pathprobe_case.py
   location: module:_DRIVER
@@ -4345,8 +4343,7 @@ resolved_violations:
   reason: 'isolated call with prepared values: evaluate_path() receives only literal or locally constructed data inside a
     verification function'
   decision: replace
-  evidence: Четыре подготовленных вызова evaluate_path заменены реальными захватами с отсутствующей UDP/TCP-сводкой, чужой
-    датаграммой рядом, реальным SNAT-only и реальной ошибкой send; PROBE-DEGRADED PASS на debian-13 (run podman-aio-20261225T184808-ea154b22).
+  evidence: 'Четыре подготовленных вызова evaluate_path заменены реальными захватами с отсутствующей UDP/TCP-сводкой, чужой датаграммой рядом, реальным SNAT-only и реальной ошибкой send; PROBE-DEGRADED PASS на 4 ОС (чистый прогон 6f98e49: podman-aio-20261225T193309-d66b97df, -f151052c, -5d2f7a9d, -7be4a419).'
 - id: CHK-1b9e1b293dc2
   path: tools/podman_e2e/reachability_case.py
   location: module:_SERVER_SCRIPT
@@ -4355,5 +4352,4 @@ resolved_violations:
   reason: 'fabricated measurement result: finished_result() sets [''rawOutput'', ''resolvedAddress'', ''stats'', ''statusCode'']
     without performing a real measurement'
   decision: replace
-  evidence: Сервер-фикстура переведён на реальные измерения DNS/ICMP/HTTPS отдельным probe-процессом на действующих целях;
-    REACH-OPT-IN и REACH-PROVIDER PASS на debian-13.
+  evidence: 'Сервер-фикстура переведён на реальные измерения DNS/ICMP/HTTPS отдельным probe-процессом на действующих целях; REACH-OPT-IN и REACH-PROVIDER PASS на 4 ОС (чистый прогон 6f98e49).'
