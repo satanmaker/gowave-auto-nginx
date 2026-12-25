@@ -688,6 +688,7 @@ def apply_server_routing_to_config(
             })
 
     if cascades:
+        trunk_tags = [ob.get("tag") for ob in cstate.get("trunk_outbounds") or [] if isinstance(ob, dict)]
         trunk_rules = []
         for entry in cascades:
             if not isinstance(entry, dict):
@@ -700,8 +701,9 @@ def apply_server_routing_to_config(
             marker = int(c_route)
             if marker > 65535 or UUIDV4_ROUTE_MIN <= marker <= UUIDV4_ROUTE_MAX or marker in retired_routes:
                 raise ValueError(f"Invalid or reserved Cascade marker {marker}")
-            if not c_inbounds or not isinstance(c_trunk, str) or not c_trunk.startswith("cascade-trunk-"):
-                raise ValueError("Missing Cascade inbounds or Trunk")
+            if (not c_inbounds or not isinstance(c_trunk, str) or not c_trunk.strip()
+                    or c_trunk in {"DIRECT", "BLOCK", *_API_OUTBOUND_TAGS} or trunk_tags.count(c_trunk) != 1):
+                raise ValueError("Missing or ambiguous Cascade inbounds or Trunk")
             match = {"type": "field", "inboundTag": c_inbounds, "vlessRoute": c_route}
             if shared:
                 if "users" in entry or c_inbounds != cstate.get("non_trojan_inbound_tags"):
