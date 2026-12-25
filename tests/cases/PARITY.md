@@ -383,6 +383,8 @@ be published.
 - **PO-CASCADE-PAIR-NEG** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **PO-CASCADE-DIRECT** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **PO-CASCADE-AUTO** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **PO-CASCADE-SHARED** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **PO-CASCADE-UPGRADE** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **PO-CASCADE-FANOUT** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **PO-CASCADE-FANOUT-NEG** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-CASCADE-INITIAL** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints

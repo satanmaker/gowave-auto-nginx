@@ -122,6 +122,7 @@ draft_plan_document() {
             "${GOWAVE_PLAN_CASCADE_COMPOSITIONS[$i]:-cascade+direct-exit}"
             "${GOWAVE_PLAN_CASCADE_DIRECT_ENTRY[$i]:-no}"
             "${GOWAVE_PLAN_CASCADE_DIRECT_EXIT[$i]:-yes}"
+            "${GOWAVE_PLAN_CASCADE_ACCESS[$i]:-protected}"
         )
     done
     python3 - \
@@ -188,8 +189,8 @@ for position in range(0, len(nodes), 4):
     collection['node-%d' % (position // 4 + 1)] = node
 
 cascades = []
-for position in range(0, len(cascade_args), 6):
-    cid, entry, exit_node, comp, d_entry, d_exit = cascade_args[position:position + 6]
+for position in range(0, len(cascade_args), 7):
+    cid, entry, exit_node, comp, d_entry, d_exit, access = cascade_args[position:position + 7]
     item = {
         'id': cid,
         'entry': entry,
@@ -198,6 +199,8 @@ for position in range(0, len(cascade_args), 6):
         'direct_entry': d_entry == 'yes',
         'direct_exit': d_exit == 'yes',
     }
+    if access != 'protected':
+        item['access_mode'] = access
     cascades.append(item)
 
 document = {
@@ -306,7 +309,7 @@ for idx, item in enumerate(document.get("cascades") or []):
     comp = item.get("composition") or "cascade+direct-exit"
     d_entry = item.get("direct_entry", False)
     d_exit = item.get("direct_exit", comp != "cascade-only")
-    print("cascade\t%d\t%s\t%s\t%s\t%s\t%s\t%s" % (
+    print("cascade\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s" % (
         idx,
         value(item.get("id") or ("cascade-%d" % (idx + 1))),
         value(item.get("entry")),
@@ -314,6 +317,7 @@ for idx, item in enumerate(document.get("cascades") or []):
         value(comp),
         "yes" if d_entry else "no",
         "yes" if d_exit else "no",
+        item.get("access_mode", "protected"),
     ))
 '
 }
@@ -340,6 +344,7 @@ draft_restore() {
     GOWAVE_PLAN_CASCADE_COMPOSITIONS=()
     GOWAVE_PLAN_CASCADE_DIRECT_ENTRY=()
     GOWAVE_PLAN_CASCADE_DIRECT_EXIT=()
+    GOWAVE_PLAN_CASCADE_ACCESS=()
     while IFS= read -r line; do
         [[ -z "$line" ]] && continue
         fields=()
@@ -385,6 +390,7 @@ draft_restore() {
                 GOWAVE_PLAN_CASCADE_COMPOSITIONS[index]=$(_draft_blank "${fields[5]}")
                 GOWAVE_PLAN_CASCADE_DIRECT_ENTRY[index]=$(_draft_blank "${fields[6]}")
                 GOWAVE_PLAN_CASCADE_DIRECT_EXIT[index]=$(_draft_blank "${fields[7]}")
+                GOWAVE_PLAN_CASCADE_ACCESS[index]="${fields[8]}"
                 GOWAVE_PLAN_CASCADE_COUNT=$((index + 1))
                 ;;
         esac

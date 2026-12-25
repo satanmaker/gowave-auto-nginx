@@ -1344,6 +1344,20 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
     {
+        "id": "PO-CASCADE-SHARED",
+        "requirement": "Real client data-plane verification",
+        "assertion": "On an explicitly shared Entry, the Wizard and menu publish two Cascades without per-user rules. Xray and Mihomo verify direct and Cascade egress, including Hysteria2. Panel-only account changes do not require reapply, hiding a record does not revoke a route and retired markers cannot reach another exit.",
+        "topology": ["panel-only"],
+        "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
+    },
+    {
+        "id": "PO-CASCADE-UPGRADE",
+        "requirement": "Real client data-plane verification",
+        "assertion": "A protected installation keeps its access restrictions across update and restore, without switching to shared access or falling back to subscription credentials after a management token failure.",
+        "topology": ["panel-only"],
+        "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
+    },
+    {
         "id": "PO-CASCADE-FANOUT",
         "requirement": "Real client data-plane verification",
         "assertion": "On a 4-server standalone Panel deployment (`panel`, `node-1`, `node-2`, `node-3`), 1 -> 2 fan-out delivers disambiguated routes to distinct Exit IPs (`data_node_ip` vs `data_third_node_ip`) and 2 -> 1 fan-in accepts `--squad` with a real client squad, preserves the surviving link, traffic, and shared Exit Trunk service user when removing one of two inbound links. The real Panel confirms every Trunk service user holds only its service squad and is absent from the client squads, and foreign or retired `vlessRouteId` attempts are blocked with the receiver recording none of them between positive local-bypass controls that the receiver records.",

@@ -46,7 +46,7 @@ MAX_DOCUMENT = 1024 * 1024
 _REVISION_DIGEST = re.compile(r'^d-[0-9a-f]{12}$')
 
 PLAN_FIELDS = {'kind', 'topology', 'language', 'answers', 'nodes', 'installer_revision'}
-CASCADE_PLAN_FIELDS = {'id', 'entry', 'exit', 'composition', 'direct_entry', 'direct_exit', 'squad'}
+CASCADE_PLAN_FIELDS = {'id', 'entry', 'exit', 'composition', 'direct_entry', 'direct_exit', 'squad', 'access_mode'}
 CASCADE_COMPOSITIONS = {'cascade-only', 'cascade+direct-exit', 'custom'}
 #: The plan's own vocabulary. A node display name is not here: it is asked during
 #: onboarding, after review, and recorded on the checkpoint that used it.
@@ -168,14 +168,18 @@ def _cascades(cascades, topology, nodes):
     exits = set()
     pairs = set()
     seen_ids = set()
+    entry_modes = {}
     for item in cascades:
-        _fields(item, {'entry', 'exit', 'composition'}, {'id', 'direct_entry', 'direct_exit', 'squad'})
+        _fields(item, {'entry', 'exit', 'composition'}, CASCADE_PLAN_FIELDS)
         entry = item['entry']
         exit_node = item['exit']
         _text(entry, r'[a-zA-Z0-9_-]+', 64)
         _text(exit_node, r'[a-zA-Z0-9_-]+', 64)
         if entry not in valid_nodes or exit_node not in valid_nodes:
             raise StateError('cascade references unknown node')
+        mode = item.get('access_mode', 'protected')
+        if mode not in ('shared', 'protected') or entry_modes.setdefault(entry, mode) != mode:
+            raise StateError('invalid or conflicting cascade access mode')
         if entry == exit_node:
             raise StateError('cascade entry and exit must differ')
         pair = (entry, exit_node)

@@ -1625,7 +1625,7 @@ def run_probe(client, state: dict, entry: dict, config: dict, *, env=None) -> di
         and int(cdata.get("vless_route_id", 0)) != int(entry["vless_route_id"])
         and str(cdata.get("client_squad_uuid")) not in target_groups
     ]
-    if other_labels:
+    if other_labels and entry.get("access_mode") != "shared":
         negative_label = other_labels[0]
         label_kind = "foreign"
     negative_result = None

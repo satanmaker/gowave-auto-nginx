@@ -471,7 +471,7 @@ class Runner:
         self._diagnosed = False
         self._pending_abort = ""
         self.windows: Dict[str, Dict[str, Any]] = {}
-        self._case_started_wall = 0.0
+        self._utc_anchor = 0.0
         self.started_at = ""
         self.finished_at = ""
         self.completed = True
@@ -547,11 +547,17 @@ class Runner:
         """Register a collector that runs for every non-green case, before cleanup."""
         self.failure_hooks.append(hook)
 
+    def _utc_at(self, instant: float) -> str:
+        # Wall clock corrections must not invert an observation window during a run.
+        stamp = self._utc_anchor + (instant - self.context.started)
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(stamp))
+
     def execute(self) -> int:
         self.context.install_signal_handlers()
         self._prepare_expected()
-        self.started_at = result_v2.utc_now()
+        self._utc_anchor = time.time()
         self.context.started = time.monotonic()
+        self.started_at = self._utc_at(self.context.started)
         unexecuted: List[Case] = []
         abort_message = ""
         try:
@@ -565,7 +571,6 @@ class Runner:
                     if self._status_by_id().get(dependency) != PASS
                 ]
                 if blocked_by:
-                    self._case_started_wall = time.time()
                     started = time.monotonic()
                     evidence_before = len(self.context.evidence_files)
                     result = CaseResult(
@@ -580,7 +585,6 @@ class Runner:
                     self.results.append(self._finish_result(result, started, evidence_before))
                     continue
                 self.executed.append(case.id)
-                self._case_started_wall = time.time()
                 started = time.monotonic()
                 evidence_before = len(self.context.evidence_files)
                 timeout, capped_by_budget = self._case_timeout(case)
@@ -705,12 +709,12 @@ class Runner:
 
     def _finish(self, result: CaseResult, started: float, evidence_before: int) -> CaseResult:
         """Stamp the duration and the evidence files this case produced."""
-        result.duration = time.monotonic() - started
+        finished = time.monotonic()
+        result.duration = finished - started
         result.evidence_files = self.context.evidence_files[evidence_before:]
-        wall_start = self._case_started_wall or time.time()
         self.windows[result.id] = {
-            "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(wall_start)),
-            "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "started_at": self._utc_at(started),
+            "finished_at": self._utc_at(finished),
         }
         return result
 
@@ -736,7 +740,7 @@ class Runner:
 
     def report(self) -> int:
         self._apply_required_groups()
-        self.finished_at = result_v2.utc_now()
+        self.finished_at = self._utc_at(time.monotonic())
         if self._repository is None:
             self._repository = repository_state()
         if self._candidate is None:
@@ -788,7 +792,7 @@ class Runner:
                 # while the remaining consumers move to the expected execution.
                 "run_id": self.context.run_id,
                 "topology": self.context.topology,
-                "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - self.context.elapsed())),
+                "started": self.started_at,
                 "duration": round(self.context.elapsed(), 3),
                 "budget_seconds": self.context.budget_seconds,
                 "environment": {**self.context.environment, "repository": self._repository},
