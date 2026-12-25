@@ -524,7 +524,7 @@ entries:
   path: tools/ci_audit.py
   location: self_check
   kind: function
-  fingerprint: a199d82fa86ec180cba9321dc58b09fdef1518b0f70c439833f72f2a43534855
+  fingerprint: 2b4d5754d7725d688291167f5409efdfdc9fb5d883e0565762441cd007345e06
   category: self-check
   behavior: Exercise the actual CLI on real unsafe files, never run their commands.
   decision: keep
@@ -561,7 +561,7 @@ entries:
   path: tools/live_vps/pathprobe.py
   location: PathVerdict.case_reason
   kind: function
-  fingerprint: f58122c40b3f6aab4ed725cce24049bd7dca442d5dbb71114ae905522969e9a5
+  fingerprint: 17c0f4eff454988879d1ae84dd570f95262594e6064d71d25a22d4bc139389d5
   category: implementation
   behavior: The reason a case on this path is unmeasured, in the runner's vocabulary.
   decision: keep
@@ -570,7 +570,7 @@ entries:
   path: tools/live_vps/preflight.py
   location: RemotePairLock.check_alive
   kind: function
-  fingerprint: 4f17822f0204a2fed878e454b4005fbd0436ae11835eaeb31f567503182181e1
+  fingerprint: 76e6091cd42032006e1fb46ca8055ea7c71473096c0f065cee21eddfabfcbe2b
   category: implementation
   behavior: Both holder sessions are still running; a released pair is not held.
   decision: keep
@@ -579,7 +579,7 @@ entries:
   path: tools/live_vps/preflight.py
   location: check_control_machine_tools
   kind: function
-  fingerprint: ec0568253d2af4e216e0b7fbf85bd36ca72ff16baee8a0af9c951e382c53fd81
+  fingerprint: 994fa72db99f3d1763b3d63da98f588e481ca24b4de7b5e80d4fb91f4b66b5fd
   category: implementation
   behavior: Interrogate Control Machine tool inventory and pinned versions.
   decision: keep
@@ -588,7 +588,7 @@ entries:
   path: tools/live_vps/preflight.py
   location: check_disposable_gate
   kind: function
-  fingerprint: e48fc14051163caee450b63196a7f8fe5d37e85817811477328db89982a6b6ee
+  fingerprint: ddb75e886f969c0c0e7c7d9d6acd133947dd922d2f4865c675e5d417726c06ab
   category: implementation
   behavior: Evaluate whether VPS satisfies the clean disposable baseline gate.
   decision: keep
@@ -597,7 +597,7 @@ entries:
   path: tools/live_vps/preflight.py
   location: check_private_key_file
   kind: function
-  fingerprint: ffa197258c4af3acd406b4628e4a5e0f806450ac4517f6e3b4945da7f9025edc
+  fingerprint: 7e90621d4e3907c44403a1fdb930929ee584a4fe6f8a66830f671a8bbe02e894
   category: implementation
   behavior: Require a runner-owned, regular, non-symlink private key with safe permissions.
   decision: keep
@@ -606,7 +606,7 @@ entries:
   path: tools/live_vps/preflight.py
   location: check_ssh_trust
   kind: function
-  fingerprint: 460797d6522658fa46fa38aa9591a1fbbf95903233a04880d97b567cbaf43a74
+  fingerprint: 8128b021921be640db3a426684ffa89b29db1c23f4060eedd41db843fc737c54
   category: implementation
   behavior: Verify safe known_hosts metadata and a pre-pinned key for host:port.
   decision: keep
@@ -615,7 +615,7 @@ entries:
   path: tools/live_vps/preflight.py
   location: check_tool_available
   kind: function
-  fingerprint: e01b0b58eda4804b6fd87c7ec5317ed8c83d1bc8b9f3c0e19d210482dcd94c05
+  fingerprint: 11d976a2fca18a6218315fc6b955732e315eafe6365d01b013a8cac3394db200
   category: implementation
   behavior: 'Рабочая проверка инструмента live_vps: check_tool_available.'
   decision: keep
@@ -633,7 +633,7 @@ entries:
   path: tools/live_vps/runstate.py
   location: LockHolder.check_alive
   kind: function
-  fingerprint: 1e6b1bbf3efb47c26e6f254bc85fbdd5a10e37d20e26c4fe2e998709b07f776a
+  fingerprint: dc6668c2a4c19f1e8738baaf2cddde3eb92431334714f1fa0ec1639246b2de92
   category: implementation
   behavior: Both lock-holder sessions are still running.
   decision: keep
@@ -642,7 +642,7 @@ entries:
   path: tools/live_vps/traffic.py
   location: case_transport
   kind: function
-  fingerprint: 7a171ca0235b4110a54f8ce39a2fc43aad5a01eb222331b52bc4a5dbf555e105
+  fingerprint: a5f28aa06ef2df5dc3659cc9a54f58ef6a6d4a2f1fdac571bee67001ae4cba9a
   category: implementation
   behavior: The transport and destination port of one subscription case.
   decision: keep
@@ -651,7 +651,7 @@ entries:
   path: tools/live_vps/traffic.py
   location: evaluate_traffic_suite_status.case_evidence_status
   kind: function
-  fingerprint: 09257b0737dc58b2b36469cd4155e746dbc90347c3c773a61ecdfaff38fcb056
+  fingerprint: 0bfd0d04fb9e2840c6b314967ed596d3401627e07b7d59d113725f70a1c6be4e
   category: implementation
   behavior: Вспомогательная функция сценария case_evidence_status.
   decision: keep
@@ -660,7 +660,7 @@ entries:
   path: tools/mock_audit.py
   location: audit
   kind: function
-  fingerprint: 9ef913076e99b5f6304d8535067e49d5b9755969629888f9d470291e243acda0
+  fingerprint: 31c9f896bc3b1358606a22de451eaae9add1f158870b2aef779c370747205952
   category: static-audit
   behavior: Статический аудит tools/mock_audit.py.
   decision: keep
@@ -669,7 +669,7 @@ entries:
   path: tools/mock_audit.py
   location: self_check
   kind: function
-  fingerprint: 6057d0e490cd976681334992898864e382cfa150cd293769bad0f6a15652a044
+  fingerprint: 9cb7e2436085d73787027ea8d3a2fe30f69f9b13a39b054ff464ac5eba3f358e
   category: self-check
   behavior: Run the auditor as a separate process against temporary real trees.
   decision: keep
@@ -679,7 +679,7 @@ entries:
   path: tools/podman_e2e/acme_mode.py
   location: case_arbitrary_directory_is_refused
   kind: function
-  fingerprint: e6e34e2d63cc0bcca3af881f0ef2daa0815cb0f384787b9336327e16e720c051
+  fingerprint: 70898480504decc933d1acf4c0a26464e3765e3b4167f0b3732cac8859e58e39
   category: journey
   behavior: 'Драйвер сценария(ев) каталога ACME-REJECT-ARB: ``ACME-REJECT-ARB``: only the pinned fixture and the allowlist
     pass..'
@@ -709,7 +709,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_acme_fail_closed
   kind: function
-  fingerprint: 5c21e212e8d22bec02d56489a459b4af3b6d34c9394adfd2fb2663377bfeb9f5
+  fingerprint: 5f912d9e61423cf932003fc69f4fc1d821a13312bd02bdceb559aa30aa4eac21
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-NEG-ACME: AIO-NEG-ACME: the local ACME fixture is reachable only through its
     pinned opt-in..'
@@ -720,7 +720,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_acme_outage
   kind: function
-  fingerprint: 1d269b62266506eb728c9adc2bd691daf1b06541a345e6c92178ac64684d1ddb
+  fingerprint: 85042be3d2eec33cb402fc7854007ea6e609501e5d5a1a96d9eb43122461cdf9
   category: journey
   behavior: 'Драйвер сценария(ев) каталога ACME-02: ACME-02: both ACME failures fail closed, and the lineage survives them..'
   decision: keep
@@ -730,7 +730,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_acme_renewal
   kind: function
-  fingerprint: 39f966dbedf4874b6473925b74eb6ff46649c57ab4368446a1159b69b9f4fbd4
+  fingerprint: deb44633a35f0f7935ead57793863c4ba2aa504f08538c6978373402109d756b
   category: journey
   behavior: 'Драйвер сценария(ев) каталога ACME-01: ACME-01: the certificate serving the Panel is issued and renewed for real..'
   decision: keep
@@ -740,7 +740,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_backup_store_full
   kind: function
-  fingerprint: 4713e5200ce193a289d34a5a5cd810e0bdc16c5619acbbb9aabe5eb4db819a24
+  fingerprint: 141cd611541ae43d62404b03c8066511ebe68bc8600c2e0905cdb49f2009d6cf
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-FAULT-DISK: AIO-FAULT-DISK: a store that cannot hold the archive fails without
     publishing one..'
@@ -751,7 +751,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_channel_dev
   kind: function
-  fingerprint: e91f325c2e20961adc8e8223a71df3059248b6ae5efcf79257cff171afa7bd53
+  fingerprint: ecfd35d679c64fc7fc48804e17772218c0f31fe9c761d6967ed2cf3baa4f6010
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-CHANNEL-DEV: AIO-CHANNEL-DEV: the supported stable-to-dev transition is a snapshot
     and a restart..'
@@ -762,7 +762,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_channel_noop
   kind: function
-  fingerprint: 310bb9238913d713472cbe3e5d1beddc0fe4501439c6330e2f18f6dccd14a563
+  fingerprint: 5781c4d6e5c08133bd5db6b907f6cdd69a614e5657a0458bd8409e39f377f996
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-CHANNEL-NOOP: AIO-CHANNEL-NOOP: asking for the channel already configured is
     not a switch..'
@@ -773,7 +773,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_channel_rollback
   kind: function
-  fingerprint: 8541f92679fccfd6093e125080ced4d9f081750a2eec6209b3815f891ec7c905
+  fingerprint: 4073c0284650ba109d2611eb4752b79fe6e354fa8742e4babad53a9193c8d7d8
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-CHANNEL-ROLLBACK: AIO-CHANNEL-ROLLBACK: a release that cannot start is undone
     from the snapshot..'
@@ -784,7 +784,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_client_lifecycle
   kind: function
-  fingerprint: c1a439a940ace22cd4471b9b1a88bd71660b296befae29a3dbb2213361d084f8
+  fingerprint: ea8d27280ae31048c1841c58b7b6bcb416ebe44a3d456778c6b123d74b7e4af0
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-CLIENT: AIO-CLIENT: a client is created, read back, and deleted through the
     real API..'
@@ -795,7 +795,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_core_process_killed
   kind: function
-  fingerprint: 3f64c24e87fda171021d70fcf444df432f59b937d697bde49ef921543eda12b6
+  fingerprint: d4cc78fa8ec04ff69094de6cd0691f4cbd9fa7b4b40c5356c2311cd9b2a57f8e
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-FAULT-XRAY: AIO-FAULT-XRAY: the node replaces a killed core, and no unit of
     its own appears..'
@@ -806,7 +806,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_cover
   kind: function
-  fingerprint: 656db405a3774489f42557ba187816d204bd54dfa84371ccbf5cb84cc499ab6a
+  fingerprint: d92fa39e3bffd10366a033e7625d6c69281b53195e24b931cae918509e2f1a7a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NGX-02, NGX-03, COVER-01: COVER-01: the cover listener hands out a site, never
     a management interface..'
@@ -818,7 +818,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_credentials
   kind: function
-  fingerprint: 242f57ea1201aa043a04a950bb07cf7234931ebbab5ac13e6a52110c711dd2ce
+  fingerprint: 1c6774560b02107215533c73dd41af6a86346bd74d440ee03f034009d50f6a90
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-03: AIO-03: check both documents and exercise each token against the local
     Panel..'
@@ -830,7 +830,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_data_plane
   kind: function
-  fingerprint: 52502efccd0bd110118bac6a2b2cc5c785649b46fc5bbf5f974fa7792effb3a1
+  fingerprint: 31991ccccf21877743d2454b11fff0b9bc4fa501c66d0eae2d857c22db407c2f
   category: journey
   behavior: 'Драйвер сценария(ев) каталога VIS-03, VIS-05, VER-01, VER-02, VER-03, AIO-01, AIO-02, AIO-03, AIO-04, AIO-05,
     AIO-06, APIC-01, SUB-01, SUB-02, SUB-03, SUB-04, NGX-01, NGX-02, NGX-03, NGX-04, DP-01, DP-02, DP-03, DP-04, DP-05, DP-06,
@@ -860,7 +860,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_diagnostic_artifacts
   kind: function
-  fingerprint: 7e12a8dc061521327ced8a4ae445e653eee14c72eb2956dc006a943ce9159a41
+  fingerprint: f261fe96486fda64bb5e1b451b529b89d75aaf27a5b7197a3d40fcc1ca28ed60
   category: journey
   behavior: 'Драйвер сценария(ев) каталога RED-02: RED-02: the bundle a failure would leave behind carries the safe fields..'
   decision: keep
@@ -871,7 +871,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_diagnostic_failure
   kind: function
-  fingerprint: 39c7819ce71ba9d4bd7c7df722e04f6f18beaffb50ee7479cf19197868b719e0
+  fingerprint: 523837166bfee984b1615118c563172d6a857f60a987da6d9805a5bab800591f
   category: journey
   behavior: 'Драйвер сценария(ев) каталога RED-03: RED-03: a hostile diagnostic source reaches the bundle as a category..'
   decision: keep
@@ -882,7 +882,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_dns
   kind: function
-  fingerprint: b1c4e7a728efe1aa1e042eeea190bf35724aa445264796ac1638a13454668f8e
+  fingerprint: 0013a12850691b0265bf92b25b1b8bb097286a7d80c6d11f7c1dcfaf1191da2e
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DNS-01: DNS-01: the fixture''s answers are measured from both vantages, twice..'
   decision: keep
@@ -892,7 +892,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_domain_change
   kind: function
-  fingerprint: d2782c6194298d6190cbc9e7551c24d824cb751bc77683ae2cb35ff10dd48cb5
+  fingerprint: 5293c5318ce34789badf6f5bf25311bf90eef70bc59d9e13f31b47da91be3509
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-DOMAIN-CHANGE: AIO-DOMAIN-CHANGE: a rename moves every persisted reference,
     or stops..'
@@ -903,7 +903,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_domain_change_negative
   kind: function
-  fingerprint: 2fe2075fd9c847560cb025e8d14b6cce63ce1fe60bf578d30eba0d8a49323fee
+  fingerprint: 11e74d74e9b5c692e25f1a047aa31bcff55f7fa624339ee6e7bfb821aee58a7b
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-DOMAIN-CHANGE-NEG: AIO-DOMAIN-CHANGE-NEG: a rename that cannot finish returns
     the identity it had..'
@@ -914,7 +914,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_fail_step
   kind: function
-  fingerprint: 076a8ff80577209f0b79cb8c2928cd66b2676390b5ac76b4040566676e4c9717
+  fingerprint: 869d682e8ba7d6d24289b564058b102ddaf5cde86ad5168806f60553c30a614c
   category: journey
   behavior: 'Драйвер сценария(ев) каталога FAIL-STEP: ``FAIL-STEP``: a real installer step fails on an external refusal, prints
     a.'
@@ -925,7 +925,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_foreign_listener
   kind: function
-  fingerprint: 3f22e76bbfbbc224bdad899686bdb4b21ba107538045a43b5d929a5b4367e595
+  fingerprint: 5c2d8a6c9b471b3dfdfb55e24def130c9c858c5e2a71345681747cff944d38b7
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-NEG-PORT: AIO-NEG-PORT: preflight refuses a foreign listener and keeps the
     product''s own..'
@@ -936,7 +936,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_hosts_block_quote
   kind: function
-  fingerprint: c38a19a72de750358cb6e22780d58dafab72c49249358873d1747ce56730d91d
+  fingerprint: cbe2faf3fd896136725270a925375a606791980a7d91a681c4f2cb5c220a37ec
   category: journey
   behavior: 'Драйвер сценария(ев) каталога HOSTS-BLOCK-QUOTE: ``HOSTS-BLOCK-QUOTE``: a value with a quote stays a value in
     the hosts report..'
@@ -947,7 +947,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_hosts_block_roundtrip
   kind: function
-  fingerprint: ccc5842620dc43195aab0e8b62289086d1ae2e510b1564a7682bf89c97b4c908
+  fingerprint: d050a4e1c7b531b34d7c5fa8905d9f857ac3262ad131cbe20a371e5e5f432b20
   category: journey
   behavior: 'Драйвер сценария(ев) каталога HOSTS-BLOCK-ROUNDTRIP: ``HOSTS-BLOCK-ROUNDTRIP``: the serialized payload round-trips
     through JSON..'
@@ -958,7 +958,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_idempotent
   kind: function
-  fingerprint: 01b0a0845b06eec867136a0bfc5c57bd22a91a6461b58265bc065d9fc2a2b5dc
+  fingerprint: 26d69138e2300db57ffb028528407c8bbe91d1741a640ca3eb2991e7d35fe426
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-IDEMPOTENT: AIO-IDEMPOTENT: the same install again adds nothing and breaks
     nothing..'
@@ -969,7 +969,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_installer_pin
   kind: function
-  fingerprint: 1a5ecb235446e2a09f34012f54c00598285b51dcbc7e9c33403a9ebbbf662120
+  fingerprint: 06fc67c1156c84a89f674d6fabba3bf977f1354db0834bffd15a644962da6c6b
   category: journey
   behavior: 'Драйвер сценария(ев) каталога VER-02, AIO-NEG-PIN: AIO-NEG-PIN: a floating branch or an unverified installer
     never runs..'
@@ -981,7 +981,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_json_shapes
   kind: function
-  fingerprint: c7f2f89d35b5c19bb70d6cb5c0c689c47750bdd9d938e7da10746b1a94894407
+  fingerprint: d1ff154b99fb2fe816ef2750c456f0ab0e319f6afade6b822d013e5826d8a1c9
   category: journey
   behavior: 'Драйвер сценария(ев) каталога SUB-JSON-SHAPES: SUB-JSON-SHAPES: the served and the alternate `/v2ray-json` shape
     both load..'
@@ -992,7 +992,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_matrix
   kind: function
-  fingerprint: 56760b8699e301108b9f9959551781edcb413380348f5b876868d537a2151096
+  fingerprint: 4dc0a56575f3b0b084506eb6548db2fc7983ad1f8302c8b74064ec406d4e52aa
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DP-01, AIO-MATRIX, MN-MATRIX: AIO-MATRIX: the positive data-plane cases are exactly
     the matrix tuples..'
@@ -1004,7 +1004,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_negative_destination
   kind: function
-  fingerprint: c173e1b431b5b4c8dbde0025ca3b1f2c21a1a0d99ad8cd0f7937be419276afcd
+  fingerprint: ce9af71df70b771bcbc7935725992b63ea54015433b3267ea64c89532e0f6e29
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-NEG-DEST: AIO-NEG-DEST: a destination the product''s egress policy excludes
     is denied..'
@@ -1015,7 +1015,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_nginx_config
   kind: function
-  fingerprint: 0fcd1cf21eb9c3cba5e9f38725a5ef9520d1a11811dda29430ad7d8c4fe80bbb
+  fingerprint: a66896fb9d9bef3934d0d907e6cd0c9d5eb4bef931bb52835fced0d49bc7286e
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NGX-05: NGX-05: the generated configuration validates and a broken one never reloads..'
   decision: keep
@@ -1025,7 +1025,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_ngx_hygiene
   kind: function
-  fingerprint: 40d500897e6192c5d2ac5058e5cbf00e5f611c83306ca7b6e5b476a23b29d17b
+  fingerprint: 06769da06b765da7984a853a790b00775ee0b0a1c846c811e5045314bec7ee56
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NGX-HYGIENE: NGX-HYGIENE: the edge hides its build and passes on only the peer
     address..'
@@ -1036,7 +1036,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_ngx_log_safe
   kind: function
-  fingerprint: cc8d1b7c29447a6f37c21949ab7882103d2475939f005984e860a20810b9cad2
+  fingerprint: 7ebe16861d68987448fae3d5ba12c1223ea9417137bf865a68ddb931d10db078
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NGX-LOG-SAFE: NGX-LOG-SAFE: a managed host records no request text of its own..'
   decision: keep
@@ -1046,7 +1046,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_ngx_scanner
   kind: function
-  fingerprint: baca7b312ae7e8c64f09994c022555cce35e51c5363fe289e1f500a23c1da7d8
+  fingerprint: 60b6826feb21f80706e8cbfbef06ed77fb24b0555b9029efe295b5ebf85c495a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NGX-SCANNER: NGX-SCANNER: a scanner target is closed at the edge, the product is
     not..'
@@ -1057,7 +1057,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_operator_interrupt
   kind: function
-  fingerprint: 7854af122c3e7e5be2860ba997d4d767c5afe95c874ccf55b71e29ffcfab83fc
+  fingerprint: f40733349572368060e19cc94cb13711f1c02411f1e58fea79cb4318aba74eb7
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-INTERRUPT: AIO-INTERRUPT: the operator is killed mid-switch and the product
     recovers..'
@@ -1068,7 +1068,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_packages
   kind: function
-  fingerprint: f76ed2fa6bd9d7e07c639e0b1c657365b584dc04156f08c18ce0ba6e11d20dac
+  fingerprint: 0a55024a539193e03345c3274545ca74dc8429daf17799812e1b22f0748435b0
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-PACKAGES: AIO-PACKAGES: the operator resolved its documented prerequisites
     itself..'
@@ -1098,7 +1098,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_packet_evidence_incomplete
   kind: function
-  fingerprint: b2b13cdc4988ff69407bd94404d141992fba0407ca9305c31f9a16a4afc71f21
+  fingerprint: 068797ba6eb44db53114063f2b1aee39f119c89abd20b6626f498a88c4551aeb
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DP-13, PKT-02, AIO-PKT-02: PKT-02: evidence that is unavailable makes the case
     INCOMPLETE, not a pass..'
@@ -1110,7 +1110,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_panel_api_client_trust
   kind: function
-  fingerprint: 78d8a0e8c6ba4d36e2df771ebcce038b426ab807dd1589319d68821ff08cbd1b
+  fingerprint: b8957f29b058fe3fdbd6d6fec7959375fdff2ab6a34465bdbeda884fcfc607e1
   category: journey
   behavior: 'Драйвер сценария(ев) каталога APIC-01: APIC-01: the controller''s Panel client trusts the run bundle and nothing
     else..'
@@ -1122,7 +1122,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_panel_asset_verification
   kind: function
-  fingerprint: 15aba67d844fc8718efdc55fb41531869e8e59debda3ad4f26db818c454b5159
+  fingerprint: d796da68631a355c05eed9abddb29c994ee356bbb3ab4601e541e9178724d7f7
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PANEL-ASSET-VERIFICATION: ``PANEL-ASSET-VERIFICATION``: the panel release asset
     transfer requires SHA256SUMS.'
@@ -1133,7 +1133,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_panel_auth
   kind: function
-  fingerprint: 140ad9d41e868b50b1afcb7b01ef2429b972d1256cf16cdd154bd309473d2c12
+  fingerprint: eaa6f92d83c06424456a332b742181927dfc2fad2cde4b04682fb22a61e4d288
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-AUTH: AIO-AUTH: the documented admin login opens the real, consistent read
     surface..'
@@ -1144,7 +1144,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_panel_auth_negative
   kind: function
-  fingerprint: 920a98293f6e3cdca95e92c299b2380612e76ace5c6aa8e99fdcf25477ebf620
+  fingerprint: aa48910968c3da51505bb4ca1466d33293d3aea6859e930c8d41c87a08612f27
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NEG-15, AIO-AUTH-NEG: AIO-AUTH-NEG: the Panel refuses what it did not issue, and
     keeps serving..'
@@ -1156,7 +1156,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_panel_policy
   kind: function
-  fingerprint: 31be0b9401c4126bdfab82a54a61a87501be0858c4835a8adf30b2c8592dd74c
+  fingerprint: a6d02c1ef911c616051dc457eea46da2b908f69a82808e7ecb54cd07de3e590a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-06: case_panel_policy.'
   decision: keep
@@ -1167,7 +1167,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_panel_ready
   kind: function
-  fingerprint: 2fa4c10957dad436626d5c6a31940050ee45b345621b3602815e03e85659c63f
+  fingerprint: 2dafd81d56619158480c428561f273d6b7f613560eeeb7f96cc5e2e862933ff1
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-01, NGX-01: AIO-01: the Panel answers an authenticated call, and HTTPS serves
     it over 443..'
@@ -1179,7 +1179,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_panel_service_down
   kind: function
-  fingerprint: 1b15a47be0cc7668009a0f78a5caab3306fe2b89ab4dede43c3003226c0c2f5d
+  fingerprint: 678ce81597bcfca7505bd0476906a4e467864883970595a494ce66aae2e08794
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-FAULT-PANEL: AIO-FAULT-PANEL: a Panel that is down takes its own surface, not
     the tunnels..'
@@ -1190,7 +1190,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_pinned_installer_hosts
   kind: function
-  fingerprint: fa00181cc2413c3ad498c3ff6cc620a030cc13824f145537ba0441265b6142ac
+  fingerprint: ece259e1fdc898e0034e61abece2f687e4e44b95d3b2b24d7aab8fa6aeb745e3
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PINNED-INSTALLER-HOSTS: ``PINNED-INSTALLER-HOSTS``: the pinned Node installer URL
     order is GitHub first,.'
@@ -1201,7 +1201,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_preflight_inputs
   kind: function
-  fingerprint: 7a7ac750360111b3c0577d99111ce20f8d35cb7339daf34092f690552420fd2c
+  fingerprint: 0a0b81d131eb0ef879771c9fda61fbbf32c77fc6fc701891f5e930b001dbe08d
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PRE-INPUTS: PRE-INPUTS: an incomplete request is refused and the installed host
     is untouched..'
@@ -1212,7 +1212,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_preflight_inputs_bad
   kind: function
-  fingerprint: e19fdc9478b052eca002d316226673d74f0f3eb6bc76e89e9813c9816d7764b9
+  fingerprint: 5dbad6c2aa593d998478fad5cca5d926780e203e7ffb3ffe1e663cdc9c51f16b
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PRE-INPUTS-BAD: PRE-INPUTS-BAD: a value that is present but malformed is refused
     on its field..'
@@ -1223,7 +1223,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_prestart_window
   kind: function
-  fingerprint: d5d7c0e516ffc49cac74381b69ebcd620e753dc5ae73e86165586275682e7160
+  fingerprint: b16a900825351e84e7a786f0dbf9c6c40471f79e3ede61a2a0f73fdce692d4c9
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-PRESTART-WINDOW: AIO-PRESTART-WINDOW: the API port is denied while the Node
     is starting..'
@@ -1234,7 +1234,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_public_dependency
   kind: function
-  fingerprint: 7845c62fcb5a63cc23c81c7bf0e1e6a92cf0065fdbfd4f3b69cd7c90b4357a00
+  fingerprint: 13aac279ec45b74c0e24f4c92c9d2ce796422b47a7b54c2f252d93ef15c6a224
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-NEG-DEP: AIO-NEG-DEP: the public surface fails with its NGINX dependency and
     recovers..'
@@ -1245,7 +1245,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_public_latency
   kind: function
-  fingerprint: f39fb592a1f5b12cfcb6b804b6da7bc74f07db010042dcf125bab000dee6861b
+  fingerprint: 5720838460e8b4f6bfe92997e6b48e48766a874400abed93527d0d6ca3575cbf
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-FAULT-LATENCY: AIO-FAULT-LATENCY: a slower host still works, and the delay
     is provably gone..'
@@ -1256,7 +1256,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_redacted_credentials
   kind: function
-  fingerprint: 2fb1176c76bc80347eee6324d2b30ac4dc3d6375964aa9638ad7002598509115
+  fingerprint: 166eb64ba014dd1dbb7695ba8d601b6d82357f184e3e47871eb42f143bf6b271
   category: journey
   behavior: 'Драйвер сценария(ев) каталога RED-01: RED-01: read back the real writer''s output for both credential documents..'
   decision: keep
@@ -1267,7 +1267,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_restart
   kind: function
-  fingerprint: 051f5a5358dab19bb11a5a2bb603093483698e680d04d9bc07cedf80ed546656
+  fingerprint: a654b671f5f1a97c3e837bf95f5afe13f48cae2f66db76e26bfcca2c301ec480
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-RESTART: AIO-RESTART: the product''s own units restart and the service recovers..'
   decision: keep
@@ -1277,7 +1277,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_revocation
   kind: function
-  fingerprint: 3e60e6ba2c3abeba1eede278c6030026ead623dad9c5fe6aa73ac36811eb8b07
+  fingerprint: 2279d9ec619703610fac38d32afbdd26f7985a551efa7ba7c6643138c804bf1a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-REVOKE, MN-REVOKE: AIO-REVOKE/MN-REVOKE: revoked access stops transferring,
     and the Panel says so..'
@@ -1288,7 +1288,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_service_access
   kind: function
-  fingerprint: a49d6a8dcc337f764e99d9a6820fb09dfe93452e4740face0c63a9bf741ec675
+  fingerprint: 5c3724d3c1076147d03127dd20ce8f8e114cd97c026ecd2970b5983452b9aece
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-SERVICE-ACCESS: case_service_access.'
   decision: keep
@@ -1317,7 +1317,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_services
   kind: function
-  fingerprint: 855a132ede289efd6f58a0f8a3bc78bd39db8d25423ffa180e80e9d29507a249
+  fingerprint: fcdcba11acc14400779d4fd0ac957d2ffa8cfafbf27774fa0bae19e6f1d4ae1a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-04: AIO-04: the declared units are active and the expected sockets are open..'
   decision: keep
@@ -1328,7 +1328,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_share_links
   kind: function
-  fingerprint: c65cacd484e3c8ccb3d19e60d37849459ca8ef525f61ffceb20d2ff6b0f0b7fd
+  fingerprint: 9f3eecb10746130605e24c8d13e917d86e3d30f83339f9289226b029bac69e3b
   category: journey
   behavior: 'Драйвер сценария(ев) каталога SUB-B64: SUB-B64: the base64 list describes exactly the served proxy inventory..'
   decision: keep
@@ -1338,7 +1338,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_subscription_edge
   kind: function
-  fingerprint: fc238de5a101987e179cf970dc1faa515ed6402cbcee447da89a86387455dea8
+  fingerprint: d9f1008cf29c4d29de111b01c8861833877233c1c9fdfca8f20a9b7f9b943495
   category: journey
   behavior: 'Драйвер сценария(ев) каталога SUB-EDGE: SUB-EDGE: the subscription surface answers crawlers and clients differently..'
   decision: keep
@@ -1348,7 +1348,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_subscription_edge_forgery
   kind: function
-  fingerprint: 2ad86f792e50ffe8787347898651277d3de83aa743c308ceda41cdc03859f967
+  fingerprint: 1aa00f4644abc145ac9ac36022aed4d7975ccc2b57d6ffd8fbb094ce327af94a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога SUB-EDGE-BAD: SUB-EDGE-BAD: a target the Panel never sees is closed, and the log
     says so..'
@@ -1359,7 +1359,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_subscriptions
   kind: function
-  fingerprint: 688d3779594a49ca06a8b05e63cabc71e44378b1ff0f639bae93a37b492237a4
+  fingerprint: dc4d9baa725fe62181b65e29bfbbd6fb1374f9b8475c78afa4b447b13b9b8ea0
   category: journey
   behavior: 'Драйвер сценария(ев) каталога SUB-02, SUB-03, SUB-04, SUB-SERVED: SUB-SERVED: every served representation is
     fetched and loaded by its real client..'
@@ -1372,7 +1372,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_template_compat
   kind: function
-  fingerprint: c643e60a6a9548a500603206e62df457a8eaf2e2f5b37acfa0b9143e13090bc6
+  fingerprint: 80e2aad72e7280ac27bec27f5570d787aa1735fdac1ef3fc64dc197c11860877
   category: journey
   behavior: 'Драйвер сценария(ев) каталога SUB-COMPAT: SUB-COMPAT: every family survives a RU-split preset through its own
     endpoint..'
@@ -1383,7 +1383,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_tls_and_identity
   kind: function
-  fingerprint: 7dce43e9ad1e99b2f0e1541df3fc1dce392113430f94552a464a46edcb2ad319
+  fingerprint: 5806728071b17d5786837322410bd7060441f67cf91341ced2012a69761a490a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-05: AIO-05: both lineages are valid for their SANs, and shortUuid comes from
     the API..'
@@ -1395,7 +1395,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_tls_ca_bundle
   kind: function
-  fingerprint: 9ad4dd9f17a01d92fb6fec3ceeac91c5eb4454e16cbb03cbb48b9ac5e1246bf3
+  fingerprint: 78f4060811e312f600f50c93ab7fdbe68a3bb61d05a341bdb30d955b3130bd7d
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-02: AIO-02: the install''s TLS/SNI probe trusts the per-run bundle and nothing
     else..'
@@ -1407,7 +1407,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_tls_surface
   kind: function
-  fingerprint: 64385a2e09050327eaddff7e16e2fc1499b60e8bfa3074355d95aa0f6ae63392
+  fingerprint: 1fc64e601417cadd3b99c7f0e72a2b13aa09fe3b5b216098b34920393332f19a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога TLS-01: TLS-01: an independent client validates the certificate the host serves..'
   decision: keep
@@ -1417,7 +1417,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_user_agent_absent
   kind: function
-  fingerprint: 14a6e81420988249a1cfc0d1732b505c034cc45b69ec299e370cf4a6a5f50ca4
+  fingerprint: 5903291e57d3f4623fcedc68386007820cb2816e6e859bf94d47cf8e22a31d81
   category: journey
   behavior: 'Драйвер сценария(ев) каталога SUB-01, SUB-UA-ABSENT: SUB-UA-ABSENT: a subscription request without a User-Agent
     header is refused..'
@@ -1429,7 +1429,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_user_agent_blank
   kind: function
-  fingerprint: 9b0c9095b362c1afd8ae971483fa9086b54a74919de169a199694f6f8f861d0a
+  fingerprint: 747073c349fdb6f6816b0ca65d5aa2cacc7fc2ef0b34ae6d7fa17d0cb0740326
   category: journey
   behavior: 'Драйвер сценария(ев) каталога SUB-UA-BLANK: SUB-UA-BLANK: a subscription request with an explicitly blank header
     is refused..'
@@ -1440,7 +1440,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_verified_artifact_fetch
   kind: function
-  fingerprint: 00c0189a25aad557b8f5bcde2ae4efb66acb6a0fd1e3c2842ceca343ec12acd7
+  fingerprint: a1b0ff31bcfadd7fea3c73d7fc81254a2dfcb10056146ed1e2b3f1a96e644882
   category: journey
   behavior: 'Драйвер сценария(ев) каталога VERIFIED-ARTIFACT-FETCH: ``VERIFIED-ARTIFACT-FETCH``: the verified artifact chain
     fetches from ordered hosts,.'
@@ -1451,7 +1451,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_vision_certificate_failure
   kind: function
-  fingerprint: 79ea34ad21fd9a66c8e6ad54c7ad54579084f05ffd1efc9956a85ae8d9e0b671
+  fingerprint: 7115d1914142229bcd31e0ef90fe8616c3bf7080d0df461d3d875c12d8b84716
   category: journey
   behavior: 'Драйвер сценария(ев) каталога VIS-05: VIS-05: a Vision certificate failure aborts the attempt and leaves nothing
     behind..'
@@ -1463,7 +1463,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_vision_route
   kind: function
-  fingerprint: 8b5f7bf9551eff047b09f8cc09a4a0c411a0d9b5e6cfba6da251b93942d1e2aa
+  fingerprint: 22a5e3f6da3bc975e02e50fd675ebd333a2341c271921169feb84fe433e8f519
   category: journey
   behavior: 'Драйвер сценария(ев) каталога VIS-03, NGX-04: NGX-04: the delegated name reaches its inbound, and its fallback
     is PROXY-only..'
@@ -1703,7 +1703,7 @@ entries:
   path: tools/podman_e2e/budget.py
   location: case_budget
   kind: function
-  fingerprint: dc3b6f6b712585d02f28d5931642154f59801a2d70079991bdf5a1855eea5a5f
+  fingerprint: e740ce34e32e27c3533c810eed0753577046329d202a1af0ba8422058dee814d
   category: journey
   behavior: 'Драйвер сценария(ев) каталога GATE-BUDGET: ``GATE-BUDGET``: the declared deadline, the run that stayed inside
     it, and an overrun that is not a pass..'
@@ -1724,7 +1724,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_mn_cascade_2server
   kind: function
-  fingerprint: cce85d4d2f311cc97714892094bd2c42cbc47e0d403e77f1b7c4935cc871b32e
+  fingerprint: 801ecfb389d239624ca5740f73cc4efb5665119ea6d9409046a407c587c86cdf
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-CASCADE-2SERVER: 2-server placements (local Entry warning & remote->local Exit
     domain-change + Format v1 restore)..'
@@ -1735,7 +1735,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_mn_cascade_2server_neg
   kind: function
-  fingerprint: 37f50aec9f44890501f9bb70f698ce480392a2d1824cb126e212d1291b922d99
+  fingerprint: 2cf7abadb9ae14dbb8f82e7d827ae086df1e4b3ea3d2eb1387da408d3a5bd9e7
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-CASCADE-2SERVER-NEG: 2-server domain-change joint rollback, Format v1 Panel
     restore preflight refusal before stop, and teardown..'
@@ -1746,7 +1746,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_auto
   kind: function
-  fingerprint: c5045e53aee5aec07e1b8d3ed5247cc9eab434a824950a86cf06f1a5481cae28
+  fingerprint: 671ce657ad880fe7d5771e35b31836f5fa35e954f7c15f4f0962369f74ea932e
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-AUTO: Fresh wizard plan with a Cascade and interactive menu add in automatic
     probe mode..'
@@ -1757,7 +1757,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_direct_probe
   kind: function
-  fingerprint: 937aa4a58d51de64ac3c0fceaa9465fe1053a8086b9d547c3fde8bf081079373
+  fingerprint: 937127ca549148dea42ad2e6a60b1d0a9f7477b1b4469b128fc3bbda0be013c3
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-DIRECT: Fresh direct-Entry/direct-Exit Cascade must pass the real mandatory
     probe..'
@@ -1768,7 +1768,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_fanout
   kind: function
-  fingerprint: a2d37a8356588bd26e847f9fcf74502dcb3c81a3766bff3b67f5f16bb1de9c7f
+  fingerprint: 2c4aca4182c3da31f78072da17738ad98eba952374a0890b8c136463dea60b15
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-FANOUT: 4-server 1 -> 2 fan-out and 2 -> 1 fan-in acceptance on standalone
     Panel..'
@@ -1779,7 +1779,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_fanout_neg
   kind: function
-  fingerprint: 5f53d38d1d5b7923c953407e10155fa9955ddbd31068490f6b28e3f1cccaf475
+  fingerprint: 6dfc54812643ed88392eb23465ccc88a14ecad5c1204509c4d4a21230a20e411
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-FANOUT-NEG: Cross-Exit isolation, non-bipartite refusal, and last-link
     Exit service cleanup..'
@@ -1790,7 +1790,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_pair
   kind: function
-  fingerprint: cdf6daad59e031d62ed2a4422c8b0b2e43373c331a44dd427faf8f1657255b99
+  fingerprint: 7372d1bf01075afb137ae8ddef2bad9c4505b2c2c493e61c015cd5570fde4f21
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-PAIR: 3-server standalone Panel Cascade acceptance: compositions, 5
     transports, UDP/443, and quota..'
@@ -1801,7 +1801,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_pair_neg
   kind: function
-  fingerprint: 655a7dcc2376d0dafe18968ff3abe1e57ebf827ceb2594802d56e564838839ff
+  fingerprint: 2c113d0cb305d457232c55e23af92c260a96d7de6ca300296cfc94764d270fea
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-PAIR-NEG: Fail-closed Trunk outage, node removal guard, squad revocation
     + reapply, and clean remove..'
@@ -1812,7 +1812,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_shared
   kind: function
-  fingerprint: 06ff0e4dd1fd9506e26c34f581d062fb3e419d87391927b56756d7696b2576d3
+  fingerprint: 4013d65fdb20dd44a58b98e0785d40a5f95afbddf6adb27b5dcafd15cc2145bd
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-SHARED: Fresh shared Entry, two Exits, browser-only grants, user lifecycle
     and retired routes..'
@@ -1823,7 +1823,7 @@ entries:
   path: tools/podman_e2e/cascade_initial.py
   location: case_initial_cascade
   kind: function
-  fingerprint: e142af74e76ce52fa2d544409d805433833f3e2258bcc26be444143303619dcd
+  fingerprint: 48e0ef20ca13bae2581b7529cfc01ba72b7c4c88912244cfaba510aae2153ed5
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-CASCADE-INITIAL: case_initial_cascade.'
   decision: keep
@@ -1842,7 +1842,7 @@ entries:
   path: tools/podman_e2e/cascade_shared.py
   location: _lifecycle.check_off
   kind: function
-  fingerprint: 776f4da9684d21dda37c3535e577ae1216d458b240eed9f83a4d795c9f11f950
+  fingerprint: 5992af6f1ab625c548012399238549b2fbae96dff72497bf24d1ae770a29e01c
   category: implementation
   behavior: Вспомогательная проверка режима внутри реального сценария cascade_shared.
   decision: keep
@@ -1869,7 +1869,7 @@ entries:
   path: tools/podman_e2e/cascade_upgrade.py
   location: case_po_cascade_upgrade
   kind: function
-  fingerprint: 458876ee62ff70e20392973a9fd0cd3021c41754385444c6b116567f18585f80
+  fingerprint: 8a38bfa0e4c6dbc204b262317fa02457ca13213e02343e7850f9c1dbdacc0894
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-UPGRADE: Use the previous installer to compile the grants, then exercise
     the candidate and its restore..'
@@ -1880,7 +1880,7 @@ entries:
   path: tools/podman_e2e/cascade_upgrade.py
   location: case_po_cascade_upgrade.check
   kind: function
-  fingerprint: 659d6c579efb304d70c33a10d2536028b541db4aa9c28da3ce5c75a438360c88
+  fingerprint: d15f5027cfc5319a364f58e305c60ccedbd3430aeea2c228b3d55fde5ab28f7d
   category: static-audit
   behavior: Статический аудит tools/podman_e2e/cascade_upgrade.py.
   decision: keep
@@ -1890,7 +1890,7 @@ entries:
   path: tools/podman_e2e/catalog.py
   location: case_gate
   kind: function
-  fingerprint: af49059845a6b293cf7d7a54ab9dd486b4bf5938bc2b640e72a4882bdb3964b5
+  fingerprint: 4bc87d4b05491121e8ded2d1c8a8a066ad6759002a0c4904152e62f08c0f8898
   category: implementation
   behavior: The earliest tier every one of ``topologies`` is gated at (intersection of all topologies' gates).
   decision: keep
@@ -1899,7 +1899,7 @@ entries:
   path: tools/podman_e2e/cleanup_guard.py
   location: case_cleanup_guard
   kind: function
-  fingerprint: c87f3ebbcb50f44da539c06b76897df6972659851a1cf00528a4e0e3d19f5f8a
+  fingerprint: 68aaae15d8810dd775501280dfd6953e067766dc9b7cc2ee48ba3911b95c5065
   category: journey
   behavior: 'Драйвер сценария(ев) каталога CLEANUP-GUARD: case_cleanup_guard.'
   decision: keep
@@ -1919,7 +1919,7 @@ entries:
   path: tools/podman_e2e/cleanup_run_label.py
   location: case_cleanup_foreign
   kind: function
-  fingerprint: bf6f9f6486a11a0af152831733a6945a4caf704fcb30b8115322e2bd40c48a9d
+  fingerprint: a6b351cc5c9342ad0093293422f9a6fb33ebbf8e0cf71923e2ee00b15714cb2a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога CLEANUP-FOREIGN: case_cleanup_foreign.'
   decision: keep
@@ -1929,7 +1929,7 @@ entries:
   path: tools/podman_e2e/cleanup_run_label.py
   location: case_cleanup_run_label
   kind: function
-  fingerprint: dfd7b7920369dc71ff85934ef3bd278bd100cb4137c7cb944221b58fd0075503
+  fingerprint: 899d558015b3d6bbd0eda69f54482defd846c303a90b1b4eb92864c91639a174
   category: journey
   behavior: 'Драйвер сценария(ев) каталога CLEANUP-RUN-LABEL: case_cleanup_run_label.'
   decision: keep
@@ -1939,7 +1939,7 @@ entries:
   path: tools/podman_e2e/controller_lifecycle.py
   location: case_controller_access_lifecycle
   kind: function
-  fingerprint: 0248bfc7b5c2f1db06ed9121687b43d96a892569cbc99c2768a393796ee50b0d
+  fingerprint: 8ab80d57ee00545c0ec8281f76f0529759e16e227cec745886591bf7349953a3
   category: journey
   behavior: 'Драйвер сценария(ев) каталога BOOT-01, BOOT-02, OP-01, OP-02, SSHID-01, SSHID-02, TSSH-01, TSSH-02, LOCAL-03:
     ``LOCAL-03``: real sshd/systemd prove the controller access lifecycle..'
@@ -1994,7 +1994,7 @@ entries:
   path: tools/podman_e2e/distribution_cases.py
   location: case_bootstrap
   kind: function
-  fingerprint: 593c7483922af17907ea933c9cd0915bdee64f134c4df5cdae315375369fc453
+  fingerprint: ff7e32d78bf3c38995ca298dd08c556b3b07fe7768ce5c8681a164f2405165c9
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DIST-BOOTSTRAP: case_bootstrap.'
   decision: keep
@@ -2004,7 +2004,7 @@ entries:
   path: tools/podman_e2e/distribution_cases.py
   location: case_runtime
   kind: function
-  fingerprint: 3fc706bac3c12671c9dc507c45a1dac6c87588dd5630a6f985b9e3ceb89120e7
+  fingerprint: c85ea3b4c98a77f4f5220911e86a93d5612e5013f6618a19ab6f2470dfa07380
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DIST-RUNTIME: case_runtime.'
   decision: keep
@@ -2014,7 +2014,7 @@ entries:
   path: tools/podman_e2e/distribution_cases.py
   location: case_runtime_refused
   kind: function
-  fingerprint: 55018a50e7d16db3146c3a364bb32ea4a18a70a0eeae55fb86785c98b52e12d4
+  fingerprint: 028f715693918f1c8e9acb3357bde37b908f4049d4eb74e4f3fbfbcd116f8c1a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DIST-RUNTIME-REFUSED: case_runtime_refused.'
   decision: keep
@@ -2034,7 +2034,7 @@ entries:
   path: tools/podman_e2e/dot_policy.py
   location: case_blocked_encrypted_path
   kind: function
-  fingerprint: ff9c01bd56fb0edaa161f02e110b7eef425ebb7070b96eb556060fb2fdaf033e
+  fingerprint: e7a164728a6cf76497ef6267c1e003c3f212a23f48f99c5240b8e31bd22365f3
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DOT-853: DOT-853: a blocked TLS resolver degrades best-effort and stops required..'
   decision: keep
@@ -2044,7 +2044,7 @@ entries:
   path: tools/podman_e2e/dot_policy.py
   location: case_package_transition
   kind: function
-  fingerprint: 4b1d77a73dd18ea74c17bd4a895e332b416cb52a3db225c0f962e0c41853f946
+  fingerprint: 2d2227f263e1a1f8b8db2739213388a67fbb5c0f10cc41f6b9f08663198f200f
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DOT-TRANSITION, MN-DOT-TRANSITION: DOT-TRANSITION / MN-DOT-TRANSITION: DNS survives
     the package install..'
@@ -2055,7 +2055,7 @@ entries:
   path: tools/podman_e2e/dot_policy.py
   location: case_unverifiable_restoration
   kind: function
-  fingerprint: 8356c94adfb4cb8f2d1fcde2124c9dab9969b254d38aa060bcfaa2bfa4ee29d7
+  fingerprint: 01f448b364e8c89606fc734b44199902c5720321d91b955ccf3f3d2259c2e8df
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DOT-RESTORE: DOT-RESTORE: an unproven restoration stops every policy..'
   decision: keep
@@ -2065,7 +2065,7 @@ entries:
   path: tools/podman_e2e/environment_gate.py
   location: case_clean_baseline_passes_gate
   kind: function
-  fingerprint: 5d0d818ab709458a54c9bc9262e1cdda16916e28c804af78d8f64cb3f69a1b6f
+  fingerprint: b27daba61d8b7a5ba88a8495263e2bf0faa6792085773e99ab9696bf115b8c4c
   category: journey
   behavior: 'Драйвер сценария(ев) каталога ENV-01: ``ENV-01``: a clean host passes the gate, and its manifest is what the
     run records..'
@@ -2077,7 +2077,7 @@ entries:
   path: tools/podman_e2e/environment_gate.py
   location: case_contaminated_host_is_refused
   kind: function
-  fingerprint: 24826796740c11f17c7153813df142ecb02fef0beb65a72d3f3b0adcec08fc1e
+  fingerprint: 72d1481d7828b0b0a49bb23c23d0afb8097504d63eba51cbb1224584ca70f204
   category: journey
   behavior: 'Драйвер сценария(ев) каталога ENV-02: ``ENV-02``: each contamination is refused by name, before anything is modified..'
   decision: keep
@@ -2088,7 +2088,7 @@ entries:
   path: tools/podman_e2e/firewall_image.py
   location: case_node_firewall_policy_is_preserved
   kind: function
-  fingerprint: 056ac91fe5c63fd2034c36c445f22a7d2afffc76c7d3e2479f41375a6957f77b
+  fingerprint: 455750fa21693cafbd61427d9f62dfdc1123cfab58f6974305259152cd7c3ce7
   category: journey
   behavior: 'Драйвер сценария(ев) каталога OWN-03: OWN-03 on the multi-node contour: the same real firewall on a disposable
     host..'
@@ -2100,7 +2100,7 @@ entries:
   path: tools/podman_e2e/firewall_image.py
   location: case_panel_firewall_policy_is_preserved
   kind: function
-  fingerprint: 61ecf212a18253b5572885bf8afad072cbedf69be3efe8c5c13cbf838c3dd394
+  fingerprint: 56319fd0be42ae9a5c5eae9dd314e3aa977fedadabb8708399db864e0c34212d
   category: journey
   behavior: 'Драйвер сценария(ев) каталога OWN-03: OWN-03 on the AIO contour: the before-image on a disposable host with real
     UFW..'
@@ -2112,7 +2112,7 @@ entries:
   path: tools/podman_e2e/firewall_runtime.py
   location: case_rules_survive_reload
   kind: function
-  fingerprint: 94ab10836b5d14569c4eb22d66c396ac83b838bc761be9702096c227eae143f9
+  fingerprint: ee1b02582716fd868b5fe1c6c282ecb015ba68cb48375533d03fdc73d5c3de3e
   category: journey
   behavior: 'Драйвер сценария(ев) каталога FW-08: FW-08: a firewall and a web-server reload change neither rules nor listeners..'
   decision: keep
@@ -2122,7 +2122,7 @@ entries:
   path: tools/podman_e2e/firewall_runtime.py
   location: case_ssh_survives_firewall
   kind: function
-  fingerprint: f254ae3d378e62c8c9b09e8a3aba1f7eeb5e678a193721f130fb5d4779a22a26
+  fingerprint: 66bcbc6b4c09785933d51e4130c48bbe4d9ed9bbdb65958a3830da3ce0304515
   category: journey
   behavior: 'Драйвер сценария(ев) каталога FW-07: FW-07: re-applying the Node policy does not cut an established session..'
   decision: keep
@@ -2143,7 +2143,7 @@ entries:
   path: tools/podman_e2e/gate_tiers.py
   location: case_coverage_audit
   kind: function
-  fingerprint: f03a313e9e99d037e0bd9e715e63680eec988704ae3182d1af69ef40924fe253
+  fingerprint: 381f4ccbf086765a0d9a479efbc8a4e2b4f7bcad6aa362400c8fc5a65810d1b3
   category: journey
   behavior: 'Драйвер сценария(ев) каталога GATE-COVERAGE: ``GATE-COVERAGE``: the inventory is a partition, and each way it
     can fail is named..'
@@ -2154,7 +2154,7 @@ entries:
   path: tools/podman_e2e/gate_tiers.py
   location: case_coverage_audit.audit
   kind: function
-  fingerprint: 88f2cc20274409f7e14deafef54dc4cdafce69c0266cd7c9177283b96b953772
+  fingerprint: ad2c1e1df7af6f9afa447f82ee3a157a728eca6528af7b79636a9390384b3025
   category: implementation
   behavior: Вложенная функция аудита покрытия в GATE-COVERAGE.
   decision: keep
@@ -2164,7 +2164,7 @@ entries:
   path: tools/podman_e2e/gate_tiers.py
   location: case_divergence_guard
   kind: function
-  fingerprint: 5c72f69c0361fd7a48959b9bced7a754b3c2d7342811cc7b18e9f3d30aadc049
+  fingerprint: 652e224a9a530d35c2011cfa01fe83957ac0498895f651831385f95a63a15e45
   category: journey
   behavior: 'Драйвер сценария(ев) каталога GATE-DIVERGENCE: ``GATE-DIVERGENCE``: a spec entry, a one-suite case and a shifted
     count are each named..'
@@ -2175,7 +2175,7 @@ entries:
   path: tools/podman_e2e/gate_tiers.py
   location: case_pre_push_gate
   kind: function
-  fingerprint: 8b123d1905e173da5782cd6cc2eb7b49f0782813ebbdba0a6484eb812f9a84da
+  fingerprint: bacc9a41fcf905da45b72631810ffdaeb2f2a4ba44e768bf1d31f1d4e7708145
   category: journey
   behavior: 'Драйвер сценария(ев) каталога GATE-PREPUSH: ``GATE-PREPUSH``: the real gate lists its commands, hook and manifest
     damages..'
@@ -2207,7 +2207,7 @@ entries:
   path: tools/podman_e2e/harness_audit.py
   location: check_bootstrap_result_marker
   kind: function
-  fingerprint: d7f6c433f91b3f62dfa6d6e4a02cedd50364e48a72a49b5a061786b6b7c393bb
+  fingerprint: bda6370e0fc8c9831ef52f17563751088f62f71ac063ffea4cc42184e23b7223
   category: self-check
   behavior: The real progress filter must pass GOWAVE_NODE_RESULT through tee intact.
   decision: keep
@@ -2216,7 +2216,7 @@ entries:
   path: tools/podman_e2e/harness_audit.py
   location: check_heavy_timeout_controls
   kind: function
-  fingerprint: 31f1976307368255a50abd2a2af98bfde3dd9e3af9cbdf0a8f512516204d3b40
+  fingerprint: 31f73e5d39997935e200898f5ac25f0f1f1f1b52c3c0d096d3004eea22feb363
   category: self-check
   behavior: Run the heavy-timeout audit as a separate CLI on real mutated copies.
   decision: keep
@@ -2226,7 +2226,7 @@ entries:
   path: tools/podman_e2e/harness_audit.py
   location: check_heavy_timeouts
   kind: function
-  fingerprint: 298bceecfd87db48086edc9b3d29584d127af311a53d05b087eac0fea43bdaaa
+  fingerprint: c56e91d11c76db074df05a22c010acee883e861df5dabc3f5a928f25e12899c3
   category: static-audit
   behavior: 'Проверка harness_audit: check_heavy_timeouts.'
   decision: keep
@@ -2235,7 +2235,7 @@ entries:
   path: tools/podman_e2e/harness_audit.py
   location: check_image_cache
   kind: function
-  fingerprint: 2777ac7808bf49a1b936b373b71fb95e7759de1c10397d102edeeafc6ec3f06d
+  fingerprint: 8192de094a70691daeb817797e34fa9612b6c3b36ca1c58978a138e857afeb2a
   category: static-audit
   behavior: 'Проверка harness_audit: check_image_cache.'
   decision: keep
@@ -2244,7 +2244,7 @@ entries:
   path: tools/podman_e2e/harness_audit.py
   location: check_live_status
   kind: function
-  fingerprint: e980f21552a68f182890133d89671f7d4a53a29e092e8ba68dbf3c33d3a1bf96
+  fingerprint: 8622a758405b3bcfe301e8f5caf2c66e001c4d206b7326d35bfdf10c81e02fb8
   category: self-check
   behavior: 'Проверка harness_audit: check_live_status.'
   decision: keep
@@ -2253,7 +2253,7 @@ entries:
   path: tools/podman_e2e/harness_audit.py
   location: check_only_and_reuse
   kind: function
-  fingerprint: a1bc648e8a0ba59d6f801b3effd1c65cdee95fec6551a819c7a50607d4468cac
+  fingerprint: 35465f5d8ba593fb726578518b9266f1194f878003526c68ec5d68b9122154c3
   category: self-check
   behavior: 'Проверка harness_audit: check_only_and_reuse.'
   decision: keep
@@ -2262,7 +2262,7 @@ entries:
   path: tools/podman_e2e/harness_audit.py
   location: check_pre_push_cli
   kind: function
-  fingerprint: 7605cc0e200f98262697987c77c1a58688f09f7075e47df5ed144fb5ee04a38e
+  fingerprint: 906a11e303d1e24d6989ee751f9b621865db00c43e813b702ff2be19fb2301ab
   category: self-check
   behavior: 'Проверка harness_audit: check_pre_push_cli.'
   decision: keep
@@ -2271,7 +2271,7 @@ entries:
   path: tools/podman_e2e/harness_audit.py
   location: check_result_v2_blocked_and_summary
   kind: function
-  fingerprint: e4d1f3ffd4047a03107714efc9446114301c08df010bc738ff4e9d6a13c260c4
+  fingerprint: 576cc1d1791325d393f01afa734788df8e384aa665bbcdb2f079035b55660ae8
   category: self-check
   behavior: 'Проверка harness_audit: check_result_v2_blocked_and_summary.'
   decision: keep
@@ -2281,7 +2281,7 @@ entries:
   path: tools/podman_e2e/harness_audit.py
   location: check_result_v2_refusals
   kind: function
-  fingerprint: e75163b7ac8f39bf99b80695e08b79fe8747d243d57cd66f474468a2d2d391f2
+  fingerprint: be314e3d27aa172cd874a2497f145e1ab67c408f03061c0dcd2a02e1dd1f9b8b
   category: self-check
   behavior: A v2 PASS cannot survive a missing/blocked/selected/incomplete cell.
   decision: keep
@@ -2290,7 +2290,7 @@ entries:
   path: tools/podman_e2e/harness_audit.py
   location: check_security_report_aggregation
   kind: function
-  fingerprint: 49d84495e1a30b43712625dd500f620f4afb8ab66b6138cc6a39a6ca19c9b193
+  fingerprint: c4f88900363fd66c7071303d3aebe979dec71d93d5b1604cb0c081a681c4dae9
   category: self-check
   behavior: The real aggregate CLI refuses stale Node reports and records fetch_failed.
   decision: keep
@@ -2299,7 +2299,7 @@ entries:
   path: tools/podman_e2e/hook_ownership.py
   location: case_hook_is_removed_only_while_the_journal_owns_it
   kind: function
-  fingerprint: 03f61e6758103c2818ec1de318f7def88fb6f8b4199922e138d66dbe011059af
+  fingerprint: 559cc6481b2a0373650ef23997df30defc84400ba2d72ba3f174891878766747
   category: journey
   behavior: 'Драйвер сценария(ев) каталога HOOK-02: The three clauses of the sentence, each read from what decides it..'
   decision: keep
@@ -2310,7 +2310,7 @@ entries:
   path: tools/podman_e2e/hook_ownership.py
   location: case_preexisting_hook_is_never_adopted
   kind: function
-  fingerprint: c6cec518e47ac2c0e451566d44ddd7a0a57bd197ee68044fdaf07c88d2fcaa99
+  fingerprint: d7bd9e8cd74b6fda54149d52b2844a700d86067f0338c528c1ebccd6db89bcf6
   category: journey
   behavior: 'Драйвер сценария(ев) каталога HOOK-01: A hook already at the managed path is refused whatever shape it takes..'
   decision: keep
@@ -2333,7 +2333,7 @@ entries:
   path: tools/podman_e2e/ingress_matrix.py
   location: case_aio_ingress
   kind: function
-  fingerprint: 1ace2bab5bc5f80f25b7bce15eb38f9ad881cbd875b884fae882ba1a1f530837
+  fingerprint: 563d25582db30b2b60a29191309ff3a1a351e918681e78594d6a727ff76c7e87
   category: journey
   behavior: 'Драйвер сценария(ев) каталога FW-05: FW-05: the All-in-One host''s own Node API port, read and reloaded..'
   decision: keep
@@ -2343,7 +2343,7 @@ entries:
   path: tools/podman_e2e/ingress_matrix.py
   location: case_ingress_matrix
   kind: function
-  fingerprint: 72404e670a23f2c97d33e5738a670eae385a9fd8de08cd7a5dc9fb56571c763d
+  fingerprint: caa3941d15191ee148014a1c37131e8086e06a898332f1d0a5b242ac866214a8
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-FIREWALL, FW-05, FW-06: Judge one host from two readings taken around the reload
     a reboot performs..'
@@ -2354,7 +2354,7 @@ entries:
   path: tools/podman_e2e/ingress_matrix.py
   location: case_node_ingress
   kind: function
-  fingerprint: ec5171a9147ab6463a960073661f62b6004dd9eb5f140392a4c90c3aeffa2fa8
+  fingerprint: 744ff450d6fcd35ccec295a1fb4d3001f727c177496de50f8b897e8d9ca48947
   category: journey
   behavior: 'Драйвер сценария(ев) каталога FW-06: FW-06: both hosts of the pair — the Panel denies, the Node scopes..'
   decision: keep
@@ -2364,7 +2364,7 @@ entries:
   path: tools/podman_e2e/ingress_matrix.py
   location: case_panel_only_ingress
   kind: function
-  fingerprint: 42846edf97e73a70ee744d5cff69d241dece2682cc788450e89c6677289577a3
+  fingerprint: 28d6ac1d89ad493c2cf957391718b5ddc0978a16c478a025701a5c184149e553
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-FIREWALL: PO-FIREWALL: a Panel-only host has no Node API to expose, on any port..'
   decision: keep
@@ -2374,7 +2374,7 @@ entries:
   path: tools/podman_e2e/local_ci.py
   location: case_ci_needs_no_credentials
   kind: function
-  fingerprint: 8467a8b784ef9ff76f079daf7a0d94da1d53798727b932f9b2d91807716613c2
+  fingerprint: 77654cc191a6130809923d5e860c2c80d0f6d666917a3279c9910338bfa9c1ea
   category: journey
   behavior: 'Драйвер сценария(ев) каталога LOCAL-01: ``LOCAL-01``: CI proves the controller needs no production access..'
   decision: keep
@@ -2385,7 +2385,7 @@ entries:
   path: tools/podman_e2e/lock_cases.py
   location: case_cli_entry_points
   kind: function
-  fingerprint: a2c90e0016a3fbd001472101389344957e0d48b2a1ba53aa2b27279e087ad5c4
+  fingerprint: e92a54c14a292e477ae29d3ec2590341d12e8c48104ac83e79e7e7cf1ac8ee09
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MLOCK-01, MN-LOCK-CLI: MLOCK-01: every management entry point refuses while a run
     owns the host..'
@@ -2397,7 +2397,7 @@ entries:
   path: tools/podman_e2e/lock_cases.py
   location: case_lock_loss
   kind: function
-  fingerprint: 21c934e4193f266eabd7d5d6338d65501e65a420141b0f7c6975587206c01a3b
+  fingerprint: 9778cd6ac5d6d43b1167518db74cf42b2b3db7dcf1df3c0d50fcc69824491bfa
   category: journey
   behavior: 'Драйвер сценария(ев) каталога TD-05, LOCK-02, MN-LOCK-LOSS: LOCK-02: a lost lock-holder session stops mutating
     phases and forces reacquisition..'
@@ -2410,7 +2410,7 @@ entries:
   path: tools/podman_e2e/lock_cases.py
   location: case_lock_path
   kind: function
-  fingerprint: cf9a5b085c41f31d2e30468964cfa8251cf719fc613f0c838a2f7d586daad8d0
+  fingerprint: 3ff1e2280487068194677807c88630df627917374e15efcb5ab3849f2b1b0572
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MLOCK-03, MN-LOCK-PATH: MLOCK-03: an unsafe lock path is refused, named, and left
     as it was found..'
@@ -2422,7 +2422,7 @@ entries:
   path: tools/podman_e2e/lock_cases.py
   location: case_nested_lease
   kind: function
-  fingerprint: 1773e863cab5d4d859cbd922968a1c734f8937aa091d5984fa55ac9dd9ef7303
+  fingerprint: 0013467af5281389bfef4475536c917ec0e2df243f18969e915a10b03d7840a7
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MLOCK-02, MN-LOCK-NESTED: MLOCK-02: a nested command runs on the run''s own lease,
     and on nothing else..'
@@ -2434,7 +2434,7 @@ entries:
   path: tools/podman_e2e/lock_cases.py
   location: case_pair_lock
   kind: function
-  fingerprint: c2b2c1e6c6958f3eb997b99e235ff2a28a028f2210276e790ff25acd8cdf3880
+  fingerprint: c142f6c498cec171eeed10e2e78473be9ef05dddd959b551db1c2bddbc643bc3
   category: journey
   behavior: 'Драйвер сценария(ев) каталога LOCK-01, MN-LOCK: LOCK-01: an occupied pair refuses a second runner, and existence
     is not ownership..'
@@ -2446,7 +2446,7 @@ entries:
   path: tools/podman_e2e/login_guide.py
   location: case_login_guide
   kind: function
-  fingerprint: 8cab1a7f1c5359971b5157a6c089d268b9c649a2bc66c3f7d4efd95a63ad8857
+  fingerprint: d66b67f2e70c183e8adf6ba4c2cbe0a23ae7456e5c5bc0e84ac69c6bc9a002e9
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PANEL-LOGIN-GUIDE: PANEL-LOGIN-GUIDE: first-login block, menu [i], password change,
     and confirmed deletion..'
@@ -2457,7 +2457,7 @@ entries:
   path: tools/podman_e2e/login_guide.py
   location: case_login_guide_neg
   kind: function
-  fingerprint: 9e8d6d6a99977229fa9b24651701b148f6469ef35bc802aaa31de58a8492970c
+  fingerprint: b12c3e5cae3c73020a44dadbed04e6aced8e12a2905d24173bbc7a3fdf30b917
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PANEL-LOGIN-GUIDE-NEG: PANEL-LOGIN-GUIDE-NEG: pre-read gates, /dev/tty isolation,
     corrupt/legacy refusals, deletion guards..'
@@ -2488,7 +2488,7 @@ entries:
   path: tools/podman_e2e/matrix.py
   location: case_id
   kind: function
-  fingerprint: 2aa72561069d568f290da027c5037a8822c89e5ffefff4b1165a0695e1f8e9bb
+  fingerprint: c590bd8ad0014b04ad7ff8c31a5fc3b19b14772a54c05c114e10761725da3fad
   category: implementation
   behavior: The stable case id the matrix declares for one tuple.
   decision: keep
@@ -2506,7 +2506,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_acme80
   kind: function
-  fingerprint: 73695af6938df5c950ace135b247cc34db52e6374d092b5ba48408da0f4708e7
+  fingerprint: ed13157a0eb74d352b007e718f0644552cc47edb4ca9dbc96613d3bc1ed0a742
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NGX-NODE-ACME80: NGX-NODE-ACME80: port 80 keeps revalidating across a re-provision..'
   decision: keep
@@ -2535,7 +2535,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_add_node_refused
   kind: function
-  fingerprint: 0cbb6e451db8806be4b24553e7d758688380eb2eec1df48144db44402088af2b
+  fingerprint: 2e2c10dbe5c5d1eac5305a599b297432a584058f88f98ae97774da7078940202
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-ADD-NODE-REFUSED: MN-ADD-NODE-REFUSED: the add-node flow refuses where no Panel
     is managed..'
@@ -2546,7 +2546,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_argv_observer
   kind: function
-  fingerprint: da6bc7acfeb5b8b2940bfd142ad9d5ad4e9914569ed5de54fdfd0481554172fb
+  fingerprint: cebb423267cf742f1d067bc327948a339f8030c8c2b5f190b69581390994906a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NODE-01, NODE-02, NODE-03, MN-ARGV-OBSERVER: NODE-01..03: the Node dispatch was
     observed completely, and without the secret..'
@@ -2559,7 +2559,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_backup_rejected
   kind: function
-  fingerprint: f4f286ff64b9d795dae787ddb6c45dc42b701c0f829aea176dcec674c73b4708
+  fingerprint: d0c598ab68ac1ffe67390c3be27d7703a929f8a4fb7157426ec9bbcc06f50a2a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NEG-11-12, MN-BACKUP-BAD: MN-BACKUP-BAD: an archive that cannot deliver its contract
     is refused, untouched..'
@@ -2571,7 +2571,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_backup_restore
   kind: function
-  fingerprint: 1a506eed91ef8739a78769b5d45834e6f6622a27b6a1612f7c653f6206913bcb
+  fingerprint: 42ff4f3e798186b7b53ad993fdefe4a9ca54d2dfefef3340178776354500d823
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-RESTORE: MN-RESTORE: the product restores what a backup captured, on both roles..'
   decision: keep
@@ -2581,7 +2581,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_backup_types
   kind: function
-  fingerprint: 7df48397a364d1131d5f2bdc48f8780b2b6541ee03debf9b3b6bca0c59091faf
+  fingerprint: 954a0a455895f328db551f14bcd3231eec2fc030a57c9f958fa647b80bd6ce3a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-BACKUP: MN-BACKUP: both archive types come out of the operator''s own interface..'
   decision: keep
@@ -2591,7 +2591,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_backup_volume
   kind: function
-  fingerprint: ed2e08e7c8007f1e97c56345f9c8df3eeb9fa40c5302b6b54c96503e2e502d8c
+  fingerprint: 42ce92bc8cce72711db29197c82a760d330eadd1865317666ae2af9cb928181a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-BACKUP-VOL: MN-BACKUP-VOL: the archives live on a run-owned volume no artifact
     can reach..'
@@ -2602,7 +2602,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_cluster_hosts
   kind: function
-  fingerprint: 65ed51d49eac1918e19dc1543ca801b6da2dd08d0463a6dd3cbcef92eff902be
+  fingerprint: 79a6716f5e4d35207d4066be439a7888d50e9fa072222663d3da4a57e86da305
   category: journey
   behavior: 'Драйвер сценария(ев) каталога CLUS-01: CLUS-01: every Host names one node, one of its inbounds, and the pinned
     fingerprint..'
@@ -2614,7 +2614,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_cluster_nodes
   kind: function
-  fingerprint: 569f93bb0b809067fd726fd8e3371a61c8b344d5d963cf918cf7344da1ed6e99
+  fingerprint: f67cca8647d371fc243590597ff69748d593e1e5c064dd5c56f2717d8998e39e
   category: journey
   behavior: 'Драйвер сценария(ев) каталога CLUS-03: CLUS-03: two nodes, each on its own profile and its own dial address..'
   decision: keep
@@ -2625,7 +2625,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_cluster_squad
   kind: function
-  fingerprint: ac838f8fa6ed56ca4e38a4b1b9303b67c3fdb5439bc8e81d20bd5d203fe2afe9
+  fingerprint: d5d87a2ec389878467166397818592c3f415589c28f37e2001d9da1fa7e6bd92
   category: journey
   behavior: 'Драйвер сценария(ев) каталога CLUS-02: CLUS-02: the MVP squad grants exactly the inbounds the two nodes carry..'
   decision: keep
@@ -2636,7 +2636,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_composed_mixed_topology
   kind: function
-  fingerprint: 49587b2ce82e5b8d3c4fe0ec9b1b95a76a278e336fd472c8335a43f8dcb3ce9a
+  fingerprint: bf9b894c4c00e0262628668c40ad7410b57da705da7ed62b62a70950f9944806
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-COMPOSED-MIXED: MN-COMPOSED-MIXED: failure, retry, interruption and restart
     on a mixed topology..'
@@ -2647,7 +2647,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_cover_derive
   kind: function
-  fingerprint: 527fa69868a2aa72f6361a73e656e46f26c539ba6e9aeb1f8107ca3729539a24
+  fingerprint: 8bc653432a622425fb4c13b4b354498fbd63faa6c18e01a4990d67f3d4007fdb
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NGX-COVER-DERIVE: NGX-COVER-DERIVE: no role derives an apex, and neither may invent
     one..'
@@ -2658,7 +2658,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_cover_route
   kind: function
-  fingerprint: ec9d80c6b76d4f1f44b5585508be6f4810d4f871ff5168e9fd2266f9a2c4df5b
+  fingerprint: d41d36e0bc0aa45a2d76a1ece0a3eed980e9813bbcc832ee920151c9bc618220
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NGX-02, NGX-03, NGX-COVER-ROUTE: NGX-COVER-ROUTE: the cover is a loopback target,
     never a public surface..'
@@ -2670,7 +2670,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_cover_site
   kind: function
-  fingerprint: ee9e6f803fa4e5e3f9512cbc5aedfcace257945cf97c4ecbc89767c6d3af71b4
+  fingerprint: 26eee14e447e7a51262fa9d59123f16c42758a3547e6de4508dd2910aab73ffa
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NGX-COVER-SITE: NGX-COVER-SITE: the apex serves one complete, plausibly branded
     site..'
@@ -2681,7 +2681,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_cover_unresolved
   kind: function
-  fingerprint: 838379320a13081ce96791120f5fe32097f514efb0d033b0f78756dd16189555
+  fingerprint: 2704391d001fc13fdad1b92cf05b90240267db41081700a3815a88832c0eb53f
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NGX-COVER-UNRESOLVED: NGX-COVER-UNRESOLVED: resolution, not intent, decides whether
     the apex is rendered..'
@@ -2692,7 +2692,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_denial_classification
   kind: function
-  fingerprint: 48a5eeba055bf531aad07d1a50587041d22a55bfdc4dfa90744644695c67fd46
+  fingerprint: 6e972f79079b9dcc3916d23f2a21df9e31ad7c000625c30976d84530b1ed2e12
   category: journey
   behavior: 'Драйвер сценария(ев) каталога FW-02: FW-02: a refusal alone is not a firewall verdict..'
   decision: keep
@@ -2703,7 +2703,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_duplicate_add
   kind: function
-  fingerprint: 41d29c148c815c6c89f281325dc6e583ba74f4abd7915f6dde30fd09226eed74
+  fingerprint: 4ce6da5960107bfa4ae556aefa38971eb1b801266985fbd4ed909c8b11ea9e97
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NEG-14, MN-DUP-ADD: NEG-14: a second server claiming a registered name is refused
     before any mutation..'
@@ -2715,7 +2715,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_egress
   kind: function
-  fingerprint: 40e9d47d84e4d0481a3acfd291aaa1e62ba00f8ec5c1979e2b0024cdcd8cdf7b
+  fingerprint: aa4265dc0d5eb66aeb59f2071aee676966510f218ed2da0da807d20cde8ebbc4
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-EGRESS: MN-EGRESS: every payload is attributable to the node that carried it..'
   decision: keep
@@ -2725,7 +2725,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_env_contract
   kind: function
-  fingerprint: d73533b7c0a6637ee689d57cc6a9341f749bc2050ac7f74a19e8da6473e6a5c5
+  fingerprint: 7974acc2aeb10ec626983cc2b6ce0331bea6da1819b0bb0f8fa9c2b3653bcbc3
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-ENV-CONTRACT: ``MN-ENV-CONTRACT``: the environment contract alone registers
     a Node..'
@@ -2736,7 +2736,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_ipv6_policy
   kind: function
-  fingerprint: fbae1148e82e9e3354e66accc3133204e43d44685cd2a94792163e34ad2c7b3f
+  fingerprint: a7b563fea6e2bcad93c1f221e6fd814ba02f7a48f05ce10d2a7ca5840ec1909a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога FW-04: FW-04: both IPv6 branches the product can take, on hosts that force each
     one..'
@@ -2748,7 +2748,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_log_safe_both_nodes
   kind: function
-  fingerprint: a2234d892c62349c0f057d87dd9f3eaac95380eb3b26d2314a6c34a478ac79c6
+  fingerprint: 7dfb035f6e67fbf2cc55423f1ac35617831caf70d2cb0cbd372e1722052c1522
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-LOG-SAFE: MN-LOG-SAFE: neither node of the cluster records the text it received..'
   decision: keep
@@ -2758,7 +2758,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_management_denial
   kind: function
-  fingerprint: 0c91cbae031cf4076f91a021783a48e0c9e24d9a1eeaa8e2d05c8dce7cac4459
+  fingerprint: 9632c6360b3a36f1631826c37c495e3ead9649237b8f7d83b656c906ad5a5174
   category: journey
   behavior: 'Драйвер сценария(ев) каталога FW-01: FW-01: an untrusted source cannot reach the Node''s management plane..'
   decision: keep
@@ -2769,7 +2769,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_matrix
   kind: function
-  fingerprint: a13dba1abd68058302203ebd131452316f2417098cefebb7f0f2652632214bbf
+  fingerprint: b7dd972e4dbca236314f2cdb5b8bbd2c35e76a515b45795af3ccd40343debf6a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DP-01, AIO-MATRIX, MN-MATRIX: MN-MATRIX: the positive cases are exactly the matrix
     tuples of both nodes..'
@@ -2781,7 +2781,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_mtls_absent_client
   kind: function
-  fingerprint: f9db438bca2ae47f190b19d920181390dc02e600f39a7bac78b4081e49569257
+  fingerprint: ac15bea11db210aad055fecd3a230c75449359ffa4493abd3d225c1cd68fd48b
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MTLS-05: MTLS-05: no client certificate at all is refused before any handler..'
   decision: keep
@@ -2792,7 +2792,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_mtls_http_classification
   kind: function
-  fingerprint: 65c2651a02b3a792069321313028a7320ee4c56bf8003f7ce758a7aa333382eb
+  fingerprint: 92f98766bfb9138dc502d78077d85cac20a60dec09d32453ad5bdd4f5b30b238
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MTLS-02: MTLS-02: a successful handshake is not yet an authenticated control plane..'
   decision: keep
@@ -2803,7 +2803,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_mtls_mismatched_pair
   kind: function
-  fingerprint: 87509496b6d18f9cdcae286bfeb3ba33e833612a8aa77c14f2a690e8b03f7fb5
+  fingerprint: 8b15f6833508136901c3d5a6b3f5abf24728ae423ea62ab93484c8cc7d4beb10
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MTLS-06: MTLS-06: a mismatched certificate and key fails locally, before any socket..'
   decision: keep
@@ -2814,7 +2814,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_mtls_panel_auth
   kind: function
-  fingerprint: b6148b46e4d2b6adaa43aa6d6e05cef1f8f124ae77a02a05dfe38311000bcf2e
+  fingerprint: 3297d6647b3a9013d3b5b1ef862d16798f94478c62475e9c4e2c7278cedc2e3a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MTLS-03: MTLS-03: the Panel''s own connection state, not a local 401, proves authentication..'
   decision: keep
@@ -2825,7 +2825,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_mtls_untrusted_ca
   kind: function
-  fingerprint: 046acd95348e4abf1dc5159a88e8e9c90f8a7fddcbf7d9bc5669a53c000af4c1
+  fingerprint: 584614a1d2bf1c236ea1937b6ee1ee822ed52ec94be894c9754440f1f33aaf2e
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MTLS-07: MTLS-07: an untrusted Node CA is this side''s trust failure, not a rejection..'
   decision: keep
@@ -2836,7 +2836,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_mtls_untrusted_client
   kind: function
-  fingerprint: 9c07ab23f4ef3f0e11ba558bb79ac59735f2f1fcdbf70f7e73bf547fd5902707
+  fingerprint: 01f1f331914977c6646f1eb6c8d07120c9365e671466790b9edb3d0a43cc7634
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MTLS-04: MTLS-04: a client certificate the Node''s CA never issued is refused..'
   decision: keep
@@ -2847,7 +2847,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_mtls_verifier
   kind: function
-  fingerprint: 618ab4fcac5228bfc90d7e56b57cb0f81fcd15b32126b50a4d3ba07660484a76
+  fingerprint: 0566a2c694a43db2a1f25eaa90b87808f1d541c6613dc68c97e220caf6a960af
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MTLS-01: MTLS-01: the product''s verifier proves the payload and then the handshake..'
   decision: keep
@@ -2858,7 +2858,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_mtls_wrong_sni
   kind: function
-  fingerprint: bc0dc7b0b509d8f471d2e31825e199f35d1ca705116d63a27c8f4dde1de16a06
+  fingerprint: b349992dc4588a16163dd3ce79f84628df47ae36d46565ccca82aa1f10fa0b20
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MTLS-08: MTLS-08: a wrong SNI is measured, not assumed to raise a TLS alert..'
   decision: keep
@@ -2869,7 +2869,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_nginx_config
   kind: function
-  fingerprint: 1ff0885de41a14f7a58da17632c470e475c90d8d302bf4e813963478a4f706f4
+  fingerprint: b1f9788edb359b4cfa4f413cdd730f06417bd2f194d2f5f45f8dcaa2a2909914
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NGX-05: NGX-05: both roles validate their own generated NGINX tree and reload safely..'
   decision: keep
@@ -2879,7 +2879,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_nginx_pin
   kind: function
-  fingerprint: 6d551976719ea6fc0fd5211640400984e62a664ad8094c128bc173dd7e35b469
+  fingerprint: e7bc28633308f9a44ddc2a86638295f8ae2d5b3081de8eb6c194f1e4fa13c703
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NGX-PIN: NGX-PIN: both roles run the pinned official NGINX with static Stream SNI..'
   decision: keep
@@ -2889,7 +2889,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_node_config
   kind: function
-  fingerprint: 469ec9d2cd13a364797e083cd16e5e309c770240c39ad22a3b090a6fcc428e14
+  fingerprint: b9bbab953de951b79a2711128c33f19ee17e3a50f784d9ed5c97cf5bd9cce657
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NODE-06: NODE-06: the config the Node loaded is the one the Panel assigned to it..'
   decision: keep
@@ -2899,7 +2899,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_node_edge
   kind: function
-  fingerprint: f399eb23036280eb589ce7b352118502180819d6dc0ac7d63f59451186f36fec
+  fingerprint: e8ccdaeb30a236c3eaea8d7287de04741d697458d51b5f5bd2affe888f0178c0
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-NODE-EDGE: MN-NODE-EDGE: the Node''s public 443 is the surface a scanner meets..'
   decision: keep
@@ -2909,7 +2909,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_node_migration
   kind: function
-  fingerprint: 320ae934129a71677e8a01b02bfc660338ff95990860dddfff282f645853380e
+  fingerprint: 3e898c45083e157eae961bf0be64d1553ccd3ff72fcf32d9292c6b6a08caa36f
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-MIGRATE: MN-MIGRATE: re-provisioning an installed Node rewrites its edge, on
     purpose..'
@@ -2920,7 +2920,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_node_name
   kind: function
-  fingerprint: 606a11d426af3b35e489face7023b2326a4cb533fbbdbcaf67a660bf2e48516a
+  fingerprint: 454546aa346205664da5a668b6b8381e88ab8363c2ffba6782219f130e507bf8
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-NODE-NAME: ``MN-NODE-NAME``: the proposed name counts the Panel, and the record
     keeps the country..'
@@ -2931,7 +2931,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_node_outage
   kind: function
-  fingerprint: 7f6299c398376e2eb541f5060b2e2edf0cf350701802c00bc1f1c7938ce8b3ba
+  fingerprint: 5896524a51cf2d8fca175ddba7fa2e09e0a3f01ac8265521cea3abc339652903
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-OUTAGE: MN-OUTAGE: stopping the Node degrades the cluster, and removing the
     fault restores it..'
@@ -2942,7 +2942,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_node_registration
   kind: function
-  fingerprint: fb3fc6c736ee84b6cc8d388779e28a282c86f6e60bcc03aa5e7ba0617c2de2f9
+  fingerprint: a15862ad5d82c36c3822c3e030d45ecd5e4b67fa17e91059fc2a6b6cb9b102e0
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NODE-04: NODE-04: the operator''s node add registers and deploys the Node..'
   decision: keep
@@ -2953,7 +2953,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_node_restart
   kind: function
-  fingerprint: e5ed77a959d82c96219e789f128c40cf8b609c28e336416e85cb944f6f451288
+  fingerprint: c895603d2a4806a1bf6e594420302cbc187e86c7b0893fa97dfd30ff5a39ca7a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-RESTART: MN-RESTART: restarting the Node''s unit is maintenance, not a re-registration..'
   decision: keep
@@ -2963,7 +2963,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_node_resume
   kind: function
-  fingerprint: deeb647feb6f7666804e527c2ffbc9cf62442679d6c1dedd6487f3938ece5bf7
+  fingerprint: 378eac04a1f6bb973b51641fb9f72bcb8ca750126aaf7a59578b780cbf6437ef
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-NODE-RESUME: MN-NODE-RESUME: a resumed run re-verifies Node TLS and security
     state..'
@@ -2974,7 +2974,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_node_state
   kind: function
-  fingerprint: cf1d5046961c840c7665bfebdc3ebacc40370dd306354e28b25058420342733b
+  fingerprint: ce421ba2ead2191b4c6209a0f3fa5aab1d3c99c8bc7ea3fdc938e91f5b739b79
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NODE-05: NODE-05: the Node''s own health report is what the Panel records about
     it..'
@@ -2986,7 +2986,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_packet_wrong_host
   kind: function
-  fingerprint: 79a38b5b33247c9a7a9839da19e7473269247efeb276735f4f565c2998a13b0a
+  fingerprint: e9e53781ea37fac4bf0fe03aecd885aee25eedfff0a1d62745a2b982dbe0e872
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PKT-03, MN-PKT-03: PKT-03: a packet at the other node fails the case, whatever
     the egress says..'
@@ -2998,7 +2998,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_panel_access
   kind: function
-  fingerprint: 240b7e5c0d464a64ae43c76af3b5eec2789caa6c58b6d8c62f6548545df433bf
+  fingerprint: f6d82b9b45cf812cb9e87455be8d9b225faea519547390982d1ad683996a0eae
   category: journey
   behavior: 'Драйвер сценария(ев) каталога FW-03: FW-03: the Panel allows and denies the declared paths, from every origin..'
   decision: keep
@@ -3009,7 +3009,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_panel_address
   kind: function
-  fingerprint: 0aafa6da3c54ad9ddaf810028e26b1db36dec12d54d2d91f7a245eeee42a3549
+  fingerprint: 399bcbec9004753a62bfac0af5127e38bf554b739efe3ef99350beadf356d626
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PODNET-PANEL-ADDR: PODNET-PANEL-ADDR: the Node''s control plane runs over the Panel''s
     run address..'
@@ -3020,7 +3020,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_panel_policy
   kind: function
-  fingerprint: f854513f06af5af5f02a3800127bd73b45245941d29ccb577183288ec6be6e66
+  fingerprint: 6e9ffd171c1e0460817a3bdb13f6a1d8ae9bdc2614577ef36369efb0c936b95d
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-06: case_panel_policy.'
   decision: keep
@@ -3031,7 +3031,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_resume_identity
   kind: function
-  fingerprint: 51800b3c99ca2cb5268dfc32aeb4e81a2b7eee30c27ca484d221629affd38a21
+  fingerprint: c951352a18c8aa54d67bdc99e8401c719287d3e40d8fbac3c46292ef45e98a58
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-RESUME-IDENTITY: MN-RESUME-IDENTITY: the held Node stops, its sibling keeps
     its key..'
@@ -3042,7 +3042,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_ssh_host_key
   kind: function
-  fingerprint: 7b30d6d2b8dd1462af8f54583861f82e40a8272bc9a7273a09886343b10d958d
+  fingerprint: 93f8b46a3de8a0d2f2e28bdb46def877969d4044aac5a0cdfe42dc7f3b409748
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-SSHKEY: MN-SSHKEY: a wrong or rotated Node host key stops the controller before
     it acts..'
@@ -3072,7 +3072,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_ssh_service_down
   kind: function
-  fingerprint: ce7ee4a9d215f70f52619beb6cc749f2243fdecea9391e383fa3904dccbd0125
+  fingerprint: efda24abc0525d27cdd5765d82f10839a01303fb2ab4abaa3fa7d697fb9b69f7
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-SSH-DOWN: MN-SSH-DOWN: a Node whose sshd is down is still a node, and comes
     back..'
@@ -3083,7 +3083,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_tls_surface
   kind: function
-  fingerprint: 05bd6a91876ead93dc3223847dea676f31a6ca2faefb8168ae64b70dcde41033
+  fingerprint: 80bb5b8c346bb4d4f991fac94d1196be37687c4ce93fcf2bb1f4c176e145c66e
   category: journey
   behavior: 'Драйвер сценария(ев) каталога TLS-01: TLS-01: each role''s own certificate is validated by the independent client..'
   decision: keep
@@ -3093,7 +3093,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_vision_incomplete_compensation
   kind: function
-  fingerprint: 8193188aa08e6641bd9e1dfaacbda73f5da421f58004cac9a7bc582662aee8e5
+  fingerprint: 072bbee2114358d59d4c0dae0326dd0eeef9a90124be6fbc377eba4cdf7cb239
   category: journey
   behavior: 'Драйвер сценария(ев) каталога VIS-06: VIS-06: a compensation that could not finish is reported, not called clean..'
   decision: keep
@@ -3104,7 +3104,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_vision_independence
   kind: function
-  fingerprint: 36db0b56fe3e8da149438d8686e917c1938f0254ecac208d050672fde270776b
+  fingerprint: 71e50c889907e8b7a3f9e3179d53ab8d7317d93f383f486e9f616bff46800fa3
   category: journey
   behavior: 'Драйвер сценария(ев) каталога VIS-01, VIS-02, VIS-07, MN-VISION: MN-VISION: each node provisions — and lacks
     — the Vision endpoint on its own..'
@@ -3116,7 +3116,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_vision_route
   kind: function
-  fingerprint: 276616c3ca9afc02877d193275748970da636e017b2bf0294d95faf2e4b73636
+  fingerprint: 49260a2be4c0f3f6d05cd351a3cb6dbd3277bb4e753d9e91ef2ecf999988155a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога VIS-03, NGX-04: NGX-04 on a cluster: each node''s own contour, or its own absence..'
   decision: keep
@@ -3222,7 +3222,7 @@ entries:
   path: tools/podman_e2e/mutation_baseline.py
   location: case_node_mutation_targets_are_restored
   kind: function
-  fingerprint: 7a34e747d72122e0963cae16615f78d3c4e7236e6eacf0e5b02f791e6fab2014
+  fingerprint: fd987f30d920bcf8a2a2a451c38e4b41909fc093c424e5450f9e957d3e98ead8
   category: journey
   behavior: 'Драйвер сценария(ев) каталога OWN-04: OWN-04 on the multi-node contour: the inventory functions run on the Node..'
   decision: keep
@@ -3233,7 +3233,7 @@ entries:
   path: tools/podman_e2e/mutation_baseline.py
   location: case_panel_mutation_targets_are_restored
   kind: function
-  fingerprint: 550698d721ad7c07168d28a0621cdba50b07a1a14fa762f18c136c70e46fbfaf
+  fingerprint: 1e2ed92ad46d4d4bacacc754a2536338b9a7bfce7d4c98bc2b6ff12894bd4610
   category: journey
   behavior: 'Драйвер сценария(ев) каталога OWN-04: OWN-04 on the AIO contour: the inventory functions run on the host they
     installed..'
@@ -3256,7 +3256,7 @@ entries:
   path: tools/podman_e2e/negative_journal.py
   location: case_partial_node_install_leaves_no_committed_journal
   kind: function
-  fingerprint: 3225e0a311e72c58a903bac4a8c988b7d6ea98dfbe165608ac229c7a6ab9c8f5
+  fingerprint: f30b61446a763b873ee6a6001d6806d931382d01947670c6f6692ae00e3a8e91
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NEG-13: NEG-13: a Node whose transport never answered is not a registered Node..'
   decision: keep
@@ -3278,7 +3278,7 @@ entries:
   path: tools/podman_e2e/negative_matrix.py
   location: case_fifteen_rows_are_witnessed
   kind: function
-  fingerprint: 39c3ea6c0bf8a71dff62ef6a9e27d392d17eb34255025a46658762d50c6ed8f1
+  fingerprint: 44b474b97250b95af4e77a637d732f1a5fab9a6caed5d1e43336ca66e2a69171
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NEG-01-15: ``NEG-01-15``: each of the fifteen rows is a case this suite builds
     and runs..'
@@ -3290,7 +3290,7 @@ entries:
   path: tools/podman_e2e/negative_matrix.py
   location: case_ten_rows_are_witnessed
   kind: function
-  fingerprint: 2f4a49dd740b884d730ab03ec5208d31d6f81925268f276abd2c016a3ab43554
+  fingerprint: c783e04db86b8fabdf2318fb832faa69a9de5afe1b3612da1a3e69afb2ad3f87
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NEG-01-10: ``NEG-01-10``: the first ten rows of the same matrix are witnessed as
     well..'
@@ -3302,7 +3302,7 @@ entries:
   path: tools/podman_e2e/node_journal.py
   location: case_node_journal_is_reconciled
   kind: function
-  fingerprint: b5dcfd80ace3877d8cf422c557f9a3efbdaf4e7354f078372d1ef0a47be3a165
+  fingerprint: 5660ead8f83943e583dc8cd1ac09a7bd68ffa859becc8d33d71d1a1d4da58ffe
   category: journey
   behavior: 'Драйвер сценария(ев) каталога HOOK-03: HOOK-03 on the multi-node contour: the journal functions run on the Node..'
   decision: keep
@@ -3313,7 +3313,7 @@ entries:
   path: tools/podman_e2e/node_journal.py
   location: case_panel_journal_is_reconciled
   kind: function
-  fingerprint: f33f1464bd3a4db3461e1469caf115c433229098e00891beb6a843874eeef334
+  fingerprint: ab4c62497e14af3c55a45512e63a5d49138aa859428a118386b3c81cebc0f318
   category: journey
   behavior: 'Драйвер сценария(ев) каталога HOOK-03: HOOK-03 on the AIO contour: the journal functions run on the host they
     installed..'
@@ -3325,7 +3325,7 @@ entries:
   path: tools/podman_e2e/ownership.py
   location: case_node_sysctl_is_not_adopted
   kind: function
-  fingerprint: 300711d0e1875aedb4bb684866e5b247079c87829559ec680311149529fa1dec
+  fingerprint: bd32b0d2babbfd16c36fda88abdc692eeff510235f27ddf93568c5153bc4748b
   category: journey
   behavior: 'Драйвер сценария(ев) каталога OWN-01: OWN-01 on the multi-node contour: the node''s own sysctl file..'
   decision: keep
@@ -3336,7 +3336,7 @@ entries:
   path: tools/podman_e2e/ownership.py
   location: case_panel_sysctl_is_not_adopted
   kind: function
-  fingerprint: ad0c5393932be015d845d49e1d1308c7ccf7fb0dcd471ebd79684295b1de67fb
+  fingerprint: f39c36ec6cefa89315eee6a1caf5a4bc2bf90f58ce1bab0b478450be3647a4ac
   category: journey
   behavior: 'Драйвер сценария(ев) каталога OWN-01: OWN-01 on the AIO contour: the panel''s own sysctl file..'
   decision: keep
@@ -3347,7 +3347,7 @@ entries:
   path: tools/podman_e2e/ownership_targets.py
   location: case_node_mutation_targets_are_not_adopted
   kind: function
-  fingerprint: 535e0125acf89a5e851debe3ad86bb89d7d4b1a07b52e079c8210008333ccf55
+  fingerprint: ebb2ba69cdcb33e56aa6575222e12c5c1f855ec861b1cc2f6812c422660a5a8b
   category: journey
   behavior: 'Драйвер сценария(ев) каталога OWN-02: OWN-02 on the multi-node contour: the guard run on the Node..'
   decision: keep
@@ -3358,7 +3358,7 @@ entries:
   path: tools/podman_e2e/ownership_targets.py
   location: case_panel_mutation_targets_are_not_adopted
   kind: function
-  fingerprint: 08fe11b44c01998b002ef1e0dc7af06987ccf6501522621864e2870e23cae486
+  fingerprint: 00a6221285fd7d2f054367ccf4e6feccb6bab63d0b29e91bfe8fc3377255da55
   category: journey
   behavior: 'Драйвер сценария(ев) каталога OWN-02: OWN-02 on the AIO contour: the guard run on the host it installed..'
   decision: keep
@@ -3369,7 +3369,7 @@ entries:
   path: tools/podman_e2e/package_residual.py
   location: case_node_package_residuals
   kind: function
-  fingerprint: caa5d9d79ba3ba1a54fb0a8184cad01ca64ff4b24f58c2df204655fb86f70179
+  fingerprint: 39f8e1c3c7c38f492c63629e3c2c5c64aa6316afe72d5f910b28b8a86b7f296f
   category: journey
   behavior: 'Драйвер сценария(ев) каталога HOOK-04: HOOK-04 on the multi-node contour: the package record and the report on
     the Node..'
@@ -3381,7 +3381,7 @@ entries:
   path: tools/podman_e2e/package_residual.py
   location: case_panel_package_residuals
   kind: function
-  fingerprint: f2f1f2f59dc3df176ca215ad00d6d1d4b04804a36fd90ef386462f40214b909d
+  fingerprint: f14e6bcf49973dc273a2654d3b598f18fe9490c421bebe4f758664baa9ae7711
   category: journey
   behavior: 'Драйвер сценария(ев) каталога HOOK-04: HOOK-04 on the AIO contour: the package record and the report on the host
     it installed..'
@@ -3393,7 +3393,7 @@ entries:
   path: tools/podman_e2e/panel_env_atomic.py
   location: case_panel_env_atomic
   kind: function
-  fingerprint: 54d21db5a9c90d4ecf6dfafcb0003b2a3e448bfb1584dd08996ad19b2079a6cf
+  fingerprint: 7ee99d339ccad10614baa24d0c8d0909930fc06072c5f8d3c4df22f3348bda78
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PANEL-ENV-ATOMIC: case_panel_env_atomic.'
   decision: keep
@@ -3413,7 +3413,7 @@ entries:
   path: tools/podman_e2e/panel_only.py
   location: case_add_node_refused
   kind: function
-  fingerprint: 9089c417ce7361c09264cf62274c7b3c986a1e7a126d4db0d7a2617836b5af62
+  fingerprint: 8b06041b02cbe3007edbb49d1a7b4b950c6ed8ee2cc9426c5cbdafde4f453938
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-ADD-NODE-REFUSED: ``MN-ADD-NODE-REFUSED``: the wizard refuses where no Panel
     is managed..'
@@ -3424,7 +3424,7 @@ entries:
   path: tools/podman_e2e/panel_only.py
   location: case_api_shape
   kind: function
-  fingerprint: ec6f99c77e92215298bd724402346725477100a878e6fcc0ba717e66bceb6701
+  fingerprint: da5d758aa2a2243fc9d05b90197651dd6910e1f34879e70c1fb16225ea0bc3c6
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-API: PO-API: the install stopped after the Panel''s own bootstrap..'
   decision: keep
@@ -3434,7 +3434,7 @@ entries:
   path: tools/podman_e2e/panel_only.py
   location: case_host_shape
   kind: function
-  fingerprint: 7fccbd9488b34dcbbbba0d64af7e2f303e6b804c5aaf05124f6f59e1bebb852f
+  fingerprint: fbd57e34f4eb5c32a2f772c38b5d2d8781499192cae81d6f2c11201c44a6f1e1
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-HOST: PO-HOST: the Panel and the cover are here, and the traffic plane is not..'
   decision: keep
@@ -3444,7 +3444,7 @@ entries:
   path: tools/podman_e2e/panel_only.py
   location: case_refused_payload
   kind: function
-  fingerprint: 7d6266263881768b323be75b73bd54d3520079ff970fce56710d673d3bb0b8d5
+  fingerprint: 16cd24950216e35781f1ac426d67ed4863ee1243cb5ce6e3c8d7c6b343b40cc3
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-SQUAD-REFUSED: PO-SQUAD-REFUSED: a null squad is never turned into a usable
     grant..'
@@ -3455,7 +3455,7 @@ entries:
   path: tools/podman_e2e/panel_only.py
   location: case_squad
   kind: function
-  fingerprint: 7f094dbb26ae743cb4392521a647979d8b8ae7355823c604c37c28acd5ba9053
+  fingerprint: 4176c62413ac85dbb5d035c42613e44733f047a3735654c0d7c2ca2902b4d8b7
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-SQUAD: PO-SQUAD: the first registration after a Panel-only install owns a real
     squad..'
@@ -3466,7 +3466,7 @@ entries:
   path: tools/podman_e2e/pathprobe_case.py
   location: case_probe_capture
   kind: function
-  fingerprint: e514b1dd1fa9887ea8c9d0aaeb638db743534e2106b7bb2f34eaf7fb1324e070
+  fingerprint: 7da291c52836afdf9f7e8c0dfa0c51b9169b9efcf851bbbcf65415297734c2d3
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PROBE-CAPTURE: case_probe_capture.'
   decision: keep
@@ -3476,7 +3476,7 @@ entries:
   path: tools/podman_e2e/pathprobe_case.py
   location: case_probe_degraded
   kind: function
-  fingerprint: b901a67c14d7efc4aa203eb0e198d4b6058bb1b047ce5cc5a878ce2eccfc7a48
+  fingerprint: ee2736472ece59ededfce187e007006fdf7f3de5b423f8c6e041d174effc2506
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PROBE-DEGRADED: case_probe_degraded.'
   decision: keep
@@ -3496,7 +3496,7 @@ entries:
   path: tools/podman_e2e/preflight_cases.py
   location: case_aaaa_cannot_bypass
   kind: function
-  fingerprint: 709dcd3157fe0346e07cc4cb8a68a16b41cf4e9ee738fb8283913e9a4a803812
+  fingerprint: 937488e4e16feae08401ff671708c7606e2b8d7693e3a642cb55242eb62f05f3
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PRE-06: ``PRE-06``: a Vision name''s AAAA cannot skip the IPv6 decision either..'
   decision: keep
@@ -3507,7 +3507,7 @@ entries:
   path: tools/podman_e2e/preflight_cases.py
   location: case_aaaa_rejected_without_ipv6
   kind: function
-  fingerprint: 91e9d13077067bd0a4b31c6983585855ed37d19243d3d76b359e0be93667aef7
+  fingerprint: 915305912703ba406c90e6d87ac8beb890c8f1ae7e92c3697ca4b1a3aa3d8072
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PRE-03: ``PRE-03``: a published AAAA fails preflight while IPv6 testing is off..'
   decision: keep
@@ -3518,7 +3518,7 @@ entries:
   path: tools/podman_e2e/preflight_cases.py
   location: case_aaaa_verified_with_ipv6
   kind: function
-  fingerprint: 72bd7b15973b594c885da1ae2b5d6c8d49eba5bcd4cf3ad1c58aa9a8d6cc90ed
+  fingerprint: 111934fbe46da1d4fafeb1482f9e6fe7365ac514cac9b1c04c251638a987c591
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PRE-05: ``PRE-05``: with IPv6 enabled every name''s AAAA must be the configured
     one..'
@@ -3530,7 +3530,7 @@ entries:
   path: tools/podman_e2e/preflight_cases.py
   location: case_distinct_domains
   kind: function
-  fingerprint: 79e20431ef622443dfb7602559818a157eb2381bf4c22606aa8202408bc561e0
+  fingerprint: 7ca41f85b4d0bcb5a03eb998c7c7a480377ab74cd211cc22889dd982f96293c8
   category: journey
   behavior: 'Драйвер сценария(ев) каталога ADDR-02: ``ADDR-02``: the four mandatory names are pairwise unique..'
   decision: keep
@@ -3541,7 +3541,7 @@ entries:
   path: tools/podman_e2e/preflight_cases.py
   location: case_distinct_targets
   kind: function
-  fingerprint: 264b9501e5b5311cbfa34032020e15f90d4ee69413c22bfa0b1fdb8dcbea9e2f
+  fingerprint: f3dd553eb9e54feb455a845835b0c1a16cb1279a0b21ad29fda0c749e41af623
   category: journey
   behavior: 'Драйвер сценария(ев) каталога ADDR-01: ``ADDR-01``: one address cannot stand in for two VPS hosts..'
   decision: keep
@@ -3552,7 +3552,7 @@ entries:
   path: tools/podman_e2e/preflight_cases.py
   location: case_dns_address_mismatch
   kind: function
-  fingerprint: 505b581592da9eb27f78cc2f2db605631aa96187080727a66b15eef89d0b8796
+  fingerprint: 2468fcb2515daa27e9cd36b2ae5144f1736555c20dacb2e6eaacb213a825b463
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PRE-02: ``PRE-02``: a name answering another address fails preflight and is reported..'
   decision: keep
@@ -3563,7 +3563,7 @@ entries:
   path: tools/podman_e2e/preflight_cases.py
   location: case_private_address_rejected
   kind: function
-  fingerprint: cf5531531d910f0837c577044d0139796a19f4d853be27cfc01fae64547d5e75
+  fingerprint: bdd969844684779d3c21fbd5eff442b29d775e0657eb60e11179c47f7cddb841
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PRE-04: ``PRE-04``: a non-global target is refused, and the harness claims no exemption..'
   decision: keep
@@ -3574,7 +3574,7 @@ entries:
   path: tools/podman_e2e/preflight_cases.py
   location: case_proxy_cidr_override
   kind: function
-  fingerprint: 392588a87d7d6aa8f9647ee408ed53eb8b484acb6a084d08c2b755683505d122
+  fingerprint: 9617affca4e2c87aa53695a73e3c018482af17afd19a0d220bc785bba2adaf6d
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PRE-PROXY-CIDR-OVERRIDE: ``PRE-PROXY-CIDR-OVERRIDE``: a proxied name is accepted
     when GOWAVE_PREFLIGHT_ALLOW_PROXIED=1..'
@@ -3585,7 +3585,7 @@ entries:
   path: tools/podman_e2e/preflight_cases.py
   location: case_proxy_cidr_override.check
   kind: function
-  fingerprint: 61e86e5eb6adb378c1098153d5f3b8a7f28a3ce7ece2002565253cf31af04a94
+  fingerprint: 0260a7737497ed6c5b40cfb0d257ca91cf18eed885d696f6415956a1c010fc29
   category: static-audit
   behavior: Статический аудит tools/podman_e2e/preflight_cases.py.
   decision: keep
@@ -3600,7 +3600,7 @@ entries:
   path: tools/podman_e2e/preflight_cases.py
   location: case_proxy_cidr_refused
   kind: function
-  fingerprint: 3791eab1eca0762f78e94c571f1cf817903cb96f7c3b124012dc3902c80c6787
+  fingerprint: cfb7434b80ee77b01c79b83abb9a3c63971484ed2a806d4b1fb48564d74c444b
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PRE-PROXY-CIDR: ``PRE-PROXY-CIDR``: a name answering from a Cloudflare proxy CIDR
     is refused before issuance..'
@@ -3611,7 +3611,7 @@ entries:
   path: tools/podman_e2e/preflight_cases.py
   location: case_root_identity
   kind: function
-  fingerprint: 959dfdf27d51aeb727da735a18f7808ca0e8c8180dee89cb2aee41033cd80fde
+  fingerprint: 45a6297aca88685d14e8b9cc8a7218db8bcb18ae338e619b5ce37121b35900de
   category: journey
   behavior: 'Драйвер сценария(ев) каталога ADDR-03: ``ADDR-03``: a non-root SSH account is refused, with no sudo fallback..'
   decision: keep
@@ -3622,7 +3622,7 @@ entries:
   path: tools/podman_e2e/preflight_cases.py
   location: case_ssh_trust
   kind: function
-  fingerprint: 89ad6cd234641386b6e09d1b7b8c76a9554198485b889e96bfa7f242f20043f5
+  fingerprint: 406688db0351bfb34e0e57a9b2cc5be41fb61198e5e2f6ef62cb328ae5d2511f
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PRE-01: ``PRE-01``: an unpinned host key stops the run before any remote command..'
   decision: keep
@@ -3633,7 +3633,7 @@ entries:
   path: tools/podman_e2e/preflight_cases.py
   location: case_tls_lineage
   kind: function
-  fingerprint: 92eb64a66b3133af231dcebe96f3deb885c18df82e1420600420fe3635e2744b
+  fingerprint: 471d72e67e218af854bdd1217e8ced6013b9dc2807821b66ea0f204b3cbc4463
   category: journey
   behavior: 'Драйвер сценария(ев) каталога TLS-LINEAGE: ``TLS-LINEAGE``: a repeated install adopts an existing suffixed ACME
     lineage..'
@@ -3644,7 +3644,7 @@ entries:
   path: tools/podman_e2e/preflight_cases.py
   location: case_tls_lineage_bad
   kind: function
-  fingerprint: 8af512c81620fb88db971baa8e579772806923bc427e7dde164dd3ceec6e5d28
+  fingerprint: afae1fd9a1101d200fd87830fe0635a0306d0f9405dc3bbd76c0ecf44137fb7e
   category: journey
   behavior: 'Драйвер сценария(ев) каталога TLS-LINEAGE-BAD: ``TLS-LINEAGE-BAD``: an expired or mismatched ACME lineage is
     not adopted..'
@@ -3655,7 +3655,7 @@ entries:
   path: tools/podman_e2e/privilege_scope.py
   location: case_nonroot_refusal
   kind: function
-  fingerprint: e7218e17bac4c1340c59dd5e3de29bad3947233e54a2679bd68ade47436c83a7
+  fingerprint: 99c6c2cf03196a452c0e8b0a91bd4e1782181976fe4c0a6bdf548920aa46533b
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NONROOT-REFUSAL: case_nonroot_refusal.'
   decision: keep
@@ -3665,7 +3665,7 @@ entries:
   path: tools/podman_e2e/reachability_case.py
   location: case_reachability_opt_in
   kind: function
-  fingerprint: fe3c8adc26d324bd682f9d4e981956c09d8024e46597fe668fb644dfe9d223da
+  fingerprint: 5e49c92442bba60a6a0d1acbe8c18cf4070ae016dda77830068115d64bdb9c10
   category: journey
   behavior: 'Драйвер сценария(ев) каталога REACH-OPT-IN: case_reachability_opt_in.'
   decision: keep
@@ -3675,7 +3675,7 @@ entries:
   path: tools/podman_e2e/reachability_case.py
   location: case_reachability_provider
   kind: function
-  fingerprint: 0cd0806a3b6560131b36c4f4f824edfe720fdaed51579d20f79fcbaa4d5b7d3e
+  fingerprint: 030e72c3198a37eedddb83bf96a54c65a961e742e9b9230a3eb40024dbdc7b62
   category: journey
   behavior: 'Драйвер сценария(ев) каталога REACH-PROVIDER: case_reachability_provider.'
   decision: keep
@@ -3717,7 +3717,7 @@ entries:
   path: tools/podman_e2e/redaction_writer.py
   location: case_atomic_redacted_write
   kind: function
-  fingerprint: 58c89d36beb55a38c3320ec898d34f8fdad07472823a62c740eba66f00081310
+  fingerprint: 7c14656fbaf95c01219fac3641ab7c51a59431f6f1e6706ba6ff65b71fb29a4c
   category: journey
   behavior: 'Драйвер сценария(ев) каталога REDWRITE-02: The redacted destination is private, complete, and leaves no temporary
     sibling..'
@@ -3729,7 +3729,7 @@ entries:
   path: tools/podman_e2e/redaction_writer.py
   location: case_planted_symlink
   kind: function
-  fingerprint: ec1fdb8068901fe1fa5fd97929f04a6ca35d9163f3990ceeafb9bdd3413f9ffc
+  fingerprint: 0526baea6b4c0d7ea056dc3b5bb52452aa044801c2da6e00d6f1216adb91c555
   category: journey
   behavior: 'Драйвер сценария(ев) каталога REDWRITE-01: A planted symlink at the temporary path is refused and its target
     is untouched..'
@@ -3741,7 +3741,7 @@ entries:
   path: tools/podman_e2e/revocation.py
   location: case_revocation_cannot_be_verified
   kind: function
-  fingerprint: bcf9a0edfc61f37e040f49b06caff50d83b929ad67a08a4ad1a67b844b1adba9
+  fingerprint: 33f1cd271a30616270f1b1a465cb17a5a131cfa8ec59b0c9f9b6a1f206ec6b34
   category: journey
   behavior: 'Драйвер сценария(ев) каталога REV-02: ``REV-02``: one unreachable real target makes the cleanup INCOMPLETE..'
   decision: keep
@@ -3752,7 +3752,7 @@ entries:
   path: tools/podman_e2e/revocation.py
   location: case_revocation_succeeds
   kind: function
-  fingerprint: 84b0f95f6044ae49cf438a52e7399bcb35b647a60ba372f83c60b20f9730cb7d
+  fingerprint: 016d81566f9a8ce8742124d2685370fa1b014cc8f159f827ef67fff5735d60bb
   category: journey
   behavior: 'Драйвер сценария(ев) каталога REV-01: ``REV-01``: both real targets lose the temporary key and stop the timer..'
   decision: keep
@@ -3763,7 +3763,7 @@ entries:
   path: tools/podman_e2e/rollback_sides.py
   location: case_node_and_api_rollback_are_both_required
   kind: function
-  fingerprint: 71cbed7383bdb671d7ec25d89cdb55b6e625152c9a7a797491af99a1b3a53325
+  fingerprint: f05af05990dd9e9f18ba6bf2df368045ed1199de7b519d4ed2110cca8b7aadce
   category: journey
   behavior: 'Драйвер сценария(ев) каталога TXN-03: Both compensation sides are recorded, and only both verified is a rollback..'
   decision: keep
@@ -3774,7 +3774,7 @@ entries:
   path: tools/podman_e2e/runner.py
   location: RunContext.case_remaining
   kind: function
-  fingerprint: 1e4159c71ae52c3a9cf0f3c452da585bd306561f9cce79a827e4cb6b3ee8c902
+  fingerprint: e9646c2ffe159e6f2ba1687d9875c7459ae059089fd6bb75f3593ad5d3f8b446
   category: implementation
   behavior: Seconds left in the active case's declared timeout, or None outside a case.
   decision: keep
@@ -3783,7 +3783,7 @@ entries:
   path: tools/podman_e2e/runner.py
   location: Runner.report.case_record
   kind: function
-  fingerprint: e89c96aadc99a07873cc32501f93c9b301fa7001856ddc89436a54f2ba750309
+  fingerprint: d848078df8394af9f507db691f84ff61c2a5f440e7b9899684e9d8538cdca4da
   category: implementation
   behavior: Вспомогательная функция сценария case_record.
   decision: keep
@@ -3792,7 +3792,7 @@ entries:
   path: tools/podman_e2e/runstate_cases.py
   location: case_resume_gate
   kind: function
-  fingerprint: a899f453af037b0ed398e1d89ed4a5416ae98ee5c5a2a5eefb759a90b3270e4d
+  fingerprint: 03ce47dba210d3e7ea4d38e91bf24e3ed09f43f84579f73ac63d9971327d6fa7
   category: journey
   behavior: 'Драйвер сценария(ев) каталога STATE-02, RESUME-01: ``STATE-02``: a partial phase resumes its own run, its own
     state, and no other..'
@@ -3804,7 +3804,7 @@ entries:
   path: tools/podman_e2e/runstate_cases.py
   location: case_run_id_root
   kind: function
-  fingerprint: d0d8e733cb142f6e8f2388d1db1587471b02c52c315ecb9b60cfdf2ce0ec4a95
+  fingerprint: e76043bff3afdf89c1ed3dafa78ef7a1ae409162691d76388ee5ddf68e969dcc
   category: journey
   behavior: 'Драйвер сценария(ев) каталога STATE-01, RUNID-01: ``STATE-01``: a run id names a directory below the artifact
     root or nothing..'
@@ -3816,7 +3816,7 @@ entries:
   path: tools/podman_e2e/server_routing.py
   location: case_aio_server_routing
   kind: function
-  fingerprint: 2b5148f4f53c3a945ab3a752329be67c3eb2f5d45aeb5518594a46a14981e688
+  fingerprint: 1dd6765d79bb9af0f6f6ead9875480064dac76ead69f33d0355d9d03757d0c96
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-SERVER-ROUTING: AIO positive acceptance: dual-outbound geodata proof, CLI set/disable,
     reapply migration, zero-restart hot reload, and mutation probe..'
@@ -3827,7 +3827,7 @@ entries:
   path: tools/podman_e2e/server_routing.py
   location: case_aio_server_routing_neg
   kind: function
-  fingerprint: ed3fe4e953a453f6eef2b0f69e5f38a7888432ec3490e1a9b99b8dc14634f4b6
+  fingerprint: 59f6e5765245212f89715684c80bf2f4d8ed11e18bdb76ef01059af1e5621bca
   category: journey
   behavior: 'Драйвер сценария(ев) каталога AIO-SERVER-ROUTING-NEG: AIO negative acceptance: bad SHA refresh refusal, FAULT_AFTER_PATCH
     boot-provision recovery, and mutation probe..'
@@ -3838,7 +3838,7 @@ entries:
   path: tools/podman_e2e/server_routing.py
   location: case_mn_server_routing
   kind: function
-  fingerprint: c5e0cd4912e55ad834b06d91dfc6d3812bf00decc0d32be04e02487f0e682221
+  fingerprint: c7aa39bc3057a6ea9d70b59532dbb32057b461de0e45ad8dcff18a1d4e2bf058
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-SERVER-ROUTING: Multi-Node positive acceptance: remote node geodata/timer parity,
     SSH routing set/disable, and live remote node traffic..'
@@ -3849,7 +3849,7 @@ entries:
   path: tools/podman_e2e/server_routing.py
   location: case_mn_server_routing_neg
   kind: function
-  fingerprint: 036243351eaad8831c38f0d8cd6d4bebca6dac8582cd47158ef51d03f8cb18d2
+  fingerprint: 3fa2d1503f891f25467dd8586882fdc938a7106f47c06d4c5d5cdb10120c2380
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-SERVER-ROUTING-NEG: Multi-Node negative acceptance: invalid rules refusal, NODE_ADD
     phase-2 cleanup verification, and mutation probe..'
@@ -3860,7 +3860,7 @@ entries:
   path: tools/podman_e2e/server_routing.py
   location: test_dat_categories_for_subnet
   kind: function
-  fingerprint: f882b2581dbd81e64f618c37572dda524b90accbae46a38521f4725c57929798
+  fingerprint: d00039d641be006c8a861f8413d5a2195a6fac01ebd8c4e761b8c3065590b757
   category: implementation
   behavior: Build isolated test-only geodata categories bound to the testbed's allocated ``data_subnet``.
   decision: keep
@@ -3890,7 +3890,7 @@ entries:
   path: tools/podman_e2e/signal_compensation.py
   location: case_node_signal_is_compensated_once
   kind: function
-  fingerprint: 573e0de0ee8c46dd194c2b5c743e7d539dbc3a5bfe15abd8e0639a1cdb1ef75d
+  fingerprint: 92041fed2aaf5ca891749880cdb8c22c1b9be51c990801d3b60fc8bacccc54b6
   category: journey
   behavior: 'Драйвер сценария(ев) каталога TXN-01: TXN-01 on the multi-node contour: the same traps on another clean systemd
     host..'
@@ -3902,7 +3902,7 @@ entries:
   path: tools/podman_e2e/signal_compensation.py
   location: case_panel_signal_is_compensated_once
   kind: function
-  fingerprint: 1b581c294c7ae8a610cae213edcce7d1f92057fbe113e86fe144b804830813ce
+  fingerprint: 45c028b94e190b4b2fd8856dcede485b4ee7a61872e7e32d55c17c7c8fd5120f
   category: journey
   behavior: 'Драйвер сценария(ев) каталога TXN-01: TXN-01 on the AIO contour: the payload''s traps on a clean systemd host..'
   decision: keep
@@ -3935,7 +3935,7 @@ entries:
   path: tools/podman_e2e/skip_policy.py
   location: case_skipped_traffic_is_never_pass
   kind: function
-  fingerprint: f26457dd5c837d0b15cc3bb36e3656daec4fec8933e486eb2a279042bf57ef80
+  fingerprint: 8cc2b9669e9b0eb615f802675849398c9cb444497447617142767b4d41ec7c39
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DP-14, NEG-NOT-SKIPPED: ``DP-14``: a switch that skips the Data Plane reports INCOMPLETE,
     never PASS..'
@@ -3947,7 +3947,7 @@ entries:
   path: tools/podman_e2e/staging_trust.py
   location: case_staging_and_public_chains_are_trusted
   kind: function
-  fingerprint: ef826d3940404c438ff9a2b2d1aef10c830d254bf8c8473f1e26020da0131dc7
+  fingerprint: eaa6a9be719b39d8388cf0df238f9a7deba9339885808369effe4a15380f509c
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DP-09: ``DP-09``: the Staging bundle trusts both chains, rejects a stranger, and
     changes no global state..'
@@ -3959,7 +3959,7 @@ entries:
   path: tools/podman_e2e/staging_trust.py
   location: case_staging_roots_are_pinned
   kind: function
-  fingerprint: 6d9b0d4e69c47af3504773e0dfba6601f3e9a58fb95c5bcd74323a4ba22e55ff
+  fingerprint: 9f0a158a3a89f16706302b5fc09c91785fcf62834cb435c34df8ec728e4cd390
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DP-11: ``DP-11``: four vendored roots match their digests, and every drift is refused..'
   decision: keep
@@ -3970,7 +3970,7 @@ entries:
   path: tools/podman_e2e/staging_trust.py
   location: case_xray_outbounds_carry_anchors
   kind: function
-  fingerprint: 8e17c2f395db313b3150082457724d925db4f21c3c0b482b0df8673e82d8aa54
+  fingerprint: 3aad35b9fd611700c6eee3f47e0d5f47cbff1b56b0bd441f134e3f78c0f3facf
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DP-10: ``DP-10``: staging adds one verify anchor per root to a TLS outbound, and
     only there..'
@@ -3982,7 +3982,7 @@ entries:
   path: tools/podman_e2e/status.py
   location: case_status_semantics
   kind: function
-  fingerprint: cd715d1d4c57f449bbf1d5765cf4a25a1a9c387dc0800c5cb76885ee7a76a082
+  fingerprint: d02e4ecb10b29a6e4c7a6b88f8ecf13096e3f52dd059cb8527ac72d8d3ad2d8d
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DP-15, NEG-ALL-PASS, RES-01, RES-02, RES-03, GATE-STATUS: ``GATE-STATUS``: what
     an overall PASS requires, and what a red run must say..'
@@ -4062,7 +4062,7 @@ entries:
   path: tools/podman_e2e/teardown.py
   location: case_teardown_policy
   kind: function
-  fingerprint: c5216466406dbf85264cabb61019f1f73ce2cf97840ebd51b3a2dad27ec1f561
+  fingerprint: 0fafcf5395aa54cc6a86b998087a0f9908dce7faab5d3d706f482c6610bef3a0
   category: journey
   behavior: 'Драйвер сценария(ев) каталога TD-01, TD-02, TD-03, TD-04, TD-07, TD-08, GATE-TEARDOWN: ``GATE-TEARDOWN``: preflight
     refusals, hook protocol and real target readback..'
@@ -4089,7 +4089,7 @@ entries:
   path: tools/podman_e2e/terminal_driver.py
   location: self_check
   kind: function
-  fingerprint: bd08c0b88bcf0881f2ede93564c0037b88a94a071bf4836760f67d56e2ca3b4a
+  fingerprint: 8f8e4cc44bd9e1e5a1291d12156184b2f7540df83459b0fdc873880b42b59f6b
   category: self-check
   behavior: Prove the driver works in an isolated harness copy with real processes only.
   decision: keep
@@ -4099,7 +4099,7 @@ entries:
   path: tools/podman_e2e/tls_anchors.py
   location: case_every_tls_outbound_carries_the_fixture_ca
   kind: function
-  fingerprint: 4ad12437d302d5e1d6ad272d3428bd34c04f08d7f5dfedfd5aadbd3773a2c164
+  fingerprint: 0f409fc102045fda6476bd4d42c41d5c2b9fafcf627e58cd2f19220c19891a3c
   category: journey
   behavior: 'Драйвер сценария(ев) каталога TLS-VERIFY-ANCHORS: ``TLS-VERIFY-ANCHORS``: the anchor is present, embedded, and
     load-bearing..'
@@ -4121,7 +4121,7 @@ entries:
   path: tools/podman_e2e/transaction_recovery.py
   location: case_interrupted_mutation_leaves_a_validated_journal
   kind: function
-  fingerprint: 9744047e88473ac4e00dd7fa23f15a5f82f902decd5f1eaa5c385c6aa58be991
+  fingerprint: cef17aa2d217a1fa3a88aa8df32c2cee44fb96e8172715a013b02ebf4b302fe3
   category: journey
   behavior: 'Драйвер сценария(ев) каталога TXN-02: The journal, the real boot recovery and its refusals on a disposable host..'
   decision: keep
@@ -4132,7 +4132,7 @@ entries:
   path: tools/podman_e2e/trust_bundle.py
   location: case_production_bundle_excludes_staging
   kind: function
-  fingerprint: 2b1b7f0001c6c8d8eb8b3451d13c76a0de4f8cfbc323c998f362fcb05fa0ad85
+  fingerprint: 413917ad5a164d15360880b548f7fcbe71ddcfdc97e61fa6ff4d301d9474710a
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DP-12: ``DP-12``: production trust is the public roots, and Staging stays outside
     it..'
@@ -4144,7 +4144,7 @@ entries:
   path: tools/podman_e2e/unreachable.py
   location: case_unreachable_decision
   kind: function
-  fingerprint: ca5201b80d3c84fa5410ffde6c06b852ad38e02c1a478612f5751685a64a1fc1
+  fingerprint: 5b07c1e7ecffce23ec14c0a533bb634f24aeb5801eeef045a190f970ebb3237b
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-UNREACHABLE, AIO-UNREACHABLE: ``PO-UNREACHABLE`` / ``AIO-UNREACHABLE``: skip
     registers nothing..'
@@ -4165,7 +4165,7 @@ entries:
   path: tools/podman_e2e/vision.py
   location: case_config_contract
   kind: function
-  fingerprint: a12a0bd84c5c7d2faa422e11c8f2627c6b44fa14c6d46149c25239a4ff4fc80c
+  fingerprint: 1392eb7e9c646a42195732b7ee45f0406ed2a2bd84357e00cb602e74c46196ac
   category: journey
   behavior: 'Драйвер сценария(ев) каталога VIS-04, VIS-CONFIG: ``VIS-CONFIG``: which Vision subsets the parser accepts, and
     what it refuses..'
@@ -4177,7 +4177,7 @@ entries:
   path: tools/podman_e2e/vision.py
   location: case_port_gate
   kind: function
-  fingerprint: 6f997c582f2b45fa241fa2b1d3166d598a5d9f8966ed697bc166b7950eef3af4
+  fingerprint: 16235f40961d89cd348c5df49b8ac58c1c3db308f5365277c3d8b0f668c989b4
   category: journey
   behavior: 'Драйвер сценария(ев) каталога VIS-08, VIS-GATE: ``VIS-GATE``: the Vision ports belong to the host whose own domain
     is configured..'
@@ -4198,7 +4198,7 @@ entries:
   path: tools/readme_audit.py
   location: audit
   kind: function
-  fingerprint: a76fdeb13119960952db53f66697b4faa4066d130ae10ff220052e132f344f13
+  fingerprint: d28c883935e9e5409231d19af432ad7260c08f272afc3917d117b701681abd58
   category: static-audit
   behavior: Статический аудит tools/readme_audit.py.
   decision: keep
@@ -4207,7 +4207,7 @@ entries:
   path: tools/readme_audit.py
   location: check_links
   kind: function
-  fingerprint: 9d5ca690f8924a1111f27a8fa4508931bbc52abb5442ddeb540ec8ea3f261ac8
+  fingerprint: feee7d8a39e042cc10292e2c6475a6c7129a787dd0de0af6d8e0fed537aa899c
   category: static-audit
   behavior: Проверка check_links в tools/readme_audit.py.
   decision: keep
@@ -4216,7 +4216,7 @@ entries:
   path: tools/readme_audit.py
   location: self_check
   kind: function
-  fingerprint: 860fae6093444acf7a44010fc0f37736a7b30064cbdbfaad02fb3684268220f9
+  fingerprint: e07b35e5ee031dd390f270c783a495523f2b81953aef5771f2af51b56cec4f54
   category: self-check
   behavior: Самопроверка инструмента tools/readme_audit.py.
   decision: keep
@@ -4226,7 +4226,7 @@ entries:
   path: tools/runtime_inventory.py
   location: audit
   kind: function
-  fingerprint: 6111fa8f10eebdb6697fc4bb5fa34f27daa3e877a0ba945048cde9a236468d1c
+  fingerprint: 5a510190b6fdd44f09a041c146ae2b418733c3221b9c35e4af3bc03d07b62753
   category: static-audit
   behavior: Статический аудит tools/runtime_inventory.py.
   decision: keep
@@ -4235,7 +4235,7 @@ entries:
   path: tools/runtime_inventory.py
   location: self_check
   kind: function
-  fingerprint: b9bfe74626c2f156e8932e318ef30cce6baf2a75babd87ccaa6e20599145caa6
+  fingerprint: 3e0137ee4774f1cb9220fb2ebef621c629c242a172e6b8bcf87528efc673beb8
   category: self-check
   behavior: Самопроверка инструмента tools/runtime_inventory.py.
   decision: keep
@@ -4245,7 +4245,7 @@ entries:
   path: tools/source_syntax.py
   location: self_check
   kind: function
-  fingerprint: 0897cdebd88049f8242fb4061536a74edbf769581fcfd955b352c7dfe775bcaa
+  fingerprint: 79cd0d39bda375ac6c71232de581aa56eacb529a3676544a4cf897eabb53f2dd
   category: self-check
   behavior: Самопроверка инструмента tools/source_syntax.py.
   decision: keep
@@ -4264,7 +4264,7 @@ entries:
   path: tools/terminology_guard.py
   location: self_check
   kind: function
-  fingerprint: cdcbc1e03d6d994e1fb14709451a3b3abf9a1eac8337e11374a50ce533f5e6c0
+  fingerprint: 5d44f062b9e0f61693d50d0c46658402e878d5cf4521e037efa9bc8e610678ac
   category: self-check
   behavior: Exercise real files through child CLI processes, without test imports.
   decision: keep
@@ -4274,7 +4274,7 @@ entries:
   path: tools/test_live_vps.py
   location: case_message
   kind: function
-  fingerprint: 765cec0f026ec71b765346c3444a453c80af6574df39444e26cca06fc9c4a91b
+  fingerprint: d889a4d85cd1e4a0c41fbce4c85325527730262a5ce37259fefa321641beeaec
   category: implementation
   behavior: The text a report reader sees for one case, with its reason kept.
   decision: keep
@@ -4283,7 +4283,7 @@ entries:
   path: tools/test_map.py
   location: check
   kind: function
-  fingerprint: 539f4afd22fe547e521e676368b77082a5138b62d06962a015e1aeb9be0ca821
+  fingerprint: c3d97fa3777f622ab879f30d6024756025b3d530fd69103e71084c708f441564
   category: static-audit
   behavior: Статический аудит tools/test_map.py.
   decision: keep
@@ -4292,7 +4292,7 @@ entries:
   path: tools/verification_migration.py
   location: check
   kind: function
-  fingerprint: 273a21b9632a866714b79c69f8e0b41fdfabd0a066e8ddf45699c8737e73ad74
+  fingerprint: 79b1c93d9ea6c338679e5bfefe183c16ea76127dc7ab8e5b037ab57b87351581
   category: static-audit
   behavior: Статический аудит tools/verification_migration.py.
   decision: keep
@@ -4301,7 +4301,7 @@ entries:
   path: tools/verification_migration.py
   location: self_check
   kind: function
-  fingerprint: b5b05beec2af941506eb70e3bad93670ec7a9f11246b57bfe1c3adac2fc0fb63
+  fingerprint: ee0eb9409d537a7ab0d1aad9c445dd2c0ca2ffe8ddb645f78b3b0b7496840698
   category: self-check
   behavior: Самопроверка инструмента tools/verification_migration.py.
   decision: keep

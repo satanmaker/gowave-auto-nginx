@@ -98,8 +98,9 @@ def _unit(kind: str, path: str, location: str, fingerprint: str, line: int) -> U
     return Unit(_unit_id(kind, path, location), kind, path, location, fingerprint, line)
 
 
-def _function_fingerprint(node: ast.AST, qualified: str) -> str:
-    material = qualified + "\n" + ast.dump(node, annotate_fields=True, include_attributes=False)
+def _function_fingerprint(node: ast.AST, qualified: str, source: str) -> str:
+    segment = ast.get_source_segment(source, node) or ""
+    material = qualified + "\n" + segment.replace("\r\n", "\n")
     return _sha(material)
 
 
@@ -272,7 +273,7 @@ def _callee_name(node: ast.Call, project_modules: Set[str]) -> Tuple[Optional[st
 
 def _python_tree_findings(
     tree: ast.AST, path: str, base_line: int, *,
-    verification_file: bool, embedded: bool,
+    verification_file: bool, embedded: bool, source: str = "",
 ) -> Tuple[List[Finding], List[Unit], List[str]]:
     findings: List[Finding] = []
     units: List[Unit] = []
@@ -379,7 +380,7 @@ def _python_tree_findings(
                  or ("synthetic" in node.name.lower() and has_verification_primitive(node)))
         )
         if not embedded and is_test_function:
-            fingerprint = _function_fingerprint(node, qualified)
+            fingerprint = _function_fingerprint(node, qualified, source)
             units.append(_unit("function", path, qualified, fingerprint, node.lineno + base_line - 1))
         if not in_tools_tests:
             continue
@@ -659,7 +660,7 @@ def _scan_python(path: Path, rel: str, text: str) -> Tuple[List[Unit], List[Find
         return [], [], [f"{rel}:{error.lineno}: Python source does not parse: {error.msg}"]
     verification_file = rel.startswith(("tests/", "tools/"))
     findings, units, _ = _python_tree_findings(
-        tree, rel, 1, verification_file=verification_file, embedded=False,
+        tree, rel, 1, verification_file=verification_file, embedded=False, source=text,
     )
     unparsed: List[str] = []
     parents = _parents(tree)
