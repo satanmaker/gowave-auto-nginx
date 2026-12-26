@@ -538,18 +538,38 @@ create_node_backup() {
     if (( has_geosite == 1 && has_geoip == 1 )) && [[ -f "$node_dir/geodata-manifest.json" && ! -L "$node_dir/geodata-manifest.json" ]]; then
         if python3 - "$node_dir/geodata-manifest.json" "$gs_sha" "$gi_sha" <<'PY' >/dev/null 2>&1
 import json
+import re
 import sys
 
 m = json.load(open(sys.argv[1], encoding="utf-8"))
-sys.exit(
-    0
-    if isinstance(m, dict)
-    and m.get("source") == "Loyalsoldier/v2ray-rules-dat"
-    and m.get("release")
-    and m.get("geositeSha256") == sys.argv[2]
-    and m.get("geoipSha256") == sys.argv[3]
-    else 1
-)
+gs_sha, gi_sha = sys.argv[2], sys.argv[3]
+if not isinstance(m, dict):
+    sys.exit(1)
+if m.get("schemaVersion") == 2:
+    for key, source, sha in (
+        ("geoip", "XTLS/Xray-rules-dat", gi_sha),
+        ("geosite", "Loyalsoldier/v2ray-rules-dat", gs_sha),
+    ):
+        entry = m.get(key)
+        if not isinstance(entry, dict) or entry.get("source") != source:
+            sys.exit(1)
+        rel = entry.get("release")
+        if rel is not None and (not isinstance(rel, str) or not rel.strip()):
+            sys.exit(1)
+        actual = entry.get("sha256")
+        if not isinstance(actual, str) or not re.fullmatch(r"[0-9a-f]{64}", actual) or actual != sha:
+            sys.exit(1)
+    sys.exit(0)
+if m.get("version") == 1:
+    ok = (
+        m.get("source") == "Loyalsoldier/v2ray-rules-dat"
+        and isinstance(m.get("release"), str)
+        and bool(m.get("release"))
+        and m.get("geositeSha256") == gs_sha
+        and m.get("geoipSha256") == gi_sha
+    )
+    sys.exit(0 if ok else 1)
+sys.exit(1)
 PY
         then
             cp "$node_dir/geodata-manifest.json" "$tmp_staging/files/opt/gowave-node/geodata-manifest.json"
@@ -979,15 +999,40 @@ if has_mf:
         m = json.loads(mf.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         fail(f"Malformed geodata-manifest.json in Node archive: {exc}")
-    if not isinstance(m, dict) or m.get("source") != "Loyalsoldier/v2ray-rules-dat" or not m.get("release"):
-        fail("geodata-manifest.json in Node archive has unsupported source or missing release")
-    if sha256_file(gs) != m.get("geositeSha256"):
-        fail("geosite.dat SHA-256 mismatch against geodata-manifest.json in Node archive")
-    if sha256_file(gi) != m.get("geoipSha256"):
-        fail("geoip.dat SHA-256 mismatch against geodata-manifest.json in Node archive")
+    if not isinstance(m, dict):
+        fail("Malformed geodata-manifest.json in Node archive: expected an object")
+    if "schemaVersion" in m:
+        if m.get("schemaVersion") != 2:
+            fail("geodata-manifest.json in Node archive has an unsupported schemaVersion")
+        for key, fname, source, fpath in (
+            ("geoip", "geoip.dat", "XTLS/Xray-rules-dat", gi),
+            ("geosite", "geosite.dat", "Loyalsoldier/v2ray-rules-dat", gs),
+        ):
+            entry = m.get(key)
+            if not isinstance(entry, dict) or entry.get("source") != source:
+                fail(f"geodata-manifest.json in Node archive is missing the {key} provider {source}")
+            rel = entry.get("release")
+            if rel is not None and (not isinstance(rel, str) or not rel.strip()):
+                fail(f"geodata-manifest.json in Node archive has an invalid {key}.release")
+            actual_sha = sha256_file(fpath)
+            if entry.get("sha256") != actual_sha:
+                fail(f"{fname} SHA-256 mismatch against geodata-manifest.json in Node archive")
+            if rel is None and not fpath.read_bytes().startswith(b"\x12\x01\x00"):
+                fail(f"geodata-manifest.json in Node archive has unknown {key}.release for an unmarked file")
+    elif "version" in m or "source" in m:
+        if m.get("version") != 1:
+            fail("geodata-manifest.json in Node archive has an unknown manifest version")
+        if m.get("source") != "Loyalsoldier/v2ray-rules-dat" or not m.get("release"):
+            fail("geodata-manifest.json in Node archive has unsupported source or missing release")
+        if sha256_file(gs) != m.get("geositeSha256"):
+            fail("geosite.dat SHA-256 mismatch against geodata-manifest.json in Node archive")
+        if sha256_file(gi) != m.get("geoipSha256"):
+            fail("geoip.dat SHA-256 mismatch against geodata-manifest.json in Node archive")
+    else:
+        fail("geodata-manifest.json in Node archive has an unknown or mixed schema")
 else:
     print(
-        "WARNING: Node archive includes geodata without geodata-manifest.json; assets are unconfirmed and timer remains disabled.",
+        "WARNING: Node archive includes geodata without geodata-manifest.json; assets are unconfirmed and the schedule stays disabled.",
         file=sys.stderr,
     )
 
@@ -1007,7 +1052,7 @@ if core_bin.is_file() and os.access(core_bin, os.X_OK):
                     },
                     {
                         "type": "field",
-                        "ip": ["geoip:ru", "geoip:cn", "geoip:ir"],
+                        "ip": ["geoip:private", "geoip:ru", "geoip:cn", "geoip:ir"],
                         "outboundTag": "DIRECT",
                     },
                 ]

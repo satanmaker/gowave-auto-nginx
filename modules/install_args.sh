@@ -2,20 +2,47 @@
 # modules/install_args.sh - install argument contract shared by the CLI and the wizard
 set -Eeuo pipefail
 
-GOWAVE_INSTALL_USAGE="Usage: gowave-auto.sh install [--panel-only|--mode all-in-one|panel-only] <panel-domain> <reality-domain> <email> [vision]"
+GOWAVE_INSTALL_USAGE="Usage: gowave-auto.sh install [--panel-only|--mode all-in-one|panel-only] [--protocol-pack 1|2|3|4] <panel-domain> <reality-domain> <email> [vision]"
 GOWAVE_INSTALL_MODE="all-in-one"
 GOWAVE_INSTALL_POSITIONAL=()
+GOWAVE_INSTALL_PROTOCOL_PACK="auto"
 
 # Parse an `install` invocation without touching the host. The three positional
 # arguments keep their meaning; the mode is only ever a flag. Results are left
-# in GOWAVE_INSTALL_MODE and GOWAVE_INSTALL_POSITIONAL so the caller can run the
+# in GOWAVE_INSTALL_MODE, GOWAVE_INSTALL_PROTOCOL_PACK and
+# GOWAVE_INSTALL_POSITIONAL so the caller can run the
 # mutation under its own lock.
 parse_install_arguments() {
     GOWAVE_INSTALL_MODE="all-in-one"
     GOWAVE_INSTALL_POSITIONAL=()
+    GOWAVE_INSTALL_PROTOCOL_PACK="auto"
 
     while (( $# > 0 )); do
         case "$1" in
+            --protocol-pack)
+                if (( $# < 2 )); then
+                    echo "Error: --protocol-pack requires 1, 2, 3 or 4." >&2
+                    return 2
+                fi
+                case "$2" in
+                    1|2|3|4) GOWAVE_INSTALL_PROTOCOL_PACK="$2" ;;
+                    *)
+                        echo "Error: invalid protocol pack: $2 (expected 1, 2, 3 or 4)." >&2
+                        return 2
+                        ;;
+                esac
+                shift 2
+                ;;
+            --protocol-pack=*)
+                case "${1#*=}" in
+                    1|2|3|4) GOWAVE_INSTALL_PROTOCOL_PACK="${1#*=}" ;;
+                    *)
+                        echo "Error: invalid protocol pack: ${1#*=} (expected 1, 2, 3 or 4)." >&2
+                        return 2
+                        ;;
+                esac
+                shift
+                ;;
             --panel-only)
                 GOWAVE_INSTALL_MODE="panel-only"
                 shift
@@ -70,6 +97,29 @@ parse_install_arguments() {
     if [[ "$GOWAVE_INSTALL_MODE" == "panel-only" && ${#GOWAVE_INSTALL_POSITIONAL[@]} -ge 4 ]]; then
         echo "Error: --panel-only deploys no traffic plane, so it accepts no Vision domain." >&2
         return 2
+    fi
+
+    if [[ "$GOWAVE_INSTALL_MODE" == "panel-only" && "$GOWAVE_INSTALL_PROTOCOL_PACK" != "auto" ]]; then
+        echo "Error: --panel-only deploys no traffic node, so it accepts no --protocol-pack." >&2
+        return 2
+    fi
+
+    local vision_arg="${GOWAVE_INSTALL_POSITIONAL[3]:-${GOWAVE_VISION_DOMAIN:-${VISION_DOMAIN:-}}}"
+    if [[ "$GOWAVE_INSTALL_PROTOCOL_PACK" != "auto" ]]; then
+        case "$GOWAVE_INSTALL_PROTOCOL_PACK" in
+            2|4)
+                if [[ -z "$vision_arg" ]]; then
+                    echo "Error: --protocol-pack $GOWAVE_INSTALL_PROTOCOL_PACK requires a Vision domain." >&2
+                    return 2
+                fi
+                ;;
+            1|3)
+                if [[ -n "$vision_arg" ]]; then
+                    echo "Error: --protocol-pack $GOWAVE_INSTALL_PROTOCOL_PACK excludes the Vision domain." >&2
+                    return 2
+                fi
+                ;;
+        esac
     fi
 
     return 0

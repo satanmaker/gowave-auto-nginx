@@ -1203,7 +1203,6 @@ def execute_cascade_add(
             live_hosts,
             trunk_vless_uuids,
             entry_inbounds=entry_inbounds,
-            geodata_cron=geo_cron or None,
         )
         record_cascade_routing(next_state, entry_meta["uuid"], compiled_cfg)
         client.patch_config_profile(
@@ -1225,7 +1224,6 @@ def execute_cascade_add(
                 live_hosts,
                 {},
                 entry_inbounds=exit_inbounds,
-                geodata_cron=profile_geodata_cron(exit_prof["config"]) or None,
             )
             client.patch_config_profile(
                 exit_meta["profile_uuid"],
@@ -1433,7 +1431,6 @@ def execute_cascade_remove(
             live_hosts,
             trunk_vless_uuids,
             entry_inbounds=entry_inbounds,
-            geodata_cron=geo_cron or None,
         )
         record_cascade_routing(next_state, entry_uuid, compiled_cfg)
         client.patch_config_profile(
@@ -1459,7 +1456,6 @@ def execute_cascade_remove(
                 live_hosts,
                 {},
                 entry_inbounds=exit_inbounds,
-                geodata_cron=profile_geodata_cron(exit_prof["config"]) or None,
             )
             client.patch_config_profile(
                 exit_profile_uuid,
@@ -1632,7 +1628,6 @@ def execute_cascade_reapply(
                 live_hosts,
                 trunk_vless_uuids,
                 entry_inbounds=entry_inbounds,
-                geodata_cron=geo_cron or None,
             )
             record_cascade_routing(next_state, e_uuid, compiled_cfg)
             client.patch_config_profile(
@@ -1659,7 +1654,6 @@ def execute_cascade_reapply(
                 live_hosts,
                 {},
                 entry_inbounds=x_inbounds,
-                geodata_cron=profile_geodata_cron(x_prof["config"]) or None,
             )
             client.patch_config_profile(
                 x_prof_uuid,

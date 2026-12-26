@@ -17,13 +17,22 @@ import sys
 import time
 
 from modules.api_client import (
-    MANDATORY_BLOCK_IPS,
+    GEODATA_ASSETS,
+    LEGACY_MANDATORY_BLOCK_IPS,
+    STANDARD_SNIFFING,
     _API_OUTBOUND_TAGS,
     _is_api_inbound,
     _is_api_rule,
     apply_server_routing_to_config,
+    build_direct_outbound,
     extract_managed_inbound_tags,
+    normalize_server_routing_policy,
+    profile_geodata,
+    profile_geodata_assets,
+    profile_geodata_outbound,
     profile_has_external_geodata_assets,
+    select_geodata_outbound,
+    server_routing_is_active,
 )
 from modules.geodata_refresh import (
     DEFAULT_NODE_BIN,
@@ -196,6 +205,7 @@ def normalize_runtime_config(config: dict) -> dict:
         "outbounds": outbounds,
         "sniffing": sniffing,
         "geodataCron": str(geodata.get("cron") or ""),
+        "geodataOutbound": str(geodata.get("outbound") or ""),
         "loglevel": str(log_cfg.get("loglevel") or ""),
     }
 
@@ -227,6 +237,10 @@ def configs_match_runtime(expected_config: dict, actual_config: dict) -> tuple[b
     if exp["geodataCron"] and exp["geodataCron"] != act["geodataCron"]:
         diffs.append(
             f"geodata.cron mismatch: expected {exp['geodataCron']!r}, got {act['geodataCron']!r}"
+        )
+    if exp["geodataOutbound"] != act["geodataOutbound"]:
+        diffs.append(
+            f"geodata.outbound mismatch: expected {exp['geodataOutbound']!r}, got {act['geodataOutbound']!r}"
         )
     if exp["loglevel"] and act["loglevel"] != exp["loglevel"]:
         diffs.append(
@@ -376,13 +390,13 @@ def is_managed_standard_profile(raw_config: dict | str) -> bool:
     if "DIRECT" not in out_tags or "BLOCK" not in out_tags:
         return False
     rules = ((doc.get("routing") or {}).get("rules") or [])
-    mandatory_ips = set(MANDATORY_BLOCK_IPS)
+    legacy_ips = set(LEGACY_MANDATORY_BLOCK_IPS)
     has_private_block = any(
         isinstance(r, dict)
         and r.get("outboundTag") == "BLOCK"
         and (
             "geoip:private" in (r.get("ip") or [])
-            or mandatory_ips.issubset({str(ip) for ip in (r.get("ip") or [])})
+            or legacy_ips == {str(ip) for ip in (r.get("ip") or [])}
         )
         for r in rules
     )
@@ -395,17 +409,43 @@ def is_managed_standard_profile(raw_config: dict | str) -> bool:
     return has_private_block and has_bt_block
 
 
+def _attach_protected_geodata(doc, node_uuid, geodata_cron):
+    """Write the daily geodata schedule onto a protected Cascade profile."""
+    if geodata_cron == "":
+        doc.pop("geodata", None)
+        return doc
+    from modules.api_client import geodata_cron_for_node
+
+    prior = profile_geodata(doc)
+    outbound = select_geodata_outbound(doc.get("outbounds"), prior.get("outbound"))
+    if isinstance(geodata_cron, str) and geodata_cron.strip():
+        cron = geodata_cron
+    elif node_uuid:
+        cron = geodata_cron_for_node(node_uuid, depends_on_trunk=outbound != "DIRECT")
+    else:
+        raise ServerRoutingRuntimeError("A node UUID is required to schedule daily geodata")
+    doc["geodata"] = {
+        "cron": cron,
+        "assets": [dict(item) for item in GEODATA_ASSETS],
+        "outbound": outbound,
+    }
+    return doc
+
+
 def migrate_managed_profile_to_standard(
     existing_raw_config: dict | str,
     policy_entry: dict | None = None,
     *,
-    geodata_cron: str = "@every 15m",
+    geodata_cron: str | None = None,
     trunk_inbound_tags: list[str] | tuple[str, ...] = (),
+    node_uuid: str | None = None,
 ) -> dict:
-    """Upgrade a legacy managed node profile to current standard (ads block, geodata.cron, finalRules).
+    """Upgrade a legacy managed node profile to the current standard.
 
-    Preserves existing inbounds (tags, ports, REALITY keys/shortIds, TLS certs, clients),
-    existing cascade outbounds/rules, and any previously configured server routing policy.
+    Preserves existing inbounds (tags, ports, REALITY keys/shortIds, TLS certs,
+    clients), existing cascade outbounds/rules, and any previously configured
+    server routing policy. `geodata_cron=""` preserves an explicit operator
+    opt-out by omitting the `geodata` schedule block.
     """
     doc = (
         json.loads(existing_raw_config)
@@ -421,17 +461,12 @@ def migrate_managed_profile_to_standard(
             "Target config profile defines external geodata.assets; refusing automatic rewrite"
         )
 
-    # Ensure DIRECT carries at least all mandatory SSRF finalRules.
-    for outbound in doc.get("outbounds") or []:
-        if isinstance(outbound, dict) and outbound.get("tag") == "DIRECT":
-            settings = outbound.setdefault("settings", {})
-            if not isinstance(settings.get("finalRules"), list) or not settings["finalRules"]:
-                settings["finalRules"] = [{"action": "block", "ip": list(MANDATORY_BLOCK_IPS)}]
-            break
-
     managed_inbounds = extract_managed_inbound_tags(doc, trunk_inbound_tags=trunk_inbound_tags)
     if not managed_inbounds:
         raise ServerRoutingRuntimeError("Target config profile has no managed client inbound tags")
+
+    norm_policy = normalize_server_routing_policy(policy_entry)
+    active = server_routing_is_active(norm_policy)
 
     # Preserve Cascade protected mode (`BLOCK` [0], `cascade-trunk-*` outbounds, scoped routing rules)
     # when `node reapply` refreshes standard metadata/geodata on an Entry node.
@@ -443,25 +478,57 @@ def migrate_managed_profile_to_standard(
         for ob in outbounds
     )
     if is_cascade_protected:
-        if isinstance(geodata_cron, str) and geodata_cron:
-            doc["geodata"] = {"cron": geodata_cron}
+        for inbound in doc.get("inbounds") or []:
+            if isinstance(inbound, dict) and not _is_api_inbound(inbound):
+                inbound["sniffing"] = copy.deepcopy(STANDARD_SNIFFING)
+        for rule in (doc.get("routing") or {}).get("rules") or []:
+            if (
+                isinstance(rule, dict)
+                and rule.get("outboundTag") == "BLOCK"
+                and isinstance(rule.get("ip"), list)
+                and {str(ip) for ip in rule["ip"]} == set(LEGACY_MANDATORY_BLOCK_IPS)
+            ):
+                rule["ip"] = ["geoip:private"]
+        fresh_direct = build_direct_outbound(norm_policy["blockIps"] if active else ())
+        replaced = False
+        new_outbounds = []
+        for ob in outbounds:
+            if isinstance(ob, dict) and ob.get("tag") == "DIRECT":
+                new_outbounds.append(fresh_direct)
+                replaced = True
+            else:
+                new_outbounds.append(ob)
+        if not replaced:
+            insert_at = 1 if new_outbounds and isinstance(new_outbounds[0], dict) and new_outbounds[0].get("tag") == "BLOCK" else 0
+            new_outbounds.insert(insert_at, fresh_direct)
+        doc["outbounds"] = new_outbounds
+        routing = dict(doc.get("routing") or {})
+        routing["domainStrategy"] = "AsIs"
+        doc["routing"] = routing
+        _attach_protected_geodata(doc, node_uuid, geodata_cron)
         log_cfg = dict(doc.get("log") or {})
         log_cfg["access"] = "none"
         if str(log_cfg.get("loglevel") or "").lower() != "debug":
             log_cfg["loglevel"] = "info"
         doc["log"] = log_cfg
-        for inbound in doc.get("inbounds") or []:
-            if isinstance(inbound, dict) and not _is_api_inbound(inbound) and isinstance(inbound.get("sniffing"), dict):
-                inbound["sniffing"]["routeOnly"] = True
         return doc
 
-    return apply_server_routing_to_config(
+    geodata = None
+    if geodata_cron != "":
+        geodata = {"assets": [dict(item) for item in GEODATA_ASSETS]}
+        if isinstance(geodata_cron, str) and geodata_cron.strip():
+            geodata["cron"] = geodata_cron
+    result = apply_server_routing_to_config(
         doc,
         policy=policy_entry,
         include_ads_block=True,
-        geodata_cron=geodata_cron,
+        geodata=geodata,
         trunk_inbound_tags=trunk_inbound_tags,
+        node_uuid=node_uuid,
     )
+    if geodata_cron == "":
+        result.pop("geodata", None)
+    return result
 
 
 def _read_stdin_json() -> dict:
@@ -491,7 +558,8 @@ def main(argv: list[str] | None = None) -> int:
     p_readback.add_argument("--poll-interval", type=float, default=1.0)
 
     p_migrate = sub.add_parser("migrate-profile")
-    p_migrate.add_argument("--cron", default="@every 15m")
+    p_migrate.add_argument("--cron", default=None)
+    p_migrate.add_argument("--node-uuid", default="")
 
     args = parser.parse_args(argv)
     try:
@@ -510,7 +578,8 @@ def main(argv: list[str] | None = None) -> int:
             existing = payload.get("config")
             policy = payload.get("policy")
             res = migrate_managed_profile_to_standard(
-                existing, policy, geodata_cron=args.cron
+                existing, policy, geodata_cron=args.cron,
+                node_uuid=args.node_uuid or payload.get("nodeUuid"),
             )
     except (ServerRoutingRuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)

@@ -61,7 +61,7 @@ reload_nginx_strict() {
 # caller supplies the root so the transaction can be exercised without /etc.
 activate_production_nginx() (
     local root="$1" panel="$2" reality="$3" vision="$4" cover="$5" mode="$6"
-    local panel_live="$7" reality_live="$8"
+    local panel_live="$7" reality_live="$8" compat_enabled="${9:-1}"
     local snapshot path restore_tmp cover_links index=0 failed=0 active=0
     local -a paths=(
         "$root/nginx.conf"
@@ -101,7 +101,7 @@ activate_production_nginx() (
     if ensure_nginx_stream_block "$root/nginx.conf" &&
        generate_stream_config "$panel" "$reality" "$root/stream-enabled/gowave-stream.conf" /proc/net/if_inet6 "$vision" "$cover" "$mode" &&
        generate_production_http_vhost "$panel" "$reality" "$root/conf.d/gowave-http.conf" /proc/net/if_inet6 "$vision" "$cover" &&
-       generate_panel_https_vhost "$panel" "$root/conf.d/gowave-panel.conf" nginx "$panel_live" &&
+       generate_panel_https_vhost "$panel" "$root/conf.d/gowave-panel.conf" nginx "$panel_live" "$compat_enabled" &&
        generate_cover_vhost "$reality" "$root/conf.d/gowave-cover.conf" nginx "$COVER_REALITY_ROOT" "$cover" "$reality_live" &&
        { [[ "$mode" != all-in-one || -z "$vision" ]] || generate_vision_fallback_vhost "$vision" "$root/conf.d/gowave-vision-fallback.conf"; } &&
        reload_nginx_strict; then
@@ -579,6 +579,31 @@ cmd_install() {
             read -r -p "Enter Vision domain (e.g. vision.example.com): " vision_domain
         fi
     fi
+    local protocol_pack=""
+    if [[ "$install_mode" != "panel-only" ]]; then
+        protocol_pack="${GOWAVE_INSTALL_PROTOCOL_PACK:-auto}"
+        if [[ -z "$protocol_pack" || "$protocol_pack" == "auto" ]]; then
+            if [[ -n "$vision_domain" ]]; then protocol_pack=2; else protocol_pack=1; fi
+        fi
+        case "$protocol_pack" in
+            2|4)
+                if [[ -z "$vision_domain" ]]; then
+                    echo "Error: --protocol-pack $protocol_pack requires a Vision domain." >&2
+                    return 2
+                fi
+                ;;
+            1|3)
+                if [[ -n "$vision_domain" ]]; then
+                    echo "Error: --protocol-pack $protocol_pack excludes the Vision domain." >&2
+                    return 2
+                fi
+                ;;
+            *)
+                echo "Error: unsupported protocol pack: $protocol_pack" >&2
+                return 2
+                ;;
+        esac
+    fi
     # The required-input contract is pure shell, so it runs before any tool is
     # installed, before NGINX is stopped and before any managed path is written.
     # The REALITY domain probe that follows does need a handful of tools that
@@ -919,7 +944,11 @@ cmd_install() {
     # Step 5: NGINX Configuration
     CURRENT_STEP="install: nginx"
     configure_certbot_deploy_hook "$acme_tx_id" || return 1
-    activate_production_nginx /etc/nginx "$panel_domain" "$reality_domain" "$vision_domain" "$cover_domain" "$install_mode" "$panel_live" "$reality_live" || return 1
+    local ngx_compat=0
+    case "$protocol_pack" in
+        3|4) ngx_compat=1 ;;
+    esac
+    activate_production_nginx /etc/nginx "$panel_domain" "$reality_domain" "$vision_domain" "$cover_domain" "$install_mode" "$panel_live" "$reality_live" "$ngx_compat" || return 1
 
     # A renewal path nobody exercised is an assumption: the production vhost is
     # what answers the next HTTP-01 challenge, and the recorded authenticator and
@@ -1074,6 +1103,7 @@ PY
         GOWAVE_LOCAL_COUNTRY="$local_country" \
         GOWAVE_PANEL_LOGIN_URL="$panel_login_url" \
         GOWAVE_ROUTING_PRESET="${GOWAVE_PLAN_ROUTING_PRESET:-}" \
+        GOWAVE_PROTOCOL_PACK="$protocol_pack" \
         GOWAVE_CASCADE_PLANNED="$(( ${GOWAVE_PLAN_CASCADE_COUNT:-0} > 0 ? 1 : 0 ))" \
         GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS="$(_wizard_cascade_participant_keys)" \
         GOWAVE_NODE_PLAN_KEY="local-node" \
@@ -1096,7 +1126,7 @@ mode = extra[1] if len(extra) > 1 and extra[1] else "all-in-one"
 local_node_name = (os.environ.get("GOWAVE_LOCAL_NODE_NAME") or "").strip() or "local-node"
 panel_login_url = (os.environ.get("GOWAVE_PANEL_LOGIN_URL") or "").strip() or None
 sys.path.insert(0, script_dir)
-from modules.api_client import DEFAULT_GEODATA_CRON, atomic_write_state, confirmed_country
+from modules.api_client import atomic_write_state, confirmed_country
 from modules.panel_access import AccessStopped, bootstrap
 from modules.cascade import (
     direct_node_squad_name,
@@ -1230,6 +1260,28 @@ existing_local_policy = (
     if existing_local_uuid and isinstance(existing_sr_map, dict)
     else None
 )
+existing_pack = None
+existing_profile_uuid = str(existing_state.get("profileUuid") or "")
+if existing_local_uuid and existing_profile_uuid:
+    try:
+        _prof = client.get_config_profile(existing_profile_uuid)
+        _cfg = _prof.get("config")
+        _doc = json.loads(_cfg) if isinstance(_cfg, str) else _cfg
+        _tags = [str(i.get("tag") or "") for i in (_doc or {}).get("inbounds") or [] if isinstance(i, dict)]
+        _has_vision = any(t.startswith("vless-vision") for t in _tags)
+        _has_compat = any(t.startswith("vless-ws-") or t.startswith("trojan-grpc-") for t in _tags)
+        existing_pack = 4 if (_has_vision and _has_compat) else 3 if _has_compat else 2 if _has_vision else 1
+    except Exception:
+        existing_pack = None
+requested_pack = str(os.environ.get("GOWAVE_PROTOCOL_PACK") or "").strip()
+if existing_pack is not None:
+    if requested_pack and requested_pack != str(existing_pack):
+        print(f"Note: keeping existing node composition (protocol pack {existing_pack}).", file=sys.stderr)
+    protocol_pack = existing_pack
+elif requested_pack in ("1", "2", "3", "4"):
+    protocol_pack = int(requested_pack)
+else:
+    raise SystemExit("Error: a protocol pack (1-4) is required for a new local node")
 planned_server_preset = (os.environ.get("GOWAVE_SERVER_ROUTING_PRESET") or "").strip()
 if existing_local_policy is None and planned_server_preset in ("RU", "CN", "IR"):
     initial_local_policy = {"preset": planned_server_preset}
@@ -1253,7 +1305,7 @@ raw_config = client.compile_config_profile(
     primary_cert_dir=primary_cert_dir,
     include_hysteria2=True,
     server_routing=initial_local_policy,
-    geodata_cron=DEFAULT_GEODATA_CRON,
+    protocol_pack=protocol_pack,
 )
 profile = client.provision_config_profile(PROFILE_NAME, raw_config)
 profile_uuid = profile["profile_uuid"]
@@ -1264,6 +1316,12 @@ write_journal_atomically(journal_path, journal)
 
 node_uuid = client.associate_node(local_node_name, "127.0.0.1", 3002, profile_uuid, inbound_uuids,
                                   country_code=local_country)
+journal["entities"] = client.transaction_entities
+write_journal_atomically(journal_path, journal)
+
+client.finalize_profile_geodata(
+    profile_uuid, node_uuid, policy=initial_local_policy, include_ads_block=True,
+)
 journal["entities"] = client.transaction_entities
 write_journal_atomically(journal_path, journal)
 
@@ -1308,6 +1366,7 @@ local_node_entry = {
     "port": 3002,
     "uuid": node_uuid,
     "hysteria2": hysteria2_record,
+    "protocolPack": protocol_pack,
 }
 if vision_domain:
     local_node_entry["visionDomain"] = vision_domain
@@ -1398,7 +1457,7 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
     firewall_commit_transaction
 
     if [[ "$install_mode" == "all-in-one" ]]; then
-        wait_and_install_local_geodata_timer || return 1
+        remove_local_geodata_refresh_timer || true
         record_local_node_server_routing_after_install "$STATE_FILE" || return 1
     fi
 
@@ -1867,33 +1926,6 @@ PY
     verify_geodata_categories "$core_bin" "$assets_dir" || return 1
 }
 
-wait_and_install_local_geodata_timer() {
-    local node_dir="${1:-${GOWAVE_NODE_INSTALL_DIR:-/opt/gowave-node}}"
-    local runtime_dir="${2:-${GOWAVE_NODE_RUNTIME_DIR:-/run/gowave-node}}"
-    local assets_dir
-    assets_dir=$(resolve_node_assets_dir "$node_dir") || return 1
-    local attempt=0
-    while (( attempt < 30 )); do
-        if PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$assets_dir" "$runtime_dir" <<'PY' >/dev/null 2>&1
-from pathlib import Path
-import sys
-from modules.geodata_refresh import GeodataRefreshError, check_hot_reload_ready, read_node_internal_config
-
-cfg = read_node_internal_config(Path(sys.argv[2]))
-check_hot_reload_ready(Path(sys.argv[1]), cfg)
-PY
-        then
-            break
-        fi
-        sleep 1
-        attempt=$(( attempt + 1 ))
-    done
-    install_local_geodata_refresh_timer "$node_dir" "${GOWAVE_SYSTEMD_DIR:-/etc/systemd/system}" \
-        "${GOWAVE_GEODATA_LIB_DIR:-/usr/local/lib/gowave-node}" \
-        "${GOWAVE_NODE_GEODATA_STATE_DIR:-/var/lib/gowave-node/geodata-refresh}" \
-        "$runtime_dir"
-}
-
 record_local_node_server_routing_after_install() {
     local state_file="${1:-$STATE_FILE}"
     local node_dir="${2:-${GOWAVE_NODE_INSTALL_DIR:-/opt/gowave-node}}"
@@ -1936,14 +1968,30 @@ if manifest_path.is_file() and not manifest_path.is_symlink():
             manifest = {}
     except (OSError, ValueError):
         manifest = {}
+if isinstance(manifest.get("geoip"), dict) or isinstance(manifest.get("geosite"), dict):
+    geoip = manifest.get("geoip") if isinstance(manifest.get("geoip"), dict) else {}
+    geosite = manifest.get("geosite") if isinstance(manifest.get("geosite"), dict) else {}
+    sources = [str(x.get("source") or "") for x in (geoip, geosite) if x.get("source")]
+    releases = [str(x.get("release") or "unknown") for x in (geoip, geosite)]
+    manifest_source = " + ".join(sources)
+    manifest_release = "/".join(releases)
+    manifest_published = ""
+    geosite_sha = str(geosite.get("sha256") or "")
+    geoip_sha = str(geoip.get("sha256") or "")
+else:
+    manifest_source = str(manifest.get("source") or "")
+    manifest_release = str(manifest.get("release") or "")
+    manifest_published = str(manifest.get("publishedAt") or "")
+    geosite_sha = str(manifest.get("geositeSha256") or "")
+    geoip_sha = str(manifest.get("geoipSha256") or "")
 entry = build_server_routing_state_entry(
     {"preset": planned},
     profile_uuid,
-    geodata_source=str(manifest.get("source") or ""),
-    geodata_release=str(manifest.get("release") or ""),
-    geodata_published_at=str(manifest.get("publishedAt") or ""),
-    geosite_sha256=str(manifest.get("geositeSha256") or ""),
-    geoip_sha256=str(manifest.get("geoipSha256") or ""),
+    geodata_source=manifest_source,
+    geodata_release=manifest_release,
+    geodata_published_at=manifest_published,
+    geosite_sha256=geosite_sha,
+    geoip_sha256=geoip_sha,
 )
 set_node_server_routing(state, local_uuid, entry)
 atomic_write_state(state, state_path)
@@ -2032,7 +2080,22 @@ converge_node_standard_profile() {
     track_temp_dir "$workdir"
     chmod 0700 "$workdir"
 
+    local geodata_optout=0
+    if (( is_local == 1 )); then
+        if [[ "$(local_geodata_timer_optout_state)" == "optout" ]]; then
+            geodata_optout=1
+        fi
+    else
+        local remote_timer_state=""
+        remote_timer_state=$(GOWAVE_SSH_KEY="$ssh_key" SSH_KNOWN_HOSTS="$known_hosts" \
+            "$SCRIPT_DIR/gowave-node-auto.sh" remote_manage_timer state "$host_ip" "$ssh_port" "$ssh_user" 2>/dev/null || true)
+        if [[ "$remote_timer_state" == "optout" ]]; then
+            geodata_optout=1
+        fi
+    fi
+
     if ! GOWAVE_NODE_SERVER_ROUTING_PRESET="${GOWAVE_NODE_SERVER_ROUTING_PRESET:-}" \
+        GOWAVE_CONVERGE_GEODATA_OPTOUT="$geodata_optout" \
         PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
         "$state_file" "$name" "$mode" \
         "$workdir/before.json" "$workdir/candidate.json" "$workdir/meta.env" \
@@ -2081,7 +2144,12 @@ client = GoWaveClient.management(state_path)
 
 check_profile_shared_with_other_nodes(client, profile_uuid, node_uuid)
 profile = client.get_config_profile(profile_uuid)
-candidate = migrate_managed_profile_to_standard(profile["config"], policy_entry=policy_entry)
+candidate = migrate_managed_profile_to_standard(
+    profile["config"],
+    policy_entry=policy_entry,
+    node_uuid=node_uuid,
+    geodata_cron="" if os.environ.get("GOWAVE_CONVERGE_GEODATA_OPTOUT") == "1" else None,
+)
 
 with open(before_out, "w", encoding="utf-8") as handle:
     json.dump({"name": profile["name"], "config": profile["config"]}, handle)
@@ -2176,20 +2244,10 @@ PY
     fi
 
     if (( is_local == 1 )); then
-        if ! install_local_geodata_refresh_timer "${GOWAVE_NODE_INSTALL_DIR:-/opt/gowave-node}" \
-            "${GOWAVE_SYSTEMD_DIR:-/etc/systemd/system}" \
-            "${GOWAVE_GEODATA_LIB_DIR:-/usr/local/lib/gowave-node}" \
-            "${GOWAVE_NODE_GEODATA_STATE_DIR:-/var/lib/gowave-node/geodata-refresh}" \
-            "${GOWAVE_NODE_RUNTIME_DIR:-/run/gowave-node}"; then
-            release_temp_dir "$workdir"
-            return 1
-        fi
+        remove_local_geodata_refresh_timer || true
     else
-        if ! GOWAVE_SSH_KEY="$ssh_key" SSH_KNOWN_HOSTS="$known_hosts" \
-            "$SCRIPT_DIR/gowave-node-auto.sh" remote_manage_timer install "$host_ip" "$ssh_port" "$ssh_user"; then
-            release_temp_dir "$workdir"
-            return 1
-        fi
+        GOWAVE_SSH_KEY="$ssh_key" SSH_KNOWN_HOSTS="$known_hosts" \
+            "$SCRIPT_DIR/gowave-node-auto.sh" remote_manage_timer remove "$host_ip" "$ssh_port" "$ssh_user" || true
     fi
 
     local local_manifest_dir=""
@@ -2338,9 +2396,22 @@ cmd_node() {
     case "$subcmd" in
         add)
             local vision_domain="${VISION_DOMAIN:-}"
+            local protocol_pack="${GOWAVE_NODE_PROTOCOL_PACK:-${GOWAVE_PROTOCOL_PACK:-auto}}"
             local positional_args=()
             while (( $# > 0 )); do
                 case "$1" in
+                    --protocol-pack)
+                        if (( $# < 2 )); then
+                            echo "Error: --protocol-pack requires 1, 2, 3 or 4." >&2
+                            return 2
+                        fi
+                        protocol_pack="$2"
+                        shift 2
+                        ;;
+                    --protocol-pack=*)
+                        protocol_pack="${1#*=}"
+                        shift
+                        ;;
                     --vision-domain)
                         if (( $# < 2 )); then
                             echo "Error: --vision-domain requires an argument." >&2
@@ -2370,7 +2441,7 @@ cmd_node() {
             # A zero-argument invocation keeps its usage hint; when inputs were
             # supplied, the contract below is what names a missing field.
             if (( ${#positional_args[@]} == 0 )) && [[ -z "${GOWAVE_NODE_NAME:-}${GOWAVE_NODE_IP:-}${GOWAVE_NODE_DOMAIN:-}${GOWAVE_REALITY_DOMAIN:-}" ]]; then
-                echo "Usage: gowave-auto.sh node add [--vision-domain <domain>] <node-name> <node-ip> <node-domain> <reality-domain> [ssh-user] [ssh-port]" >&2
+                echo "Usage: gowave-auto.sh node add [--protocol-pack 1|2|3|4] [--vision-domain <domain>] <node-name> <node-ip> <node-domain> <reality-domain> [ssh-user] [ssh-port]" >&2
                 echo "Every input may also come from GOWAVE_NODE_NAME, GOWAVE_NODE_IP, GOWAVE_NODE_DOMAIN, GOWAVE_REALITY_DOMAIN, GOWAVE_SSH_USER, GOWAVE_SSH_PORT and GOWAVE_VISION_DOMAIN." >&2
                 return 1
             fi
@@ -2386,6 +2457,27 @@ cmd_node() {
             local ssh_user="$NODE_INPUT_SSH_USER"
             local ssh_port="$NODE_INPUT_SSH_PORT"
             vision_domain="$NODE_INPUT_VISION_DOMAIN"
+            if [[ -z "$protocol_pack" || "$protocol_pack" == "auto" ]]; then
+                if [[ -n "$vision_domain" ]]; then protocol_pack=2; else protocol_pack=1; fi
+            fi
+            case "$protocol_pack" in
+                2|4)
+                    if [[ -z "$vision_domain" ]]; then
+                        echo "Error: --protocol-pack $protocol_pack requires a Vision domain." >&2
+                        return 2
+                    fi
+                    ;;
+                1|3)
+                    if [[ -n "$vision_domain" ]]; then
+                        echo "Error: --protocol-pack $protocol_pack excludes the Vision domain." >&2
+                        return 2
+                    fi
+                    ;;
+                *)
+                    echo "Error: invalid protocol pack: $protocol_pack (expected 1, 2, 3 or 4)." >&2
+                    return 2
+                    ;;
+            esac
 
             PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.cascade_cli guard-repeat \
                 --state "$STATE_FILE" --op node_add \
@@ -2487,6 +2579,7 @@ PY
                 GOWAVE_CASCADE_PLANNED="${GOWAVE_CASCADE_PLANNED:-0}" \
                 GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS="${GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS:-}" \
                 GOWAVE_NODE_PLAN_KEY="${GOWAVE_NODE_PLAN_KEY:-}" \
+                GOWAVE_NODE_PROTOCOL_PACK="$protocol_pack" \
                 python3 - \
                 "$SCRIPT_DIR" "$name" "$ip" "$node_domain" "$reality_domain" \
                 "$node_port" "$JOURNAL_FILE" "$STATE_FILE" "$vision_domain" <<'PY' || register_rc=$?
@@ -2604,6 +2697,10 @@ def persist_transaction_entities(entities):
 client.transaction_callback = persist_transaction_entities
 node_primary_cert_dir = os.environ.get("GOWAVE_NODE_PRIMARY_CERT_DIR") or f"/etc/letsencrypt/live/{node_domain}"
 x25519 = client.generate_x25519()
+protocol_pack_raw = (os.environ.get("GOWAVE_NODE_PROTOCOL_PACK") or "").strip()
+if protocol_pack_raw not in ("1", "2", "3", "4"):
+    raise SystemExit(f"Error: invalid node protocol pack: {protocol_pack_raw!r}")
+protocol_pack = int(protocol_pack_raw)
 raw_config = client.compile_config_profile(
     f"GoWave Node {name} Profile",
     reality_domain,
@@ -2614,6 +2711,7 @@ raw_config = client.compile_config_profile(
     primary_cert_dir=node_primary_cert_dir,
     include_hysteria2=True,
     include_ads_block=False,
+    protocol_pack=protocol_pack,
 )
 profile = client.provision_config_profile(f"GoWave Node {name} Profile", raw_config)
 profile_uuid = profile["profile_uuid"]
@@ -2631,6 +2729,10 @@ try:
                                       country_code=node_country)
 except GoWaveNodeNameTaken as error:
     raise SystemExit(f"Error: {error}. Choose another name or delete that node first.")
+journal["entities"] = client.transaction_entities
+write_journal_atomically(journal_path, journal)
+
+client.finalize_profile_geodata(profile_uuid, node_uuid, policy=None, include_ads_block=False)
 journal["entities"] = client.transaction_entities
 write_journal_atomically(journal_path, journal)
 
@@ -2692,6 +2794,7 @@ node_entry = {
     "realityDomain": reality_domain,
     "uuid": node_uuid,
     "profileUuid": profile_uuid,
+    "protocolPack": protocol_pack,
     "hysteria2": {
         "enabled": True,
         "primaryDomain": node_domain,
@@ -2759,6 +2862,7 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
                 GOWAVE_NODE_INSTALLER_COMMIT="${GOWAVE_NODE_INSTALLER_COMMIT-$GOWAVE_NODE_INSTALLER_PIN_COMMIT}" \
                 GOWAVE_NODE_INSTALLER_SHA256="${GOWAVE_NODE_INSTALLER_SHA256-$GOWAVE_NODE_INSTALLER_PIN_SHA256}" \
                 VISION_DOMAIN="$vision_domain" \
+                GOWAVE_NODE_PROTOCOL_PACK="$protocol_pack" \
                 GOWAVE_IP_ECHO_URLS="${GOWAVE_IP_ECHO_URLS:-}" \
                 GOWAVE_TLS_CA_FILE="${GOWAVE_TLS_CA_FILE:-}" \
                 GOWAVE_PROBE_CA_FILE="${GOWAVE_PROBE_CA_FILE:-}" \
@@ -3033,6 +3137,7 @@ print(f"port={node_payload['port']}")
 print(f"node_domain={node_payload['nodeDomain']}")
 print(f"reality_domain={node_payload['realityDomain']}")
 print(f"vision_domain={node_payload.get('visionDomain') or ''}")
+print(f"protocol_pack={node_payload.get('protocolPack') or ''}")
 print(f"is_local={'1' if is_local else '0'}")
 PY
             ); then
@@ -3041,7 +3146,7 @@ PY
             fi
             # Read by label: a name may legitimately be empty (a Node without
             # Vision), and command substitution drops trailing empty lines.
-            local ip="" node_port="" node_domain="" reality_domain="" vision_domain="" is_local="0"
+            local ip="" node_port="" node_domain="" reality_domain="" vision_domain="" protocol_pack="" is_local="0"
             while IFS='=' read -r key value; do
                 case "$key" in
                     address) ip="$value" ;;
@@ -3049,6 +3154,7 @@ PY
                     node_domain) node_domain="$value" ;;
                     reality_domain) reality_domain="$value" ;;
                     vision_domain) vision_domain="$value" ;;
+                    protocol_pack) protocol_pack="$value" ;;
                     is_local) is_local="$value" ;;
                 esac
             done <<< "$identity_text"
@@ -3137,6 +3243,7 @@ PY
                 GOWAVE_NODE_INSTALLER_COMMIT="${GOWAVE_NODE_INSTALLER_COMMIT-$GOWAVE_NODE_INSTALLER_PIN_COMMIT}" \
                 GOWAVE_NODE_INSTALLER_SHA256="${GOWAVE_NODE_INSTALLER_SHA256-$GOWAVE_NODE_INSTALLER_PIN_SHA256}" \
                 VISION_DOMAIN="$vision_domain" \
+                GOWAVE_NODE_PROTOCOL_PACK="$protocol_pack" \
                 GOWAVE_MIGRATE_EXISTING=yes \
                 GOWAVE_NODE_LEASE_TOKEN="${GOWAVE_NODE_LEASE_TOKEN:-}" \
                 SSH_KNOWN_HOSTS="$known_hosts" "$SCRIPT_DIR/gowave-node-auto.sh" remote_payload "$ip" "$ssh_port" "$node_domain" "$reality_domain" "$ssh_user"; then
@@ -3215,73 +3322,6 @@ print("yes\t" + ("1" if d.get("yes") else "0"))
     local node_dir="${GOWAVE_NODE_INSTALL_DIR:-/opt/gowave-node}"
     local runtime_dir="${GOWAVE_NODE_RUNTIME_DIR:-/run/gowave-node}"
     local geodata_state_dir="${GOWAVE_NODE_GEODATA_STATE_DIR:-/var/lib/gowave-node/geodata-refresh}"
-
-    if [[ "$subcmd" == "refresh-data" ]]; then
-        local resolved_json="" node_uuid="" node_name="" node_addr="" is_local="0"
-        if ! resolved_json=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli resolve-node "$STATE_FILE" "$node_sel"); then
-            return 1
-        fi
-        while IFS=$'\t' read -r key val; do
-            case "$key" in
-                uuid) node_uuid="$val" ;;
-                name) node_name="$val" ;;
-                address) node_addr="$val" ;;
-                isLocal) is_local="$val" ;;
-            esac
-        done < <(python3 -c '
-import json, sys
-d = json.load(sys.stdin)
-for k in ("uuid", "name", "address"):
-    print(k + "\t" + str(d.get(k) or ""))
-print("isLocal\t" + ("1" if d.get("isLocal") else "0"))
-' <<< "$resolved_json")
-
-        printf '%s\n' "$(t routing.warn.refresh_classification)" >&2
-        if [[ -t 0 ]] && (( yes_flag == 0 )); then
-            local ans=""
-            read -r -p "Proceed with geodata refresh for '$node_name'? [y/N]: " ans
-            if [[ "${ans,,}" != "y" && "${ans,,}" != "yes" ]]; then
-                echo "Geodata refresh cancelled."
-                return 0
-            fi
-        fi
-
-        local refresh_out="" refresh_rc=0
-        if (( is_local == 1 )); then
-            local exec_py="/usr/local/lib/gowave-node/geodata_refresh.py"
-            if [[ ! -f "$exec_py" ]]; then
-                echo "Error: node lacks managed geodata refresh executor ($exec_py); run 'node reapply' first." >&2
-                return 1
-            fi
-            local -a refresh_cmd=(
-                python3 "$exec_py" refresh --mode manual
-                --assets-dir "$node_dir"
-                --runtime-dir "$runtime_dir"
-                --state-dir "$geodata_state_dir"
-                --lock-file "${GOWAVE_NODE_GEODATA_LOCK_FILE:-/var/lib/gowave-node/geodata-refresh/geodata.lock}"
-                --core-bin "$node_dir/rw-core"
-                --node-bin "$node_dir/gowave-node"
-                --json
-            )
-            if [[ -n "$release_tag" ]]; then
-                refresh_cmd+=(--release "$release_tag")
-            fi
-            refresh_out=$("${refresh_cmd[@]}") || refresh_rc=$?
-        else
-            refresh_out=$(
-                GOWAVE_SSH_KEY="$ssh_key" SSH_KNOWN_HOSTS="$known_hosts" \
-                "$SCRIPT_DIR/gowave-node-auto.sh" remote_refresh_geodata \
-                    "$node_addr" "$ssh_port" "$ssh_user" "$release_tag"
-            ) || refresh_rc=$?
-        fi
-        printf '%s\n' "$refresh_out"
-        if (( refresh_rc != 0 )); then
-            return 1
-        fi
-        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli record-refresh \
-            "$STATE_FILE" "$node_uuid" "$refresh_out" || return 1
-        return 0
-    fi
 
     if [[ "$subcmd" == "set" && "${preset^^}" != "OFF" ]]; then
         printf '%s\n' "$(t routing.warn.sni_spoof)" >&2
@@ -3762,19 +3802,6 @@ PY
                 return 0
             fi
             cmd_args=(disable "$r_node")
-            ;;
-        refresh-data)
-            cmd_routing status "$r_node" || true
-            read -r -p "$(t menu.prompt.routing_release)" r_rel
-            printf '%s\n' "$(t routing.warn.refresh_classification)"
-            if ! wizard_read_yes_no "$(t menu.routing.confirm)" no; then
-                printf '%s\n' "$(t menu.routing.cancelled)"
-                return 0
-            fi
-            cmd_args=(refresh-data "$r_node")
-            if [[ -n "$r_rel" ]]; then
-                cmd_args+=(--release "$r_rel")
-            fi
             ;;
         *)
             echo "Invalid routing action: $r_action" >&2

@@ -505,6 +505,7 @@ generate_panel_https_vhost() {
     # certificate name carries a suffix serves from that lineage, and the
     # /etc/letsencrypt/live/<domain> this used to spell would not exist there.
     local live_dir="${4:-/etc/letsencrypt/live/$panel_domain}"
+    local compat_enabled="${5:-1}"
 
     mkdir -p "$(dirname "$out_file")" || return 1
     local listen_directive
@@ -646,6 +647,9 @@ ${client_ip_clears}
 ${client_ip_clears//proxy_set_header/grpc_set_header}
         access_log off;
     }
+EOF
+    if [[ "$compat_enabled" == "1" ]]; then
+        cat >> "$out_file" <<EOF || return 1
 
     # Inbound: VLESS WebSocket TLS
     location = /ws {
@@ -665,12 +669,21 @@ ${client_ip_clears}
     # Inbound: Trojan gRPC TLS
     location /trojan-grpc {
         grpc_pass grpc://127.0.0.1:10003;
+        client_max_body_size 0;
         grpc_read_timeout 1h;
         grpc_send_timeout 1h;
         client_body_timeout 1h;
+        grpc_set_header Connection "";
+        grpc_set_header Host \$host;
+        grpc_set_header X-Real-IP \$remote_addr;
+        grpc_set_header X-Forwarded-For \$remote_addr;
+${client_ip_clears//proxy_set_header/grpc_set_header}
+        access_log off;
     }
-}
 EOF
+    fi
+    printf '}\n' >> "$out_file" || return 1
+    sync "$out_file" 2>/dev/null || true
     echo "Generated $out_file."
 }
 

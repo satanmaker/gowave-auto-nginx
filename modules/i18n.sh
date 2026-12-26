@@ -48,6 +48,24 @@ declare -gA GOWAVE_I18N_EN=(
     [wizard.email.invalid]="Enter a valid email address."
     [wizard.yes_no.invalid]="Please answer y or n."
     [wizard.vision.prompt]="Enable VLESS TLS Vision for %s? [y/N]: "
+    [wizard.pack.menu]="Select protocol pack
+  1. Basic — 2 domains (recommended)
+     REALITY, XHTTP, Hysteria2
+  2. Extended — 3 domains
+     REALITY, XHTTP, Hysteria2, TLS Vision
+  3. Basic + compatibility — 2 domains
+     REALITY, XHTTP, Hysteria2
+     + WebSocket, Trojan gRPC
+  4. Extended + compatibility — 3 domains
+     REALITY, XHTTP, Hysteria2, TLS Vision
+     + WebSocket, Trojan gRPC
+WebSocket and Trojan gRPC are kept for compatibility with some clients.
+The Xray developers recommend using XHTTP instead of these transports.
+Your choice [%s]: "
+    [wizard.pack.invalid]="Please answer 1, 2, 3 or 4."
+    [wizard.pack.vision_required]="Protocol pack 2 or 4 requires a Vision domain; set the Vision field first."
+    [wizard.pack.field]="Protocol pack"
+    [wizard.pack.plan]="  Protocol pack: %s"
     [wizard.shared_domain.prompt]="Do all servers share one registered domain? [y/N]: "
     [wizard.plan.summary]="Installation plan:"
     [wizard.plan.panel_host]="  %s: panel=%s reality=%s Vision=%s"
@@ -366,7 +384,7 @@ declare -gA GOWAVE_I18N_EN=(
     [wizard.cascade.applying]="Provisioning %d planned Cascade link(s) via Panel REST API..."
     [wizard.cascade.apply_failed]="Failed to provision planned Cascade '%s': check 'gowave-auto.sh cascade status' and run 'gowave-auto.sh cascade add' after fixing."
     [plan_review.edit_cascades]="Clear or reconfigure planned Cascades"
-    [menu.prompt.routing_action]="Action (status|set|disable|refresh-data): "
+    [menu.prompt.routing_action]="Action (status|set|disable): "
     [menu.prompt.routing_node]="Node UUID or unique name: "
     [menu.prompt.routing_preset]="Geographic whitelist preset (off|RU|CN|IR): "
     [menu.prompt.routing_rules_file]="Optional custom rules JSON file (Enter to keep current rules): "
@@ -484,6 +502,24 @@ declare -gA GOWAVE_I18N_RU=(
     [wizard.email.invalid]="Введите корректный адрес электронной почты."
     [wizard.yes_no.invalid]="Ответьте y или n."
     [wizard.vision.prompt]="Включить VLESS TLS Vision для %s? [y/N]: "
+    [wizard.pack.menu]="Выберите набор протоколов
+  1. Базовый — 2 домена (рекомендуется)
+     REALITY, XHTTP, Hysteria2
+  2. Расширенный — 3 домена
+     REALITY, XHTTP, Hysteria2, TLS Vision
+  3. Базовый + совместимость — 2 домена
+     REALITY, XHTTP, Hysteria2
+     + WebSocket, Trojan gRPC
+  4. Расширенный + совместимость — 3 домена
+     REALITY, XHTTP, Hysteria2, TLS Vision
+     + WebSocket, Trojan gRPC
+WebSocket и Trojan gRPC оставлены для совместимости с некоторыми клиентами.
+Разработчики Xray рекомендуют использовать XHTTP вместо этих транспортов.
+Ваш выбор [%s]: "
+    [wizard.pack.invalid]="Ответьте 1, 2, 3 или 4."
+    [wizard.pack.vision_required]="Набор 2 или 4 требует домен Vision; сначала задайте поле Vision."
+    [wizard.pack.field]="Набор протоколов"
+    [wizard.pack.plan]="  Набор протоколов: %s"
     [wizard.shared_domain.prompt]="Все серверы используют один зарегистрированный домен? [y/N]: "
     [wizard.plan.summary]="План установки:"
     [wizard.plan.panel_host]="  %s: panel=%s reality=%s Vision=%s"
@@ -800,7 +836,7 @@ declare -gA GOWAVE_I18N_RU=(
     [wizard.cascade.applying]="Создание запланированных каскадных связей (%d) через API Панели..."
     [wizard.cascade.apply_failed]="Не удалось создать запланированный каскад '%s': проверьте 'gowave-auto.sh cascade status' и повторите 'gowave-auto.sh cascade add'."
     [plan_review.edit_cascades]="Очистить или перенастроить запланированные каскады"
-    [menu.prompt.routing_action]="Действие (status|set|disable|refresh-data): "
+    [menu.prompt.routing_action]="Действие (status|set|disable): "
     [menu.prompt.routing_node]="UUID или уникальное имя ноды: "
     [menu.prompt.routing_preset]="Географический белый список (off|RU|CN|IR): "
     [menu.prompt.routing_rules_file]="Необязательный JSON-файл собственных правил (Enter — сохранить прежние): "

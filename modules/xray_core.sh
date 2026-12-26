@@ -22,12 +22,15 @@ GOWAVE_PINNED_XRAY_AMD64_SHA256="b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce9
 GOWAVE_PINNED_XRAY_ARM64_URL="https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-arm64-v8a.zip"
 GOWAVE_PINNED_XRAY_ARM64_SHA256="64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be"
 
-GOWAVE_PINNED_GEODATA_SOURCE="Loyalsoldier/v2ray-rules-dat"
-GOWAVE_PINNED_GEODATA_RELEASE="202612142204"
-GOWAVE_PINNED_GEOSITE_URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612142204/geosite.dat"
-GOWAVE_PINNED_GEOSITE_SHA256="338ee3a952623c7e8d62e59ee1076bb43f645a124fac749a8e0e66d8687ba196"
-GOWAVE_PINNED_GEOIP_URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612142204/geoip.dat"
-GOWAVE_PINNED_GEOIP_SHA256="51f2d65dc6427334235b09e1477963c087241d25f0c16bbf9da744d1f4b51013"
+GOWAVE_PINNED_GEOIP_SOURCE="XTLS/Xray-rules-dat"
+GOWAVE_PINNED_GEOIP_RELEASE="20261219210220"
+GOWAVE_PINNED_GEOIP_URL="https://github.com/XTLS/Xray-rules-dat/releases/download/20261219210220/geoip-lite.dat.gz"
+GOWAVE_PINNED_GEOIP_ARCHIVE_SHA256="2d707c8bb85bbcb41ef9e251aed8f6ecd2b404b18ff09f5d5f0ec75eb8e21582"
+GOWAVE_PINNED_GEOIP_SHA256="1639d62e3a4d902f7aa39ebc2710d9cd24ebbd6cfaf13086bb44ae3dba59a25a"
+GOWAVE_PINNED_GEOSITE_SOURCE="Loyalsoldier/v2ray-rules-dat"
+GOWAVE_PINNED_GEOSITE_RELEASE="202612202206"
+GOWAVE_PINNED_GEOSITE_URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612202206/geosite.dat"
+GOWAVE_PINNED_GEOSITE_SHA256="31d02d843e26c8d2cd99ddd914211b1c78bf70ebfac88ff77d27134ac8685602"
 
 # pinned_xray_artifact VERSION ARCH - print "<url> <sha256>" for a row of the
 # table. The rows are plain variables read here rather than from the
@@ -154,7 +157,7 @@ PY
 pinned_geodata_fail() {
     local reason="$1"
     local artifact="${2:-}"
-    local subject="pinned Loyalsoldier geodata $GOWAVE_PINNED_GEODATA_RELEASE"
+    local subject="pinned Xray geodata (XTLS GeoIP Lite $GOWAVE_PINNED_GEOIP_RELEASE, Loyalsoldier GeoSite $GOWAVE_PINNED_GEOSITE_RELEASE)"
 
     if [[ -n "$artifact" ]]; then
         printf 'Error: %s could not be installed from %s: %s.\n' \
@@ -172,6 +175,16 @@ geodata_file_sha256() {
     sha256sum "$file" | awk '{print tolower($1)}'
 }
 
+geodata_file_is_xray_updated() {
+    local file="$1"
+    [[ -f "$file" && ! -L "$file" ]] || return 1
+    local size prefix
+    size=$(wc -c < "$file") || return 1
+    (( size > 3 )) || return 1
+    prefix=$(head -c 3 -- "$file" | od -An -tx1 | tr -d ' \n')
+    [[ "$prefix" == "120100" ]]
+}
+
 geodata_manifest_matches() {
     local install_dir="$1"
     local manifest="$install_dir/geodata-manifest.json"
@@ -179,7 +192,9 @@ geodata_manifest_matches() {
     [[ -f "$install_dir/geosite.dat" && ! -L "$install_dir/geosite.dat" ]] || return 1
     [[ -f "$install_dir/geoip.dat" && ! -L "$install_dir/geoip.dat" ]] || return 1
 
-    if ! python3 - "$install_dir" "$GOWAVE_PINNED_GEODATA_SOURCE" <<'PY'
+    if ! python3 - "$install_dir" \
+        "$GOWAVE_PINNED_GEOIP_SOURCE" "$GOWAVE_PINNED_GEOIP_RELEASE" "$GOWAVE_PINNED_GEOIP_SHA256" \
+        "$GOWAVE_PINNED_GEOSITE_SOURCE" "$GOWAVE_PINNED_GEOSITE_RELEASE" "$GOWAVE_PINNED_GEOSITE_SHA256" <<'PY'
 import hashlib
 import json
 import os
@@ -187,42 +202,56 @@ import re
 import stat
 import sys
 
-install_dir, expected_source = sys.argv[1:3]
-manifest_path = os.path.join(install_dir, "geodata-manifest.json")
-try:
-    fd = os.open(manifest_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-except OSError:
-    sys.exit(1)
-with os.fdopen(fd, "r", encoding="utf-8") as handle:
-    if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-        sys.exit(1)
-    data = json.load(handle)
+(install_dir, geoip_source, geoip_release, geoip_pin,
+ geosite_source, geosite_release, geosite_pin) = sys.argv[1:8]
+XRAY_PREFIX = b"\x12\x01\x00"
 
-if not isinstance(data, dict) or data.get("version") != 1:
-    sys.exit(1)
-if data.get("source") != expected_source:
-    sys.exit(1)
-release = data.get("release")
-if not isinstance(release, str) or not release.strip():
-    sys.exit(1)
 
-for fname, field in (("geosite.dat", "geositeSha256"), ("geoip.dat", "geoipSha256")):
-    expected = data.get(field)
-    if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
-        sys.exit(1)
-    fpath = os.path.join(install_dir, fname)
+def read_regular(path, binary):
     try:
-        dfd = os.open(fpath, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError:
         sys.exit(1)
-    with os.fdopen(dfd, "rb") as df:
-        if not stat.S_ISREG(os.fstat(df.fileno()).st_mode):
+    with os.fdopen(fd, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
             sys.exit(1)
-        h = hashlib.sha256()
-        for chunk in iter(lambda: df.read(65536), b""):
-            h.update(chunk)
-    if h.hexdigest() != expected:
+        data = handle.read()
+    return data if binary else data.decode("utf-8")
+
+
+try:
+    data = json.loads(read_regular(os.path.join(install_dir, "geodata-manifest.json"), False))
+except (ValueError, UnicodeDecodeError):
+    sys.exit(1)
+if not isinstance(data, dict) or data.get("schemaVersion") != 2:
+    sys.exit(1)
+providers = (
+    ("geoip", "geoip.dat", geoip_source, geoip_release, geoip_pin),
+    ("geosite", "geosite.dat", geosite_source, geosite_release, geosite_pin),
+)
+for key, fname, source, release, pinned in providers:
+    entry = data.get(key)
+    if not isinstance(entry, dict) or entry.get("source") != source:
         sys.exit(1)
+    entry_release = entry.get("release")
+    if entry_release is not None and (
+        not isinstance(entry_release, str) or not entry_release.strip()
+    ):
+        sys.exit(1)
+    sha = entry.get("sha256")
+    if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
+        sys.exit(1)
+    content = read_regular(os.path.join(install_dir, fname), True)
+    if not content:
+        sys.exit(1)
+    actual = hashlib.sha256(content).hexdigest()
+    if actual != sha:
+        sys.exit(1)
+    if sha == pinned and entry_release == release:
+        continue
+    if entry_release is None and content.startswith(XRAY_PREFIX):
+        continue
+    sys.exit(1)
 PY
     then
         return 1
@@ -234,28 +263,50 @@ PY
 
 write_geodata_manifest() {
     local install_dir="$1"
-    local release="$2"
-    local geosite_sha="$3"
-    local geoip_sha="$4"
-    local published_at="${5:-}"
 
     mkdir -p "$install_dir"
-    python3 - "$install_dir" "$GOWAVE_PINNED_GEODATA_SOURCE" "$release" "$geosite_sha" "$geoip_sha" "$published_at" <<'PY'
+    python3 - "$install_dir" \
+        "$GOWAVE_PINNED_GEOIP_SOURCE" "$GOWAVE_PINNED_GEOIP_RELEASE" "$GOWAVE_PINNED_GEOIP_SHA256" \
+        "$GOWAVE_PINNED_GEOSITE_SOURCE" "$GOWAVE_PINNED_GEOSITE_RELEASE" "$GOWAVE_PINNED_GEOSITE_SHA256" <<'PY'
+import hashlib
 import json
 import os
+import stat
 import sys
 
-install_dir, source, release, geosite_sha, geoip_sha, published_at = sys.argv[1:7]
+(install_dir, geoip_source, geoip_release, geoip_pin,
+ geosite_source, geosite_release, geosite_pin) = sys.argv[1:8]
+
+
+def actual_sha(fname):
+    fpath = os.path.join(install_dir, fname)
+    fd = os.open(fpath, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            raise SystemExit(1)
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+geoip_sha = actual_sha("geoip.dat")
+geosite_sha = actual_sha("geosite.dat")
+doc = {
+    "schemaVersion": 2,
+    "geoip": {
+        "source": geoip_source,
+        "release": geoip_release if geoip_sha == geoip_pin else None,
+        "sha256": geoip_sha,
+    },
+    "geosite": {
+        "source": geosite_source,
+        "release": geosite_release if geosite_sha == geosite_pin else None,
+        "sha256": geosite_sha,
+    },
+}
 manifest_path = os.path.join(install_dir, "geodata-manifest.json")
 tmp_path = os.path.join(install_dir, f".geodata-manifest.json.tmp.{os.getpid()}")
-doc = {
-    "version": 1,
-    "source": source,
-    "release": release,
-    "publishedAt": published_at,
-    "geositeSha256": geosite_sha,
-    "geoipSha256": geoip_sha,
-}
 fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
 with os.fdopen(fd, "w", encoding="utf-8") as handle:
     os.fchmod(handle.fileno(), 0o644)
@@ -272,39 +323,77 @@ finally:
 PY
 }
 
-pinned_geodata_deliver_file() {
-    local scratch="$1"
+geodata_install_verified_file() {
+    local source_file="$1"
     local install_dir="$2"
     local filename="$3"
-    local url="$4"
+    local origin="$4"
     local digest="$5"
-    local tmp="$scratch/$filename"
-    local fetch_rc=0
-
-    fetch_verified_artifact "$tmp" "Loyalsoldier $filename ($GOWAVE_PINNED_GEODATA_RELEASE)" "$url" "$digest" || fetch_rc=$?
-    if (( fetch_rc == 2 )); then
-        pinned_geodata_fail "$filename did not match the pinned SHA-256" "$url"
-        return 1
-    elif (( fetch_rc != 0 )); then
-        pinned_geodata_fail "no artifact host delivered $filename" "$url"
-        return 1
-    fi
+    local staged="$install_dir/.${filename}.pinned.$$"
 
     mkdir -p "$install_dir"
-    local staged="$install_dir/.${filename}.pinned.$$"
     rm -f -- "$staged"
-    if ! install -m 0644 -- "$tmp" "$staged"; then
-        pinned_geodata_fail "$filename could not be staged in $install_dir" "$url"
+    if ! install -m 0644 -- "$source_file" "$staged"; then
+        pinned_geodata_fail "$filename could not be staged in $install_dir" "$origin"
         return 1
     fi
     sync "$staged" 2>/dev/null || true
     if ! mv -f -- "$staged" "$install_dir/$filename"; then
         rm -f -- "$staged" || true
-        pinned_geodata_fail "$filename could not be installed at $install_dir/$filename" "$url"
+        pinned_geodata_fail "$filename could not be installed at $install_dir/$filename" "$origin"
         return 1
     fi
     sync "$install_dir" 2>/dev/null || true
-    printf 'Installed pinned %s (%s, SHA-256 %s).\n' "$filename" "$GOWAVE_PINNED_GEODATA_RELEASE" "$digest"
+    printf 'Installed pinned %s (SHA-256 %s).\n' "$filename" "$digest"
+}
+
+pinned_geosite_deliver_file() {
+    local scratch="$1"
+    local install_dir="$2"
+    local tmp="$scratch/geosite.dat"
+    local fetch_rc=0
+
+    fetch_verified_artifact "$tmp" "Loyalsoldier geosite.dat ($GOWAVE_PINNED_GEOSITE_RELEASE)" \
+        "$GOWAVE_PINNED_GEOSITE_URL" "$GOWAVE_PINNED_GEOSITE_SHA256" || fetch_rc=$?
+    if (( fetch_rc == 2 )); then
+        pinned_geodata_fail "geosite.dat did not match the pinned SHA-256" "$GOWAVE_PINNED_GEOSITE_URL"
+        return 1
+    elif (( fetch_rc != 0 )); then
+        pinned_geodata_fail "no artifact host delivered geosite.dat" "$GOWAVE_PINNED_GEOSITE_URL"
+        return 1
+    fi
+    geodata_install_verified_file "$tmp" "$install_dir" "geosite.dat" \
+        "$GOWAVE_PINNED_GEOSITE_URL" "$GOWAVE_PINNED_GEOSITE_SHA256"
+}
+
+pinned_geoip_deliver_file() {
+    local scratch="$1"
+    local install_dir="$2"
+    local archive="$scratch/geoip-lite.dat.gz"
+    local unpacked="$scratch/geoip.dat"
+    local fetch_rc=0
+
+    fetch_verified_artifact "$archive" "XTLS geoip-lite.dat.gz ($GOWAVE_PINNED_GEOIP_RELEASE)" \
+        "$GOWAVE_PINNED_GEOIP_URL" "$GOWAVE_PINNED_GEOIP_ARCHIVE_SHA256" || fetch_rc=$?
+    if (( fetch_rc == 2 )); then
+        pinned_geodata_fail "geoip-lite.dat.gz did not match the pinned SHA-256" "$GOWAVE_PINNED_GEOIP_URL"
+        return 1
+    elif (( fetch_rc != 0 )); then
+        pinned_geodata_fail "no artifact host delivered geoip-lite.dat.gz" "$GOWAVE_PINNED_GEOIP_URL"
+        return 1
+    fi
+    if ! gzip -dc -- "$archive" > "$unpacked"; then
+        pinned_geodata_fail "geoip-lite.dat.gz could not be unpacked" "$GOWAVE_PINNED_GEOIP_URL"
+        return 1
+    fi
+    local unpacked_sha=""
+    unpacked_sha=$(geodata_file_sha256 "$unpacked" || true)
+    if [[ "$unpacked_sha" != "$GOWAVE_PINNED_GEOIP_SHA256" ]]; then
+        pinned_geodata_fail "unpacked geoip.dat SHA-256 mismatch: expected $GOWAVE_PINNED_GEOIP_SHA256, got ${unpacked_sha:-nothing}" "$GOWAVE_PINNED_GEOIP_URL"
+        return 1
+    fi
+    geodata_install_verified_file "$unpacked" "$install_dir" "geoip.dat" \
+        "$GOWAVE_PINNED_GEOIP_URL" "$GOWAVE_PINNED_GEOIP_SHA256"
 }
 
 ensure_pinned_geodata() {
@@ -318,31 +407,31 @@ ensure_pinned_geodata() {
     cur_geosite=$(geodata_file_sha256 "$install_dir/geosite.dat" || true)
     cur_geoip=$(geodata_file_sha256 "$install_dir/geoip.dat" || true)
 
-    local need_geosite=1 need_geoip=1
-    [[ "$cur_geosite" == "$GOWAVE_PINNED_GEOSITE_SHA256" ]] && need_geosite=0
-    [[ "$cur_geoip" == "$GOWAVE_PINNED_GEOIP_SHA256" ]] && need_geoip=0
+    local keep_geosite=0 keep_geoip=0
+    if [[ "$cur_geosite" == "$GOWAVE_PINNED_GEOSITE_SHA256" ]] || geodata_file_is_xray_updated "$install_dir/geosite.dat"; then
+        keep_geosite=1
+    fi
+    if [[ "$cur_geoip" == "$GOWAVE_PINNED_GEOIP_SHA256" ]] || geodata_file_is_xray_updated "$install_dir/geoip.dat"; then
+        keep_geoip=1
+    fi
 
-    if (( need_geosite == 0 && need_geoip == 0 )); then
+    if (( keep_geosite == 1 && keep_geoip == 1 )); then
         chmod 0644 "$install_dir/geosite.dat" "$install_dir/geoip.dat"
-        write_geodata_manifest "$install_dir" "$GOWAVE_PINNED_GEODATA_RELEASE" \
-            "$GOWAVE_PINNED_GEOSITE_SHA256" "$GOWAVE_PINNED_GEOIP_SHA256"
-        return 0
+        write_geodata_manifest "$install_dir"
+        return $?
     fi
 
     local scratch rc=0
     scratch=$(mktemp -d "${TMPDIR:-/tmp}/gowave-geodata-XXXXXX")
     track_temp_dir "$scratch"
-    if (( need_geosite == 1 )); then
-        pinned_geodata_deliver_file "$scratch" "$install_dir" "geosite.dat" \
-            "$GOWAVE_PINNED_GEOSITE_URL" "$GOWAVE_PINNED_GEOSITE_SHA256" || rc=$?
+    if (( keep_geosite == 0 )); then
+        pinned_geosite_deliver_file "$scratch" "$install_dir" || rc=$?
     fi
-    if (( rc == 0 && need_geoip == 1 )); then
-        pinned_geodata_deliver_file "$scratch" "$install_dir" "geoip.dat" \
-            "$GOWAVE_PINNED_GEOIP_URL" "$GOWAVE_PINNED_GEOIP_SHA256" || rc=$?
+    if (( rc == 0 && keep_geoip == 0 )); then
+        pinned_geoip_deliver_file "$scratch" "$install_dir" || rc=$?
     fi
     if (( rc == 0 )); then
-        write_geodata_manifest "$install_dir" "$GOWAVE_PINNED_GEODATA_RELEASE" \
-            "$GOWAVE_PINNED_GEOSITE_SHA256" "$GOWAVE_PINNED_GEOIP_SHA256" || rc=$?
+        write_geodata_manifest "$install_dir" || rc=$?
     fi
     release_temp_dir "$scratch"
     return "$rc"
@@ -352,7 +441,7 @@ verify_geodata_categories() {
     local core_bin="${1:?core binary path is required}"
     local assets_dir="${2:?assets directory is required}"
     local geosite_csv="${3:-category-ads-all,category-ru,cn,category-ir}"
-    local geoip_csv="${4:-ru,cn,ir}"
+    local geoip_csv="${4:-private,ru,cn,ir}"
 
     if [[ ! -x "$core_bin" ]]; then
         echo "Error: Xray core binary not executable at $core_bin" >&2

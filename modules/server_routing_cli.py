@@ -31,7 +31,6 @@ from modules.recovery import is_journal_incomplete, load_journal_file, prune_sna
 from modules.server_routing_runtime import check_profile_shared_with_other_nodes, migrate_managed_profile_to_standard
 
 _SSH_USER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9._-]{0,31}$")
-_RELEASE_TAG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SAFE_TX_PART_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -53,12 +52,12 @@ def parse_routing_args(argv: list[str]) -> dict:
     """Parse and strictly validate `gowave-auto.sh routing ...` arguments before root/lock checks."""
     if not argv:
         raise RoutingCliUsageError(
-            "Usage: gowave-auto.sh routing {status|set|disable|refresh-data} <node> [options]"
+            "Usage: gowave-auto.sh routing {status|set|disable} <node> [options]"
         )
     subcmd = argv[0]
-    if subcmd not in ("status", "set", "disable", "refresh-data"):
+    if subcmd not in ("status", "set", "disable"):
         raise RoutingCliUsageError(
-            f"Unknown routing subcommand {subcmd!r}. Expected status, set, disable, or refresh-data"
+            f"Unknown routing subcommand {subcmd!r}. Expected status, set, or disable"
         )
 
     rest = argv[1:]
@@ -67,7 +66,6 @@ def parse_routing_args(argv: list[str]) -> dict:
     ssh_user = "root"
     ssh_port = 22
     ssh_key: str | None = None
-    release_tag: str | None = None
     yes = False
     as_json = False
     positionals: list[str] = []
@@ -123,13 +121,6 @@ def parse_routing_args(argv: list[str]) -> dict:
             if not ssh_key or ssh_key.startswith("-"):
                 raise RoutingCliUsageError(f"Invalid --ssh-key value: {ssh_key!r}")
             i += 1 if "=" in tok else 2
-        elif tok == "--release" or tok.startswith("--release="):
-            if subcmd != "refresh-data":
-                raise RoutingCliUsageError(f"--release is only supported on 'routing refresh-data', not {subcmd!r}")
-            release_tag = tok.split("=", 1)[1] if "=" in tok else _require_option_value(rest, i, "--release")
-            if not release_tag or release_tag.startswith("-") or not _RELEASE_TAG_RE.fullmatch(release_tag):
-                raise RoutingCliUsageError(f"Invalid --release value: {release_tag!r}")
-            i += 1 if "=" in tok else 2
         elif tok.startswith("-"):
             raise RoutingCliUsageError(f"Unknown or misplaced option: {tok}")
         else:
@@ -156,7 +147,6 @@ def parse_routing_args(argv: list[str]) -> dict:
         "ssh_user": ssh_user,
         "ssh_port": ssh_port,
         "ssh_key": ssh_key or "",
-        "release": release_tag or "",
         "yes": yes,
         "json": as_json,
     }
@@ -739,27 +729,6 @@ def main(argv: list[str] | None = None) -> int:
             local_node_dir=local_node_dir,
         )
         return 0 if ok else 1
-
-    if mode == "record-refresh":
-        state_path_s, node_uuid, release_json = rest[:3]
-        info = json.loads(release_json)
-        state_data = _read_regular_json_strict(Path(state_path_s))
-        sr = get_server_routing_map(state_data)
-        node = resolve_node_in_state(state_data, node_uuid)
-        cur = sr.get(node_uuid)
-        policy = cur if cur is not None else {"preset": "off"}
-        entry = build_server_routing_state_entry(
-            policy,
-            (cur or {}).get("profileUuid") or node["profileUuid"],
-            geodata_source="Loyalsoldier/v2ray-rules-dat",
-            geodata_release=str(info.get("release") or ""),
-            geodata_published_at=str(info.get("publishedAt") or ""),
-            geosite_sha256=str(info.get("geositeSha256") or ""),
-            geoip_sha256=str(info.get("geoipSha256") or ""),
-        )
-        set_node_server_routing(state_data, node_uuid, entry)
-        atomic_write_state(state_data, state_path_s)
-        return 0
 
     print(f"Error: unsupported internal mode {mode!r}", file=sys.stderr)
     return 2

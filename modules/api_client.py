@@ -29,14 +29,35 @@ XRAY_ASSETS_DIR = REPO_ROOT / "assets" / "xray"
 # which GoWave emits from the Host record flag mihomoX25519.
 REALITY_MLKEM_MIN_XRAY_VERSION = (26, 9, 9)
 
-DEFAULT_GEODATA_SOURCE = "Loyalsoldier/v2ray-rules-dat"
-PINNED_GEODATA_RELEASE = "202612142204"
-PINNED_GEOSITE_SHA256 = "338ee3a952623c7e8d62e59ee1076bb43f645a124fac749a8e0e66d8687ba196"
-PINNED_GEOIP_SHA256 = "51f2d65dc6427334235b09e1477963c087241d25f0c16bbf9da744d1f4b51013"
+DEFAULT_GEODATA_SOURCE = "XTLS/Xray-rules-dat"
+PINNED_GEODATA_RELEASE = "20261219210220"
+GEOIP_SOURCE = "XTLS/Xray-rules-dat"
+GEOIP_RELEASE = "20261219210220"
+GEOIP_LITE_URL = (
+    "https://github.com/XTLS/Xray-rules-dat/releases/download/20261219210220/geoip-lite.dat.gz"
+)
+GEOIP_LITE_SHA256 = "2d707c8bb85bbcb41ef9e251aed8f6ecd2b404b18ff09f5d5f0ec75eb8e21582"
+GEOIP_SHA256 = "1639d62e3a4d902f7aa39ebc2710d9cd24ebbd6cfaf13086bb44ae3dba59a25a"
+GEOSITE_SOURCE = "Loyalsoldier/v2ray-rules-dat"
+GEOSITE_RELEASE = "202612202206"
+GEOSITE_URL = (
+    "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612202206/geosite.dat"
+)
+GEOSITE_SHA256 = "31d02d843e26c8d2cd99ddd914211b1c78bf70ebfac88ff77d27134ac8685602"
+#: Legacy aliases kept for state/diagnostics readers; both providers carry their own pin.
+PINNED_GEOSITE_SHA256 = GEOSITE_SHA256
+PINNED_GEOIP_SHA256 = GEOIP_SHA256
 ADS_BLOCK_DOMAIN_RULE = "geosite:category-ads-all"
+GEOIP_PRIVATE_RULE = "geoip:private"
 DEFAULT_GEODATA_CRON = "@every 15m"
-
-MANDATORY_BLOCK_IPS = (
+GEODATA_ASSETS = (
+    {"url": GEOIP_LITE_URL, "file": "geoip.dat"},
+    {"url": GEOSITE_URL, "file": "geosite.dat"},
+)
+XRAY_GEODATA_PREFIX = b"\x12\x01\x00"
+PROTOCOL_PACKS = (1, 2, 3, 4)
+MANDATORY_BLOCK_IPS = ()
+LEGACY_MANDATORY_BLOCK_IPS = (
     "127.0.0.0/8",
     "10.0.0.0/8",
     "172.16.0.0/12",
@@ -321,29 +342,116 @@ def server_routing_required_categories(policy, *, include_ads_block=False):
     if include_ads_block:
         geosite.append("category-ads-all")
     geosite.extend(preset_meta["geosite"])
-    geoip = list(preset_meta["geoip"])
+    geoip = ["private", *preset_meta["geoip"]]
     return {
         "geosite": _dedup_preserve_order(geosite),
         "geoip": _dedup_preserve_order(geoip),
     }
 
 
+STANDARD_SNIFFING = {
+    "enabled": True,
+    "destOverride": ["http", "tls", "quic"],
+    "metadataOnly": False,
+    "routeOnly": True,
+}
+
+
+def geodata_cron_for_node(node_uuid, *, depends_on_trunk=False):
+    """Daily UTC cron slot derived from the canonical node UUID.
+
+    The slot lands in 01:00-03:59 UTC for nodes without an outgoing trunk and
+    04:00-06:59 UTC for nodes that depend on a trunk, so both data providers have
+    published the next day's release before the node fetches it.
+    """
+    import uuid as _uuid
+
+    try:
+        canonical = str(_uuid.UUID(str(node_uuid)))
+    except (ValueError, AttributeError, TypeError) as exc:
+        raise ValueError(f"Invalid node UUID for geodata schedule: {node_uuid!r}") from exc
+    digest = hashlib.sha256(canonical.encode("ascii")).digest()
+    slot = int.from_bytes(digest[:8], "big") % 180
+    base_hour = 4 if depends_on_trunk else 1
+    return f"CRON_TZ=UTC {slot % 60} {base_hour + slot // 60} * * *"
+
+
+def _outbound_proxy_tag(outbound):
+    if not isinstance(outbound, dict):
+        return ""
+    stream = outbound.get("streamSettings")
+    if isinstance(stream, dict):
+        sockopt = stream.get("sockopt")
+        if isinstance(sockopt, dict) and isinstance(sockopt.get("dialerProxy"), str):
+            return sockopt["dialerProxy"]
+    proxy = outbound.get("proxySettings")
+    if isinstance(proxy, dict) and isinstance(proxy.get("tag"), str):
+        return proxy["tag"]
+    return ""
+
+
+def _outbound_cycle_by_tag(by_tag, tag):
+    seen = set()
+    current = tag
+    while current:
+        if current in seen:
+            return True
+        seen.add(current)
+        current = _outbound_proxy_tag(by_tag.get(current))
+    return False
+
+
+def select_geodata_outbound(outbounds, previous=None, *, trunk_tags=()):
+    """Select the `geodata.outbound` tag from the node's own outbounds.
+
+    A previously selected tag that is still permitted is kept; otherwise the
+    lexicographically first permitted trunk is chosen regardless of the order the
+    API returned outbounds in. Without a trunk the node's own DIRECT is used.
+    A configured trunk that is absent or unusable is refused instead of silently
+    falling back to DIRECT.
+    """
+    ob_list = [ob for ob in (outbounds or []) if isinstance(ob, dict)]
+    by_tag = {str(ob.get("tag") or ""): ob for ob in ob_list if str(ob.get("tag") or "")}
+    special = {"BLOCK", *_API_OUTBOUND_TAGS}
+    permitted = {
+        tag for tag in by_tag
+        if tag not in special and tag != "DIRECT" and by_tag[tag].get("protocol") != "blackhole"
+    }
+    configured_trunks = {str(t) for t in (trunk_tags or ()) if str(t)}
+    named_trunks = {tag for tag in by_tag if tag.startswith("cascade-trunk-")}
+    trunk_candidates = sorted(
+        tag for tag in permitted
+        if tag in configured_trunks or tag in named_trunks
+    )
+    if trunk_candidates:
+        chosen = previous if isinstance(previous, str) and previous in trunk_candidates else trunk_candidates[0]
+    elif configured_trunks or named_trunks:
+        raise ValueError("Configured Cascade trunks are not permitted geodata outbounds")
+    elif "DIRECT" in by_tag and by_tag["DIRECT"].get("protocol") == "freedom":
+        chosen = "DIRECT"
+    else:
+        raise ValueError("No permitted geodata outbound exists on this node")
+    if chosen in special or chosen not in by_tag:
+        raise ValueError(f"Invalid geodata.outbound tag {chosen!r}")
+    if _outbound_cycle_by_tag(by_tag, chosen):
+        raise ValueError(f"geodata.outbound {chosen!r} participates in an outbound cycle")
+    return chosen
+
+
 def build_direct_outbound(block_ips=()):
-    """Build the DIRECT freedom outbound with mandatory and custom post-DNS finalRules."""
+    """Build the DIRECT freedom outbound; only operator blockIps become finalRules."""
     normalized_block_ips = [validate_custom_ip_rule(ip) for ip in block_ips]
-    final_ips = _dedup_preserve_order([*MANDATORY_BLOCK_IPS, *normalized_block_ips])
-    return {
-        "tag": "DIRECT",
-        "protocol": "freedom",
-        "settings": {
+    outbound = {"tag": "DIRECT", "protocol": "freedom"}
+    if normalized_block_ips:
+        outbound["settings"] = {
             "finalRules": [
                 {
                     "action": "block",
-                    "ip": final_ips,
+                    "ip": _dedup_preserve_order(normalized_block_ips),
                 }
             ]
-        },
-    }
+        }
+    return outbound
 
 
 def _is_api_inbound(inbound):
@@ -552,9 +660,11 @@ def apply_server_routing_to_config(
     policy=None,
     *,
     include_ads_block=False,
+    geodata=None,
     geodata_cron=None,
     cascade_state=None,
     trunk_inbound_tags=(),
+    node_uuid=None,
 ):
     """Compile first-match-wins server routing rules, sniffing, and outbounds into an Xray config."""
     was_string = isinstance(raw_config, str)
@@ -597,15 +707,7 @@ def apply_server_routing_to_config(
         if not isinstance(inbound, dict) or _is_api_inbound(inbound):
             continue
         if inbound.get("tag") in managed_tag_set:
-            if isinstance(inbound.get("sniffing"), dict):
-                inbound["sniffing"]["routeOnly"] = bool(active or protected_mode)
-            elif protected_mode:
-                inbound["sniffing"] = {
-                    "enabled": True,
-                    "destOverride": ["http", "tls", "quic", "fakedns"],
-                    "metadataOnly": False,
-                    "routeOnly": True,
-                }
+            inbound["sniffing"] = copy.deepcopy(STANDARD_SNIFFING)
 
     existing_rules = ((config.get("routing") or {}).get("rules") or [])
     rules = [copy.deepcopy(rule) for rule in existing_rules if _is_api_rule(rule)]
@@ -615,11 +717,12 @@ def apply_server_routing_to_config(
             if not isinstance(tags, list) or not tags or not set(tags).issubset(_API_INBOUND_TAGS):
                 raise ValueError("API rules must be isolated from shared client inbounds")
 
-    # 1. Mandatory SSRF & BitTorrent protections
+    # 1. Mandatory private-network & BitTorrent protections (geoip:private covers
+    # local, link-local, CGNAT and NAT64 ranges in the pinned GeoIP Lite dataset)
     rules.append({
         "type": "field",
         "outboundTag": "BLOCK",
-        "ip": list(MANDATORY_BLOCK_IPS),
+        "ip": [GEOIP_PRIVATE_RULE],
     })
     rules.append({
         "type": "field",
@@ -868,8 +971,39 @@ def apply_server_routing_to_config(
     else:
         config["outbounds"] = [direct_outbound, block_outbound]
 
-    if isinstance(geodata_cron, str) and geodata_cron:
-        config["geodata"] = {"cron": geodata_cron}
+    if isinstance(geodata, dict) or (isinstance(geodata_cron, str) and geodata_cron):
+        geo = dict(geodata) if isinstance(geodata, dict) else {}
+        prior_geo = config.get("geodata") if isinstance(config.get("geodata"), dict) else {}
+        prior_outbound = prior_geo.get("outbound")
+        outbound = select_geodata_outbound(config.get("outbounds"), prior_outbound)
+        assets = geo.get("assets") or [dict(item) for item in GEODATA_ASSETS]
+        if not isinstance(assets, list) or not assets:
+            raise ValueError("geodata.assets must be a non-empty list of url/file entries")
+        normalized_assets = []
+        for item in assets:
+            if not isinstance(item, dict):
+                raise ValueError("geodata.assets entries must be objects with url and file")
+            url = item.get("url")
+            filename = item.get("file")
+            if not isinstance(url, str) or not url.startswith("https://"):
+                raise ValueError("geodata.assets url must be an https URL")
+            if (not isinstance(filename, str) or not filename or "/" in filename or "\\" in filename
+                    or not filename.endswith(".dat")):
+                raise ValueError("geodata.assets file must be a plain .dat filename")
+            normalized_assets.append({"url": url, "file": filename})
+        cron_value = geo.get("cron")
+        if not isinstance(cron_value, str) or not cron_value.strip():
+            if isinstance(geodata_cron, str) and geodata_cron.strip():
+                cron_value = geodata_cron
+            elif node_uuid:
+                cron_value = geodata_cron_for_node(node_uuid, depends_on_trunk=outbound != "DIRECT")
+            else:
+                raise ValueError("A node UUID or explicit cron is required for geodata scheduling")
+        config["geodata"] = {
+            "cron": cron_value,
+            "assets": normalized_assets,
+            "outbound": outbound,
+        }
         log_cfg = dict(config.get("log") or {})
         log_cfg["access"] = "none"
         if str(log_cfg.get("loglevel") or "").lower() != "debug":
@@ -928,15 +1062,42 @@ def profile_geodata_cron(raw_config):
     return cron if isinstance(cron, str) else ""
 
 
-def profile_has_external_geodata_assets(raw_config):
-    """Return True iff `geodata.assets` is configured and non-empty."""
+def profile_geodata(raw_config):
+    """Return the effective `geodata` object, or `{}`."""
     config = _load_xray_config_dict(raw_config)
     if config is None:
-        return False
+        return {}
     geodata = config.get("geodata")
-    if not isinstance(geodata, dict):
+    return dict(geodata) if isinstance(geodata, dict) else {}
+
+
+def profile_geodata_outbound(raw_config):
+    """Return the configured `geodata.outbound` tag, or `''`."""
+    outbound = profile_geodata(raw_config).get("outbound")
+    return outbound if isinstance(outbound, str) else ""
+
+
+def profile_geodata_assets(raw_config):
+    """Return the list of configured `geodata.assets` url/file entries."""
+    assets = profile_geodata(raw_config).get("assets")
+    return [dict(item) for item in assets if isinstance(item, dict)] if isinstance(assets, list) else []
+
+
+def profile_has_complete_geodata_assets(raw_config):
+    """Return True iff `geodata.assets` names exactly the pinned pair."""
+    assets = profile_geodata_assets(raw_config)
+    expected_files = {item["file"]: item["url"] for item in GEODATA_ASSETS}
+    if len(assets) != len(expected_files):
         return False
-    return bool(geodata.get("assets"))
+    for item in assets:
+        if expected_files.get(item.get("file")) != item.get("url"):
+            return False
+    return True
+
+
+def profile_has_external_geodata_assets(raw_config):
+    """Return True iff `geodata.assets` is configured and differs from the pinned pair."""
+    return bool(profile_geodata_assets(raw_config)) and not profile_has_complete_geodata_assets(raw_config)
 
 
 def server_routing_ads_status(raw_config):
@@ -1948,9 +2109,21 @@ class GoWaveClient:
                                public_key=None, vision_domain=None, panel_domain=None,
                                vision_cert_dir=None, primary_cert_dir=None, include_hysteria2=None,
                                server_routing=None, include_ads_block=True, geodata_cron=None,
-                               cascade_state=None, trunk_inbound_tags=()):
+                               cascade_state=None, trunk_inbound_tags=(), protocol_pack=None,
+                               node_uuid=None, geodata=None):
         if short_ids is None:
             short_ids = [secrets.token_hex(8) for _ in range(8)]
+
+        if protocol_pack is None:
+            protocol_pack = 2 if vision_domain else 1
+        if isinstance(protocol_pack, bool) or protocol_pack not in PROTOCOL_PACKS:
+            raise ValueError(f"Invalid protocol pack {protocol_pack!r}; expected 1, 2, 3 or 4")
+        wants_vision = protocol_pack in (2, 4)
+        if wants_vision and not vision_domain:
+            raise ValueError(f"Protocol pack {protocol_pack} requires a dedicated Vision domain")
+        if not wants_vision and vision_domain:
+            raise ValueError(f"Protocol pack {protocol_pack} excludes the Vision inbound")
+        include_compat = protocol_pack in (3, 4)
 
         if include_hysteria2 is None:
             enable_hysteria2 = bool(panel_domain)
@@ -2000,15 +2173,16 @@ class GoWaveClient:
         xhttp_template["tag"] = f"vless-xhttp-{node_name}"
         inbounds.append(xhttp_template)
 
-        # 4. Inbound WS
-        ws_template = json.loads((XRAY_ASSETS_DIR / "vless-ws.json").read_text())
-        ws_template["tag"] = f"vless-ws-{node_name}"
-        inbounds.append(ws_template)
+        # 4. Inbound WS and 5. Inbound Trojan gRPC are compatibility transports,
+        # present only in packs 3 and 4.
+        if include_compat:
+            ws_template = json.loads((XRAY_ASSETS_DIR / "vless-ws.json").read_text())
+            ws_template["tag"] = f"vless-ws-{node_name}"
+            inbounds.append(ws_template)
 
-        # 5. Inbound Trojan gRPC
-        trojan_template = json.loads((XRAY_ASSETS_DIR / "trojan-grpc.json").read_text())
-        trojan_template["tag"] = f"trojan-grpc-{node_name}"
-        inbounds.append(trojan_template)
+            trojan_template = json.loads((XRAY_ASSETS_DIR / "trojan-grpc.json").read_text())
+            trojan_template["tag"] = f"trojan-grpc-{node_name}"
+            inbounds.append(trojan_template)
 
         # 6. Native Hysteria2 on UDP/443 using the node's own primary identity and
         # selected primary certificate lineage (never Vision).
@@ -2027,24 +2201,14 @@ class GoWaveClient:
                     cert["keyFile"] = p_key
             inbounds.append(hy2_template)
 
-        # Authoritative routing block preserving node API management rule before SSRF blocking
+        # Authoritative routing block (replaced by apply_server_routing_to_config below)
         routing_block = {
             "domainStrategy": "IPIfNonMatch",
             "rules": [
                 {
                     "type": "field",
                     "outboundTag": "BLOCK",
-                    "ip": [
-                        "127.0.0.0/8",
-                        "10.0.0.0/8",
-                        "172.16.0.0/12",
-                        "192.168.0.0/16",
-                        "169.254.0.0/16",
-                        "100.64.0.0/10",
-                        "::1/128",
-                        "fc00::/7",
-                        "fe80::/10",
-                    ],
+                    "ip": [GEOIP_PRIVATE_RULE],
                 },
                 {
                     "type": "field",
@@ -2068,15 +2232,36 @@ class GoWaveClient:
             ],
             "routing": routing_block,
         }
+        if geodata is None and (node_uuid is not None or geodata_cron):
+            geodata = {"assets": [dict(item) for item in GEODATA_ASSETS]}
+            if geodata_cron:
+                geodata["cron"] = geodata_cron
         compiled = apply_server_routing_to_config(
             raw_xray,
             policy=server_routing,
             include_ads_block=include_ads_block,
-            geodata_cron=geodata_cron,
+            geodata=geodata,
             cascade_state=cascade_state,
             trunk_inbound_tags=trunk_inbound_tags,
+            node_uuid=node_uuid,
         )
         return json.dumps(compiled, indent=2)
+
+    def finalize_profile_geodata(self, profile_uuid, node_uuid, *, policy=None,
+                                 include_ads_block=True, cascade_state=None):
+        """Attach the node-specific daily geodata schedule once the node UUID exists."""
+        profile = self.get_config_profile(profile_uuid)
+        raw_config = profile.get("config")
+        doc = json.loads(raw_config) if isinstance(raw_config, str) else copy.deepcopy(raw_config)
+        compiled = apply_server_routing_to_config(
+            doc,
+            policy=policy,
+            include_ads_block=include_ads_block,
+            geodata={"assets": [dict(item) for item in GEODATA_ASSETS]},
+            cascade_state=cascade_state,
+            node_uuid=node_uuid,
+        )
+        return self.provision_config_profile(profile["name"], compiled)
 
     def get_subscription_templates(self):
         """Every subscription-template row the Panel holds.

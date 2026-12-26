@@ -623,112 +623,28 @@ verify_local_node_runtime_readback() {
         --runtime-dir "$runtime_dir" --timeout "$timeout_s" < "$expected_json"
 }
 
-_install_local_geodata_timer_locked() {
-    local node_dir="${1:-$GOWAVE_NODE_INSTALL_DIR}"
-    local systemd_dir="${2:-${GOWAVE_SYSTEMD_DIR:-/etc/systemd/system}}"
-    local lib_dir="${3:-${GOWAVE_GEODATA_LIB_DIR:-/usr/local/lib/gowave-node}}"
-    local state_dir="${4:-${GOWAVE_NODE_GEODATA_STATE_DIR:-/var/lib/gowave-node/geodata-refresh}}"
-    local runtime_dir="${5:-${GOWAVE_NODE_RUNTIME_DIR:-/run/gowave-node}}"
-    local executor_src="$SCRIPT_DIR/modules/geodata_refresh.py"
-    local executor_dst="$lib_dir/geodata_refresh.py"
-
-    if [[ ! -f "$executor_src" ]]; then
-        echo "Error: Geodata refresh executor not found: $executor_src" >&2
-        return 1
-    fi
-
-    local assets_dir
-    assets_dir=$(resolve_node_assets_dir "$node_dir" "$systemd_dir") || return 1
-
-    if [[ "${GOWAVE_GEODATA_TIMER_SKIP_READY_CHECK:-0}" != "1" ]]; then
-        if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$assets_dir" "$runtime_dir" <<'PY'
-import os
-from pathlib import Path
-import sys
-import time
-
-from modules.geodata_refresh import GeodataRefreshError, check_hot_reload_ready, read_node_internal_config
-
-assets_dir, runtime_dir = Path(sys.argv[1]), Path(sys.argv[2])
-timeout_sec = max(0.0, float(os.environ.get("GOWAVE_GEODATA_TIMER_READY_TIMEOUT_SEC", "15")))
-interval_sec = max(0.05, float(os.environ.get("GOWAVE_GEODATA_TIMER_READY_INTERVAL_SEC", "1.0")))
-deadline = time.monotonic() + timeout_sec
-while True:
-    try:
-        live_cfg = read_node_internal_config(runtime_dir)
-        check_hot_reload_ready(assets_dir, live_cfg)
-        break
-    except GeodataRefreshError as exc:
-        if time.monotonic() >= deadline:
-            print(f"Error: {exc}", file=sys.stderr)
-            sys.exit(1)
-        time.sleep(min(interval_sec, max(0.01, deadline - time.monotonic())))
-PY
-        then
-            return 1
-        fi
-    fi
-
-    mkdir -p "$lib_dir" "$systemd_dir" "$state_dir"
-    local tmp_exec tmp_svc tmp_tmr
-    tmp_exec=$(mktemp "$lib_dir/.geodata_refresh.py.XXXXXX") || return 1
-    cp "$executor_src" "$tmp_exec"
-    chmod 0755 "$tmp_exec"
-    sync "$tmp_exec" 2>/dev/null || true
-    mv -f "$tmp_exec" "$executor_dst"
-
-    tmp_svc=$(mktemp "$systemd_dir/.gowave-geodata-refresh.service.XXXXXX") || return 1
-    tmp_tmr=$(mktemp "$systemd_dir/.gowave-geodata-refresh.timer.XXXXXX") || return 1
-    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$executor_dst" "$tmp_svc" "$tmp_tmr" <<'PY'
-from pathlib import Path
-import sys
-from modules.geodata_refresh import render_systemd_service, render_systemd_timer
-
-exec_dst, svc_out, tmr_out = sys.argv[1:4]
-Path(svc_out).write_text(render_systemd_service(exec_dst), encoding="utf-8")
-Path(tmr_out).write_text(render_systemd_timer(), encoding="utf-8")
-PY
-    chmod 0644 "$tmp_svc" "$tmp_tmr"
-    mv -f "$tmp_svc" "$systemd_dir/gowave-geodata-refresh.service"
-    mv -f "$tmp_tmr" "$systemd_dir/gowave-geodata-refresh.timer"
-
+local_geodata_timer_optout_state() {
+    local systemd_dir="${1:-${GOWAVE_SYSTEMD_DIR:-/etc/systemd/system}}"
+    local state_dir="${2:-${GOWAVE_NODE_GEODATA_STATE_DIR:-/var/lib/gowave-node/geodata-refresh}}"
     local sentinel="$state_dir/timer-initialized"
+    local unit="$systemd_dir/gowave-geodata-refresh.timer"
     local sys_cmd="${GOWAVE_SYSTEMCTL_BIN:-}"
+    if [[ ! -f "$sentinel" || ! -f "$unit" ]]; then
+        echo enabled
+        return 0
+    fi
     if [[ -z "$sys_cmd" ]] && [[ "$(id -u)" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then
         sys_cmd="systemctl"
     fi
     if [[ -n "$sys_cmd" ]]; then
-        "$sys_cmd" daemon-reload --no-ask-password 2>/dev/null || "$sys_cmd" daemon-reload 2>/dev/null || true
-        if [[ -f "$sentinel" ]]; then
-            local enabled_state=""
-            enabled_state=$("$sys_cmd" is-enabled gowave-geodata-refresh.timer 2>/dev/null || true)
-            case "$enabled_state" in
-                disabled|masked)
-                    echo "Preserving manual disable/mask state of gowave-geodata-refresh.timer."
-                    return 0
-                    ;;
-            esac
-        fi
-        "$sys_cmd" enable --now --no-ask-password gowave-geodata-refresh.timer 2>/dev/null || \
-            "$sys_cmd" enable --now gowave-geodata-refresh.timer || return 1
+        case "$("$sys_cmd" is-enabled gowave-geodata-refresh.timer 2>/dev/null || true)" in
+            disabled|masked)
+                echo optout
+                return 0
+                ;;
+        esac
     fi
-
-    if [[ ! -f "$sentinel" ]]; then
-        date -u +%Y-%m-%dT%H:%M:%SZ > "$sentinel"
-        chmod 0644 "$sentinel"
-    fi
-}
-
-install_local_geodata_refresh_timer() {
-    local node_dir="${1:-$GOWAVE_NODE_INSTALL_DIR}"
-    local systemd_dir="${2:-${GOWAVE_SYSTEMD_DIR:-/etc/systemd/system}}"
-    local lib_dir="${3:-${GOWAVE_GEODATA_LIB_DIR:-/usr/local/lib/gowave-node}}"
-    local state_dir="${4:-${GOWAVE_NODE_GEODATA_STATE_DIR:-/var/lib/gowave-node/geodata-refresh}}"
-    local runtime_dir="${5:-${GOWAVE_NODE_RUNTIME_DIR:-/run/gowave-node}}"
-    (
-        _with_node_geodata_lock _install_local_geodata_timer_locked \
-            "$node_dir" "$systemd_dir" "$lib_dir" "$state_dir" "$runtime_dir"
-    )
+    echo enabled
 }
 
 remove_local_geodata_refresh_timer() {

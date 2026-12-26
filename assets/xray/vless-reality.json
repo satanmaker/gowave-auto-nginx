@@ -1,6 +1,7 @@
 {
   "tag": "vless-reality-TEMPLATE",
   "port": 8443,
+  "listen": "127.0.0.1",
   "protocol": "vless",
   "settings": {
     "clients": [],
@@ -15,9 +16,13 @@
       "show": false,
       "dest": "127.0.0.1:9443",
       "xver": 1,
-      "serverNames": ["REALITY_DOMAIN_PLACEHOLDER"],
+      "serverNames": [
+        "REALITY_DOMAIN_PLACEHOLDER"
+      ],
       "privateKey": "PRIVATE_KEY_PLACEHOLDER",
-      "shortIds": ["SHORT_ID_PLACEHOLDER"],
+      "shortIds": [
+        "SHORT_ID_PLACEHOLDER"
+      ],
       "settings": {
         "publicKey": "PUBLIC_KEY_PLACEHOLDER",
         "fingerprint": "firefox",
@@ -34,8 +39,12 @@
   },
   "sniffing": {
     "enabled": true,
-    "destOverride": ["http", "tls", "quic", "fakedns"],
+    "destOverride": [
+      "http",
+      "tls",
+      "quic"
+    ],
     "metadataOnly": false,
-    "routeOnly": false
+    "routeOnly": true
   }
 }
