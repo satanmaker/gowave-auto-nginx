@@ -26,13 +26,13 @@ Domain and IP rules are emitted as **separate** rules (logical OR, never combine
 Custom rules supplement the selected preset in first-match-wins order:
 
 1. Preserved internal Node API rule (`GOWAVE_NODE_API_INBOUND -> GOWAVE_NODE_API`).
-2. Mandatory private/link-local/CGNAT SSRF IP blocks and `bittorrent` protocol block (`BLOCK`).
+2. Mandatory `geoip:private` SSRF block (covers local, link-local, CGNAT and NAT64 ranges in the pinned GeoIP Lite dataset) and `bittorrent` protocol block (`BLOCK`).
 3. Standard `geosite:category-ads-all`, `blockDomains`, and `blockIps` across managed client inbounds and Trunk payload inbounds (`BLOCK`).
 4. Local `DIRECT` domain rule (preset domains + `directDomains`).
 5. Local `DIRECT` IP rule (preset IPs + `directIps`).
 6. Default route (`DIRECT` on ordinary Nodes; explicit Cascade Trunk / direct permissions on Cascade entry Nodes with `BLOCK` as default outbound).
 
-When any policy or Cascade protected mode is active, the compiler sets `routing.domainStrategy` to `"AsIs"` and client inbound `sniffing.routeOnly` to `true`, and always enforces `DIRECT.settings.finalRules` with the nine mandatory private/reserved ranges plus any custom `blockIps`.
+When any policy or Cascade protected mode is active, the compiler sets `routing.domainStrategy` to `"AsIs"` (otherwise `"IPIfNonMatch"`). All managed non-API inbounds always use `sniffing.routeOnly: true` with `destOverride: [http, tls, quic]` (no server-side `fakedns`), regardless of whether the policy is `off`. `DIRECT.settings.finalRules` contains only the operator's custom `blockIps` (and is omitted entirely when there are none); the built-in Freedom protection of private ranges applies after DNS without any `dialerProxy`.
 
 ### Accepted Rule Syntax
 
@@ -80,9 +80,9 @@ Node policies are stored additively in `/var/lib/gowave-auto-nginx/state.json` u
 | `blockDomains` | `string[]` | Canonical custom `domain:` / `full:` `BLOCK` rules. |
 | `blockIps` | `string[]` | Canonical custom CIDR `BLOCK` rules (also enforced in `DIRECT.settings.finalRules`). |
 | `profileUuid` | `string` | Active Config Profile UUID bound to this Node. |
-| `geodataSource` | `string` | Geodata release source (default `"Loyalsoldier/v2ray-rules-dat"`). |
-| `geodataRelease` | `string` | Active Loyalsoldier release tag (for example `"202612142204"`). |
-| `geodataPublishedAt` | `string` | ISO-8601 release timestamp when recorded, or `""`. |
+| `geodataSource` | `string` | Aggregate record of active geodata sources (for example `"XTLS/Xray-rules-dat + Loyalsoldier/v2ray-rules-dat"`); live status derives per-provider details from the v2 manifest. |
+| `geodataRelease` | `string` | Recorded provider releases (for example `"20261219210220/202612202206"` or `unknown` parts). |
+| `geodataPublishedAt` | `string` | Legacy release timestamp when recorded, or `""`. |
 | `geositeSha256` | `string` | 64-char lowercase hex SHA-256 of active `geosite.dat`, or `""`. |
 | `geoipSha256` | `string` | 64-char lowercase hex SHA-256 of active `geoip.dat`, or `""`. |
 
@@ -137,21 +137,26 @@ Node policies are stored additively in `/var/lib/gowave-auto-nginx/state.json` u
 
 ## 5. Geodata Delivery, Daily Refresh, and Upstream UI/CLI Limits
 
-Full `geosite.dat` and `geoip.dat` are supplied from named releases of `Loyalsoldier/v2ray-rules-dat` (initial pin `202612142204`) with mode `0644` and an adjacent `geodata-manifest.json` in `/opt/gowave-node`.
+Full `geosite.dat` and `geoip.dat` are supplied from two named pinned releases with mode `0644` and an adjacent `geodata-manifest.json` (`schemaVersion: 2`) in `/opt/gowave-node`:
 
+| File | Source | Pinned release | Download artifact |
+| --- | --- | --- | --- |
+| `geoip.dat` | `XTLS/Xray-rules-dat` (GeoIP Lite) | `20261219210220` | `geoip-lite.dat.gz` (gzip; archive and unpacked SHA-256 both verified) |
+| `geosite.dat` | `Loyalsoldier/v2ray-rules-dat` | `202612202206` | `geosite.dat` |
+
+- **Manifest v2**: `{"schemaVersion": 2, "geoip": {"source": "XTLS/Xray-rules-dat", "release": "20261219210220", "sha256": "<geoip.dat>"}, "geosite": {"source": "Loyalsoldier/v2ray-rules-dat", "release": "202612202206", "sha256": "<geosite.dat>"}}`. Legacy v1 manifests (`version: 1`, single source/release and `geoipSha256`/`geositeSha256`) remain readable during migration; mixed or unknown schemas are rejected.
+- **Updated pair with Xray prefix**: Xray's own downloader prepends the 3-byte `12 01 00` guard when it replaces a `.dat` file. The installer and backup validator accept such a pair without comparing it to the initial pinned hashes (`release: null` when the release is unknown), and a repeat install never downgrades it back to the pinned pair.
 - **Standard advertising block**: Managed Config Profiles include `geosite:category-ads-all` (`BLOCK`) ahead of user `DIRECT` or Trunk rules, including when `preset` is `"off"` or after `routing disable`. Existing managed Nodes adopt the updated standard explicitly via `gowave-auto.sh node reapply <node>`; upgrading the Panel does not perform a hidden fleet-wide restart.
-- **Observable hot reload without Xray restart**: Managed profiles configure `geodata.cron` (`@every 15m`) and `log` (`access: none`, `loglevel: info`) so Xray reloads verified `.dat` files without restarting `rw-core` and emits confirmation events into `gowave-node xlogs`.
-- **Daily Node-local timer and manual refresh**:
-  - `gowave-geodata-refresh.timer` (`OnCalendar=daily`, `RandomizedDelaySec=1h`, `Persistent=true`) runs the local executor (`modules/geodata_refresh.py`) directly on the Node without Panel credentials or SSH, never downgrading an already-installed newer release. To disable automatic updates on a Node, run `systemctl disable --now gowave-geodata-refresh.timer`; subsequent maintenance preserves that choice.
-  - `gowave-auto.sh routing refresh-data <node> [--release <tag>] [--yes]` verifies SHA-256 checksums, tests all seven required categories plus the live config with `rw-core run -test`, atomically swaps both `.dat` files, and waits for a complete post-publish GeoIP + GeoSite reload cycle on the same live `rw-core` process. Partial or failed reloads restore both previous `.dat` files without restarting Xray.
-- **Upstream Panel UI and `gowave-node geodata update` limits**:
-  - The GoWave Panel Xray editor's "Load from GitHub" button and node-update dialog manage Node/Xray binaries, not Loyalsoldier `.dat` schedules or SHA-256 verification.
-  - Upstream `gowave-node geodata update` reads `GEOIP_URL`/`GEOSITE_URL` from `.env`, and manual `geodata.assets` in a profile can overwrite managed `.dat` files. The managed refresh executor checks for both and refuses before any mutation if external geodata auto-download settings are present.
+- **Xray-native daily schedule**: Managed profiles configure `geodata.cron`, `geodata.assets` and `geodata.outbound`; Xray downloads and reloads both `.dat` files itself, with `log.access: none` and `loglevel: info` (unless debug). The schedule uses `CRON_TZ=UTC <minute> <hour> * * *` derived from the node UUID: `01:00–03:59 UTC` for nodes whose `geodata.outbound` is `DIRECT`, `04:00–06:59 UTC` for nodes using a Cascade trunk. The minute is the first 8 bytes of SHA-256 of the canonical node UUID (big-endian) modulo 180; adding a node never changes another node's slot. For a new node the profile receives the final schedule right after `associate_node` (`finalize_profile_geodata`), before the remote deployment starts.
+- **`geodata.outbound`**: an exact tag from the node's own outbounds. A previously chosen permitted trunk is kept; otherwise the lexicographically first permitted trunk is selected. Without a trunk, the node's own `DIRECT` (Freedom) is used. Absent tags, `BLOCK`, API tags and outbound cycles are refused.
+- **Operator opt-out**: the legacy `gowave-geodata-refresh.timer`/`.service`, executor and `routing refresh-data` command are removed. If an operator had disabled the legacy timer before migration, `node reapply` preserves that choice by omitting the `geodata` schedule block.
+- **Removed commands**: `gowave-auto.sh routing refresh-data` (and `--release`) is no longer part of the CLI, menu or help; invoking it exits non-zero without changing geodata, manifest or `rw-core`.
+- **Upstream Panel UI limits**: the GoWave Panel Xray editor's "Load from GitHub" button and node-update dialog manage Node/Xray binaries, not the `.dat` schedule. Manual `GEOIP_URL`/`GEOSITE_URL` or custom `geodata.assets` in a profile are not part of the managed standard.
 
 ## 6. Target-Node Verification, Trusted SSH Access, and Lifecycle Preservation
 
 - **Pre-PATCH target verification and runtime readback**:
-  - Every managed profile update validates the compiled candidate on the target Node before sending `PATCH /api/config-profiles/{uuid}`: it resolves `XRAY_LOCATION_ASSET` from the Node systemd unit/drop-ins or `.env`, checks `.dat` file permissions and all seven required categories (`category-ads-all`, `category-ru`, `cn`, `category-ir`, `ru`, `cn`, `ir`), verifies external `GEOIP_URL`/`GEOSITE_URL` and `geodata.assets` are absent, and executes `rw-core run -test` in the service asset environment.
+  - Every managed profile update validates the compiled candidate on the target Node before sending `PATCH /api/config-profiles/{uuid}`: it resolves `XRAY_LOCATION_ASSET` from the Node systemd unit/drop-ins or `.env`, checks `.dat` file permissions and all eight required categories (`geosite: category-ads-all`, `category-ru`, `cn`, `category-ir`; `geoip: private`, `ru`, `cn`, `ir`), verifies that `geodata.assets` match the pinned two-provider pair, and executes `rw-core run -test` in the service asset environment.
   - After `PATCH`, the controller verifies runtime convergence via `/run/gowave-node/connection.json` and Unix HTTP `GET /internal/get-config` (`rw-core` live PID, active `gowave-node.service`, normalized routing/outbounds/sniffing/cron/loglevel, and zero post-cursor geodata/config errors) without exposing tokens or secrets on argv or stdout. If readback fails during `node reapply`, the pre-PATCH profile snapshot is restored automatically.
 - **One-shot trusted SSH vs local Node checks**:
   - Local All-in-One Nodes (for `install` and `gowave-auto.sh node reapply <local-node>`) are verified and migrated directly on the host without SSH.
@@ -161,11 +166,11 @@ Full `geosite.dat` and `geoip.dat` are supplied from named releases of `Loyalsol
   - Geographic presets (`RU`, `CN`, `IR`) strictly require the pinned Xray core (`v26.11.9`) on the target Node and refuse unpinned/`latest`/foreign binaries before `PATCH`.
   - With `preset: "off"`, explicit `XRAY_SERVER_VERSION=latest` remains supported as long as the actual installed `rw-core` validates the standard profile (including `geosite:category-ads-all`) via `rw-core run -test`.
 - **Explicit migration and lifecycle preservation**:
-  - `gowave-auto.sh node reapply <node>` migrates a legacy managed profile to the current standard (`geosite:category-ads-all`, `geodata.cron: "@every 15m"`, `log.loglevel: "info"`, mandatory `DIRECT.settings.finalRules`) while preserving all existing inbound tags/keys/certificates, client permissions, cascade rules, and `state.json.serverRouting` policy. Profiles shared with multiple Nodes or custom unmanaged profiles are refused before `PATCH`.
+  - `gowave-auto.sh node reapply <node>` migrates a legacy managed profile to the current standard (`geosite:category-ads-all`, `geoip:private`, daily `CRON_TZ=UTC` `geodata.cron`, `geodata.assets`, `geodata.outbound`, `log.loglevel: "info"`, `sniffing.routeOnly: true`, `DIRECT.finalRules` only for custom `blockIps`) while preserving all existing inbound tags/keys/certificates, client permissions, cascade rules, and `state.json.serverRouting` policy. Profiles shared with multiple Nodes or custom unmanaged profiles are refused before `PATCH`.
   - Repeated `install`, two-phase `node add`, `domain-change`, `uninstall`/`node remove` cleanup, and Panel channel updates preserve existing routing policies and any newer refreshed geodata release without silently overwriting custom rules or restarting unrelated Nodes.
-- **Timer and backup lock coordination**:
-  - `gowave-geodata-refresh.timer` is enabled once hot-reload readiness is confirmed on the Node, preserves manual operator opt-out (`systemctl disable --now gowave-geodata-refresh.timer`) via its state sentinel across subsequent maintenance, and is removed by `node remove`/`rollback`, `node add` compensation, and `uninstall`.
-  - `gowave-backup.sh` shares `/var/lib/gowave-node/geodata-refresh/geodata.lock` with profile checks and geodata refresh, refuses node backup or restore when `journal.json` has a pending `PUBLISHED` or `ROLLBACK_PENDING` transaction, and never re-enables a manually disabled refresh timer during restore.
+- **Legacy timer cleanup and backup coordination**:
+  - Fresh installs create no geodata timer/service/executor; `node reapply`, rollback and uninstall remove any legacy `gowave-geodata-refresh.timer`/`.service`, executor file and `timer-initialized` sentinel. Manual opt-out is preserved by omitting the schedule block during migration.
+  - `gowave-backup.sh` still refuses node backup or restore when a legacy `journal.json` holds a pending `PUBLISHED` or `ROLLBACK_PENDING` transaction, and never re-enables a legacy disabled timer during restore.
 
 ## 7. Routing CLI Contract and Crash Recovery
 
@@ -173,7 +178,7 @@ Full `geosite.dat` and `geoip.dat` are supplied from named releases of `Loyalsol
   - `gowave-auto.sh routing status <node> [--json]`: Read-only command that does not require root when `state.json` and `journal.json` are readable. If either file is unreadable (e.g. `0600` under a non-root caller) or corrupt, it exits `1` (emitting `{"status": "unreadable", ...}` under `--json`) instead of masquerading as `off`. Output shows policy lists, separate advertising block status (`geosite:category-ads-all`), and geodata metadata marked `live` (local manifest readback) or `stored` (Panel state snapshot).
   - `gowave-auto.sh routing set <node> --preset <off|RU|CN|IR> [--rules-file <path>] [--ssh-user <user>] [--ssh-port <port>] [--ssh-key <path>] [--yes]`
   - `gowave-auto.sh routing disable <node> [--ssh-user <user>] [--ssh-port <port>] [--ssh-key <path>] [--yes]`
-  - `gowave-auto.sh routing refresh-data <node> [--release <tag>] [--ssh-user <user>] [--ssh-port <port>] [--ssh-key <path>] [--yes]`
+  - Removed: `routing refresh-data` and `--release` are refused as unknown CLI input (exit `2`) without mutating state.
   - Argument validation runs before root and lock checks and exits `2` on invalid input. Privilege errors (`root`, `sudo`, `su -`) exit `1` before acquiring the lock.
 - **Transactional recovery (`SERVER_ROUTING_*`)**:
   - Every `routing set` and `routing disable` captures `before-profile.json` and `before-state.json` under `/var/lib/gowave-auto-nginx/recovery/server-routing-<tx_id>` (`0700`) and journals `SERVER_ROUTING_PREPARED` -> `SERVER_ROUTING_APPLYING` -> `SERVER_ROUTING_VERIFYING` -> `SERVER_ROUTING_COMMITTED`.
@@ -184,7 +189,7 @@ Full `geosite.dat` and `geoip.dat` are supplied from named releases of `Loyalsol
 
 - **Strict scope separation**:
   - **Panel archive (`--type panel`)**: includes `gowave.db` (mandatory), Panel `.env`, managed NGINX configs, Let's Encrypt trees, and `state.json` (with `serverRouting` when present), never remote Node geodata files.
-  - **Node archive (`--type node`)**: includes `opt/gowave-node/.env` (mandatory), optional `opt/gowave-node/geosite.dat` + `opt/gowave-node/geoip.dat` (`0644`), and optional `opt/gowave-node/geodata-manifest.json` (`0644`, only when matching the `.dat` pair). Legacy `.env`-only Node archives remain valid.
+  - **Node archive (`--type node`)**: includes `opt/gowave-node/.env` (mandatory), optional `opt/gowave-node/geosite.dat` + `opt/gowave-node/geoip.dat` (`0644`), and optional `opt/gowave-node/geodata-manifest.json` (`0644`, v2 or legacy v1, only when its hashes match the `.dat` pair or an Xray-prefixed updated pair matches with `release: null`). Legacy `.env`-only Node archives remain valid.
 - **Pre-stop validation (`cmd_restore`)**:
   - **Panel scope**: runs `PRAGMA integrity_check` and SQLite schema introspection (`PRAGMA table_info(config_profiles)` for `uuid, name, config` and `PRAGMA table_info(nodes)` for `uuid, name, active_config_profile_uuid`), checks archived DB against archived `state.json` (or preserved live `state.json` if omitted; logs unmanaged geodata-dependent profiles without inventing policy if both are absent), and verifies local `.dat` + referenced categories **only** when restoring an All-in-One deployment with a geodata-dependent local Node profile. Remote Nodes on `panel-only` or `multi-node` emit a warning about unverified remote readiness without failing locally or opening hidden SSH.
   - **Node scope**: validates `.dat` pairing and manifest SHA-256 checksums without requiring Panel SQLite or `state.json`, warns without forging a manifest when `.dat` files lack `geodata-manifest.json`, and checks all seven categories with `rw-core run -test` when installed. Both backup and restore acquire `/var/lib/gowave-node/geodata-refresh/geodata.lock`, refuse while a local geodata refresh transaction is `PUBLISHED` or `ROLLBACK_PENDING`, preserve manual timer opt-out (never re-enabling `gowave-geodata-refresh.timer`), and remove newly introduced `.dat`/manifest files on Node restore rollback.

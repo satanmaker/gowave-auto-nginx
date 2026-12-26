@@ -440,8 +440,8 @@ try:
 
     # Verify r/R and c/C work right after single-input return from i
     for key, next_pat, next_ans in (
-        ("r", r"Action \(status\|set\|disable\|refresh-data\): ", "status"),
-        ("R", r"Action \(status\|set\|disable\|refresh-data\): ", "status"),
+        ("r", r"Action \(status\|set\|disable\): ", "status"),
+        ("R", r"Action \(status\|set\|disable\): ", "status"),
         ("c", r"Action \(status\|add\|remove\|reapply\): ", "status"),
         ("C", r"Action \(status\|add\|remove\|reapply\): ", "status"),
     ):

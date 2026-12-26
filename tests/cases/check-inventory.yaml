@@ -2478,7 +2478,7 @@ entries:
   path: tools/podman_e2e/login_guide.py
   location: module:_POSITIVE_PROBE
   kind: embedded
-  fingerprint: 22c1035900bc42618916ee697f9a50a858cb7eb6165ae882474f6175d1925f36
+  fingerprint: de499af9571e90a2042d7b136d263c4f606ad82d2f854a01de0f68f88c4af5a5
   category: embedded-check
   behavior: Встроенный исполняемый скрипт module:_POSITIVE_PROBE разобран статически (Python heredoc/shell).
   decision: keep
@@ -3816,10 +3816,9 @@ entries:
   path: tools/podman_e2e/server_routing.py
   location: case_aio_server_routing
   kind: function
-  fingerprint: 1dd6765d79bb9af0f6f6ead9875480064dac76ead69f33d0355d9d03757d0c96
+  fingerprint: 75c86c779bda62541ff7022416cf4148c3ff528e7b062825e85907e7bf91b345
   category: journey
-  behavior: 'Драйвер сценария(ев) каталога AIO-SERVER-ROUTING: AIO positive acceptance: dual-outbound geodata proof, CLI set/disable,
-    reapply migration, zero-restart hot reload, and mutation probe..'
+  behavior: 'Драйвер сценария(ев) каталога AIO-SERVER-ROUTING: AIO positive acceptance: dual-outbound geodata proof, live daily geodata schedule/routeOnly/geoip:private checks, CLI set/disable, reapply migration, removed routing refresh-data refusal, and mutation probe.'
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Real client data-plane verification
@@ -3827,10 +3826,9 @@ entries:
   path: tools/podman_e2e/server_routing.py
   location: case_aio_server_routing_neg
   kind: function
-  fingerprint: 59f6e5765245212f89715684c80bf2f4d8ed11e18bdb76ef01059af1e5621bca
+  fingerprint: 34ed0e7f5bd9473b9de5a91bcf072414f222893b3c083ff7e90a8cacc2442319
   category: journey
-  behavior: 'Драйвер сценария(ев) каталога AIO-SERVER-ROUTING-NEG: AIO negative acceptance: bad SHA refresh refusal, FAULT_AFTER_PATCH
-    boot-provision recovery, and mutation probe..'
+  behavior: 'Драйвер сценария(ев) каталога AIO-SERVER-ROUTING-NEG: AIO negative acceptance: removed routing refresh-data refusal, FAULT_AFTER_PATCH boot-provision recovery, per-provider geodata status, and mutation probe.'
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Real client data-plane verification

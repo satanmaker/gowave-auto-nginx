@@ -12566,22 +12566,22 @@ cases:
   requirement: Real client data-plane verification
   live_scenario: null
   assertion: On an installed All-in-One host, the shipped geodata files carry the required categories
-    and match their manifest hashes, the refresh timer is active with no test fixtures installed into
-    `/opt/gowave-node`, an isolated two-outbound pinned-Xray runtime probe proves against minimal test-only
-    `.dat` assets on the allocated data subnet that matched domains and subnet CIDRs leave via `DIRECT`,
-    unmatched destinations leave via `ALT_OUT`, switching between distinct V1 and V2 datasets flips both
-    domain and IP routes, `geosite:category-ads-all` blocks even whitelisted exceptions, private addresses
-    stay blocked, protected-mode cascade and direct rules keep `blockIps` in `finalRules`. `gowave-auto.sh
-    routing set RU`, change to `CN`, and `disable` preserve live REALITY transfers and WebUI user creation
-    without recompiling profiles, with the live node carrying the matching RU/CN/off domain and IP rules
-    and retaining the standard ads block. `gowave-auto.sh node reapply` migrates standard `geosite:category-ads-all`
-    enforcement onto a legacy profile while keeping inbound tags. Live zero-restart `--mode timer` hot-reload
-    swaps to a controlled V2 dataset without changing `rw-core` PID/binary hash; repeated timer runs and
-    downgrades skip without changing the content or mtime of either `.dat`, and a manual refresh applies
-    the older V1 dataset while both persistent TCP (VLESS-REALITY) and QUIC (HYSTERIA2) sessions stay
-    open across the timer and manual swaps with no reconnect. A mutation expecting `RU` routing under
-    `preset=off` fails non-zero.
-  assertion_sha256: 6da903a5d1c46c9db7fd1c166fff43cab89f1a98efea7491f17c2f45347d2e49
+    and match their v2 manifest hashes (XTLS GeoIP Lite and Loyalsoldier GeoSite), no legacy geodata refresh
+    executor, service or timer is installed, and no test fixtures leak into `/opt/gowave-node`. An isolated
+    two-outbound pinned-Xray runtime probe proves against minimal test-only `.dat` assets on the allocated
+    data subnet that matched domains and subnet CIDRs leave via `DIRECT`, unmatched destinations leave
+    via `ALT_OUT`, switching between distinct V1 and V2 datasets flips both domain and IP routes, `geosite:category-ads-all`
+    blocks even whitelisted exceptions, private addresses stay blocked via `geoip:private`, and protected-mode
+    cascade and direct rules keep `blockIps` in `finalRules`. `gowave-auto.sh routing set RU`, change
+    to `CN`, and `disable` preserve live REALITY transfers and WebUI user creation without recompiling
+    profiles, with the live node carrying the matching RU/CN/off domain and IP rules and retaining the
+    standard ads block. `gowave-auto.sh node reapply` migrates standard `geosite:category-ads-all` enforcement
+    onto a legacy profile while keeping inbound tags and materializing the daily `CRON_TZ=UTC` schedule
+    derived from the node UUID. The live node carries `sniffing.routeOnly=true` on every managed inbound
+    and blocks `geoip:private` ahead of ads. The removed `routing refresh-data --release` command exits
+    non-zero without changing geodata files or the `rw-core` process. A mutation expecting `RU` routing
+    under `preset=off` fails non-zero.
+  assertion_sha256: 91a5956ab9a930f26b9d35bf8ea663ec918a723e13e5c0a7954630c24e86e377
   runs_in:
   - podman
   state: incubating
@@ -12600,19 +12600,17 @@ cases:
       - cli_routes_ru
       - cli_set_ru
       - dual_outbound_direct_vs_alt
-      - hot_reload_tcp_quic_survived
-      - hot_reload_zero_restart
-      - manual_refresh_idempotent
-      - manual_refresh_updated
+      - geodata_schedule_live
+      - geoip_private_block_live
+      - legacy_refresh_removed
       - mutation_probe
       - mutation_returncode
       - product_geodata
       - reapply_ads_migrated
+      - route_only_live
       - ru_live_transfer_delivered
       - subscription_count_before
       - subscription_preserved
-      - timer_idempotent_no_downgrade
-      - unchanged_dat_preserved
       - webui_new_user_without_recompile
   steps:
   - id: aio-server-routing
@@ -12646,17 +12644,16 @@ cases:
 - id: AIO-SERVER-ROUTING-NEG
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: On an installed All-in-One host, a geodata refresh serving a mismatched SHA-256 refuses before
-    modifying `/opt/gowave-node/geosite.dat` or `/opt/gowave-node/geoip.dat`, leaving their content and
-    mtime, the manifest and the `rw-core` binary unchanged without restarting `rw-core`. `GOWAVE_SERVER_ROUTING_FAULT_AFTER_PATCH=1`
+  assertion: On an installed All-in-One host, the removed `routing refresh-data --release` call is refused
+    non-zero before modifying `/opt/gowave-node/geosite.dat`, `/opt/gowave-node/geoip.dat`, the v2 manifest,
+    or the `rw-core` binary, without restarting `rw-core`. `GOWAVE_SERVER_ROUTING_FAULT_AFTER_PATCH=1`
     on a `routing set CN` from a baseline `RU` policy records an incomplete `server_routing` recovery
     journal that `gowave-auto.sh recover --boot-provision` rolls back to the baseline RU policy with consistent
-    domain and IP routes and a live REALITY transfer. A partial mixed-state reload with corrupt `geosite.dat`
-    fails live `xlogs` observation and recovers to pre-fault hashes without restarting `rw-core` via `geodata_refresh.py
-    recover` and interrupted `ROLLBACK_PENDING` timer recovery refusal; live REALITY transfers continue
-    working without altering shipped geodata hashes, and an empty `geosite.dat` mutation fails pinned
-    `rw-core run -test` non-zero.
-  assertion_sha256: b69f07427383cfb2770064b4ef651bf058cc2deab94db2cfaf6b8854278fbe59
+    domain and IP routes and a live REALITY transfer. `routing status --json` reports `geoip` and `geosite`
+    providers separately with source, release and SHA-256; live REALITY transfers continue working without
+    altering shipped geodata hashes, and an empty `geosite.dat` mutation fails pinned `rw-core run -test`
+    non-zero.
+  assertion_sha256: 73c3682de990fd889339ba70ac085c5dff3c279d2e95f5b966437d73c69bca23
   runs_in:
   - podman
   state: incubating
@@ -12669,16 +12666,12 @@ cases:
     aio:
       driver: server_routing:case_aio_server_routing_neg
       evidence:
-      - bad_sha_core_not_restarted
-      - bad_sha_files_preserved
-      - bad_sha_refused
       - boot_provision_restored_policy
       - fault_journal_recorded
-      - interrupted_refresh_recovered
       - interruption_routes_restored
+      - legacy_refresh_removed
       - mutation_probe
       - mutation_returncode
-      - partial_reload_rolled_back
       - service_preserved
   steps:
   - id: aio-server-routing-neg-bad-sha
@@ -12708,13 +12701,13 @@ cases:
 - id: MN-SERVER-ROUTING
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: In a multi-node cluster, both the Panel and remote Node carry verified Loyalsoldier geodata
-    manifests and active refresh timers with no leaked test fixtures, `gowave-auto.sh routing set RU`,
-    change to `CN`, and `disable` apply, change and revert the presets over pinned SSH with the remote
-    Node carrying the matching RU/CN/off domain and IP rules and the standard ads block, while live remote
-    REALITY transfers deliver payloads from `data_node_ip`, and a mutation probe on the remote Node expecting
-    `RU` matching under `preset=off` fails non-zero.
-  assertion_sha256: 4efbce05741ba6f87694788646e262af60834e9c33709a8dbfa14bc72ccadfa0
+  assertion: In a multi-node cluster, both the Panel and remote Node carry verified v2 geodata manifests
+    (XTLS GeoIP Lite and Loyalsoldier GeoSite) with no legacy refresh executor/timer and no leaked test
+    fixtures, `gowave-auto.sh routing set RU`, change to `CN`, and `disable` apply, change and revert
+    the presets over pinned SSH with the remote Node carrying the matching RU/CN/off domain and IP rules
+    and the standard ads block, while live remote REALITY transfers deliver payloads from `data_node_ip`,
+    and a mutation probe on the remote Node expecting `RU` matching under `preset=off` fails non-zero.
+  assertion_sha256: ccdb1716fbee3949403213ea1b2d5fb69d4c424dfeb31cb05f861857ef21b6e0
   runs_in:
   - podman
   state: incubating
@@ -12754,10 +12747,10 @@ cases:
   live_scenario: null
   assertion: In a multi-node cluster, `gowave-auto.sh routing set` with an unknown geosite category refuses
     before mutating the remote Node, `remove_node_server_routing` clears orphaned phase-2 node entries
-    cleanly, the remote Node keeps its prior routing policy with matching domain and IP routes, geodata
+    cleanly, the remote Node keeps its prior routing policy with matching domain and IP routes, v2 geodata
     checksums, and live REALITY traffic path from `data_node_ip`, and a mutation probe checking mandatory
-    private-address SSRF blocking before `RU` rules confirms non-zero enforcement.
-  assertion_sha256: 3ebbceec618e9bd5e7b66c1b88a45d3c3b0e592321a1dbc23ae53405c7453ecc
+    `geoip:private` blocking before `RU` rules confirms non-zero enforcement.
+  assertion_sha256: 4609dfaab4617f7303db8e53fc327e84cd81b06a11a2231350ecc2df85eec225
   runs_in:
   - podman
   state: incubating

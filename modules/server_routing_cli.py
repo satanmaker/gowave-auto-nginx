@@ -259,6 +259,7 @@ def _build_node_status(
         "publishedAt": (stored_entry or {}).get("geodataPublishedAt") or "",
         "geositeSha256": (stored_entry or {}).get("geositeSha256") or "",
         "geoipSha256": (stored_entry or {}).get("geoipSha256") or "",
+        "providers": {},
         "pendingRollback": False,
     }
     ads_info: dict = {
@@ -273,6 +274,22 @@ def _build_node_status(
             local_stat = read_local_status(assets_dir=assets_dir, state_dir=geodata_state_dir)
             manifest = local_stat.get("manifest")
             if isinstance(manifest, dict):
+                providers = {}
+                if isinstance(manifest.get("geoip"), dict) or isinstance(manifest.get("geosite"), dict):
+                    for pkey in ("geoip", "geosite"):
+                        pentry = manifest.get(pkey) if isinstance(manifest.get(pkey), dict) else {}
+                        providers[pkey] = {
+                            "source": pentry.get("source") or "",
+                            "release": pentry.get("release"),
+                            "sha256": pentry.get("sha256") or "",
+                        }
+                else:
+                    for pkey, sha_key in (("geoip", "geoipSha256"), ("geosite", "geositeSha256")):
+                        providers[pkey] = {
+                            "source": manifest.get("source") or "",
+                            "release": manifest.get("release") or "",
+                            "sha256": manifest.get(sha_key) or "",
+                        }
                 geodata_info = {
                     "scope": "live",
                     "source": manifest.get("source") or "",
@@ -280,10 +297,12 @@ def _build_node_status(
                     "publishedAt": manifest.get("publishedAt") or "",
                     "geositeSha256": manifest.get("geositeSha256") or "",
                     "geoipSha256": manifest.get("geoipSha256") or "",
+                    "providers": providers,
                     "pendingRollback": bool(local_stat.get("pendingRollback")),
                 }
         except Exception as exc:
             geodata_info["localStatusError"] = str(exc)
+            geodata_info["providersError"] = str(exc)
 
         try:
             live_cfg = read_node_internal_config(runtime_dir)
@@ -427,6 +446,16 @@ def cmd_routing_status(
     )
     if geo.get("geositeSha256") or geo.get("geoipSha256"):
         print(f"Geodata SHA-256:  geosite={geo['geositeSha256']} geoip={geo['geoipSha256']}")
+    providers = geo.get("providers") if isinstance(geo.get("providers"), dict) else {}
+    for pkey in ("geoip", "geosite"):
+        pentry = providers.get(pkey) if isinstance(providers.get(pkey), dict) else None
+        if pentry is not None:
+            print(
+                f"Geodata {pkey}:     source={pentry.get('source') or 'unknown'} "
+                f"release={pentry.get('release') or 'unknown'} sha256={pentry.get('sha256') or 'missing'}"
+            )
+    if geo.get("providersError"):
+        print(f"Geodata providers: unreadable ({geo['providersError']})")
     if payload["pendingOperation"]:
         print(f"Pending Journal:  {json.dumps(payload['pendingOperation'])}")
     print(f"Note:             {payload['cascadeNotice']}")

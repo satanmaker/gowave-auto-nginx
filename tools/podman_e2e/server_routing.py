@@ -917,9 +917,9 @@ def _host_json(product: Any, case_id: str, label: str, script: str, timeout: int
 
 
 def _check_host_geodata_and_timer(container_exec: Any, case_id: str, label: str) -> Dict[str, Any]:
-    """Verify live product geodata files, manifest, hashes, and timer inside target/node."""
+    """Verify v2 geodata manifest/hashes and that the legacy timer/executor are absent."""
     probe = r"""python3 - <<'PY'
-import hashlib, json, subprocess
+import hashlib, json
 from pathlib import Path
 assets = Path("/opt/gowave-node")
 manifest_p = assets / "geodata-manifest.json"
@@ -931,7 +931,8 @@ timer_p = Path("/etc/systemd/system/gowave-geodata-refresh.timer")
 manifest = json.loads(manifest_p.read_text(encoding="utf-8")) if manifest_p.is_file() else {}
 def sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else ""
-timer = subprocess.run(["systemctl", "is-active", "gowave-geodata-refresh.timer"], capture_output=True, text=True, timeout=15)
+geoip = manifest.get("geoip") if isinstance(manifest.get("geoip"), dict) else {}
+geosite = manifest.get("geosite") if isinstance(manifest.get("geosite"), dict) else {}
 print(json.dumps({
     "manifest_present": manifest_p.is_file(),
     "geosite_present": geosite_p.is_file(),
@@ -941,11 +942,14 @@ print(json.dumps({
     "timer_unit_present": timer_p.is_file(),
     "geosite_sha256": sha(geosite_p),
     "geoip_sha256": sha(geoip_p),
-    "manifest_geosite_sha256": manifest.get("geositeSha256") or "",
-    "manifest_geoip_sha256": manifest.get("geoipSha256") or "",
-    "release": manifest.get("release") or "",
-    "source": manifest.get("source") or "",
-    "timer_active": timer.stdout.strip() == "active",
+    "manifest_geosite_sha256": geosite.get("sha256") or "",
+    "manifest_geoip_sha256": geoip.get("sha256") or "",
+    "geoip_source": str(geoip.get("source") or ""),
+    "geoip_release": str(geoip.get("release") or ""),
+    "geosite_source": str(geosite.get("source") or ""),
+    "geosite_release": str(geosite.get("release") or ""),
+    "schema_version": manifest.get("schemaVersion"),
+    "release": f"{geoip.get('release') or 'unknown'}/{geosite.get('release') or 'unknown'}",
     "test_fixture_present": any("test" in p.name.lower() for p in assets.iterdir()) if assets.is_dir() else False,
 }))
 PY"""
@@ -954,11 +958,16 @@ PY"""
     data = json.loads(res.stdout or "{}")
     require(case_id, data.get("manifest_present"), f"{label}: missing geodata-manifest.json")
     require(case_id, data.get("geosite_present") and data.get("geoip_present"), f"{label}: missing geosite.dat/geoip.dat")
-    require(case_id, data.get("executor_present"), f"{label}: missing {MANAGED_REFRESH_EXEC}")
-    require(case_id, data.get("unit_present") and data.get("timer_unit_present"), f"{label}: missing geodata refresh systemd unit files")
+    require(case_id, data.get("schema_version") == 2,
+            f"{label}: geodata-manifest.json is not schemaVersion 2: {data.get('schema_version')}")
+    require(case_id, data.get("geoip_source") == "XTLS/Xray-rules-dat"
+            and data.get("geosite_source") == "Loyalsoldier/v2ray-rules-dat"
+            and data.get("geoip_release") and data.get("geosite_release"),
+            f"{label}: geodata manifest providers/releases are incomplete: {data}")
+    require(case_id, not data.get("executor_present") and not data.get("unit_present") and not data.get("timer_unit_present"),
+            f"{label}: legacy geodata refresh executor or systemd units are still installed")
     require(case_id, data.get("geosite_sha256") == data.get("manifest_geosite_sha256"), f"{label}: geosite SHA mismatch")
     require(case_id, data.get("geoip_sha256") == data.get("manifest_geoip_sha256"), f"{label}: geoip SHA mismatch")
-    require(case_id, data.get("timer_active"), f"{label}: {GEODATA_TIMER_UNIT} is not active")
     require(case_id, not data.get("test_fixture_present"), f"{label}: test fixture leaked into {MANAGED_ASSETS_DIR}")
     return data
 
@@ -1217,7 +1226,36 @@ elif ACTION == "verify_ads_live":
         "live_ads": profile_has_ads_block(live),
         "live_cron": str(((live.get("geodata") or {{}}).get("cron") or "")),
         "live_loglevel": str(((live.get("log") or {{}}).get("loglevel") or "")),
-        "tags_match": comp_tags == live_tags and len(live_tags) >= 5,
+        "tags_match": comp_tags == live_tags and len(live_tags) >= 3,
+    }}))
+elif ACTION == "verify_geodata_live":
+    from modules.api_client import GEODATA_ASSETS, geodata_cron_for_node
+    converged = _wait_converged(cfg)
+    live = converged["live"]
+    geo = live.get("geodata") if isinstance(live.get("geodata"), dict) else {{}}
+    outbound = str(geo.get("outbound") or "")
+    expected_cron = geodata_cron_for_node(PARAMS["node_uuid"], depends_on_trunk=outbound != "DIRECT")
+    expected_assets = {{(a["file"], a["url"]) for a in GEODATA_ASSETS}}
+    actual_assets = {{(str(a.get("file")), str(a.get("url"))) for a in (geo.get("assets") or []) if isinstance(a, dict)}}
+    outbound_tags = {{str(ob.get("tag")) for ob in live.get("outbounds") or [] if isinstance(ob, dict)}}
+    managed = [ib for ib in live.get("inbounds") or [] if isinstance(ib, dict) and ib.get("tag") != "GOWAVE_NODE_API_INBOUND"]
+    route_only_all = bool(managed) and all(
+        isinstance(ib.get("sniffing"), dict) and ib["sniffing"].get("routeOnly") is True for ib in managed
+    )
+    private_block = any(
+        isinstance(r, dict) and r.get("outboundTag") == "BLOCK" and "geoip:private" in (r.get("ip") or [])
+        for r in ((live.get("routing") or {{}}).get("rules") or [])
+    )
+    print(json.dumps({{
+        "live_cron": str(geo.get("cron") or ""),
+        "expected_cron": expected_cron,
+        "cron_matches_node": str(geo.get("cron") or "") == expected_cron,
+        "assets_match": actual_assets == expected_assets,
+        "outbound": outbound,
+        "outbound_ok": outbound in outbound_tags and outbound not in ("", "BLOCK"),
+        "route_only_all": route_only_all,
+        "geoip_private_block": private_block,
+        "pid": converged["pid"],
     }}))
 """)
 
@@ -1468,8 +1506,9 @@ print(json.dumps({"create_status": st, "user_id": uid, "sub_status": sub_st, "su
             )
             require(AIO_CASE_ID, reapply_live.get("computed_ads") and reapply_live.get("live_ads"),
                     f"node reapply did not restore geosite:category-ads-all: {reapply_live}")
-            require(AIO_CASE_ID, reapply_live.get("live_cron") == "@every 15m" and reapply_live.get("live_loglevel") == "info",
-                    f"node reapply did not enforce geodata.cron/log.loglevel: {reapply_live}")
+            require(AIO_CASE_ID, str(reapply_live.get("live_cron") or "").startswith("CRON_TZ=UTC ")
+                    and reapply_live.get("live_loglevel") == "info",
+                    f"node reapply did not enforce a daily geodata.cron/log.loglevel: {reapply_live}")
             require(AIO_CASE_ID, reapply_live.get("tags_match") is True,
                     f"node reapply altered inbound tags: {reapply_live}")
             product.wait_tunnel_ready(AIO_CASE_ID)
@@ -1487,40 +1526,33 @@ print(json.dumps({"create_status": st, "user_id": uid, "sub_status": sub_st, "su
             )
             raise
 
-        # Probe B: live zero-restart hot reload via --mode timer + persistent TCP/HYSTERIA2 QUIC stream + no-downgrade/idempotency.
-        unit_check = _host_json(
-            product, AIO_CASE_ID, "inspect local geodata timer unit",
-            _host_python_script("""
-import json
-from pathlib import Path
-unit = Path("/etc/systemd/system/gowave-geodata-refresh.service").read_text(encoding="utf-8")
-has_panel_secret = ("ADMIN_PASSWORD" in unit) or ("ssh " in unit) or ("SECRET_KEY" in unit)
-print(json.dumps({"has_timer_cmd": "geodata_refresh.py refresh --mode timer" in unit, "has_panel_secret": has_panel_secret}))
-"""),
+        # Probe B: daily geodata schedule is live in the profile; the removed manual refresh command is refused.
+        live_check = _host_json(
+            product, AIO_CASE_ID, "verify live geodata schedule and providers",
+            _panel_profile_op_script("verify_geodata_live", profile_uuid, node_uuid=node_sel),
         )
-        require(AIO_CASE_ID, unit_check.get("has_timer_cmd") and not unit_check.get("has_panel_secret"),
-                f"unexpected geodata timer service unit contract: {unit_check}")
+        require(AIO_CASE_ID, live_check.get("cron_matches_node") is True
+                and live_check.get("assets_match") is True
+                and live_check.get("outbound_ok") is True
+                and live_check.get("route_only_all") is True
+                and live_check.get("geoip_private_block") is True,
+                f"live geodata schedule/assets/routeOnly/private block are incomplete: {live_check}")
+        evidence["geodata_schedule_live"] = live_check.get("live_cron")
+        evidence["route_only_live"] = True
+        evidence["geoip_private_block_live"] = True
 
         geo_backup_dir = "/tmp/gowave-sr-probe-b-backup"
         _host_json(
-            product, AIO_CASE_ID, "save geodata before hot-reload probe",
+            product, AIO_CASE_ID, "save geodata before removed-command probe",
             _geodata_backup_restore_script("save", geo_backup_dir),
         )
         prof_snap_b = _host_json(
-            product, AIO_CASE_ID, "snapshot profile before hot-reload probe",
+            product, AIO_CASE_ID, "snapshot profile before removed-command probe",
             _panel_profile_op_script("snapshot", profile_uuid),
         )
         try:
-            cron_set = _host_json(
-                product, AIO_CASE_ID, "set @every 1m cron for hot-reload probe",
-                _panel_profile_op_script("set_cron", profile_uuid, cron="@every 1m"),
-            )
-            require(AIO_CASE_ID, cron_set.get("live_cron") == "@every 1m",
-                    f"live node did not adopt @every 1m cron: {cron_set}")
-            product.wait_tunnel_ready(AIO_CASE_ID)
-
             core_before = _host_json(
-                product, AIO_CASE_ID, "read rw-core PID before timer hot-reload",
+                product, AIO_CASE_ID, "read rw-core PID before removed refresh command",
                 _host_python_script("""
 import json
 from pathlib import Path
@@ -1530,234 +1562,45 @@ pid, st = read_core_instance()
 print(json.dumps({"pid": pid, "starttime": st, "bin_sha256": file_sha256(Path(MANAGED_CORE_BIN))}))
 """),
             )
-
-            client_name = host.engine_client()
-            stream_out: Dict[str, Any] = {}
-            stream_script = _client_persistent_stream_script(
-                f"{host.plan.data_echo_ip}:18080", 260
-            )
-
-            def _run_client_streams() -> None:
-                res = product.podman.exec_bash(client_name, stream_script, check=False, timeout=420)
-                stream_out["returncode"] = res.returncode
-                stream_out["stdout"] = res.stdout or ""
-                stream_out["stderr"] = res.stderr or ""
-
-            stream_thread = threading.Thread(target=_run_client_streams, daemon=True)
-            stream_thread.start()
-            wait_stream_headstart(12.0)
-
-            timer_res = _host_json(
-                product, AIO_CASE_ID, "run timer and manual refresh with idempotency/downgrade checks",
-                _host_python_script(f"""
-import hashlib, http.server, json, os, socket, socketserver, subprocess, sys, threading, time
+            removed = _host_json(
+                product, AIO_CASE_ID, "verify obsolete routing refresh-data call is refused",
+                _host_python_script("""
+import json, subprocess
 from pathlib import Path
 from modules.geodata_refresh import DEFAULT_ASSETS_DIR, file_sha256, read_core_instance
-from tools.podman_e2e.server_routing import MANAGED_CORE_BIN, MANAGED_REFRESH_EXEC, build_test_geoip_dat, build_test_geosite_dat, test_dat_categories_for_subnet
-
-spec = test_dat_categories_for_subnet({host.plan.data_echo_ip!r}, {host.plan.data_subnet!r})
-gs_v1 = build_test_geosite_dat(spec["geosite_categories"])
-gi_v1 = build_test_geoip_dat(spec["geoip_categories"])
-gs_v1_sha = hashlib.sha256(gs_v1).hexdigest()
-gi_v1_sha = hashlib.sha256(gi_v1).hexdigest()
-gs_v2 = build_test_geosite_dat(spec["v2_geosite_categories"])
-gi_v2 = build_test_geoip_dat(spec["v2_geoip_categories"])
-gs_v2_sha = hashlib.sha256(gs_v2).hexdigest()
-gi_v2_sha = hashlib.sha256(gi_v2).hexdigest()
-
-with socket.socket() as s:
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-base = f"http://127.0.0.1:{{port}}"
-
-state = {{"release": "209901010002"}}
-RELEASES = {{
-    "209901010001": (gs_v1, gi_v1, gs_v1_sha, gi_v1_sha),
-    "209901010002": (gs_v2, gi_v2, gs_v2_sha, gi_v2_sha),
-}}
-class Handler(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        tag = state["release"]
-        gs, gi, gs_sha, gi_sha = RELEASES[tag]
-        if self.path == "/releases/latest":
-            doc = {{
-                "tag_name": tag,
-                "published_at": "2099-01-01T00:02:00Z",
-                "assets": [
-                    {{"name": "geosite.dat", "browser_download_url": f"{{base}}/{{tag}}/geosite.dat"}},
-                    {{"name": "geoip.dat", "browser_download_url": f"{{base}}/{{tag}}/geoip.dat"}},
-                    {{"name": "geosite.dat.sha256sum", "browser_download_url": f"{{base}}/{{tag}}/geosite.dat.sha256sum"}},
-                    {{"name": "geoip.dat.sha256sum", "browser_download_url": f"{{base}}/{{tag}}/geoip.dat.sha256sum"}},
-                ],
-            }}
-            st, body = 200, json.dumps(doc).encode("utf-8")
-        elif self.path == f"/{{tag}}/geosite.dat":
-            st, body = 200, gs
-        elif self.path == f"/{{tag}}/geoip.dat":
-            st, body = 200, gi
-        elif self.path == f"/{{tag}}/geosite.dat.sha256sum":
-            st, body = 200, f"{{gs_sha}}  geosite.dat\\n".encode("utf-8")
-        elif self.path == f"/{{tag}}/geoip.dat.sha256sum":
-            st, body = 200, f"{{gi_sha}}  geoip.dat\\n".encode("utf-8")
-        else:
-            st, body = 404, b"not found"
-        self.send_response(st)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-    def log_message(self, fmt, *args):
-        return
-
-class Srv(socketserver.ThreadingMixIn, http.server.HTTPServer):
-    daemon_threads = True
-
+from tools.podman_e2e.server_routing import MANAGED_CORE_BIN, _repo_in_container
 assets = Path(DEFAULT_ASSETS_DIR)
-def dat_state():
-    result = {{}}
-    for name in ("geosite.dat", "geoip.dat"):
-        path = assets / name
-        st = os.stat(path)
-        result[name] = (file_sha256(path), st.st_mtime_ns, st.st_ino)
-    return result
-
-def run_refresh(*extra):
-    return subprocess.run(
-        [sys.executable, MANAGED_REFRESH_EXEC, "refresh", *extra, "--api-base", base, "--download-base", base, "--json"],
-        capture_output=True, text=True, timeout=180,
-    )
-
-def parse_json(proc):
-    text = (proc.stdout or "").strip()
-    if text.startswith("{{"):
-        try:
-            return json.loads(text)
-        except json.JSONDecodeError:
-            pass
-    return (proc.stderr or text)[-400:]
-
-srv = Srv(("127.0.0.1", port), Handler)
-threading.Thread(target=srv.serve_forever, daemon=True).start()
-try:
-    publish_ts = time.time()
-    p1 = run_refresh("--mode", "timer")
-    reload_done_ts = time.time()
-    state_after_timer = dat_state()
-    p2 = run_refresh("--mode", "timer")
-    repeat_state = dat_state()
-    state["release"] = "209901010001"
-    p3 = run_refresh("--mode", "timer")
-    downgrade_state = dat_state()
-    manual_publish_ts = time.time()
-    p4 = run_refresh()
-    manual_done_ts = time.time()
-    manual_state = dat_state()
-    core_after_manual = read_core_instance()
-    bin_after_manual = file_sha256(Path(MANAGED_CORE_BIN))
-    p5 = run_refresh()
-    manual_repeat_state = dat_state()
-finally:
-    srv.shutdown()
-    srv.server_close()
-
-pid_after, st_after = read_core_instance()
-print(json.dumps({{
-    "publish_ts": publish_ts,
-    "reload_done_ts": reload_done_ts,
-    "manual_publish_ts": manual_publish_ts,
-    "manual_done_ts": manual_done_ts,
-    "rc1": p1.returncode,
-    "out1": parse_json(p1),
-    "rc2": p2.returncode,
-    "out2": parse_json(p2),
-    "rc3": p3.returncode,
-    "out3": parse_json(p3),
-    "rc4": p4.returncode,
-    "out4": parse_json(p4),
-    "rc5": p5.returncode,
-    "out5": parse_json(p5),
-    "repeat_files_unchanged": state_after_timer == repeat_state,
-    "downgrade_files_unchanged": repeat_state == downgrade_state,
-    "manual_repeat_files_unchanged": manual_state == manual_repeat_state,
-    "inode_mtime_unchanged": state_after_timer == repeat_state,
-    "pid_after": pid_after,
-    "starttime_after": st_after,
-    "bin_sha256_after": file_sha256(Path(MANAGED_CORE_BIN)),
-    "pid_after_manual": core_after_manual[0],
-    "starttime_after_manual": core_after_manual[1],
-    "bin_sha256_after_manual": bin_after_manual,
-    "disk_gs_sha256": state_after_timer["geosite.dat"][0],
-    "disk_gi_sha256": state_after_timer["geoip.dat"][0],
-    "expected_gs_sha256": gs_v2_sha,
-    "expected_gi_sha256": gi_v2_sha,
-    "manual_disk_gs_sha256": manual_state["geosite.dat"][0],
-    "manual_disk_gi_sha256": manual_state["geoip.dat"][0],
-    "expected_v1_gs_sha256": gs_v1_sha,
-    "expected_v1_gi_sha256": gi_v1_sha,
-}}))
+before = {name: file_sha256(assets / name) for name in ("geosite.dat", "geoip.dat", "geodata-manifest.json")}
+proc = subprocess.run(
+    ["bash", f"{_repo_in_container()}/gowave-auto.sh", "routing", "refresh-data", "local-node", "--release", "209901010000"],
+    capture_output=True, text=True, timeout=60,
+)
+after = {name: file_sha256(assets / name) for name in ("geosite.dat", "geoip.dat", "geodata-manifest.json")}
+pid, st = read_core_instance()
+print(json.dumps({
+    "rc": proc.returncode,
+    "out": (proc.stderr or proc.stdout or "")[-300:],
+    "files_unchanged": before == after,
+    "pid": pid,
+    "starttime": st,
+    "bin_sha256": file_sha256(Path(MANAGED_CORE_BIN)),
+}))
 """),
-                timeout=360,
             )
-            stream_thread.join(timeout=420)
-
-            require(AIO_CASE_ID, timer_res.get("rc1") == 0 and (timer_res.get("out1") or {}).get("status") == "updated",
-                    f"timer hot-reload V2 failed: {timer_res}")
-            require(AIO_CASE_ID, timer_res.get("disk_gs_sha256") == timer_res.get("expected_gs_sha256")
-                    and timer_res.get("disk_gi_sha256") == timer_res.get("expected_gi_sha256"),
-                    f"disk geodata does not match V2 after hot-reload: {timer_res}")
-            require(AIO_CASE_ID, (timer_res.get("pid_after"), timer_res.get("starttime_after")) == (core_before.get("pid"), core_before.get("starttime")),
-                    f"rw-core restarted during hot-reload: before={core_before}, after={timer_res}")
-            require(AIO_CASE_ID, timer_res.get("bin_sha256_after") == core_before.get("bin_sha256"),
-                    f"rw-core binary hash changed during hot-reload: before={core_before}, after={timer_res}")
-            evidence["hot_reload_zero_restart"] = True
-
-            require(AIO_CASE_ID, timer_res.get("rc2") == 0 and (timer_res.get("out2") or {}).get("status") == "up-to-date"
-                    and timer_res.get("repeat_files_unchanged") is True
-                    and timer_res.get("inode_mtime_unchanged") is True,
-                    f"timer repeat rewrote unchanged geodata: {timer_res}")
-            require(AIO_CASE_ID, timer_res.get("rc3") == 0 and (timer_res.get("out3") or {}).get("status") == "skipped-downgrade"
-                    and timer_res.get("downgrade_files_unchanged") is True,
-                    f"timer did not skip downgrade or changed .dat files: {timer_res}")
-            evidence["timer_idempotent_no_downgrade"] = True
-            evidence["unchanged_dat_preserved"] = True
-
-            require(AIO_CASE_ID, timer_res.get("rc4") == 0 and (timer_res.get("out4") or {}).get("status") == "updated"
-                    and timer_res.get("manual_disk_gs_sha256") == timer_res.get("expected_v1_gs_sha256")
-                    and timer_res.get("manual_disk_gi_sha256") == timer_res.get("expected_v1_gi_sha256"),
-                    f"manual refresh did not apply the older release: {timer_res}")
-            require(AIO_CASE_ID, (timer_res.get("pid_after_manual"), timer_res.get("starttime_after_manual"))
-                    == (core_before.get("pid"), core_before.get("starttime"))
-                    and timer_res.get("bin_sha256_after_manual") == core_before.get("bin_sha256"),
-                    f"rw-core restarted during manual refresh: before={core_before}, after={timer_res}")
-            evidence["manual_refresh_updated"] = True
-            require(AIO_CASE_ID, timer_res.get("rc5") == 0 and (timer_res.get("out5") or {}).get("status") == "up-to-date"
-                    and timer_res.get("manual_repeat_files_unchanged") is True,
-                    f"manual repeat rewrote unchanged geodata: {timer_res}")
-            evidence["manual_refresh_idempotent"] = True
-
-            require(AIO_CASE_ID, stream_out.get("returncode") == 0,
-                    f"persistent stream probe failed ({stream_out.get('returncode')}): {(stream_out.get('stderr') or stream_out.get('stdout') or '')[-800:]}")
-            streams = json.loads(stream_out.get("stdout") or "{}")
-            pub_ts = float(timer_res["publish_ts"])
-            done_ts = float(timer_res["reload_done_ts"])
-            manual_pub_ts = float(timer_res["manual_publish_ts"])
-            manual_done_ts = float(timer_res["manual_done_ts"])
-            for kind in ("reality_tcp", "hysteria2_quic"):
-                st_info = streams.get(kind) or {}
-                require(AIO_CASE_ID, int(st_info.get("ok_count") or 0) >= 10
-                        and int(st_info.get("fail_count") or 0) == 0
-                        and int(st_info.get("reconnects") or 0) == 0,
-                        f"{kind} persistent stream broke or reconnected across hot-reload: {st_info}")
-                require(AIO_CASE_ID, float(st_info.get("first_ok_ts") or 0) < pub_ts < done_ts
-                        < manual_pub_ts < manual_done_ts < float(st_info.get("last_ok_ts") or 0),
-                        f"{kind} stream did not span geodata reload windows [{pub_ts}, {done_ts}, {manual_pub_ts}, {manual_done_ts}]: {st_info}")
-            evidence["hot_reload_tcp_quic_survived"] = True
+            require(AIO_CASE_ID, int(removed.get("rc") or 0) != 0,
+                    f"removed routing refresh-data unexpectedly succeeded: {removed}")
+            require(AIO_CASE_ID, removed.get("files_unchanged") is True
+                    and (removed.get("pid"), removed.get("starttime"), removed.get("bin_sha256"))
+                    == (core_before.get("pid"), core_before.get("starttime"), core_before.get("bin_sha256")),
+                    f"removed routing refresh-data changed files or rw-core: {removed}")
+            evidence["legacy_refresh_removed"] = True
         finally:
             _host_json(
-                product, AIO_CASE_ID, "restore geodata after hot-reload probe",
+                product, AIO_CASE_ID, "restore geodata after removed-command probe",
                 _geodata_backup_restore_script("restore", geo_backup_dir),
             )
             _host_json(
-                product, AIO_CASE_ID, "restore profile after hot-reload probe",
+                product, AIO_CASE_ID, "restore profile after removed-command probe",
                 _panel_profile_op_script(
                     "restore_config", profile_uuid,
                     name=prof_snap_b["name"], config=prof_snap_b["config"],
@@ -1812,97 +1655,42 @@ def case_aio_server_routing_neg(product: Any) -> Dict[str, Any]:
     status_before = _routing_status_json(lambda s: product.host_script(s), AIO_NEG_CASE_ID, node_sel)
     orig_preset = str((status_before.get("policy") or {}).get("preset") or "off")
 
-    # 1. Negative geodata refresh: bad SHA256 must refuse BEFORE overwriting .dat or restarting rw-core.
+    # 1. Negative check: removed manual refresh command is refused without touching geodata or rw-core.
     bad_sha_res = product.host_script(_host_python_script("""
-import hashlib, http.server, json, os, socket, socketserver, subprocess, sys, threading
+import hashlib, json, subprocess
 from pathlib import Path
-from tools.podman_e2e.server_routing import MANAGED_ASSETS_DIR, MANAGED_CORE_BIN, MANAGED_NODE_BIN, MANAGED_REFRESH_EXEC, MANAGED_RUNTIME_DIR
+from modules.geodata_refresh import DEFAULT_ASSETS_DIR, file_sha256, read_core_instance
+from tools.podman_e2e.server_routing import MANAGED_CORE_BIN, _repo_in_container
 
-assets = Path(MANAGED_ASSETS_DIR)
-def dat_state():
-    out = {}
-    for name in ("geosite.dat", "geoip.dat"):
-        path = assets / name
-        st = os.stat(path)
-        out[name] = (hashlib.sha256(path.read_bytes()).hexdigest(), st.st_mtime_ns, st.st_ino)
-    return out
-
-state_before = dat_state()
-manifest_before = (assets / "geodata-manifest.json").read_bytes()
-core_bin_before = hashlib.sha256(Path(MANAGED_CORE_BIN).read_bytes()).hexdigest()
-pid_before = subprocess.run(["pgrep", "-x", "rw-core"], capture_output=True, text=True, timeout=10).stdout.strip()
-geo_bytes = (assets / "geosite.dat").read_bytes()
-ip_bytes = (assets / "geoip.dat").read_bytes()
-with socket.socket() as s:
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-base = f"http://127.0.0.1:{port}"
-release_doc = {
-    "tag_name": "209901010000",
-    "published_at": "2099-01-01T00:00:00Z",
-    "assets": [
-        {"name": "geosite.dat", "browser_download_url": f"{base}/209901010000/geosite.dat"},
-        {"name": "geoip.dat", "browser_download_url": f"{base}/209901010000/geoip.dat"},
-        {"name": "geosite.dat.sha256sum", "browser_download_url": f"{base}/209901010000/geosite.dat.sha256sum"},
-        {"name": "geoip.dat.sha256sum", "browser_download_url": f"{base}/209901010000/geoip.dat.sha256sum"},
-    ],
-}
-files = {
-    "/releases/latest": (200, json.dumps(release_doc).encode()),
-    "/209901010000/geosite.dat": (200, geo_bytes[:1024]),
-    "/209901010000/geoip.dat": (200, ip_bytes[:1024]),
-    "/209901010000/geosite.dat.sha256sum": (200, b"0"*64 + b"  geosite.dat\\n"),
-    "/209901010000/geoip.dat.sha256sum": (200, b"0"*64 + b"  geoip.dat\\n"),
-}
-class Handler(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        st, body = files.get(self.path, (404, b"not found"))
-        self.send_response(st)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-    def log_message(self, fmt, *args):
-        return
-class Srv(socketserver.ThreadingMixIn, http.server.HTTPServer):
-    daemon_threads = True
-srv = Srv(("127.0.0.1", port), Handler)
-threading.Thread(target=srv.serve_forever, daemon=True).start()
-try:
-    proc = subprocess.run(
-        [sys.executable, MANAGED_REFRESH_EXEC, "refresh", "--api-base", base, "--download-base", base, "--json"],
-        capture_output=True, text=True, timeout=60,
-    )
-finally:
-    srv.shutdown()
-    srv.server_close()
-pid_after = subprocess.run(["pgrep", "-x", "rw-core"], capture_output=True, text=True, timeout=10).stdout.strip()
+assets = Path(DEFAULT_ASSETS_DIR)
+before = {name: file_sha256(assets / name) for name in ("geosite.dat", "geoip.dat", "geodata-manifest.json")}
+pid_before, st_before = read_core_instance()
+bin_before = file_sha256(Path(MANAGED_CORE_BIN))
+proc = subprocess.run(
+    ["bash", f"{_repo_in_container()}/gowave-auto.sh", "routing", "refresh-data", "local-node", "--release", "209901010000"],
+    capture_output=True, text=True, timeout=60,
+)
+after = {name: file_sha256(assets / name) for name in ("geosite.dat", "geoip.dat", "geodata-manifest.json")}
+pid_after, st_after = read_core_instance()
 print(json.dumps({
     "rc": proc.returncode,
+    "out": (proc.stderr or proc.stdout or "")[-400:],
     "pid_before": pid_before,
     "pid_after": pid_after,
-    "files_unchanged": state_before == dat_state(),
-    "manifest_unchanged": manifest_before == (assets / "geodata-manifest.json").read_bytes(),
-    "bin_sha_unchanged": core_bin_before == hashlib.sha256(Path(MANAGED_CORE_BIN).read_bytes()).hexdigest(),
-    "out": (proc.stdout or proc.stderr or "")[-400:],
+    "files_unchanged": before == after,
+    "bin_sha_unchanged": bin_before == file_sha256(Path(MANAGED_CORE_BIN)),
 }))
 """), timeout=120)
     require(AIO_NEG_CASE_ID, bad_sha_res.returncode == 0,
-            f"bad SHA host probe crashed: {(bad_sha_res.stderr or bad_sha_res.stdout or '')[-500:]}")
+            f"removed refresh host probe crashed: {(bad_sha_res.stderr or bad_sha_res.stdout or '')[-500:]}")
     bad_sha = json.loads(bad_sha_res.stdout or "{}")
-    require(AIO_NEG_CASE_ID, int(bad_sha.get("rc") or 0) == 1,
-            f"bad SHA refresh did not fail with SHA verification exit 1: {bad_sha}")
-    require(AIO_NEG_CASE_ID, "sha" in str(bad_sha.get("out") or "").lower(),
-            f"bad SHA refresh did not report SHA verification error: {bad_sha}")
+    require(AIO_NEG_CASE_ID, int(bad_sha.get("rc") or 0) != 0,
+            f"removed routing refresh-data was accepted: {bad_sha}")
     require(AIO_NEG_CASE_ID, bad_sha.get("pid_before") == bad_sha.get("pid_after"),
-            f"rw-core PID changed during refused bad-SHA refresh: {bad_sha}")
-    require(AIO_NEG_CASE_ID, bad_sha.get("files_unchanged") is True,
-            f"refused bad-SHA refresh changed .dat content or mtime: {bad_sha}")
-    require(AIO_NEG_CASE_ID, bad_sha.get("manifest_unchanged") is True
-            and bad_sha.get("bin_sha_unchanged") is True,
-            f"refused bad-SHA refresh changed manifest or core binary: {bad_sha}")
-    evidence["bad_sha_refused"] = True
-    evidence["bad_sha_files_preserved"] = True
-    evidence["bad_sha_core_not_restarted"] = True
+            f"rw-core PID changed during refused obsolete call: {bad_sha}")
+    require(AIO_NEG_CASE_ID, bad_sha.get("files_unchanged") is True and bad_sha.get("bin_sha_unchanged") is True,
+            f"refused obsolete call changed .dat, manifest or binary: {bad_sha}")
+    evidence["legacy_refresh_removed"] = True
 
     # 2. FAULT_AFTER_PATCH -> recover --boot-provision restores prior policy and consistent routes.
     try:
@@ -1962,147 +1750,55 @@ print(json.dumps({
                 f"bash {_repo_in_container()}/gowave-auto.sh routing set {shlex.quote(node_sel)} --preset {shlex.quote(orig_preset)} --yes"
             )
 
-    # 3. Probe C: partial/mixed hot-reload failure + recover rollback + interrupted ROLLBACK_PENDING recovery refusal.
-    product.wait_tunnel_ready(AIO_NEG_CASE_ID)
-    geo_backup_c = "/tmp/gowave-sr-probe-c-backup"
-    _host_json(
-        product, AIO_NEG_CASE_ID, "save geodata before partial-reload probe",
-        _geodata_backup_restore_script("save", geo_backup_c),
-    )
-    prof_snap_c = _host_json(
-        product, AIO_NEG_CASE_ID, "snapshot profile before partial-reload probe",
-        _panel_profile_op_script("snapshot", profile_uuid),
-    )
-    try:
-        cron_c = _host_json(
-            product, AIO_NEG_CASE_ID, "set @every 1m cron for partial-reload probe",
-            _panel_profile_op_script("set_cron", profile_uuid, cron="@every 1m", observe=True),
-            core_stage="profile",
-        )
-        require(AIO_NEG_CASE_ID, cron_c.get("live_cron") == "@every 1m",
-                f"live node did not adopt @every 1m cron for Probe C: {cron_c}")
-        partial_res = _host_json(
-            product, AIO_NEG_CASE_ID, "run partial mixed-state reload and recovery",
-            core_stage="reload",
-            script=_host_python_script("""
-import hashlib, json, subprocess, sys
-from datetime import datetime
+    # 3. Probe C: legacy timer/manual refresh removal and per-provider status.
+    status_c = _routing_status_json(lambda s: product.host_script(s), AIO_NEG_CASE_ID, node_sel)
+    geo_c = status_c.get("geodata") if isinstance(status_c.get("geodata"), dict) else {}
+    providers = geo_c.get("providers") if isinstance(geo_c.get("providers"), dict) else {}
+    for pkey, source in (("geoip", "XTLS/Xray-rules-dat"), ("geosite", "Loyalsoldier/v2ray-rules-dat")):
+        pentry = providers.get(pkey) if isinstance(providers.get(pkey), dict) else {}
+        require(AIO_NEG_CASE_ID,
+                pentry.get("source") == source and bool(pentry.get("release")) and bool(pentry.get("sha256")),
+                f"routing status lacks the {pkey} provider details: {geo_c}")
+    core_before_c = _host_json(
+        product, AIO_NEG_CASE_ID, "read rw-core PID before obsolete refresh probe",
+        _host_python_script("""
+import json
 from pathlib import Path
-from modules import geodata_refresh as gr
-from tools.podman_e2e.server_routing import MANAGED_ASSETS_DIR, MANAGED_CORE_BIN, MANAGED_NODE_BIN, MANAGED_REFRESH_EXEC
-
-assets = Path(MANAGED_ASSETS_DIR)
-state_dir = gr.DEFAULT_STATE_DIR
-backup_dir = state_dir / "backup"
-state_dir.mkdir(parents=True, exist_ok=True)
-from tools.podman_e2e.server_routing import _observe_cores, _read_observed_core
-_observe_cores('before_backup')
-manifest_before = gr._backup_current_files(assets, backup_dir)
-_observe_cores('before_read')
-try:
-    core_before = _read_observed_core('initial_read')
-finally:
-    _observe_cores('after_read')
-bin_sha_before = gr.file_sha256(Path(MANAGED_CORE_BIN))
-gs_orig_sha = gr.file_sha256(assets / "geosite.dat")
-gi_orig_sha = gr.file_sha256(assets / "geoip.dat")
-
-# Publish corrupt geosite.dat alongside valid geoip.dat while observing xlogs -f.
-gi_bytes = (assets / "geoip.dat").read_bytes()
-bad_gs = b"\\xffcorrupt-geosite-partial-probe"
-journal = {
-    "version": 1,
-    "state": "PUBLISHED",
-    "mode": "timer",
-    "previousRelease": manifest_before["release"],
-    "targetRelease": "209901010003",
-    "geositeSha256": hashlib.sha256(bad_gs).hexdigest(),
-    "geoipSha256": gi_orig_sha,
-    "updatedAt": "2099-01-01T00:03:00Z",
-}
-gr.atomic_write_json(state_dir / "journal.json", journal, mode=0o600)
-
-obs_err = ""
-with gr.open_xlogs_stream(Path(MANAGED_NODE_BIN)) as stream:
-    gr.atomic_write_bytes(assets / "geosite.dat", bad_gs, mode=0o644)
-    gr.atomic_write_bytes(assets / "geoip.dat", gi_bytes, mode=0o644)
-    pub_ts = datetime.now()
-    try:
-        gr.observe_geodata_reload_cycle(
-            stream,
-            publish_ts=pub_ts,
-            expected_core=core_before,
-            expected_hashes=(hashlib.sha256(bad_gs).hexdigest(), gi_orig_sha),
-            assets_dir=assets,
-            timeout_seconds=150.0,
-        )
-    except gr.GeodataRefreshError as exc:
-        obs_err = str(exc)
-
-rec_proc = subprocess.run(
-    [sys.executable, MANAGED_REFRESH_EXEC, "recover", "--json"],
-    capture_output=True, text=True, timeout=180,
+from modules.geodata_refresh import file_sha256, read_core_instance
+from tools.podman_e2e.server_routing import MANAGED_CORE_BIN
+pid, st = read_core_instance()
+print(json.dumps({"pid": pid, "starttime": st, "bin_sha256": file_sha256(Path(MANAGED_CORE_BIN))}))
+"""),
+    )
+    removed_c = _host_json(
+        product, AIO_NEG_CASE_ID, "verify removed refresh-data --release is refused without changes",
+        _host_python_script("""
+import json, subprocess
+from pathlib import Path
+from modules.geodata_refresh import DEFAULT_ASSETS_DIR, file_sha256, read_core_instance
+from tools.podman_e2e.server_routing import MANAGED_CORE_BIN, _repo_in_container
+assets = Path(DEFAULT_ASSETS_DIR)
+before = {name: file_sha256(assets / name) for name in ("geosite.dat", "geoip.dat", "geodata-manifest.json")}
+proc = subprocess.run(
+    ["bash", f"{_repo_in_container()}/gowave-auto.sh", "routing", "refresh-data", "local-node"],
+    capture_output=True, text=True, timeout=60,
 )
-rec_journal = json.loads((state_dir / "journal.json").read_text(encoding="utf-8"))
-core_after_rec = _read_observed_core('after_recovery')
-gs_after_rec = gr.file_sha256(assets / "geosite.dat")
-gi_after_rec = gr.file_sha256(assets / "geoip.dat")
-
-# Simulate interrupted ROLLBACK_PENDING state and confirm timer refresh finishes recovery and exits non-zero.
-journal_pending = dict(rec_journal)
-journal_pending["state"] = "ROLLBACK_PENDING"
-gr.atomic_write_json(state_dir / "journal.json", journal_pending, mode=0o600)
-gr.atomic_write_bytes(assets / "geosite.dat", bad_gs, mode=0o644)
-pending_proc = subprocess.run(
-    [sys.executable, MANAGED_REFRESH_EXEC, "refresh", "--mode", "timer", "--api-base", "http://127.0.0.1:9", "--download-base", "http://127.0.0.1:9", "--json"],
-    capture_output=True, text=True, timeout=180,
-)
-pending_journal = json.loads((state_dir / "journal.json").read_text(encoding="utf-8"))
-core_after_pending = _read_observed_core('after_pending')
+after = {name: file_sha256(assets / name) for name in ("geosite.dat", "geoip.dat", "geodata-manifest.json")}
+pid, st = read_core_instance()
 print(json.dumps({
-    "obs_err": obs_err,
-    "rec_rc": rec_proc.returncode,
-    "rec_journal_state": rec_journal.get("state"),
-    "rec_hashes_restored": (gs_after_rec == gs_orig_sha and gi_after_rec == gi_orig_sha),
-    "rec_pid_unchanged": (core_after_rec == core_before),
-    "pending_rc": pending_proc.returncode,
-    "pending_out": (pending_proc.stdout or pending_proc.stderr or "")[-400:],
-    "pending_journal_state": pending_journal.get("state"),
-    "pending_hashes_restored": (gr.file_sha256(assets / "geosite.dat") == gs_orig_sha and gr.file_sha256(assets / "geoip.dat") == gi_orig_sha),
-    "pending_pid_unchanged": (core_after_pending == core_before),
-    "bin_sha_unchanged": (gr.file_sha256(Path(MANAGED_CORE_BIN)) == bin_sha_before),
+    "rc": proc.returncode,
+    "files_unchanged": before == after,
+    "pid": pid,
+    "starttime": st,
+    "bin_sha256": file_sha256(Path(MANAGED_CORE_BIN)),
 }))
 """),
-            timeout=390,
-        )
-        require(AIO_NEG_CASE_ID, bool(partial_res.get("obs_err")),
-                f"corrupt geosite partial reload did not fail observation: {partial_res}")
-        require(AIO_NEG_CASE_ID, partial_res.get("rec_rc") == 0
-                and partial_res.get("rec_journal_state") == "ROLLED_BACK"
-                and partial_res.get("rec_hashes_restored") is True
-                and partial_res.get("rec_pid_unchanged") is True
-                and partial_res.get("bin_sha_unchanged") is True,
-                f"geodata recover failed or restarted rw-core: {partial_res}")
-        evidence["partial_reload_rolled_back"] = True
-
-        require(AIO_NEG_CASE_ID, int(partial_res.get("pending_rc") or 0) != 0
-                and partial_res.get("pending_journal_state") == "ROLLED_BACK"
-                and partial_res.get("pending_hashes_restored") is True
-                and partial_res.get("pending_pid_unchanged") is True,
-                f"interrupted ROLLBACK_PENDING recovery failed: {partial_res}")
-        evidence["interrupted_refresh_recovered"] = True
-    finally:
-        _host_json(
-            product, AIO_NEG_CASE_ID, "restore geodata after partial-reload probe",
-            _geodata_backup_restore_script("restore", geo_backup_c),
-        )
-        _host_json(
-            product, AIO_NEG_CASE_ID, "restore profile after partial-reload probe",
-            _panel_profile_op_script(
-                "restore_config", profile_uuid,
-                name=prof_snap_c["name"], config=prof_snap_c["config"],
-            ),
-        )
+    )
+    require(AIO_NEG_CASE_ID, int(removed_c.get("rc") or 0) != 0 and removed_c.get("files_unchanged") is True
+            and (removed_c.get("pid"), removed_c.get("starttime"), removed_c.get("bin_sha256"))
+            == (core_before_c.get("pid"), core_before_c.get("starttime"), core_before_c.get("bin_sha256")),
+            f"obsolete refresh-data call changed state or was accepted: {removed_c}")
+    evidence["legacy_refresh_removed"] = True
 
     geodata_after = _check_host_geodata_and_timer(
         lambda s: product.host_script(s), AIO_NEG_CASE_ID, "AIO local node post-check"

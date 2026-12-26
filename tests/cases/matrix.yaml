@@ -41,14 +41,20 @@ product:
   panel_api_port: 3000
 
 geodata:
-  source: "Loyalsoldier/v2ray-rules-dat"
-  release: "202612142204"
-  geosite:
-    url: "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612142204/geosite.dat"
-    sha256: "338ee3a952623c7e8d62e59ee1076bb43f645a124fac749a8e0e66d8687ba196"
+  schema_version: 2
   geoip:
-    url: "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612142204/geoip.dat"
-    sha256: "51f2d65dc6427334235b09e1477963c087241d25f0c16bbf9da744d1f4b51013"
+    source: "XTLS/Xray-rules-dat"
+    release: "20261219210220"
+    archive_url: "https://github.com/XTLS/Xray-rules-dat/releases/download/20261219210220/geoip-lite.dat.gz"
+    archive_sha256: "2d707c8bb85bbcb41ef9e251aed8f6ecd2b404b18ff09f5d5f0ec75eb8e21582"
+    file: "geoip.dat"
+    sha256: "1639d62e3a4d902f7aa39ebc2710d9cd24ebbd6cfaf13086bb44ae3dba59a25a"
+  geosite:
+    source: "Loyalsoldier/v2ray-rules-dat"
+    release: "202612202206"
+    url: "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612202206/geosite.dat"
+    file: "geosite.dat"
+    sha256: "31d02d843e26c8d2cd99ddd914211b1c78bf70ebfac88ff77d27134ac8685602"
 
 inbounds:
   - id: REALITY
