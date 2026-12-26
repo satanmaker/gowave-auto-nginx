@@ -68,4 +68,5 @@
 #### Scenario: Case ownership is complete before archive
 - **WHEN** серверная маршрутизация готовится к архивированию
 - **THEN** изменения PR №36 (`replace-mocked-tests-with-user-journeys`) перенесены в основные спецификации до удаления `Server routing has isolated positive and negative acceptance`. Интеграционные истории зарегистрированы в `catalog.yaml`, `behaviors.yaml`, `matrix.yaml`; каждый сценарий связан с `tests/cases/traceability.yaml`, обновлены `docs/PODMAN_E2E_TRACEABILITY.md`, `docs/PODMAN_E2E_BEHAVIORS.md`, `tests/cases/PARITY.md`.
+- **AND** изменения проверок отражены в `tests/cases/check-inventory.yaml` (только затронутые отпечатки, `baseline_violations` не расширяется), `python3 -m tools.mock_audit` проходит без новых нарушений; новые модульные тесты и подмены не добавляются, покрытие удаляемого требования сохраняется до доказанной реальной замены (PR №41).
 - **AND** поддерживается `--runtime-archive` (`/repo` без `tools/`, обвязка в `/harness`); самостоятельные аудиты, `catalog check`, `trace --strict`, `gate --check` проходят; `scenarios.yaml` сопоставлен 1:1 с `live-vps-e2e`.
