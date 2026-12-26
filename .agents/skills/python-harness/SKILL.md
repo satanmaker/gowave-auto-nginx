@@ -5,7 +5,9 @@ description: Change the Python acceptance harness of GoWave Auto NGINX - tools/,
 
 Change Python harness code so the static audits, case catalog and real-process
 checks stay green. The old `tests/run_ci.py` suite registry and `tools/tests/`
-were removed; do not add unit classes or a new registry.
+were removed; do not add unit classes, mocks/fakes, prepared verdict data, or
+new unit tests in any form or language, including inside a self-check, audit,
+embedded heredoc or CI step.
 
 ## Procedure
 
@@ -23,9 +25,16 @@ were removed; do not add unit classes or a new registry.
    result/v2, `summary.json`, live status, `--only`/`--reuse`, heavy-step
    budgets, image-cache pinning and the pre-push CLI using real files and child
    processes.
-4. **No semantic substitutes.** `python3 -m tools.mock_audit` refuses
-   `unittest.mock`, `MagicMock`, monkeypatching and shadowed system binaries in
-   active code. A fault is injected with a real file, process or network state.
+4. **No semantic substitutes.** `python3 -m tools.mock_audit` parses the whole
+   tree (Python AST, Bash, heredocs, workflow `run:` steps), refuses
+   `unittest.mock`, `MagicMock`, monkeypatching, shadowed system binaries,
+   synthetic-result helpers and isolated calls with prepared values, and checks
+   every discovered check against `tests/cases/check-inventory.yaml`. A fault is
+   injected with a real file, process or network state. Update only the affected
+   inventory fingerprints when a check changes; `baseline_violations` may only
+   shrink and is empty before acceptance. A self-check runs the public command
+   as a separate process with `--root` on a temporary real copy; ambiguous
+   interactions need an explicit observation analysis in the pull request.
 5. **Check the side that makes the claim.** The harness audits read result/v2
    files, real CLI exit codes, `/proc` status and child exit statuses; do not
    assert wrapper exit statuses as if they were the product's.
@@ -44,6 +53,7 @@ unbounded sleep.
 ```bash
 python3 -m py_compile <changed.py>
 python3 -m tools.source_syntax --self-check
+python3 -m tools.mock_audit
 python3 -m tools.mock_audit --self-check
 python3 -m tools.podman_e2e.harness_audit --self-check
 python3 -m tools.podman_e2e.catalog generate

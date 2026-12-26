@@ -105,6 +105,14 @@ A green exit status is not evidence that a change landed. `"exited 0"` and `"liv
 4. **Name what was not run**, and never present an unrun check as a pass.
 5. **One cause, one repair attempt**: when a check fails for the same reason a second time, stop and report the cause rather than trying another variant. This one stays a rule and not a mechanism, because the number of attempts is not something a test can observe.
 
+### Integration-Only Verification
+
+1. **No new unit tests in any language or form**: not as a test file, a `test_*`/`check_*` helper, a self-check scenario, an embedded heredoc, a CI step, or an isolated call inside an integration scenario. Libraries and substitutes (`unittest.mock`, `pytest`, monkeypatching, `Fake`/`Mock` classes, shadowed system binaries, fabricated measurement results) are prohibited.
+2. **Proof is a real observation**: every behaviour change is justified by a real Podman, QEMU or live-VPS journey, or by a tool process that runs the public command as a separate process on real files and checks its observable effect, diagnostics and exit code. A defect fix states the failing observation before and the passing observation after. Static contracts on real files remain static and do not claim runtime behaviour.
+3. **Controlled environment is not substitution**: DNS, ACME, receiver and provider fixtures may control conditions, but the checked result must come from real processes, files or measurements (DNS, ICMP, HTTPS and real child exit statuses). Do not present a local isolated measurement as confirmation from another country or provider.
+4. **Registry of checks**: every executable check is accounted in `tests/cases/check-inventory.yaml` with path, location, fingerprint, category, behaviour, decision and rationale. `python3 -m tools.mock_audit` parses the whole tree (Python AST, Bash, heredocs, CI `run:` steps), rejects omissions, duplicates, stale records and new violations, and its `baseline_violations` list may only shrink and must be empty before acceptance. Update the affected inventory fingerprints when a check changes; never add a baseline record for new code.
+5. **Ambiguous cases require analysis before acceptance**: when static analysis cannot distinguish a real interaction from an isolated check, the pull request must state which real component and observation prove the outcome and why nothing observable is lost. Do not weaken assertions or delete coverage before its real replacement is proven.
+
 ---
 
 ## 6. Instructions, Skills and Commands

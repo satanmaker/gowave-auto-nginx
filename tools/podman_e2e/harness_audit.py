@@ -329,57 +329,46 @@ class _HarnessTimeoutLint:
         return problems
 
 
-def _heavy_timeout_synthetic_controls() -> List[str]:
-    source = """
-NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS = 1200
+def check_heavy_timeout_controls() -> List[str]:
+    """Run the heavy-timeout audit as a separate CLI on real mutated copies."""
+    problems: List[str] = []
+    with tempfile.TemporaryDirectory(prefix="gowave-heavy-timeout-controls-") as raw:
+        copy_root = Path(raw)
+        package = copy_root / "tools" / "podman_e2e"
+        package.mkdir(parents=True)
+        sources = sorted((REPO_ROOT / "tools" / "podman_e2e").glob("*.py"))
+        for source in sources:
+            shutil.copy2(source, package / source.name)
+        target = package / "multi_node.py"
+        original = target.read_text(encoding="utf-8")
+        anchored = "check=False, timeout=NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS,"
+        if original.count(anchored) < 1:
+            return ["heavy-timeout control anchor is missing from the real multi_node.py"]
 
-def node_reapply_script(name):
-    '''docstring mentioning node add without running it'''
-    return f"bash /repo/gowave-auto.sh node reapply {name}"
+        def run_control(label: str, expected_ok: bool, needle: str = "") -> None:
+            finished = subprocess.run(
+                [sys.executable, "-B", "-m", "tools.podman_e2e.harness_audit",
+                 "--heavy-timeout-only", "--root", str(copy_root)],
+                cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=120,
+            )
+            output = finished.stdout + finished.stderr
+            if expected_ok and finished.returncode != 0:
+                problems.append(f"heavy-timeout control {label}: clean copy exited {finished.returncode}: {output[-600:]}")
+            elif not expected_ok and (finished.returncode == 0 or needle not in output):
+                problems.append(
+                    f"heavy-timeout control {label}: exit={finished.returncode}, output={output[-600:]!r}"
+                )
 
-class Podman:
-    def exec_bash(self, name, script, check=True, timeout=300):
-        pass
+        run_control("budgeted real file", True)
 
-def run(podman):
-    script = node_reapply_script("w1")
-    podman.exec_bash("panel", script, check=False)
-"""
-    problems = []
-    lint = _HarnessTimeoutLint(
-        source, "synthetic.py", "synthetic.py",
-        namespace={"NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS": 1200},
-    )
-    if len(lint.missing_timeout()) != 1:
-        problems.append("heavy-timeout lint did not report a closure-held step without timeout")
-    budgeted = source.replace(
-        'podman.exec_bash("panel", script, check=False)',
-        'podman.exec_bash("panel", script, check=False, timeout=NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS)',
-    )
-    if _HarnessTimeoutLint(budgeted, "synthetic.py", "synthetic.py",
-                           namespace={"NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS": 1200}
-                           ).missing_timeout():
-        problems.append("heavy-timeout lint reported a step that names its budget")
-    short = source.replace(
-        'podman.exec_bash("panel", script, check=False)',
-        'podman.exec_bash("panel", script, check=False, timeout=300)',
-    )
-    if not _HarnessTimeoutLint(short, "synthetic.py", "synthetic.py").below_floor():
-        problems.append("heavy-timeout lint missed a timeout below the floor")
-    method_source = """
-class Topology:
-    def node_add_script(self, name):
-        return f"bash /repo/gowave-auto.sh node add {name}"
+        target.write_text(original.replace(anchored, "check=False,", 1), encoding="utf-8")
+        run_control("missing timeout on real file", False, "without a `timeout=`")
+        target.write_text(original, encoding="utf-8")
 
-    def add_node(self, podman):
-        script = self.node_add_script("w1")
-        podman.exec_bash("panel", script, check=False, timeout=1200)
-"""
-    method_lint = _HarnessTimeoutLint(method_source, "synthetic_method.py", "synthetic_method.py")
-    if [site.helper for site in method_lint.sites] != ["node_add_script"]:
-        problems.append("heavy-timeout lint did not resolve a helper called through an attribute")
-    if method_lint.missing_timeout():
-        problems.append("heavy-timeout lint rejected a budgeted method-helper call")
+        limited = original.replace(anchored, "check=False, timeout=300,", 1)
+        target.write_text(limited, encoding="utf-8")
+        run_control("below-floor timeout on real file", False, "below the 600 s floor")
+        target.write_text(original, encoding="utf-8")
     return problems
 
 
@@ -550,12 +539,14 @@ def check_live_status() -> List[str]:
 
 def check_only_and_reuse() -> List[str]:
     problems: List[str] = []
-    unknown = subprocess.run(
-        [sys.executable, "-m", "tools.run_podman_e2e", "--topology", "aio", "--only", "NO-SUCH-CASE"],
-        cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=60,
-    )
-    if unknown.returncode != 2 or "NO-SUCH-CASE" not in unknown.stderr or "does not declare" not in unknown.stderr:
-        problems.append(f"--only unknown id: exit={unknown.returncode} stderr={unknown.stderr[-300:]!r}")
+    with tempfile.TemporaryDirectory(prefix="gowave-only-audit-") as raw:
+        unknown = subprocess.run(
+            [sys.executable, "-m", "tools.run_podman_e2e", "--topology", "aio",
+             "--artifact-root", raw, "--only", "NO-SUCH-CASE"],
+            cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=60,
+        )
+        if unknown.returncode != 2 or "NO-SUCH-CASE" not in unknown.stderr or "does not declare" not in unknown.stderr:
+            problems.append(f"--only unknown id: exit={unknown.returncode} stderr={unknown.stderr[-300:]!r}")
     with tempfile.TemporaryDirectory(prefix="gowave-reuse-") as raw:
         reused = subprocess.run(
             [sys.executable, "-m", "tools.run_podman_e2e", "--topology", "aio",
@@ -567,19 +558,18 @@ def check_only_and_reuse() -> List[str]:
     return problems
 
 
-def check_heavy_timeouts() -> List[str]:
+def check_heavy_timeouts(root: Path = REPO_ROOT) -> List[str]:
     problems: List[str] = []
     budgets = matrix.load()
     for topology in ("aio", "multi-node", "panel-only"):
         if matrix.runtime_budget_seconds(budgets, topology) <= 0:
             problems.append(f"{topology} declares no positive runtime budget")
-    problems.extend(_heavy_timeout_synthetic_controls())
     total_sites = 0
     helper_sites = 0
     fragments_seen = set()
     helper_observations = set()
     opaque_counts: Dict[Tuple[str, str], int] = {}
-    for path in sorted((REPO_ROOT / "tools" / "podman_e2e").glob("*.py")):
+    for path in sorted((root / "tools" / "podman_e2e").glob("*.py")):
         if path.name == "__init__.py":
             continue
         source = path.read_text(encoding="utf-8")
@@ -1070,42 +1060,31 @@ def check_security_report_aggregation() -> List[str]:
     return problems
 
 
-def check_traffic_capture_parser() -> List[str]:
-    """tcpdump's singular one-packet summary must parse as a real capture."""
-    from tools.live_vps import traffic
-
-    problems: List[str] = []
-    for summary, expected in (
-        ("SUMMARY 1 packet captured\nSOURCE 192.0.2.1 1\n", 1),
-        ("SUMMARY 2 packets captured\nSOURCE 192.0.2.1 2\n", 2),
-    ):
-        parsed = traffic.parse_ingress_evidence(summary)
-        if not parsed or parsed.get("captured") != expected:
-            problems.append(
-                f"traffic parser rejected {summary.splitlines()[0]!r}: {parsed!r}"
-            )
-    absent = traffic.parse_ingress_evidence("SUMMARY absent\n")
-    if absent is not None:
-        problems.append(f"traffic parser accepted an absent tcpdump summary: {absent!r}")
-    return problems
-
-
 def main(argv: List[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-check", action="store_true")
     parser.add_argument("--pre-push-fixture", action="store_true", help=argparse.SUPPRESS)
-    if parser.parse_args(argv).pre_push_fixture:
+    parser.add_argument("--heavy-timeout-only", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--root", type=Path, default=REPO_ROOT, help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    if args.pre_push_fixture:
         problems = _pre_push_fixture()
         return _fail(problems) if problems else 0
+    if args.heavy_timeout_only:
+        problems = check_heavy_timeouts(args.root)
+        if problems:
+            return _fail(problems)
+        print("HARNESS-AUDIT heavy timeouts: PASS")
+        return 0
     problems: List[str] = []
     problems.extend(check_result_v2_blocked_and_summary())
     problems.extend(check_result_v2_refusals())
-    problems.extend(check_traffic_capture_parser())
     problems.extend(check_security_report_aggregation())
     problems.extend(check_bootstrap_result_marker())
     problems.extend(check_live_status())
     problems.extend(check_only_and_reuse())
     problems.extend(check_heavy_timeouts())
+    problems.extend(check_heavy_timeout_controls())
     problems.extend(check_image_cache())
     problems.extend(check_pre_push_cli())
     if problems:

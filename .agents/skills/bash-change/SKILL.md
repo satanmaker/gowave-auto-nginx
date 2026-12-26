@@ -4,7 +4,10 @@ description: Change Bash code here in the order that catches breakage cheapest f
 ---
 
 Apply one shell change and report only the checks that actually ran. The old
-unittest suites are removed; static checks are standalone commands.
+unittest suites are removed; static checks are standalone commands. Do not add
+unit-style checks in any language or form, including inside shell heredocs,
+self-checks or CI steps; behaviour is proved by a real process on real files or
+by an acceptance journey.
 
 ## Procedure
 
@@ -26,8 +29,10 @@ unittest suites are removed; static checks are standalone commands.
    `tools.source_syntax --self-check`, `tools.terminology_guard --self-check`,
    `tools.readme_audit --self-check` when docs changed,
    `tools.runtime_inventory --self-check` when files shipped in the runtime
-   change, and `tools.verification_migration check` after changing an accounted
-   file (update its baseline and evidence).
+   change, `tools.verification_migration check` after changing an accounted
+   file (update its baseline and evidence), and `tools.mock_audit` after adding
+   or changing any check (update the affected fingerprints in
+   `tests/cases/check-inventory.yaml`; never add a new baseline violation).
 
 ## Commands
 
@@ -41,6 +46,7 @@ shellcheck --severity=error gowave-auto.sh gowave-node-auto.sh gowave-cleanup.sh
   tests/systemd/*.sh tests/systemd/guest/*.sh
 python3 -m tools.source_syntax --self-check
 python3 -m tools.terminology_guard --self-check
+python3 -m tools.mock_audit
 python3 -m tools.verification_migration check
 ```
 

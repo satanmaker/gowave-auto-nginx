@@ -16,9 +16,33 @@ import tempfile
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-INVENTORY = Path("openspec/changes/replace-mocked-tests-with-user-journeys/migration.yaml")
+ACTIVE_INVENTORY = Path("tests/cases/verification-migration.yaml")
 SOURCE_ROOTS = ("tests", "tools/tests", "tools/podman_e2e", "tools/live_vps")
 DECISIONS = {"journey", "audit", "remove-internal"}
+
+
+def resolve_inventory(root: Path) -> Path:
+    """Pick one migration cross-check file for the current tree layout.
+
+    A separate active file wins once it exists, so an archived change record is
+    never edited. Before that, exactly one active change record or exactly one
+    archived change record is accepted; two candidates are ambiguous.
+    """
+    active = root / ACTIVE_INVENTORY
+    if active.is_file():
+        return active
+    active_changes = sorted((root / "openspec" / "changes").glob("*/migration.yaml"))
+    archived_changes = sorted((root / "openspec" / "changes" / "archive").glob("*/migration.yaml"))
+    candidates = active_changes + archived_changes
+    if not candidates:
+        raise FileNotFoundError(
+            f"no migration inventory: neither {ACTIVE_INVENTORY} nor "
+            "openspec/changes/*/migration.yaml or openspec/changes/archive/*/migration.yaml exists"
+        )
+    if len(candidates) > 1:
+        listed = ", ".join(path.relative_to(root).as_posix() for path in candidates)
+        raise ValueError(f"ambiguous migration inventory; choose one with --inventory: {listed}")
+    return candidates[0]
 
 
 def discover(root: Path) -> dict:
@@ -166,6 +190,61 @@ def self_check() -> int:
                 print(f"MIGRATION SELF-CHECK: FAIL: {name}", file=sys.stderr)
                 return 1
             print(f"{name}: expected={expected}, observed={result.returncode}")
+
+        layout = Path(directory) / "layout"
+        (layout / "tests").mkdir(parents=True)
+        (layout / "tests/sample.py").write_text(
+            "class Checks:\n    def test_real(self):\n        pass\n", encoding="utf-8")
+        layout_row = copy.deepcopy(row)
+        layout_row["baseline"] = discover(layout)["tests/sample.py"]
+        layout_document = dict(schema="gowave-verification-migration/v1",
+                               sources=[layout_row], closed_sources=[])
+
+        def run_layout(name: str, expected: int, needle: str = "") -> bool:
+            result = subprocess.run(
+                [sys.executable, str(Path(__file__).resolve()), "check",
+                 "--root", str(layout)], capture_output=True, text=True, timeout=30)
+            output = result.stdout + result.stderr
+            if result.returncode != expected or (needle and needle not in output):
+                print(
+                    f"MIGRATION SELF-CHECK: FAIL: {name}: exit={result.returncode} output={output}",
+                    file=sys.stderr,
+                )
+                return False
+            print(f"{name}: expected={expected}, observed={result.returncode}")
+            return True
+
+        active_change = layout / "openspec/changes/sample-change/migration.yaml"
+        active_change.parent.mkdir(parents=True)
+        active_change.write_text(json.dumps(layout_document), encoding="utf-8")
+        if not run_layout("active change selection", 0):
+            return 1
+        archived = layout / "openspec/changes/archive/2025-01-01-sample-change/migration.yaml"
+        archived.parent.mkdir(parents=True)
+        archived.write_text(json.dumps(layout_document), encoding="utf-8")
+        active_change.unlink()
+        original_archived = archived.read_bytes()
+        if not run_layout("archived selection", 0):
+            return 1
+        successor = layout / ACTIVE_INVENTORY
+        successor.parent.mkdir(parents=True)
+        successor.write_text(json.dumps(layout_document), encoding="utf-8")
+        archived.write_text("not: [valid", encoding="utf-8")
+        if not run_layout("active successor wins over archive", 0):
+            return 1
+        if archived.read_bytes() == original_archived:
+            print("MIGRATION SELF-CHECK: FAIL: archived record changed", file=sys.stderr)
+            return 1
+        archived.write_bytes(original_archived)
+        successor.unlink()
+        sibling = layout / "openspec/changes/another-change/migration.yaml"
+        sibling.parent.mkdir(parents=True)
+        sibling.write_text(json.dumps(layout_document), encoding="utf-8")
+        if not run_layout("ambiguous records", 1, "ambiguous migration inventory"):
+            return 1
+        if archived.read_bytes() != original_archived:
+            print("MIGRATION SELF-CHECK: FAIL: archived record was rewritten", file=sys.stderr)
+            return 1
     return 0
 
 
@@ -173,16 +252,18 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("discover", "check", "self-check"))
     parser.add_argument("--root", type=Path, default=ROOT)
-    parser.add_argument("--inventory", type=Path, default=INVENTORY)
+    parser.add_argument("--inventory", type=Path, default=None)
     args = parser.parse_args(argv)
     if args.command == "self-check":
         return self_check()
     root = args.root.resolve()
-    path = args.inventory if args.inventory.is_absolute() else root / args.inventory
     try:
         if args.command == "discover":
             print(json.dumps(discover(root), ensure_ascii=False, indent=2))
             return 0
+        path = args.inventory if args.inventory is not None else resolve_inventory(root)
+        if not path.is_absolute():
+            path = root / path
         errors = check(root, yaml.safe_load(path.read_text(encoding="utf-8")))
     except (OSError, ValueError, SyntaxError, yaml.YAMLError) as exc:
         print(f"MIGRATION: FAIL: {exc}", file=sys.stderr)

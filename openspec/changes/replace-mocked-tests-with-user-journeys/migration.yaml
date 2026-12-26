@@ -404,7 +404,7 @@ sources:
   evidence: Доставка по 28 записям каждого формата и проверка жизненного цикла в PO-CASCADE-SHARED.
   replacement: pending
   baseline:
-    sha256: 77c2e37263022c8d88880767dd0bf8559b317d9c76f41fd0e9ff9b7ba1f97191
+    sha256: 47aa33137dbcfe31bf487578520cfa1b0a9195823bd50dda41e38440eb88e9fe
     checks: []
 - path: tools/podman_e2e/cascade_upgrade.py
   promise: Защищённый каскад сохраняет ограничения после обновления и восстановления.
@@ -623,7 +623,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/harness_audit.py
   baseline:
-    sha256: f1c6d09ff69c98e15577cddf5a0b1cf98902bff19f153815572744fa6d17ef51
+    sha256: 040b62dcd2a8919d2d8a50f1d9212d528f4d643ae8b9fa8e7208b5e4aaedae36
     checks: []
   promise: 'Реальный аудит обвязки: blocked-потомок в result/v2, summary.json после Runner, live_status CLI на реальном /proc, --only/--reuse отказы CLI, бюджеты тяжёлых шагов, образные digest-ссылки и ensure_image inspect-before-pull, настоящий pre-push CLI на dirty temp-репозитории и запись override.'
   substitution: Старые unittest-классы result_v2/run_options/live_status/timeouts/image_cache/pre_push заменены этим реальным аудитом.
@@ -783,7 +783,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/multi_node.py
   baseline:
-    sha256: 90a2e5d4f180f30a6a3654e18c1bb88f8a8e1b54136026f3fe5f2e7d51bd0336
+    sha256: 646dcb7d93f6cc46e0c405acc44576608e82c6513f353a5aa32d55a9570c775f
     checks: []
   promise: 'Реализация tools/podman_e2e/multi_node.py: SSH deployment, wizard partial success и selective retry сохраняют UUID/identity.  Исключения: resume переписывает machine-id; MN-ADD-NODE-REFUSED использует aio.add_node_refusal_script с detect_local_panel/cmd_node (заменить 6.3).'
   substitution: Тест FakePodman/StubHost; resume переписывает machine-id; MN-ADD-NODE-REFUSED использует add_node_refusal_script (detect_local_panel/cmd_node).
@@ -893,7 +893,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/pathprobe_case.py
   baseline:
-    sha256: bf3e96c3454affefe770df7f6c67fa9df2d26730f0d50a98776b9e49cc43da4c
+    sha256: ea7fd97fb42f07208ebc9287273a2c565bc0052dc4b71d63ca3b47e0a3a4b665
     checks: []
   promise: 'Реализация tools/podman_e2e/pathprobe_case.py: PROBE-CAPTURE и PROBE-DEGRADED запускают настоящие tcpdump-захваты на одноразовой цели через реальный SSH: direct, relayed через NAT, blocked через egress-drop UDP при дошедшем TCP, undetermined через loopback SSH, а неполный захват, отсутствующий tcpdump, чужой TCP и настоящая ошибка send остаются unknown.'
   substitution: Прежние tests/test_live_vps_pathprobe.py подменяли SSH и сводки tcpdump; новый кейс использует настоящую сеть, tcpdump и процессы. Реальный прогон вскрыл отсутствие разбора единственного числа сводки tcpdump (`1 packet captured`) в `tools/live_vps/traffic.py` и `tools/live_vps/cascade.py`; исправление проверено этими же настоящими захватами.
@@ -943,7 +943,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/reachability_case.py
   baseline:
-    sha256: 7b84a53ed12eb5d0032a3764646190bf6d30e33b2ca499a06425fcb56d497fa9
+    sha256: 7798cc23be47a3953febff3f3c53c59b4a32fbe55c68fee33f68c144e13a2d5d
     checks: []
   promise: 'Реализация tools/podman_e2e/reachability_case.py: REACH-OPT-IN на настоящем pty и REACH-PROVIDER как отдельный процесс против локального HTTPS-фикстура: без согласия, терминала, при never и неверной стране запросов нет; pre/post проверяют только DNS/ICMP и HTTPS/443, измеренный/частичный/недоступный/DNS-only/no-coverage/ошибка провайдера различаются кодом и выводом.'
   substitution: Прежние tests/test_reachability.py подменяли provider opener и python3-логгер; новый кейс использует настоящий TLS, HTTP, терминал и клиент.
