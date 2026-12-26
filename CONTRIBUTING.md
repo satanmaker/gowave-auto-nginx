@@ -56,6 +56,29 @@ CI jobs were removed. Behaviour is proved by real Podman topologies and the QEMU
 cold-boot stand; static obligations are standalone commands that read real files,
 the case catalog and the CI chain.
 
+### Integration-Only Verification
+
+- Do not add unit tests in any language or form: no test library, fake, mock,
+  shadowed system command, prepared verdict dictionary, or isolated helper call
+  — inside a test, a self-check, an audit, a heredoc or a CI step. A fault is
+  proved by a real file, process or network condition and a real observable
+  outcome; a fix reports the failing observation before and the passing one
+  after.
+- Every executable check is entered in `tests/cases/check-inventory.yaml`
+  (path, location, fingerprint, category, behaviour, decision, rationale).
+  `python3 -m tools.mock_audit` parses Python AST, Bash, heredocs and workflow
+  `run:` steps over the whole tree. It rejects an unlisted check, a duplicate,
+  a stale fingerprint and a new violation; `baseline_violations` may only shrink
+  and must be empty before acceptance. Update the affected fingerprints when a
+  check changes.
+- Static audits and self-checks run their public command as a separate process
+  on real temporary files. When a check or its interaction cannot be classified
+  statically, the pull request must explain the real scenario, the observed
+  result and why nothing observable is lost before acceptance.
+- Controlled DNS, ACME, receiver and provider fixtures may vary the environment
+  but must not replace the measured result. A local isolated measurement never
+  confirms availability from another country or provider.
+
 ### Running Static Contracts
 
 Run commands from the repository root on a development checkout as an ordinary
@@ -73,6 +96,7 @@ openspec validate --all --strict
 python3 -m tools.terminology_guard --self-check
 python3 -m tools.readme_audit --self-check
 python3 -m tools.ci_audit --self-check
+python3 -m tools.mock_audit
 python3 -m tools.mock_audit --self-check
 python3 -m tools.runtime_inventory --self-check
 python3 -m tools.verification_migration check

@@ -190,4 +190,6 @@ which is what to read instead of parsing the full result.
 State per cell: distribution, elapsed, the step it is on, and — when the run is
 finished — `overall`, the PASS/FAIL/INCOMPLETE counts, the distinct non-PASS case
 ids and the run directory. Name what was not run (a distribution, a topology, a
-group) instead of letting four cells imply the whole matrix.
+group) instead of letting four cells imply the whole matrix. A fixture provider
+or isolated stand measures only its real local targets: never report that
+measurement as availability from another country or external provider.

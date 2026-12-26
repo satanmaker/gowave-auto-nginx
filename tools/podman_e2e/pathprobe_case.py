@@ -34,9 +34,12 @@ _DRIVER = r'''#!/usr/bin/env python3
 import ipaddress
 import json
 import os
+import shlex
 import socket
 import subprocess
 import sys
+import threading
+import time
 
 MEASUREMENTS = []
 MODE = sys.argv[1]
@@ -91,6 +94,86 @@ def add_foreign_alias(interface, cidr, avoid):
 def remove_foreign_alias(alias):
     if alias:
         run(["ip", "addr", "del", alias + "/32", "dev", "lo"], check=False)
+
+
+def sabotage_capture(target_ssh, port, protocol):
+    """End one real capture after it listens, without a completed summary.
+
+    Under AppArmor ``tcpdump`` runs in its own profile: its cmdline cannot be
+    read and signals cannot be delivered from the container profile. The
+    capture controller (``python3``) stays in the container profile, and its
+    command line carries the exact filter; killing it releases the PTY, so the
+    real tcpdump exits on SIGHUP without the controller printing its terminal
+    markers. In the timeout mode there is no PTY, so the real ``tcpdump`` child
+    is killed directly instead. The probe observes an incomplete capture with
+    no accepted summary instead of zero packets. Nothing in the product or
+    capture helper is replaced.
+    """
+    needle = "%s and dst port %s" % (protocol, port)
+    script = r"""
+import glob, os, signal, time
+needle = %r
+deadline = time.time() + 8
+while time.time() < deadline:
+    for pid_path in glob.glob("/run/gowave-e2e-ingress-*.pid"):
+        log_path = pid_path[:-4] + ".log"
+        try:
+            with open(pid_path) as stream:
+                wrapper = int(stream.read().strip())
+            with open(log_path) as stream:
+                if "listening on" not in stream.read():
+                    continue
+            cmdline = open("/proc/%%d/cmdline" %% wrapper, "rb").read().split(b"\0")
+        except (OSError, ValueError):
+            continue
+        argv = [part.decode(errors="ignore") for part in cmdline if part]
+        if not any(needle in arg for arg in argv):
+            continue
+        if argv and os.path.basename(argv[0]) == "timeout":
+            try:
+                children = [int(child) for child in
+                            open("/proc/%%d/task/%%d/children" %% (wrapper, wrapper)).read().split()
+                            if child.isdigit()]
+            except OSError:
+                children = []
+            for child in children:
+                try:
+                    child_argv = [part.decode(errors="ignore") for part in
+                                  open("/proc/%%d/cmdline" %% child, "rb").read().split(b"\0") if part]
+                except OSError:
+                    continue
+                if (child_argv and os.path.basename(child_argv[0]) == "tcpdump"
+                        and any(needle in arg for arg in child_argv)):
+                    try:
+                        os.kill(child, signal.SIGKILL)
+                    except OSError:
+                        pass
+        try:
+            os.kill(wrapper, signal.SIGKILL)
+        except OSError:
+            pass
+        raise SystemExit(0)
+    time.sleep(0.01)
+raise SystemExit(1)
+""" % needle
+    started = target_ssh.run(
+        "nohup python3 -c " + shlex.quote(script) + " >/tmp/gowave-capture-sabotage.log 2>&1 & echo $!",
+        timeout=20,
+    )
+    if not started.ok or not started.stdout.strip().isdigit():
+        raise RuntimeError("could not start the real capture fault process: " + (started.stderr or ""))
+
+
+def send_foreign_until(alias, host, port, stop):
+    payload = pathprobe.build_quic_datagram()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.bind((alias, 0))
+        while not stop.is_set():
+            try:
+                sock.sendto(payload, (host, port))
+            except OSError:
+                pass
+            stop.wait(0.05)
 
 
 def iptables(*args, check=True):
@@ -279,22 +362,46 @@ def degraded_legs(facts, target_ssh, expected_source):
         and failed_send.unknown_reason == pathprobe.SEND_FAILED
     )
 
-    arrived = {"captured": 5, "sources": {expected_source: 5}}
-    foreign = {"captured": 3, "sources": {"198.51.100.9": 3}}
-    tcp = {"captured": 1, "sources": {expected_source: 1}}
-    missing_udp = pathprobe.evaluate_path(
-        expected_source=expected_source, datagrams_sent=5,
-        udp_evidence=None, tcp_evidence=tcp,
+    sabotage_capture(target_ssh, 4451, "udp")
+    missing_udp = pathprobe.probe_udp_path(
+        target_ssh, 4451, role="panel", datagram_count=5, measurements=MEASUREMENTS, settle_seconds=0.5,
     )
-    half_read = pathprobe.evaluate_path(
-        expected_source=expected_source, datagrams_sent=5,
-        udp_evidence=arrived, tcp_evidence=None,
+    sabotage_capture(target_ssh, 4452, "tcp")
+    half_read = pathprobe.probe_udp_path(
+        target_ssh, 4452, role="panel", datagram_count=5, measurements=MEASUREMENTS, settle_seconds=0.5,
     )
-    beside = pathprobe.evaluate_path(
-        expected_source=expected_source, datagrams_sent=5,
-        udp_evidence={"captured": 8, "sources": {expected_source: 5, "198.51.100.9": 3}},
-        tcp_evidence=tcp,
+    interface, cidr = control_address()
+    beside = None
+    alias = None
+    stop = threading.Event()
+    sender = None
+    try:
+        alias = add_foreign_alias(interface, cidr, {TARGET, expected_source})
+        sender = threading.Thread(target=send_foreign_until, args=(alias, TARGET, 4453, stop), daemon=True)
+        sender.start()
+        beside = pathprobe.probe_udp_path(
+            target_ssh, 4453, role="panel", datagram_count=5, measurements=MEASUREMENTS, settle_seconds=1.0,
+        )
+    finally:
+        stop.set()
+        if sender is not None:
+            sender.join(timeout=10)
+        remove_foreign_alias(alias)
+    alias = add_foreign_alias(interface, cidr, {TARGET, expected_source})
+    iptables(
+        "-t", "nat", "-A", "POSTROUTING", "-p", "udp", "-d", TARGET,
+        "--dport", "4454", "-j", "SNAT", "--to-source", alias,
     )
+    try:
+        relayed_only = pathprobe.probe_udp_path(
+            target_ssh, 4454, role="panel", datagram_count=5, measurements=MEASUREMENTS, settle_seconds=1.0,
+        )
+    finally:
+        iptables(
+            "-t", "nat", "-D", "POSTROUTING", "-p", "udp", "-d", TARGET,
+            "--dport", "4454", "-j", "SNAT", "--to-source", alias, check=False,
+        )
+        remove_foreign_alias(alias)
     facts["missing_udp_summary_unknown"] = (
         missing_udp.verdict == pathprobe.UNKNOWN
         and missing_udp.unknown_reason == pathprobe.CAPTURE_MISSING
@@ -304,15 +411,20 @@ def degraded_legs(facts, target_ssh, expected_source):
         and half_read.unknown_reason == pathprobe.CAPTURE_MISSING
     )
     facts["foreign_datagram_beside_ours_direct"] = (
-        beside.verdict == pathprobe.ARRIVED
+        beside is not None
+        and beside.verdict == pathprobe.ARRIVED
         and beside.attribution == pathprobe.DIRECT
-        and beside.observed_sources == {expected_source: 5, "198.51.100.9": 3}
+        and expected_source in beside.observed_sources
+        and bool(alias)
+        and alias in beside.observed_sources
+        and beside.observed_sources.get(alias, 0) >= 1
+        and beside.datagrams_received == beside.observed_sources.get(expected_source)
     )
     facts["foreign_source_only_never_direct"] = (
-        pathprobe.evaluate_path(
-            expected_source=expected_source, datagrams_sent=5,
-            udp_evidence=foreign, tcp_evidence=tcp,
-        ).attribution == pathprobe.RELAYED
+        relayed_only.verdict == pathprobe.ARRIVED
+        and relayed_only.attribution == pathprobe.RELAYED
+        and bool(relayed_only.observed_sources)
+        and expected_source not in relayed_only.observed_sources
     )
 
 
@@ -347,6 +459,10 @@ _EXPECTED = {
     4447: ("drop", "blocked"), 4448: ("loopback", "arrived/undetermined"),
     22: ("ssh_port", "unknown/capture_missing"), 4449: ("no_tcpdump", "unknown/capture_missing"),
     4450: ("foreign_tcp", "unknown/control_not_from_control_address"),
+    4451: ("killed_udp_capture", "unknown/capture_missing"),
+    4452: ("killed_tcp_capture", "unknown/capture_missing"),
+    4453: ("foreign_beside", "arrived/direct"),
+    4454: ("foreign_only", "arrived/relayed"),
     443: ("failed_send", "unknown/send_failed"),
 }
 
