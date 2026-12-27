@@ -8,6 +8,12 @@ Open work only. IDs are stable local references, not GitHub issue numbers. When 
 
 ## P1 — Reliable operation
 
+### #38 Передача через удалённую ноду после перезагрузки пары Debian
+
+[Матрица QEMU 27.12.2026](https://github.com/satanmaker/gowave-auto-nginx/actions/runs/52146248633) на `8236691`: после загрузки на Debian 12 и 13 подписка выдаётся, но передача Xray REALITY не подтверждена; обе Ubuntu прошли. В [диагностике](https://github.com/satanmaker/gowave-auto-nginx/actions/runs/52147241074) на [eec38f9](https://github.com/satanmaker/gowave-auto-nginx/blob/eec38f9b3b95287f0579781de10ff4c07ab2d573/tests/systemd/pair.py) на Debian 12 при слушающих портах повторился отказ (`503`, `eof`), Debian 13 прошёл. Причина не установлена; это не подтверждение дефекта продукта или его исправления.
+
+Воспроизвести на тех же образах локально, раздельно проверить сохранённую и новую подписки. По одному запросу сопоставить время готовности Панели, NGINX и действующего Xray на ноде, факт доставки конфигурации, вход, выход и наблюдение получателя. Сохранить первое расхождение до очистки, отличить отказ стенда от продукта. Закрыть только после объяснения и воспроизведения исходного сбоя и успешного прохождения того же пути без ручного ремонта на обеих Debian после исправления. Для невоспроизведённого исхода оставить пробел. Это отдельное расследование, не замена [плана общей приёмки](../openspec/changes/unify-acceptance-across-environments/design.md).
+
 ### #7a Panel service after updates (includes #27)
 
 [GoWave's service installer](https://github.com/aaaSaZaN/gowave/blob/v1.5.0/backend/internal/serviceunit/install.sh) adds a writable path also declared by [our unit](../modules/panel.sh). Capture effective systemd properties after an in-panel update and resume. If duplicate entries cause a false rejection, accept only an equivalent set of approved paths. Reject extra write access and preserve operator settings. Check both Panel roles after update, restore and rollback; report effective isolation separately from service health. Verify why `CAP_NET_BIND_SERVICE` is needed before changing either policy.
