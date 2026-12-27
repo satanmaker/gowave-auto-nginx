@@ -1,82 +1,146 @@
 # Spec Delta
 
+## MODIFIED Requirements
+
+### Requirement: Workflow hygiene, bounded execution, and concurrency cancellation
+
+Обязательные процессы PR SHALL отменять устаревшие запуски, ограничивать время заданий, не исключать обязательные проверки по путям и сохранять изоляцию без производственных секретов. Push в рабочую ветку вне PR MUST NOT запускать обязательные проверки. На push в `develop` MUST NOT запускаться вторая матрица Podman.
+
+#### Scenario: Superseding pull-request commit cancels stale runs across all PR workflows
+
+- **WHEN** изменяется голова PR
+- **THEN** прежние проверки PR отменяются, прежний допуск недействителен, полная релизная матрица автоматически не начинается
+
+#### Scenario: Unbounded CI job fails workflow contract validation
+
+- **WHEN** нет положительного ограничения времени
+- **THEN** аудит называет процесс и задание и завершается ошибкой
+
+#### Scenario: Live VPS unit workflow preserves LOCAL-01 isolation
+
+- **WHEN** выполняется `aio` на Debian 13 в разработке и на всех четырёх системах в Prepare Release
+- **THEN** `LOCAL-01` обязателен с настоящим контроллером, одноразовыми SSH/systemd-целями, пустым HOME, без унаследованного SSH-агента и производственных переменных
+- **AND** аудит цепочки исключает производственные секреты и GitHub Environment; отдельное задание `live-vps-unit.yml` и unittest discovery не требуются
+
+### Requirement: Required gates judge complete real acceptance evidence
+
+После миграции `development` SHALL выполняться только локально в Podman на Debian 13 перед слиянием в `develop`. Для допуска в `main` GitHub Actions SHALL проверять все обязательные истории трёх топологий в QEMU на Debian 12/13 и Ubuntu 24.04/26.04. Каждый уровень SHALL использовать одного кандидата. Выборочные, повторно использованные, устаревшие и неполные результаты MUST NOT заменять полную приёмку соответствующего уровня.
+
+#### Scenario: Missing journey or distribution blocks acceptance
+
+- **WHEN** история пропущена, заблокирована или не завершена на обязательной для уровня системе
+- **THEN** статус неуспешен с указанием ячейки, истории, ревизии, суммы и причины; диагностика или три ячейки разработки не дают допуска к выпуску
+
+#### Scenario: Candidate identity binds every matrix result
+
+- **WHEN** собираются независимые результаты
+- **THEN** сверяются единые ревизия и суммы скрипта, вложения и манифеста, истории, параметры, клиенты, протоколы и пути; изменение бюджета обосновывается измерениями с запасом на выгрузку без урезания каталога
+
+#### Scenario: Development gate runs once per PR revision
+
+- **WHEN** PR направлен в `develop`
+- **THEN** после миграции GitHub выполняет только статические проверки, не получает локальный отчёт и не публикует статусы функциональной приёмки
+- **AND** перед слиянием разработчик или агент локально сверяет PASS трёх топологий и двух разборов восстановления `aio` и `multi-node` одной попытки с текущей головой PR; неизменные входы не требуют повтора, новый SHA требует новой проверки
+- **AND** ни отправка в `feature/*`, ни слияние не запускают функциональную приёмку автоматически
+
+#### Scenario: Migration keeps all five checks effective
+
+- **WHEN** новые профили и правила ещё не согласованы и не сверены с GitHub
+- **THEN** действующие обязательные статусы и их применимость MUST сохраняться; после перехода диагностика публикует только отдельные имена и пометку `selected`, не удовлетворяющие ни одному обязательному статусу
+
+### Requirement: Acceptance evidence is bound to an independently expected execution
+
+Для обязательной приёмки CI SHALL до выполнения каждой ячейки записывать независимый `expected-execution.json` из профиля, каталога, проверенной поставки и контекста запуска. Неизвестная схема, отсутствие поля, несовпадение или план, восстановленный из результата, MUST блокировать успех. Оформление по тегу SHALL сверять неизменный набор одной подтверждённой попытки подготовки, не выдавая её за новую приёмку.
+
+#### Scenario: Full execution has mandatory identity and coverage fields
+
+- **WHEN** проверяется обязательный результат
+- **THEN** сверяются версия схемы, уникальный `cell_id`, начало, окончание, завершённость, ОС, топология, параметры, ревизии продукта и стенда, суммы установщика, вложения, манифеста и каталога, режим выбора, повторное использование и его источник
+- **AND** сверяются план и единственный фактический исход каждого ID истории, шага и сочетания; до первой истории подтверждены версии и SHA-256 клиентов и идентичность получателя
+- **AND** `trace --verify-run` сверяет профиль, среду и источник идентичности. Для `release` обязательны `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, `GOWAVE_E2E_CAMPAIGN_ID` из независимо подтверждённой подготовки, для `development` — собственная локальная попытка без имитации GitHub
+
+#### Scenario: Selected reused blocked and incomplete evidence is rejected
+
+- **WHEN** есть `selected`, фильтр, `reuse`, `reused_from`, дубли, пропуски либо обязательный исход FAIL, BLOCKED, SKIP, INCOMPLETE или NOT_APPLICABLE
+- **THEN** даже `overall: PASS` не даёт допуска; неприменимость определяется планом до запуска
+
+#### Scenario: Old or foreign execution cannot satisfy the current gate
+
+- **WHEN** запуск, попытка, кампания, кандидат, каталог, параметры, ОС или топология не соответствуют ожиданию
+- **THEN** проверка отказывает независимо от имён, времени и взаимного совпадения файлов; старая схема пригодна только для диагностики
+- **AND** для выпуска ожидаемый контекст — подтверждённая GitHub попытка Prepare Release, а не значения из скачанного результата или задания Finalize Release
+
 ## ADDED Requirements
 
-### Requirement: Release workflow is tag-triggered and the only writer
+### Requirement: Preparation proves a candidate without authorizing merge
 
-Workflow выпуска SHALL запускаться по push тега `v*.*.*` (MAY — по `workflow_dispatch`), иметь свой `concurrency` с `cancel-in-progress: false` и положительные `timeout-minutes`. `permissions` на уровне workflow MUST оставаться `contents: read`; `contents: write` MAY быть объявлен только на job `verify-and-draft`. Он SHALL использовать только встроенный `GITHUB_TOKEN` и MUST NOT содержать `secrets.` или `vars.`.
+Успех Prepare Release для PR `develop` → `main` этого репозитория MUST NOT выставлять успешный `release-ready`. Только ручной Finalize Release SHALL запрашивать слияние после независимой сверки направления PR, обеих ревизий, версии и единственной актуальной успешной попытки с доступными материалами GitHub Actions Artifacts.
 
-#### Scenario: Tag push starts the release workflow
+#### Scenario: Candidate becomes obsolete
 
-- **WHEN** тег `vX.Y.Z` отправлен в репозиторий
-- **THEN** запускается workflow выпуска с группой concurrency по тегу и `cancel-in-progress: false`
+- **WHEN** изменились голова, база или версия либо начата новая подготовка
+- **THEN** старый допуск не разрешает слияние; изменения через `feature/*` требуют новой явной полной подготовки
 
-#### Scenario: Only the draft job can write
+#### Scenario: Diagnosis cannot authorize release
 
-- **WHEN** permissions всех workflow и их job'ов проверяются аудитом `python3 -m tools.ci_audit --self-check`
-- **THEN** на уровне workflow `contents: write` не имеет ни один workflow, а job-level `contents: write` есть ровно у одного job — `release.yml` → `verify-and-draft`
+- **WHEN** оператор вручную запускает диагностику любых систем, топологий или сценариев
+- **THEN** даже успешная диагностика не создаёт статус готовности к выпуску
 
-#### Scenario: Release workflow stays secret-free
+### Requirement: Preparation verifies one complete attempt
 
-- **WHEN** workflow выпуска проверяется аудитом `tools.ci_audit`
-- **THEN** он не ссылается на `secrets.` или `vars.` и не запускает удалённые команды или live-VPS
+Prepare Release SHALL сравнить две сборки и файлы сумм, прогреть образы и проверить 12 ячеек с `fail-fast: false`. Только полная попытка с едиными `run_id`, `run_attempt` и кампанией MAY получить допуск. `verify-candidate` SHALL использовать PyYAML и `verify_distribution.py --installer` до сохранения отчёта PASS.
 
-#### Scenario: Feature branch pushes still start nothing
+#### Scenario: Every mandatory cell consumes the installer
 
-- **WHEN** выполняется push в feature-ветку
-- **THEN** ни один workflow не запускается; push в `develop` по-прежнему запускает только приёмочный workflow
+- **WHEN** локально запускаются три ячейки разработки либо в GitHub Actions двенадцать ячеек подготовки
+- **THEN** все ячейки своего профиля получают одну проверенную пару `install.sh` и `install.sh.sha256`; отсутствие входа, независимого подтверждения его идентичности или подмена файла блокируют успех без перехода к исходникам
+- **AND** кэш содержит только базовые образы, не результаты, планы, отчёты или кандидата
 
-### Requirement: Release workflow builds and verifies the self-extracting installer
+#### Scenario: Only the draft job can write release contents
 
-Workflow выпуска SHALL дважды собирать `install.sh` со встроенным комплектом, сравнивать скрипты и файлы сумм, передавать только одну совпавшую пару, прогревать кэш базовых образов до матриц, запускать `verify_distribution.py --installer install.sh --results ...` с установленным PyYAML и создавать черновик только с `install.sh`, `install.sh.sha256` и `install.sh.acceptance.json`.
+- **WHEN** аудит проверяет оба процесса
+- **THEN** все задания имеют положительные ограничения времени, запись содержимого разрешена только `release.yml:finalize`, запись статуса — только этому же доверенному заданию; исполнение продукта лишено обоих прав
+- **AND** несовпадение входов, зависимостей или состава трёх файлов, создание черновика до сверки и команды публикации отклоняются
 
-#### Scenario: Repeat installer build matches
+#### Scenario: Matrix inputs and evidence
 
-- **WHEN** `install.sh` собирается дважды из коммита тега
-- **THEN** байты `install.sh` и его sidecar совпадают, а расхождение останавливает выпуск
+- **WHEN** завершены сборка и `base-images` с проверкой источника, версии и SHA-256 закреплённых облачных образов QEMU даже при попадании в кэш
+- **THEN** три матрицы QEMU с изолированными дисками изменений и сетями, с KVM при наличии либо программной эмуляцией, получают одну пару `install.sh` и `install.sh.sha256` через `installer-artifact`; недостающий файл или подмена оболочки блокирует допуск
+- **AND** через `sudo env` переданы абсолютный `GOWAVE_RELEASE_INSTALLER` и контекст попытки; `require-group: recovery` только для `aio` и `multi-node`
 
-#### Scenario: Base images are cached before the matrix
+#### Scenario: Partial attempts cannot be combined
 
-- **WHEN** матрицы 12 ячеек стартуют
-- **THEN** job `base-images` уже прогнал `image_cache --save` в кэш с ключом по `tests/cases/images.lock.yaml`, и матрицы зависят от него через `needs`
+- **WHEN** отказала одна ячейка или повторены лишь упавшие задания
+- **THEN** остальные ячейки продолжают сбор доказательств, но без 12 отдельных результатов и независимых планов одной попытки допуска нет; нужна полная новая попытка после диагностики
 
-#### Scenario: Matrix cells receive the release installer
+### Requirement: Finalize Release merges, tags and drafts in one manual run
 
-- **WHEN** запускается ячейка приёмки PR, `develop` или выпуска
-- **THEN** единственный вход поставки — `installer-artifact` с `install.sh` и `install.sh.sha256`, без сборки и передачи отдельных архивов; `require-group: recovery` передаётся только ячейкам `aio` и `multi-node`
-- **AND** отсутствие файла или несовпадение суммы останавливает запуск без перехода к исходному дереву
+`release.yml` SHALL запускаться вручную с `main`, использовать встроенный токен без `secrets.` и `vars.` и завершать выпуск без ожидания события тега. По умолчанию `contents: read`. Только доверенное задание `finalize` MAY получать `contents: write` и выдавать успешный `release-ready`. Оно MUST NOT исполнять продукт или скачанный код.
 
-#### Scenario: An installer cannot be substituted between jobs
+#### Scenario: Evidence must exist at merge time
 
-- **WHEN** содержимое скрипта отличается от проверенного хотя бы одним байтом, даже при неизменном вложении
-- **THEN** сверка `installer_sha256` каждой ячейки с фактическим скриптом блокирует создание черновика
+- **WHEN** вызывают Finalize Release с номером PR и идентификаторами попытки
+- **THEN** даже при зелёном статусе повторно проверяются происхождение, доступность, суммы и результаты; при ошибке не запрашивать слияние, не создавать тег или черновик
+- **AND** перед слиянием проверить актуальную базу и голову, выставить успех только на проверенной голове и сразу запросить merge с ожидаемым SHA без обхода защиты; при отказе отозвать допуск
 
-#### Scenario: Verification uses the installer
+#### Scenario: A merge result differs from the accepted candidate
 
-- **WHEN** все 12 ячеек завершились
-- **THEN** `verify-and-draft` ставит PyYAML, запускает `verify_distribution.py --installer install.sh` и получает `install.sh.acceptance.json` до создания черновика
+- **WHEN** база изменилась в ходе слияния, родители или дерево не совпали либо не подтверждено происхождение слияния
+- **THEN** остановить оформление до создания тега и черновика, не переписывать историю и не повторять слияние
 
-#### Scenario: Installer reaches the privileged runner
+#### Scenario: The publishing run is not the acceptance run
 
-- **WHEN** action скачала `installer-artifact`
-- **THEN** в обоих вариантах запуска набора, с группой и без неё, абсолютный путь `GOWAVE_RELEASE_INSTALLER` передаётся через `sudo env` вместе с контекстом запуска
+- **WHEN** тег подтверждён по слитому PR
+- **THEN** GitHub независимо подтверждает процесс, репозиторий, версию, ревизию и точную допущенную попытку подготовки; результаты проверяются в её контексте, не по идентификаторам Finalize Release
+- **AND** без исполнения скачанного кода, пересборки и матрицы создаётся только черновик с `install.sh`, `install.sh.sha256` и `install.sh.acceptance.json`
 
-#### Scenario: Draft carries no tar.gz assets
+#### Scenario: Explicit recovery does not reuse a lost acceptance
 
-- **WHEN** черновик Release создан
-- **THEN** в нём загружены только `install.sh`, `install.sh.sha256` и `install.sh.acceptance.json`, а workflow не содержит команд публикации
+- **WHEN** после слияния в вершину `main` утрачен комплект неопубликованной версии и оператор отдельно запросил восстановление
+- **THEN** только подтверждённый слитый PR с известной версией, исходными родителями, равными деревьями и неизменным тегом при наличии допускает вместо открытого PR новую подготовку из второго родителя, 12/12 и оба разбора восстановления в одной новой попытке
+- **AND** полномочия на слияние восстановление не выдаёт; конфликт сумм, тега, версии или исходных данных блокирует оформление без изменения истории
 
-### Requirement: Release evidence belongs to one complete attempt
+#### Scenario: Missing or ambiguous evidence
 
-Выпуск SHALL использовать сборку и 12 независимых результатов `result/v2` только текущих `github.run_id` и `github.run_attempt`. Каждая ячейка SHALL сохранять отдельный `expected-execution.json`, составленный до выполнения. Итоговая проверка MUST заново сверить каждую пару с каталогом, установщиком, его вложением и контекстом текущей попытки. Переиспользовать сборки, планы или результаты других попыток MUST NOT.
-
-#### Scenario: Each cell is independently verified
-
-- **WHEN** завершились 12 ячеек одной попытки
-- **THEN** каждая проверена через `tools.podman_e2e.trace --verify-run`, а `verify-and-draft` независимо сверяет все 12 пар `result.json` и `expected-execution.json` с текущими `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` и `GOWAVE_E2E_CAMPAIGN_ID`
-
-#### Scenario: A partial rerun cannot reuse previous evidence
-
-- **WHEN** повторены только упавшие задания либо при совпадающем SHA подложен результат или план иной попытки
-- **THEN** имена сборок и комплектов включают `run_id` и `run_attempt`, недостающие файлы не берутся из прежней попытки, черновик не создаётся
-- **AND** для выпуска требуется новая полная сборка и все 12 ячеек одной попытки
+- **WHEN** файлы истекли, подменены или нет однозначной связи с подготовкой
+- **THEN** оформление блокируется без выбора последнего успешного запуска и без автоматической сборки замены

@@ -4,7 +4,7 @@
 
 ### Requirement: Release archive is built from a named clean commit
 
-Сборщик SHALL отклонять грязное дерево и записывать commit и tree в sidecar. Публикуемый `install.sh` SHALL содержать runtime-payload этого коммита, без публикации tar.gz. Новый стабильный выпуск SHALL собираться только по тегу на merge-коммите `develop` → `main` на вершине `main`; предок допустим только при подтверждённом повторе того же выпуска. При отказе назвать оба SHA. `installer-dev-<commit>` MAY собираться из любого коммита.
+Сборщик SHALL отклонять грязное дерево и записывать commit и tree в файл суммы. Первичный кандидат SHALL собираться до тега из `source_commit` — проверенной вершины `develop` открытого PR в `main`. При явном восстановлении после слияния MUST использоваться та же ревизия из слитого PR. Скрипт MUST содержать вложение этого коммита. Воспроизведение из зафиксированной ревизии и версии не даёт нового допуска. `installer-dev-<commit>` MAY собираться из любого чистого коммита.
 
 #### Scenario: A dirty tree is refused
 
@@ -25,17 +25,10 @@
 - **THEN** the sidecar `install.sh.sha256` records `abc1234`, the tree identity, kind `installer` and the release identifier
 - **AND** сумма извлечённых байтов совпадает с заголовком, а каталог сборки содержит только `install.sh` и `install.sh.sha256`
 
-#### Scenario: Stable release from a non-main commit is refused
+#### Scenario: Only the verified PR head may enter preparation
 
-- **GIVEN** a clean commit that is neither the tip of `main` nor its ancestor
-- **WHEN** сборщику передают запрос на `install.sh` со стабильной версией
-- **THEN** it exits non-zero, names the requested commit and the `main` tip, and writes no artifact
-
-#### Scenario: Diverged local main is refused
-
-- **GIVEN** local `main` and `origin/main` exist and point at different commits
-- **WHEN** the release tool resolves the `main` tip for a semantic version build
-- **THEN** it exits non-zero naming both commits
+- **WHEN** SHA запроса, голова PR и `origin/develop` расходятся или выбран синтетический коммит слияния вместо головы PR
+- **THEN** подготовка завершается ненулево до записи файлов, называя ожидаемый и полученный SHA
 
 #### Scenario: Development candidate is not tied to main
 
@@ -144,12 +137,12 @@ Stable self-extracting `install.sh` SHALL публиковаться как asse
 
 #### Scenario: No remote side effects from building
 
-- **WHEN** локальная сборка, PR-матрица или обычный CI завершились успешно без тега выпуска
+- **WHEN** локальная сборка, локальная приёмка или статические проверки PR завершились успешно без тега выпуска
 - **THEN** они не создают Release, не двигают tag, не загружают assets и не меняют права репозитория автоматически
 
-#### Scenario: Tag push produces only a draft release
+#### Scenario: Finalize Release produces only a draft release
 
-- **WHEN** workflow выпуска по тегу `vX.Y.Z` на линии `main` завершил сборку, приёмку и проверку
+- **WHEN** Finalize Release подтвердил комплект без пересборки и прогонов и создал или проверил тег `vX.Y.Z` на коммите слияния
 - **THEN** создаётся черновик Release только с `install.sh`, `install.sh.sha256` и `install.sh.acceptance.json`, без загруженных source- и runtime-архивов, и Release остаётся черновиком
 
 #### Scenario: Publication remains manual
@@ -159,53 +152,54 @@ Stable self-extracting `install.sh` SHALL публиковаться как asse
 
 ## ADDED Requirements
 
-### Requirement: Stable version is assigned by a tag on main
+### Requirement: The tag confirms the prepared version and source tree
 
-Номер стабильной версии SHALL присваиваться тегом `vX.Y.Z` на вершине `main` после слияния `develop` через merge-коммит и MUST NOT храниться в исходниках. Workflow SHALL отклонять неверный semver, неподтверждённое происхождение тега и версию не новее прочих стабильных тегов (собственный тег исключается). После продвижения `main` SHALL допускаться полный повтор подтверждённого запуска с неизменными тегом и SHA.
+Версию SHALL задавать сопровождающий при Prepare Release без записи в исходники. Она MUST быть новой и строго больше стабильных тегов. Тег `vX.Y.Z` SHALL совпадать с версией допущенного кандидата и указывать на коммит слияния проверенного PR на вершине `main`. Отчёт MUST связывать `source_commit`, `release_commit` и общее дерево без изменения скрипта и файла суммы.
 
-#### Scenario: Version comes from the tag
+#### Scenario: Tag confirms both identities
 
 - **WHEN** на `main HEAD` создан тег `v0.5.0`
-- **THEN** `release_id` манифеста, sidecar и встроенного payload равен `v0.5.0`, а commit и tree равны этому `main HEAD`
+- **THEN** версия уже присутствует в установщике, родителями `release_commit` являются проверенная база и `source_commit` слитого PR, деревья `source_commit` и `release_commit` идентичны; любое расхождение блокирует черновик
 
 #### Scenario: Own tag is excluded from the freshness check
 
 - **WHEN** тег `v0.5.0` уже существует в репозитории, а других тегов новее нет
-- **THEN** проверка проходит и сборка начинается
+- **THEN** при оформлении собственный тег исключают из сравнения с прочими версиями, сборку не запускают
 
 #### Scenario: Tag not on main is refused
 
 - **WHEN** тег `v0.5.0` указывает на коммит невлитой ветки, не достижимый из `main HEAD`
-- **THEN** workflow завершается ошибкой до сборки и не создаёт черновик
+- **THEN** оформление завершается ошибкой без создания черновика
 
 #### Scenario: New tag on an arbitrary ancestor is refused
 
 - **WHEN** новый тег указывает на предка текущей вершины `main`, даже если это прежний коммит слияния
-- **THEN** сборщик и workflow отказывают до сборки; повтор отклонённого запуска не меняет решения
+- **THEN** процесс оформления отказывает до создания черновика; повтор отклонённого запуска не меняет решения
 
 #### Scenario: Rerun after main moved forward passes
 
 - **GIVEN** при первом допуске тега `v0.5.0` подтверждено совпадение его SHA с вершиной `main` после слияния `develop`
 - **WHEN** повторяется тот же `run_id`, SHA тега неизменен и остался предком новой вершины, а более новых стабильных тегов нет
-- **THEN** проверка происхождения проходит, сборка и 12 ячеек выполняются заново в текущей попытке
+- **THEN** разрешена лишь повторная сверка и дозагрузка недостающих файлов того же кандидата без пересборки, прогонов и замены отличающихся байтов
 
 #### Scenario: Malformed or stale tag is refused
 
 - **WHEN** тег не соответствует `vX.Y.Z` или его версия не строго больше прочих стабильных тегов
 - **THEN** workflow завершается ошибкой и не создаёт черновик
 
-#### Scenario: Workflow does not create tags
+#### Scenario: Only Finalize Release creates the stable tag
 
-- **WHEN** workflow выпуска завершился
-- **THEN** он не создаёт и не перемещает теги
+- **WHEN** завершение подтвердило слияние, версию и точные байты кандидата
+- **THEN** отсутствующий тег создаётся только на проверенной вершине `main` и перечитывается до загрузки файлов; при повторе существующий тег допускается только при точном совпадении, никогда не перемещается и не удаляется
+- **AND** создание тега само по себе не запускает выпуск и не заменяет проверку кандидата
 
 ### Requirement: Release acceptance runs in CI on the exact installer payload
 
-Workflow выпуска SHALL дважды собирать `install.sh` из коммита тега, сравнивать скрипты и файлы сумм, передавать одну совпавшую пару всем 12 ячейкам Podman и требовать исполнения собранного `install.sh` в ячейках aio и `verify_distribution.py --installer` PASS до черновика.
+Prepare Release SHALL до слияния дважды собирать `install.sh` из `source_commit`, сравнивать скрипты и файлы сумм, передавать одну совпавшую пару всем 12 ячейкам QEMU в GitHub Actions и требовать исполнения собранного `install.sh` в ячейках aio и `verify_distribution.py --installer` PASS до черновика.
 
 #### Scenario: Repeat builds match
 
-- **WHEN** `install.sh` собирается дважды из коммита тега
+- **WHEN** `install.sh` собирается дважды из одного `source_commit` с одной версией
 - **THEN** совпадают байты скрипта, включая вложение, и `install.sh.sha256`, а расхождение останавливает выпуск
 
 #### Scenario: Matrix runs on the release payload
@@ -220,11 +214,27 @@ Workflow выпуска SHALL дважды собирать `install.sh` из к
 
 ### Requirement: Acceptance report proves all twelve cells
 
-`install.sh.acceptance.json` SHALL связывать `installer_sha256`, идентичность встроенного архива и текущие `run_id` и `run_attempt` с 12 уникальными `cell_id` и всеми 12 ожидаемыми парами топологии и системы. Для каждой пары MUST быть подтверждены PASS, суммы `result.json` (`result/v2`) и независимого `expected-execution.json`; для каждой aio — исполнение именно этого установщика в `DIST-BOOTSTRAP`.
+`candidate.acceptance.json` SHALL соответствовать `acceptance-journeys`: `release`, `github`, `installer-artifact`, репозиторий и PR, версия, база, исходная ревизия и дерево, ревизия средств проверки, суммы поставки и каталога, попытка и кампания, 12 уникальных пар QEMU и `cell_id`. Для каждой MUST подтверждаться PASS и суммы `result.json`, независимого `expected-execution.json` и доказательств. Старый v2 или `<archive>.acceptance.json` не подтверждают выпуск.
+
+#### Scenario: Холодная загрузка входит в матрицу кандидата
+
+- **WHEN** проверяются четыре `aio`
+- **THEN** каждая подтверждает `LOCAL-01`, `DIST-BOOTSTRAP`, выключение, холодную загрузку и восстановление на том же диске с проверкой подписки и передачей Hysteria2 на том же установщике; обычная перезагрузка, другая сборка или пропуск блокируют подтверждение
+- **AND** `candidate_acceptance_sha256` в метаданных подготовки сверяется с точными байтами отчёта до допуска и включается в отчёт публикации без четвёртого публичного файла
+
+#### Scenario: An old pass cannot survive a failed verification
+
+- **WHEN** запускается новая проверка
+- **THEN** её выход изолирован от прежних попыток, прежний PASS по пути результата недоступен до начала проверки, новый отчёт появляется атомарно только после полного успеха
+
+#### Scenario: The public report binds the immutable candidate
+
+- **WHEN** подтверждён тег на коммите слияния
+- **THEN** отдельный `install.sh.acceptance.json` содержит проверенные поля и исходы внутреннего отчёта, SHA-256 его исходных байтов, тег, `release_commit` и идентичные `source_tree` и `release_tree`; исходный отчёт, скрипт и файл суммы не меняются
 
 #### Scenario: Every cell contributes its own evidence
 
-- **WHEN** проверены 12 отдельных комплектов текущей попытки по каталогу коммита и точным байтам выпуска
+- **WHEN** проверены 12 отдельных комплектов одной попытки подготовки по каталогу коммита и точным байтам выпуска, успешно завершены оба разбора восстановления по четырём ОС
 - **THEN** отчёт содержит идентификаторы, топологии, системы, вердикты и обе суммы для каждой ячейки
 
 #### Scenario: Duplicate or stale evidence is refused

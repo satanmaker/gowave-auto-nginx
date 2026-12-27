@@ -117,6 +117,18 @@ Release SHALL содержать один самодостаточный `instal
 - **THEN** среди них есть `install.sh`, `install.sh.sha256` и `install.sh.acceptance.json`, но нет загруженных tar.gz-архивов runtime или source
 - **AND** автоматические ссылки `Source code (tar.gz)` и `(zip)`, которые GitHub генерирует по тегу, остаются и не считаются ассетами проекта
 
+#### Scenario: Download checks the build commit, not the merge commit
+
+- **WHEN** загрузчик получает стабильный установщик по выбранному тегу
+- **THEN** версия должна совпасть с тегом, `commit` и `tree` из файла суммы — с заголовком и манифестом исходной сборки; `commit` не сравнивается с SHA слияния, связь с ним проверяет оформление выпуска
+- **AND** для точной dev-сборки дополнительно требуется совпадение с полным запрошенным SHA
+
+#### Scenario: Promotion does not rewrite the installed identity
+
+- **WHEN** пользователь устанавливает опубликованный по тегу проверенный кандидат
+- **THEN** скрипт, файл суммы и каталог сохраняют `commit` исходной сборки (`source_commit`), а отчёт отдельно указывает коммит слияния `release_commit` с тем же деревом
+- **AND** до ручной публикации кандидат и черновик не меняют выбор `stable`
+
 #### Scenario: Embedded payload is verified before extraction
 
 - **WHEN** self-extracting `install.sh` запускается
