@@ -188,6 +188,7 @@ REQUIREMENT_PREFIX = {
     "Temporary SSH access with remote expiry": "TSSH",
     "Immediate credential revocation gates overall status": "REV",
     "Local-only live VPS credential handling": "LOCAL",
+    "Базовая пара проверяется дополнительно к полной матрице": "BASE",
     "Redaction writes never follow symlinks": "REDWRITE",
     "Prerequisite and verification failures report their real status": "LIVESTATUS",
     "Startup advisory for a run that cannot measure everything": "ADV",
@@ -322,7 +323,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "SUB-SERVED",
         "requirement": "Panel subscription representations",
-        "assertion": "Every representation the Panel serves — the base64 share-link list, the Xray JSON profile list, the Mihomo and Clash YAML, and the sing-box JSON — is fetched with the User-Agent of the client that consumes it, and the pinned Xray and Mihomo binaries load what was served without the Panel-issued outbound being replaced.",
+        "assertion": "Every representation the Panel serves — the base64 share-link list, the Xray JSON profile list, the Mihomo and Clash YAML, and the sing-box JSON — is fetched with the User-Agent of the client that consumes it, and the pinned Xray and Mihomo binaries load what was served without the Panel-issued outbound being replaced. The Clash representation carries only the Trojan subset, so it holds one proxy per Trojan gRPC inbound and is empty when the selected protocol pack (1 or 2) has none; Mihomo refuses an empty select group, so that subset is checked structurally as zero proxies while the Mihomo representation itself is always loaded.",
         "topology": ["aio", "multi-node"],
         "promotion_target": "Real Subscription Delivery and User-Agent Policy",
     },
@@ -371,7 +372,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "NGX-HYGIENE",
         "requirement": "Independent All-in-One acceptance topology",
-        "assertion": "The panel vhost answers from the edge without naming its build in Server or in the error page NGINX writes for a request line past its header buffer, the Panel records the peer address for a subscription request that carries each header it would otherwise prefer, with the forged address appearing in no record, and every product surface — the REST API, the subscription route, the dashboard, both inbound transports and the gRPC inbound — is still proxied.",
+        "assertion": "The panel vhost answers from the edge without naming its build in Server or in the error page NGINX writes for a request line past its header buffer, the Panel records the peer address for a subscription request that carries each header it would otherwise prefer, with the forged address appearing in no record, and every product surface — the REST API, the subscription route, the dashboard, and `/xhttp-down/` — is still proxied with NGINX-formed address headers; NGINX keeps `client_max_body_size 0` and loopback gRPC forward only for the active protocol pack, while WS and Trojan-gRPC locations exist exactly in packs 3–4 and are absent in packs 1–2.",
         "topology": ["aio"],
         "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
@@ -511,7 +512,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "AIO-DOMAIN-CHANGE",
         "requirement": "Lifecycle recovery acceptance",
-        "assertion": "After the operator's own `domain-change` on an installed All-in-One host, state.json records the new panel and REALITY domains, every owned Panel Host record and the compiled profile name them, `gowave-auto.sh user links` hands out subscription links for the new Panel domain, administrative login works, user identities and squad memberships plus Host/profile/node identities are preserved without duplicates, the served subscription keeps the previous entries without duplicate remarks, the journal ends COMMITTED naming the identity it replaced, and the pre-change snapshot carries that identity with the Host and profile records the rename may rewrite.",
+        "assertion": "After the operator's own `domain-change` on an installed All-in-One host, state.json records the new panel and REALITY domains, every owned Panel Host record and the compiled profile name them, `gowave-auto.sh user links` hands out subscription links for the new Panel domain, administrative login works, user identities and squad memberships plus Host/profile/node identities are preserved without duplicates, the served subscription keeps the previous entries without duplicate remarks, the journal ends COMMITTED naming the identity it replaced, and the pre-change snapshot carries that identity with the Host and profile records the rename may rewrite. The regenerated Panel vhost still serves the new Panel name and certificate, keeps XHTTP and (for packs 3/4) WS/Trojan-gRPC transport locations with `client_max_body_size 0`, maps the new REALITY name to the mode-specific loopback backend, and preserves the Vision stream route and fallback vhost only when the state carries a Vision domain; `nginx -t` passes.",
         "topology": ["aio"],
         "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
@@ -616,7 +617,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-NODE-EDGE",
         "requirement": "Cover site and certificate lineage",
-        "assertion": "The Node's public 443 is read twice — where the host keeps it and where a client meets it: the primary vhost names only the primary name, serves the rendered cover root with the brand's own 404 page and declares exactly one `/api/` refusal beside its three transport locations, the cover vhost carries the site and no location at all, and the Vision vhost exists exactly when the deployment names one, while the stream map sends each configured name to its own loopback port and no name straight to 9443; an independent client fetching the primary name receives the Node's own front page and every asset it references byte for byte with the MIME type NGINX assigns, an unknown path and the scanned /metrics and /server-status are answered by the site's own 404 document, and the four management paths are closed without any HTTP status; the same client still receives the cover page and the closure while sending the Panel's name in its Host header, over a certificate that names the SNI it asked for and never that header, and a handshake with no SNI at all and an SNI the product never configured both end on the cover site over the REALITY lineage; a malformed ClientHello is answered by a closure or a TLS alert and never by an HTTP response, and public 443 still serves the site afterwards.",
+        "assertion": "The Node's public 443 is read twice — where the host keeps it and where a client meets it: the primary vhost names only the primary name, serves the rendered cover root with the brand's own 404 page and declares exactly one `/api/` refusal beside its XHTTP transport location plus WS and Trojan-gRPC only in packs 3–4 (so packs 1–2 have no such locations or 10002/10003 listeners; compat handlers also overwrite client address headers with `$remote_addr`), the cover vhost carries the site and no location at all, and the Vision vhost exists exactly when the deployment names one, while the stream map sends each configured name to its own loopback port and no name straight to 9443; an independent client fetching the primary name receives the Node's own front page and every asset it references byte for byte with the MIME type NGINX assigns, an unknown path and the scanned /metrics and /server-status are answered by the site's own 404 document, and the four management paths are closed without any HTTP status; the same client still receives the cover page and the closure while sending the Panel's name in its Host header, over a certificate that names the SNI it asked for and never that header, and a handshake with no SNI at all and an SNI the product never configured both end on the cover site over the REALITY lineage; a malformed ClientHello is answered by a closure or a TLS alert and never by an HTTP response, and public 443 still serves the site afterwards.",
         "topology": ["multi-node"],
         "promotion_target": "NGINX SNI Routing and REALITY Cover Verification",
     },
@@ -1254,7 +1255,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-RESUME-IDENTITY",
         "requirement": "Distributed Node VPS Deployment Verification",
-        "assertion": "A resumed draft holds one planned Node whose recorded machine does not answer and leaves another Node bound to the machine this host observes. The held Node stops as indeterminate before any Panel write, is never offered for a blind retry, and the surviving Node keeps the checkpoint key it was reviewed under instead of being renumbered onto its sibling's key. Neither Node is registered again or reinstalled: the Panel's node UUID and count and the Node unit's MainPID and start time do not move.",
+        "assertion": "A resumed draft holds one planned Node whose recorded machine does not answer and leaves another Node bound to the machine this host observes. The held Node stops as indeterminate before any Panel write, is never offered for a blind retry, and the surviving Node keeps the checkpoint key it was reviewed under instead of being renumbered onto its sibling's key. Neither Node is registered again or reinstalled: the Panel's node UUID and count and the Node unit's MainPID and start time do not move. A saved draft written before protocol packs existed restores the compatibility defaults (local pack 3 and both planned Nodes pack 3) rather than silently becoming the base pack.",
         "topology": ["multi-node"],
         "promotion_target": "Distributed Node VPS Deployment Verification",
     },
@@ -1268,7 +1269,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "AIO-SERVER-ROUTING",
         "requirement": "Real client data-plane verification",
-        "assertion": "On an installed All-in-One host, the shipped geodata files carry the required categories and match their manifest hashes, the refresh timer is active with no test fixtures installed into `/opt/gowave-node`, an isolated two-outbound pinned-Xray runtime probe proves against minimal test-only `.dat` assets on the allocated data subnet that matched domains and subnet CIDRs leave via `DIRECT`, unmatched destinations leave via `ALT_OUT`, switching between distinct V1 and V2 datasets flips both domain and IP routes, `geosite:category-ads-all` blocks even whitelisted exceptions, private addresses stay blocked, protected-mode cascade and direct rules keep `blockIps` in `finalRules`. `gowave-auto.sh routing set RU`, change to `CN`, and `disable` preserve live REALITY transfers and WebUI user creation without recompiling profiles, with the live node carrying the matching RU/CN/off domain and IP rules and retaining the standard ads block. `gowave-auto.sh node reapply` migrates standard `geosite:category-ads-all` enforcement onto a legacy profile while keeping inbound tags. Live zero-restart `--mode timer` hot-reload swaps to a controlled V2 dataset without changing `rw-core` PID/binary hash; repeated timer runs and downgrades skip without changing the content or mtime of either `.dat`, and a manual refresh applies the older V1 dataset while both persistent TCP (VLESS-REALITY) and QUIC (HYSTERIA2) sessions stay open across the timer and manual swaps with no reconnect. A mutation expecting `RU` routing under `preset=off` fails non-zero.",
+        "assertion": "On an installed All-in-One host, the shipped geodata files carry the required categories and match their v2 manifest hashes (XTLS GeoIP Lite and Loyalsoldier GeoSite), no legacy geodata refresh executor, service or timer is installed, and no test fixtures leak into `/opt/gowave-node`. An isolated two-outbound pinned-Xray runtime probe proves against minimal test-only `.dat` assets on the allocated data subnet that matched domains and subnet CIDRs leave via `DIRECT`, unmatched destinations leave via `ALT_OUT`, switching between distinct V1 and V2 datasets flips both domain and IP routes, `geosite:category-ads-all` blocks even whitelisted exceptions, private addresses stay blocked via `geoip:private`, and protected-mode cascade and direct rules keep `blockIps` in `finalRules`. A second pinned-Xray runtime probe proves on the shipped GeoIP Lite and GeoSite datasets that `geoip:private` blocks IPv4, IPv6, NAT64 and every one of the nine former mandatory ranges without enumerating them, `geosite:category-ads-all` blocks a real advertising domain on both entry and trunk-payload inbounds under `preset=off`, BitTorrent is blocked on both inbounds while ordinary traffic reaches the receiver, user `blockDomains` and `blockIps` apply on both inbounds and `blockIps` blocks after DNS through `DIRECT.settings.finalRules` alone, clearing user rules removes `finalRules` without disabling built-in Freedom protection, and Freedom without `dialerProxy` blocks all nine former ranges plus NAT64 after DNS resolution on both inbounds. A third pinned-Xray runtime probe and installed-host readback prove that the six shipped `assets/xray/*.json` templates carry `enabled:true`, `metadataOnly:false`, `destOverride:[http,tls,quic]` and `routeOnly:true` and stay byte-identical across compilation; compilation and legacy-profile migration set every managed non-API inbound to that standard sniffing in `off`, `RU` and protected Cascade modes without renaming tags, adding a Cascade Trojan inbound or touching the service API inbound, API outbound, API rule, DNS or API-only top-level FakeDNS pool, while a managed inbound using non-standard server FakeDNS is explicitly refused; matched and unknown domains that resolve to a different loopback address still reach the original target IP through `DIRECT` and a protected Cascade `TRUNK_A` with their names sniffed; and on the installed host the live managed inbounds are standard `routeOnly`, REALITY listens on `127.0.0.1:8443` with `acceptProxyProtocol:true` and `dest:127.0.0.1:9443` `xver:1`, Hysteria2 keeps port 443, TCP 443 is owned by NGINX with IPv4 and kernel-IPv6 wildcard listeners, TCP 8443 and 9443 are bound only to 127.0.0.1 by `rw-core` and NGINX, UDP 443 is owned by `rw-core` without NGINX, the NGINX stream declares `ssl_preread on`, `proxy_protocol on`, the REALITY map target and a 9443 listen with `proxy_protocol`, an unauthenticated REALITY-SNI HTTPS request through 443 returns the HTML cover page, and direct TLS to 8443 or 9443 without PROXY protocol fails. A real WS probe shows Xray trusts only `X-Forwarded-For` (forged XFF is used as the route source, forged `X-Real-IP` is ignored), XHTTP/Trojan-gRPC NGINX handlers overwrite client address headers with `$remote_addr`, and the installed template hashes remain unchanged. A controlled HTTP/2 HTTPS fixture drives the real Xray 26.11.9 geodata cron updater: the success cycle downloads gzip assets, prepends `12 01 00`, keeps the PID and leaves no temp files, while a 404 second asset, malformed second registry and interrupted connection keep the old pair untouched; matrix pins, all eight categories, the live real profile `rw-core run -test`, wrong/corrupt archive refusal, gzip install and repeat no-downgrade are verified against `tests/cases/matrix.yaml`. `gowave-auto.sh routing set RU`, change to `CN`, and `disable` preserve live REALITY transfers and WebUI user creation without recompiling profiles, with the live node carrying the matching RU/CN/off domain and IP rules and retaining the standard ads block. `gowave-auto.sh node reapply` migrates standard `geosite:category-ads-all` enforcement onto a legacy profile while keeping inbound tags and materializing the daily `CRON_TZ=UTC` schedule derived from the node UUID. The live node carries `sniffing.routeOnly=true` on every managed inbound and blocks `geoip:private` ahead of ads. The removed `routing refresh-data --release` command exits non-zero without changing geodata files or the `rw-core` process. A legacy node whose live profile carries no Hysteria2 inbound keeps that composition across `node reapply` while retaining standard routeOnly, both ads-block views and REALITY traffic, and the original profile is restored afterwards. A mutation expecting `RU` routing under `preset=off` fails non-zero.",
         "topology": ["aio"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
         "steps": [
@@ -1284,7 +1285,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "AIO-SERVER-ROUTING-NEG",
         "requirement": "Real client data-plane verification",
-        "assertion": "On an installed All-in-One host, a geodata refresh serving a mismatched SHA-256 refuses before modifying `/opt/gowave-node/geosite.dat` or `/opt/gowave-node/geoip.dat`, leaving their content and mtime, the manifest and the `rw-core` binary unchanged without restarting `rw-core`. `GOWAVE_SERVER_ROUTING_FAULT_AFTER_PATCH=1` on a `routing set CN` from a baseline `RU` policy records an incomplete `server_routing` recovery journal that `gowave-auto.sh recover --boot-provision` rolls back to the baseline RU policy with consistent domain and IP routes and a live REALITY transfer. A partial mixed-state reload with corrupt `geosite.dat` fails live `xlogs` observation and recovers to pre-fault hashes without restarting `rw-core` via `geodata_refresh.py recover` and interrupted `ROLLBACK_PENDING` timer recovery refusal; live REALITY transfers continue working without altering shipped geodata hashes, and an empty `geosite.dat` mutation fails pinned `rw-core run -test` non-zero.",
+        "assertion": "On an installed All-in-One host, the removed `routing refresh-data --release` call is refused non-zero before modifying `/opt/gowave-node/geosite.dat`, `/opt/gowave-node/geoip.dat`, the v2 manifest, or the `rw-core` binary, without restarting `rw-core`. `GOWAVE_SERVER_ROUTING_FAULT_AFTER_PATCH=1` on a `routing set CN` from a baseline `RU` policy records an incomplete `server_routing` recovery journal that `gowave-auto.sh recover --boot-provision` rolls back to the baseline RU policy with consistent domain and IP routes and a live REALITY transfer. `routing status --json` reports `geoip` and `geosite` providers separately with source, release and SHA-256; live REALITY transfers continue working without altering shipped geodata hashes, and an empty `geosite.dat` mutation fails pinned `rw-core run -test` non-zero. Single-live-core checks accept exactly one active `rw-core`, excluding only proven `version` queries and `-test`/`--test` validation runs; when two active processes exist the probe still fails and records sanitized per-process samples (PID, parent, state, start time, service membership and validation flag, without argv, environment or configuration) before cleanup. `routing status --json` keeps both `geoip` and `geosite` provider details (source, release, SHA-256) unchanged while GitHub hosts are blackholed in `/etc/hosts`, and a non-root `routing status --json` on the 0600 state fails with exit 1 and `status: unreadable` without policy output, leaking secrets, or loosening permissions.",
         "topology": ["aio"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
         "steps": [
@@ -1299,7 +1300,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-SERVER-ROUTING",
         "requirement": "Real client data-plane verification",
-        "assertion": "In a multi-node cluster, both the Panel and remote Node carry verified Loyalsoldier geodata manifests and active refresh timers with no leaked test fixtures, `gowave-auto.sh routing set RU`, change to `CN`, and `disable` apply, change and revert the presets over pinned SSH with the remote Node carrying the matching RU/CN/off domain and IP rules and the standard ads block, while live remote REALITY transfers deliver payloads from `data_node_ip`, and a mutation probe on the remote Node expecting `RU` matching under `preset=off` fails non-zero.",
+        "assertion": "In a multi-node cluster, both the Panel and remote Node carry verified v2 geodata manifests (XTLS GeoIP Lite and Loyalsoldier GeoSite) with no legacy refresh executor/timer and no leaked test fixtures, live readback on the remote Node confirms the Panel-compiled `geodata.outbound=DIRECT`, daily `CRON_TZ=UTC` schedule derived from its UUID, pinned `geodata.assets`, standard `routeOnly` sniffing on every managed inbound and both registry sources/hashes match `tests/cases/matrix.yaml`, `gowave-auto.sh routing set RU`, change to `CN`, and `disable` apply, change and revert the presets over pinned SSH with the remote Node carrying the matching RU/CN/off domain and IP rules and the standard ads block, while live remote REALITY transfers deliver payloads from `data_node_ip`, and a mutation probe on the remote Node expecting `RU` matching under `preset=off` fails non-zero.",
         "topology": ["multi-node"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
         "steps": [
@@ -1311,7 +1312,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-SERVER-ROUTING-NEG",
         "requirement": "Real client data-plane verification",
-        "assertion": "In a multi-node cluster, `gowave-auto.sh routing set` with an unknown geosite category refuses before mutating the remote Node, `remove_node_server_routing` clears orphaned phase-2 node entries cleanly, the remote Node keeps its prior routing policy with matching domain and IP routes, geodata checksums, and live REALITY traffic path from `data_node_ip`, and a mutation probe checking mandatory private-address SSRF blocking before `RU` rules confirms non-zero enforcement.",
+        "assertion": "In a multi-node cluster, `gowave-auto.sh routing set` with an unknown geosite category refuses before mutating the remote Node, `remove_node_server_routing` clears orphaned phase-2 node entries cleanly, the remote Node keeps its prior routing policy with matching domain and IP routes, v2 geodata checksums, and live REALITY traffic path from `data_node_ip`, and a mutation probe checking mandatory `geoip:private` blocking before `RU` rules confirms non-zero enforcement.",
         "topology": ["multi-node"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
@@ -1360,7 +1361,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "PO-CASCADE-FANOUT",
         "requirement": "Real client data-plane verification",
-        "assertion": "On a 4-server standalone Panel deployment (`panel`, `node-1`, `node-2`, `node-3`), 1 -> 2 fan-out delivers disambiguated routes to distinct Exit IPs (`data_node_ip` vs `data_third_node_ip`) and 2 -> 1 fan-in accepts `--squad` with a real client squad, preserves the surviving link, traffic, and shared Exit Trunk service user when removing one of two inbound links. The real Panel confirms every Trunk service user holds only its service squad and is absent from the client squads, and foreign or retired `vlessRouteId` attempts are blocked with the receiver recording none of them between positive local-bypass controls that the receiver records.",
+        "assertion": "On a 4-server standalone Panel deployment (`panel`, `node-1`, `node-2`, `node-3`), 1 -> 2 fan-out delivers disambiguated routes to distinct Exit IPs (`data_node_ip` vs `data_third_node_ip`) and 2 -> 1 fan-in accepts `--squad` with a real client squad, preserves the surviving link, traffic, and shared Exit Trunk service user when removing one of two inbound links. The real Panel and live Node readback confirm every Trunk service user holds only its service squad and is absent from the client squads, foreign or retired `vlessRouteId` attempts are blocked with the receiver recording none of them between positive local-bypass controls that the receiver records, and `geodata.outbound`/`geodata.cron` follow the deterministic permitted trunk tags: node-2 with fan-1/fan-2 chooses `cascade-trunk-fan-1`, after removing fan-1 it chooses `cascade-trunk-fan-2`, node-1 with only fin-1 chooses `cascade-trunk-fin-1`, and after removing the last trunk it returns to `DIRECT` in the 01–03 UTC window; the UUIDs stay stable, the outbound graph has no cycles, and the geodata outbound is always the service trunk, never a client outbound.",
         "topology": ["panel-only"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
@@ -1446,14 +1447,14 @@ def data_plane_cases() -> List[Dict[str, Any]]:
 
     The All-in-One matrix cases are not hand-written: the case id, the transport
     and the client come from the matrix, so a tuple the suite runs and a tuple the
-    catalog advertises cannot drift apart. The optional Vision tuples are listed
-    even though a Vision-less run does not execute them — a catalog is the set of
-    cases a topology may run, and the run's own count case decides which of them
-    the selected configuration owed.
+    catalog advertises cannot drift apart. Every inbound of the four protocol
+    packs is listed even though a run carries only one pack's inbounds — a
+    catalog is the set of cases a topology may run, and the run's own count case
+    decides which of them the selected pack owed.
     """
     data = matrix_data.load()
     entries: List[Dict[str, Any]] = []
-    for inbound, client in matrix_data.tuples(data, vision=True):
+    for inbound, client in matrix_data.declared_tuples(data):
         case_id = matrix_data.case_id(data, matrix_data.AIO, str(inbound["id"]), client)
         entries.append({
             "id": case_id,
@@ -1464,6 +1465,13 @@ def data_plane_cases() -> List[Dict[str, Any]]:
                 "security layer — sends a unique payload through it, and the controlled endpoint "
                 "echoes the request id and body digest while recording the installed host, not the "
                 f"client, as the source, under the {inbound['id']} inbound's own SNI."
+                + (
+                    " For the xray client on the TROJAN-GRPC tuple, one stream also carries 512 KiB, "
+                    "2 MiB and 16 MiB in each direction through NGINX 1.30.8 with matching sender and "
+                    "receiver SHA-256, a recorded effective limit of client_max_body_size 0 and no "
+                    "truncation."
+                    if inbound["id"] == "TROJAN-GRPC" and client == "xray" else ""
+                )
             ),
             "topology": ["aio"],
             "steps": single_step(case_id, [matrix_tuple(inbound, client, matrix_data.AIO)]),
@@ -1474,16 +1482,16 @@ def data_plane_cases() -> List[Dict[str, Any]]:
         "requirement": "Real client data-plane verification",
         "assertion": (
             "The executed positive data-plane cases are exactly the matrix tuples for the selected "
-            "Vision configuration — 8 without the optional inbound and 10 with it — and a count that "
-            "disagrees with the matrix, a declared case the matrix does not enumerate, or a tuple that "
-            "produced no result fails the run instead of being counted as green."
+            "protocol pack — 6 in pack 1, 8 in pack 2, 10 in pack 3 and 12 in pack 4 — and a count "
+            "that disagrees with the matrix, a declared case the matrix does not enumerate, or a "
+            "tuple that produced no result fails the run instead of being counted as green."
         ),
         "topology": ["aio"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     })
     nodes = (data.get("topologies") or {}).get(matrix_data.MULTI_NODE, {}).get("nodes") or []
     for node in nodes:
-        for inbound, client in matrix_data.tuples(data, vision=True):
+        for inbound, client in matrix_data.declared_tuples(data):
             case_id = matrix_data.case_id(
                 data, matrix_data.MULTI_NODE, str(inbound["id"]), client, node=str(node),
             )
@@ -1511,11 +1519,11 @@ def data_plane_cases() -> List[Dict[str, Any]]:
         "requirement": "Real client data-plane verification",
         "assertion": (
             "The executed positive data-plane cases are exactly the matrix tuples of both nodes — "
-            "each node contributing one case per inbound it was configured with times every client, "
-            "so 16 without the optional inbound, 18 with Vision on one node and 20 with it on both — "
-            "and a count that disagrees with the matrix, a node that never ran one of the clients, a "
-            "declared case the matrix does not enumerate, or a tuple that produced no result fails "
-            "the run instead of being counted as green."
+            "each node contributing one case per inbound its protocol pack carries times every "
+            "client, so 12, 14 or 16 for the basic packs 1 and 2 and 20, 22 or 24 for the "
+            "compatibility packs 3 and 4 — and a count that disagrees with the matrix, a node that "
+            "never ran one of the clients, a declared case the matrix does not enumerate, or a "
+            "tuple that produced no result fails the run instead of being counted as green."
         ),
         "topology": ["multi-node"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
@@ -2701,11 +2709,16 @@ def build_catalog(
         "counts": counts,
         "run_starts": run_starts(),
         "expected_positive_case_counts": {
-            "aio": {"vision_disabled": 10, "vision_enabled": 12},
+            "aio": {"pack_1": 6, "pack_2": 8, "pack_3": 10, "pack_4": 12},
             "multi-node": {
-                "vision_neither": 20,
-                "vision_one_node": 22,
-                "vision_both": 24,
+                "pack_1_1": 12,
+                "pack_1_2": 14,
+                "pack_2_1": 14,
+                "pack_2_2": 16,
+                "pack_3_3": 20,
+                "pack_3_4": 22,
+                "pack_4_3": 22,
+                "pack_4_4": 24,
             },
         },
         "cases": cases,
@@ -2877,7 +2890,7 @@ def _journey_errors(catalog: Dict[str, Any]) -> List[str]:
                     claimed[row] = owner
 
     expected: Set[Tuple[str, str, str, str]] = set()
-    for inbound in matrix_data.inbounds(data, vision=True):
+    for inbound in matrix_data.declared_inbounds(data):
         inbound_id = str(inbound["id"])
         for client in data_plane_clients:
             expected.add((matrix_data.AIO, "", inbound_id, client))
@@ -2972,10 +2985,10 @@ def validate_catalog(catalog: Dict[str, Any], spec_path: Path = LIVE_SPEC) -> Li
     # archived safe-http-logs change added the log-confidentiality and
     # collector-failure sentences on top of that split.
     expected = {
-        "live_total": 147,
+        "live_total": 148,
         "container": 118,
         "partial": 12,
-        "live_only": 17,
+        "live_only": 18,
     }
     for field_name, expected_value in expected.items():
         if counts.get(field_name) != expected_value:
@@ -3123,10 +3136,10 @@ def justified_exclusions(topology: str) -> List[Dict[str, Any]]:
 def executable_declarations() -> Dict[str, List[str]]:
     """The journeys the executable suites declare, read from their own cases().
 
-    This imports the harness modules the way the runner does, with the fullest
-    Vision configuration of each topology so the optional matrix journeys are
-    declared too. It is not a second registry: the returned ids are compared
-    against the catalog's own implemented journeys.
+    The fullest protocol packs of each topology are instantiated so every
+    matrix journey a pack can select is declared; the catalog lists the union
+    of all declared packs. It is not a second registry: the returned ids are
+    compared against the catalog's own implemented journeys.
     """
     import tempfile
     from types import SimpleNamespace
@@ -3135,8 +3148,8 @@ def executable_declarations() -> Dict[str, List[str]]:
     from tools.podman_e2e.runner import RunContext
 
     configurations = {
-        "aio": (aio, {"vision": True}),
-        "multi-node": (multi_node, {"vision": True, "node_vision": True}),
+        "aio": (aio, {"protocol_pack": 4}),
+        "multi-node": (multi_node, {"panel_pack": 4, "node_pack": 4}),
         "panel-only": (panel_only, {}),
     }
     declared: Dict[str, List[str]] = {}
@@ -3542,17 +3555,12 @@ def assertion_digests(path: Path = CATALOG_PATH) -> Dict[str, str]:
     }
 
 
-#: Catalog keys whose matrix counterpart is more than the stripped name.
-_MATRIX_ALIASES = {
-    "vision_one_node": ("panel-only", "node-only"),
-}
-
-
 def _matrix_configurations(catalog_key: str) -> tuple:
-    """The matrix configuration names one catalog count key stands for."""
-    if catalog_key in _MATRIX_ALIASES:
-        return _MATRIX_ALIASES[catalog_key]
-    return (catalog_key.removeprefix("vision_").replace("_", "-"),)
+    """The matrix combination one catalog count key stands for."""
+    name = str(catalog_key).removeprefix("pack_")
+    if "_" in name:
+        return (name.replace("_", "-"),)
+    return (name,)
 
 
 def divergence_guard(

@@ -45,11 +45,13 @@ GOWAVE_PLAN_REALITY_NAME=""
 GOWAVE_PLAN_COVER_DOMAIN=""
 GOWAVE_PLAN_COVER_WWW="no"
 GOWAVE_PLAN_VISION_NAME=""
+GOWAVE_PLAN_LOCAL_PACK=""
 GOWAVE_PLAN_EMAIL=""
 GOWAVE_PLAN_NODE_COUNT=0
 GOWAVE_PLAN_NODE_NAMES=()
 GOWAVE_PLAN_NODE_REALITY=()
 GOWAVE_PLAN_NODE_VISION=()
+GOWAVE_PLAN_NODE_PACK=()
 GOWAVE_PLAN_NODE_SERVER_ROUTING=()
 # The draft identity each planned node was reviewed under. It travels beside
 # the other node arrays because a node held out of a resumed batch compacts
@@ -97,11 +99,13 @@ wizard_reset_plan() {
     GOWAVE_PLAN_COVER_DOMAIN=""
     GOWAVE_PLAN_COVER_WWW="no"
     GOWAVE_PLAN_VISION_NAME=""
+    GOWAVE_PLAN_LOCAL_PACK=""
     GOWAVE_PLAN_EMAIL=""
     GOWAVE_PLAN_NODE_COUNT=0
     GOWAVE_PLAN_NODE_NAMES=()
     GOWAVE_PLAN_NODE_REALITY=()
     GOWAVE_PLAN_NODE_VISION=()
+    GOWAVE_PLAN_NODE_PACK=()
     GOWAVE_PLAN_NODE_SERVER_ROUTING=()
     GOWAVE_PLAN_NODE_KEYS=()
     GOWAVE_PLAN_LOCAL_LABEL=""
@@ -198,6 +202,22 @@ wizard_read_yes_no() {
             n|no|н|нет) return 1 ;;
             "") if [[ "$default" == "yes" ]]; then return 0; else return 1; fi ;;
             *) printf '%s\n' "$(t wizard.yes_no.invalid)" >&2 ;;
+        esac
+    done
+}
+
+wizard_read_protocol_pack() {
+    local default="${1:-1}" answer
+    while true; do
+        printf '%s' "$(tf wizard.pack.menu "$default")" >&2
+        if ! IFS= read -r answer; then
+            printf '\n' >&2
+            return 1
+        fi
+        answer="${answer:-$default}"
+        case "$answer" in
+            1|2|3|4) printf '%s' "$answer"; return 0 ;;
+            *) printf '%s\n' "$(t wizard.pack.invalid)" >&2 ;;
         esac
     done
 }
@@ -1275,6 +1295,9 @@ wizard_plan_summary() {
     local i vision
     printf '%s\n' "$(t wizard.plan.summary)"
     printf '%s\n' "$(tf wizard.plan.panel_host "Panel" "$GOWAVE_PLAN_PANEL_NAME" "$GOWAVE_PLAN_REALITY_NAME" "${GOWAVE_PLAN_VISION_NAME:-none}")"
+    if [[ -n "${GOWAVE_PLAN_LOCAL_PACK:-}" ]]; then
+        printf '%s\n' "$(tf wizard.pack.plan "$GOWAVE_PLAN_LOCAL_PACK")"
+    fi
     # The cover domain is its own owned name, so the plan states whether one was
     # selected instead of showing a suffix-derived guess as if it were chosen.
     if [[ -n "$GOWAVE_PLAN_COVER_DOMAIN" ]]; then
@@ -1292,6 +1315,7 @@ wizard_plan_summary() {
         # Panel: the summary labels it by what the name serves, so an operator
         # reading the plan cannot mistake the Node for a second Panel.
         printf '%s\n' "$(tf wizard.plan.node_host "node $((i + 1))" "${GOWAVE_PLAN_NODE_NAMES[$i]}" "${GOWAVE_PLAN_NODE_REALITY[$i]}" "${vision:-none}")"
+        printf '  %s\n' "$(tf wizard.pack.plan "${GOWAVE_PLAN_NODE_PACK[$i]:-1}")"
     done
     printf '%s\n' "$(tf wizard.plan.certificates "$(wizard_plan_certificate_count)")"
     # The exit country is a fact about a node's own outbound route, and that
@@ -1982,11 +2006,30 @@ wizard_collect_plan() {
         reality=$(wizard_read_plan_hostname "$(t wizard.name.reality)" no "$panel") || return 1
         vision=""
         if [[ "$GOWAVE_PLAN_VARIANT" != "panel-only" ]]; then
-            if wizard_read_yes_no "$(tf wizard.vision.prompt "$panel")" no; then
-                vision=$(wizard_read_plan_hostname "$(t wizard.name.vision)" yes "$panel $reality") || return 1
+            if [[ -z "${GOWAVE_PLAN_LOCAL_PACK:-}" ]]; then
+                GOWAVE_PLAN_LOCAL_PACK=$(wizard_read_protocol_pack 1) || return 1
             fi
+            case "$GOWAVE_PLAN_LOCAL_PACK" in
+                2|4)
+                    vision=$(wizard_read_plan_hostname "$(t wizard.name.vision)" no "$panel $reality") || return 1
+                    ;;
+            esac
         fi
         wizard_register_host panel "$panel" "$reality" "$vision" || return 1
+        draft_save_plan || true
+    fi
+    if [[ "$GOWAVE_PLAN_VARIANT" != "panel-only" && -z "${GOWAVE_PLAN_LOCAL_PACK:-}" ]]; then
+        local default_local_pack=1
+        if [[ -n "${GOWAVE_PLAN_VISION_NAME:-}" ]]; then
+            default_local_pack=2
+        fi
+        GOWAVE_PLAN_LOCAL_PACK=$(wizard_read_protocol_pack "$default_local_pack") || return 1
+        if [[ "$GOWAVE_PLAN_LOCAL_PACK" == "2" || "$GOWAVE_PLAN_LOCAL_PACK" == "4" ]]; then
+            if [[ -z "${GOWAVE_PLAN_VISION_NAME:-}" ]]; then
+                vision=$(wizard_read_plan_hostname "$(t wizard.name.vision)" no "$GOWAVE_PLAN_PANEL_NAME $GOWAVE_PLAN_REALITY_NAME") || return 1
+                wizard_register_host panel "$GOWAVE_PLAN_PANEL_NAME" "$GOWAVE_PLAN_REALITY_NAME" "$vision" || return 1
+            fi
+        fi
         draft_save_plan || true
     fi
     # The cover domain is required for a Panel that runs the static reality
@@ -2022,13 +2065,23 @@ wizard_collect_plan() {
                 node_name=$(wizard_read_plan_hostname "$(tf wizard.name.node "$i")") || return 1
                 node_reality=$(wizard_read_plan_hostname \
                     "$(tf wizard.name.node_reality "$i")" no "$node_name") || return 1
-                if wizard_read_yes_no "$(tf wizard.vision.prompt "$node_name")" no; then
-                    node_vision=$(wizard_read_plan_hostname \
-                        "$(t wizard.name.vision)" yes "$node_name $node_reality") || return 1
-                fi
+                local node_pack=""
+                node_pack=$(wizard_read_protocol_pack 1) || return 1
+                GOWAVE_PLAN_NODE_PACK[i - 1]="$node_pack"
+                case "$node_pack" in
+                    2|4)
+                        node_vision=$(wizard_read_plan_hostname "$(t wizard.name.vision)" no "$node_name $node_reality") || return 1
+                        ;;
+                esac
                 if ! wizard_register_host node "$node_name" "$node_reality" "$node_vision"; then
                     return 1
                 fi
+            elif [[ -z "${GOWAVE_PLAN_NODE_PACK[i - 1]:-}" ]]; then
+                local default_node_pack=1
+                if [[ -n "${GOWAVE_PLAN_NODE_VISION[i - 1]:-}" ]]; then
+                    default_node_pack=2
+                fi
+                GOWAVE_PLAN_NODE_PACK[i - 1]=$(wizard_read_protocol_pack "$default_node_pack") || return 1
             fi
             if [[ -z "${GOWAVE_PLAN_NODE_SERVER_ROUTING[$((i - 1))]:-}" && -t 0 ]]; then
                 node_sr=$(wizard_read_server_routing_preset "${GOWAVE_PLAN_NODE_NAMES[$((i - 1))]}" "off") || return 1
@@ -2093,6 +2146,8 @@ _wizard_review_value() {
         node_reality_*) printf '%s' "${GOWAVE_PLAN_NODE_REALITY[${field#node_reality_}]}" ;;
         node_vision_*) printf '%s' "${GOWAVE_PLAN_NODE_VISION[${field#node_vision_}]:-}" ;;
         node_server_routing_*) printf '%s' "${GOWAVE_PLAN_NODE_SERVER_ROUTING[${field#node_server_routing_}]:-off}" ;;
+        local_pack) printf '%s' "${GOWAVE_PLAN_LOCAL_PACK:-}" ;;
+        node_pack_*) printf '%s' "${GOWAVE_PLAN_NODE_PACK[${field#node_pack_}]:-1}" ;;
     esac
 }
 
@@ -2100,7 +2155,7 @@ _wizard_review_value() {
 _wizard_review_label() {
     local field="$1" index=0
     case "$field" in
-        node_name_*|node_reality_*|node_vision_*|node_server_routing_*)
+        node_name_*|node_reality_*|node_vision_*|node_server_routing_*|node_pack_*)
             index=$(( ${field##*_} + 1 ))
             ;;
     esac
@@ -2119,6 +2174,8 @@ _wizard_review_label() {
         node_reality_*) tf plan_review.field.node_reality "$index" ;;
         node_vision_*) tf plan_review.field.node_vision "$index" ;;
         node_server_routing_*) tf plan_review.field.node_server_routing "$index" ;;
+        local_pack) t wizard.pack.field ;;
+        node_pack_*) printf '%s %d' "$(t wizard.pack.field)" "$index" ;;
     esac
 }
 
@@ -2130,9 +2187,9 @@ _wizard_review_apply() {
     local field="$1" new_value="$2" node_idx taken owner checkpoint="" state
     if (( GOWAVE_DRAFT_RESUMED == 1 )); then
         case "$field" in
-            variant | panel_domain | reality_domain | vision_domain | cover_domain | cover_www)
+            variant | panel_domain | reality_domain | vision_domain | cover_domain | cover_www | local_pack)
                 checkpoint=panel ;;
-            node_name_* | node_reality_* | node_vision_*)
+            node_name_* | node_reality_* | node_vision_* | node_pack_*)
                 checkpoint="node-$(( ${field##*_} + 1 ))" ;;
         esac
         if [[ -n "$checkpoint" ]]; then
@@ -2273,14 +2330,17 @@ _wizard_review_apply() {
             new_value=$((10#$new_value))
             if (( new_value > GOWAVE_PLAN_NODE_COUNT )); then
                 for ((node_idx = GOWAVE_PLAN_NODE_COUNT + 1; node_idx <= new_value; node_idx++)); do
-                    local node_name node_reality node_vision=""
+                    local node_name node_reality node_vision="" node_pack=""
                     node_name=$(wizard_read_plan_hostname "$(tf wizard.name.node "$node_idx")") || return 1
                     node_reality=$(wizard_read_plan_hostname \
                         "$(tf wizard.name.node_reality "$node_idx")" no "$node_name") || return 1
-                    if wizard_read_yes_no "$(tf wizard.vision.prompt "$node_name")" no; then
-                        node_vision=$(wizard_read_plan_hostname \
-                            "$(t wizard.name.vision)" yes "$node_name $node_reality") || return 1
-                    fi
+                    node_pack=$(wizard_read_protocol_pack 1) || return 1
+                    GOWAVE_PLAN_NODE_PACK[node_idx - 1]="$node_pack"
+                    case "$node_pack" in
+                        2|4)
+                            node_vision=$(wizard_read_plan_hostname "$(t wizard.name.vision)" no "$node_name $node_reality") || return 1
+                            ;;
+                    esac
                     if ! wizard_register_host node "$node_name" "$node_reality" "$node_vision"; then
                         return 1
                     fi
@@ -2301,6 +2361,7 @@ _wizard_review_apply() {
                 GOWAVE_PLAN_NODE_NAMES=("${GOWAVE_PLAN_NODE_NAMES[@]:0:new_value}")
                 GOWAVE_PLAN_NODE_REALITY=("${GOWAVE_PLAN_NODE_REALITY[@]:0:new_value}")
                 GOWAVE_PLAN_NODE_VISION=("${GOWAVE_PLAN_NODE_VISION[@]:0:new_value}")
+                GOWAVE_PLAN_NODE_PACK=("${GOWAVE_PLAN_NODE_PACK[@]:0:new_value}")
                 GOWAVE_PLAN_NODE_SERVER_ROUTING=("${GOWAVE_PLAN_NODE_SERVER_ROUTING[@]:0:new_value}")
             fi
             GOWAVE_PLAN_NODE_COUNT="$new_value"
@@ -2352,6 +2413,47 @@ _wizard_review_apply() {
                 return 1
             fi
             GOWAVE_PLAN_NODE_SERVER_ROUTING[$node_idx]="$new_value"
+            ;;
+        local_pack)
+            case "$new_value" in
+                1|3)
+                    GOWAVE_PLAN_LOCAL_PACK="$new_value"
+                    GOWAVE_PLAN_VISION_NAME=""
+                    GOWAVE_PLAN_PANEL_VISION="no"
+                    ;;
+                2|4)
+                    if [[ -z "${GOWAVE_PLAN_VISION_NAME:-}" ]]; then
+                        printf '%s\n' "$(t wizard.pack.vision_required)" >&2
+                        return 1
+                    fi
+                    GOWAVE_PLAN_LOCAL_PACK="$new_value"
+                    GOWAVE_PLAN_PANEL_VISION="yes"
+                    ;;
+                *)
+                    printf '%s\n' "$(t wizard.pack.invalid)" >&2
+                    return 1
+                    ;;
+            esac
+            ;;
+        node_pack_*)
+            node_idx="${field#node_pack_}"
+            case "$new_value" in
+                1|3)
+                    GOWAVE_PLAN_NODE_PACK[$node_idx]="$new_value"
+                    GOWAVE_PLAN_NODE_VISION[$node_idx]=""
+                    ;;
+                2|4)
+                    if [[ -z "${GOWAVE_PLAN_NODE_VISION[$node_idx]:-}" ]]; then
+                        printf '%s\n' "$(t wizard.pack.vision_required)" >&2
+                        return 1
+                    fi
+                    GOWAVE_PLAN_NODE_PACK[$node_idx]="$new_value"
+                    ;;
+                *)
+                    printf '%s\n' "$(t wizard.pack.invalid)" >&2
+                    return 1
+                    ;;
+            esac
             ;;
     esac
     return 0
@@ -2417,7 +2519,7 @@ wizard_review_plan() {
     local -a panel_keys=(variant panel_domain reality_domain vision_domain)
     panel_keys+=(email shared_domain node_count cover_domain cover_www)
     if [[ "$GOWAVE_PLAN_VARIANT" != "panel-only" ]]; then
-        panel_keys+=(server_routing_preset)
+        panel_keys+=(local_pack server_routing_preset)
     fi
     while true; do
         printf '\n%s\n' "$(t plan_review.title)"
@@ -2478,7 +2580,7 @@ wizard_review_plan() {
                 if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 3 && choice - 3 < GOWAVE_PLAN_NODE_COUNT )); then
                     index=$((choice - 3))
                     _wizard_review_edit_group "$(tf plan_review.node_title "$((index + 1))")" \
-                        "node_name_$index" "node_reality_$index" "node_vision_$index" "node_server_routing_$index" || return 1
+                        "node_name_$index" "node_reality_$index" "node_vision_$index" "node_pack_$index" "node_server_routing_$index" || return 1
                     draft_save_plan || true
                 else
                     printf '%s\n' "$(t plan_review.invalid_choice)" >&2
@@ -2494,6 +2596,7 @@ wizard_apply_plan() {
     # the positional contract keeps its three or four names.
     GOWAVE_COVER_DOMAIN="$GOWAVE_PLAN_COVER_DOMAIN"
     GOWAVE_COVER_WWW="$GOWAVE_PLAN_COVER_WWW"
+    GOWAVE_INSTALL_PROTOCOL_PACK=""
     case "$GOWAVE_PLAN_VARIANT" in
         panel-only)
             GOWAVE_INSTALL_MODE="panel-only"
@@ -2503,6 +2606,7 @@ wizard_apply_plan() {
         all-in-one|multi-node)
             GOWAVE_INSTALL_MODE="all-in-one"
             GOWAVE_SERVER_ROUTING_PRESET="${GOWAVE_PLAN_SERVER_ROUTING_PRESET:-}"
+            GOWAVE_INSTALL_PROTOCOL_PACK="${GOWAVE_PLAN_LOCAL_PACK:-1}"
             GOWAVE_INSTALL_POSITIONAL=("$GOWAVE_PLAN_PANEL_NAME" "$GOWAVE_PLAN_REALITY_NAME" "$GOWAVE_PLAN_EMAIL" "$GOWAVE_PLAN_VISION_NAME")
             ;;
         *)
@@ -2797,6 +2901,7 @@ wizard_onboard_nodes() {
             esac
         fi
         if ! GOWAVE_NODE_SERVER_ROUTING_PRESET="${GOWAVE_PLAN_NODE_SERVER_ROUTING[$i]:-}" \
+            GOWAVE_NODE_PROTOCOL_PACK="${GOWAVE_PLAN_NODE_PACK[$i]:-1}" \
             GOWAVE_CASCADE_PLANNED="$(( ${GOWAVE_PLAN_CASCADE_COUNT:-0} > 0 ? 1 : 0 ))" \
             GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS="$(_wizard_cascade_participant_keys)" \
             GOWAVE_NODE_PLAN_KEY="$identity_key" \
@@ -2891,6 +2996,7 @@ _wizard_onboard_record() {
     stdout_output=$(GOWAVE_CASCADE_PLANNED="$cascade_planned_env" \
         GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS="$cascade_participants_env" \
         GOWAVE_NODE_PLAN_KEY="$node_plan_key_env" \
+        GOWAVE_NODE_PROTOCOL_PACK="${GOWAVE_NODE_PROTOCOL_PACK:-1}" \
         ssh_bootstrap_onboard_one "$host" "$reality" "$vision" "$label" "$node_ip" \
         "$identity_key" 2>"$stderr_file") || result=$?
     stderr_output=$(cat "$stderr_file" 2>/dev/null || true)
@@ -3352,6 +3458,7 @@ _retry_single_node() {
             fi
             local identity_key="${GOWAVE_PLAN_NODE_KEYS[$i]:-node-$((i + 1))}"
             if ! GOWAVE_NODE_SERVER_ROUTING_PRESET="${GOWAVE_PLAN_NODE_SERVER_ROUTING[$i]:-}" \
+                GOWAVE_NODE_PROTOCOL_PACK="${GOWAVE_PLAN_NODE_PACK[$i]:-1}" \
                 GOWAVE_CASCADE_PLANNED="$(( ${GOWAVE_PLAN_CASCADE_COUNT:-0} > 0 ? 1 : 0 ))" \
                 GOWAVE_CASCADE_PLAN_PARTICIPANT_KEYS="$(_wizard_cascade_participant_keys)" \
                 GOWAVE_NODE_PLAN_KEY="$identity_key" \

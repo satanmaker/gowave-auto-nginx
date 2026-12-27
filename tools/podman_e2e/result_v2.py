@@ -81,9 +81,9 @@ def _load_catalog(path: Path) -> Dict[str, Any]:
     return cached
 
 
-def _optional_inbounds(matrix_data: Mapping[str, Any]) -> Dict[str, bool]:
+def _inbound_packs(matrix_data: Mapping[str, Any]) -> Dict[str, Tuple[int, ...]]:
     return {
-        str(entry.get("id")): bool(entry.get("optional"))
+        str(entry.get("id")): tuple(int(value) for value in entry.get("packs") or ())
         for entry in matrix_data.get("inbounds") or []
         if isinstance(entry, dict)
     }
@@ -93,17 +93,15 @@ def _tuple_applies(
     tuple_entry: Mapping[str, Any],
     topology: str,
     options: Mapping[str, Any],
-    optional: Mapping[str, bool],
+    inbound_packs: Mapping[str, Tuple[int, ...]],
 ) -> bool:
-    if not optional.get(str(tuple_entry.get("inbound"))):
-        return True
+    packs = inbound_packs.get(str(tuple_entry.get("inbound")), ())
     if topology == matrix_module.AIO:
-        return bool(options.get("vision"))
+        return options.get("protocol_pack") in packs
     if topology == matrix_module.MULTI_NODE:
         node = str(tuple_entry.get("node") or "")
-        if node == "panel":
-            return bool(options.get("vision"))
-        return bool(options.get("node_vision"))
+        key = "protocol_pack" if node == "panel" else "node_protocol_pack"
+        return options.get(key) in packs
     return False
 
 
@@ -111,7 +109,7 @@ def _journey_applies(
     entry: Mapping[str, Any],
     topology: str,
     options: Mapping[str, Any],
-    optional: Mapping[str, bool],
+    inbound_packs: Mapping[str, Tuple[int, ...]],
 ) -> bool:
     tuples = [
         tuple_entry
@@ -122,7 +120,7 @@ def _journey_applies(
     ]
     if not tuples:
         return True
-    return all(_tuple_applies(tuple_entry, topology, options, optional) for tuple_entry in tuples)
+    return all(_tuple_applies(tuple_entry, topology, options, inbound_packs) for tuple_entry in tuples)
 
 
 def _direct_driver(entry: Mapping[str, Any], topology: str) -> bool:
@@ -145,13 +143,13 @@ def catalog_journeys(
     """The journeys, steps and tuples the selected topology/options owe.
 
     With ``journey_ids`` omitted the full executable catalog for the topology
-    and selected Vision options is derived independently of the suite; passing
+    and selected protocol packs is derived independently of the suite; passing
     explicit ids describes a selected diagnostic run without inventing entries
     the catalog does not know.
     """
     catalogue = catalog_data if catalog_data is not None else _load_catalog(catalog_module.CATALOG_PATH)
     matrix = matrix_data if matrix_data is not None else matrix_module.load()
-    optional = _optional_inbounds(matrix)
+    inbound_packs = _inbound_packs(matrix)
     by_id = {
         str(entry.get("id")): entry
         for entry in catalogue.get("cases") or []
@@ -165,7 +163,7 @@ def catalog_journeys(
             if isinstance(entry, dict)
             and entry.get("id")
             and _direct_driver(entry, topology)
-            and _journey_applies(entry, topology, options, optional)
+            and _journey_applies(entry, topology, options, inbound_packs)
         ]
     else:
         selected = [str(item) for item in journey_ids]
@@ -196,7 +194,7 @@ def catalog_journeys(
                     if not isinstance(raw_tuple, dict):
                         continue
                     if journey_ids is None and not _tuple_applies(
-                        raw_tuple, topology, options, optional
+                        raw_tuple, topology, options, inbound_packs
                     ):
                         continue
                     tuples.append({field: raw_tuple.get(field) for field in TUPLE_FIELDS})

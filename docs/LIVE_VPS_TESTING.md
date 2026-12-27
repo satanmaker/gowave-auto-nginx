@@ -43,6 +43,7 @@ Panel and Node are pinned like the core: an unset `GOWAVE_PANEL_VERSION` install
 | Key | Default | Purpose |
 |---|---|---|
 | `REALITY_FINGERPRINT` | `firefox` | uTLS preset written to REALITY Host records and asserted by subscription validation |
+| `PANEL_PROTOCOL_PACK`, `NODE_PROTOCOL_PACK`, `EXIT_PROTOCOL_PACK` | pack 3 | Protocol pack installed on each traffic server: 1 is the basic set (REALITY, XHTTP, Hysteria2; 6, 7 or 8 outbounds on a pair), 2 adds Vision, 3 adds WebSocket and Trojan gRPC (10, 11 or 12 outbounds), 4 adds both. Unset selects the full matrix (pack 4 with a Vision domain, pack 3 without); the expected outbound count is derived from the selected packs, and a pack whose Vision requirement disagrees with its domain is refused |
 
 `firefox` is the default: `metacubex/utls` maps `HelloFirefox_Auto` to Firefox 148, whose ClientHello carries the X25519MLKEM768 key share required by Xray REALITY servers. Xray and mihomo both authenticate against REALITY hosts with this preset, and Vision/XHTTP/WS/Trojan-gRPC hosts use `firefox` as well. `REALITY_FINGERPRINT` remains overridable for client fleets that need a different uTLS preset; when it is overridden, the Mihomo subscription validator rejects any REALITY proxy whose `client-fingerprint` does not match the configured preset.
 

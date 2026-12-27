@@ -473,9 +473,8 @@ sudo python3 -m tools.run_podman_e2e --topology panel-only --distribution debian
 раздаёт проверенный архив и контрольную сумму по изолированному HTTPS;
 штатный `install.sh` проверяет их и печатает точный путь повторного входа.
 Мастер настройки запускается по этому пути в настоящем терминале, а не
-через `/repo`. AIO проходит с выключенным и включённым Vision на разных
-целях. Panel-only использует отдельную удалённую ноду и проверяет отсутствие
-локальной. После установки сценарии не назначают группы и не правят профили:
+через `/repo`. AIO проходит наборы протоколов 1–4 на разных целях. Panel-only
+использует отдельную удалённую ноду и проверяет отсутствие локальной. После установки сценарии не назначают группы и не правят профили:
 Панель проверяется с выданными данными, а штатную подписку используют Xray
 и Mihomo. Позиционные `AIO-INSTALL` и `PO-INSTALL` остаются отдельными случаями.
 
@@ -483,7 +482,7 @@ sudo python3 -m tools.run_podman_e2e --topology panel-only --distribution debian
 sudo python3 -m tools.run_podman_e2e --topology aio
 sudo python3 -m tools.run_podman_e2e --topology multi-node
 sudo python3 -m tools.run_podman_e2e --topology aio --distribution debian-13
-sudo python3 -m tools.run_podman_e2e --topology multi-node --vision --node-vision
+sudo python3 -m tools.run_podman_e2e --topology multi-node --protocol-pack 4 --node-protocol-pack 4
 sudo python3 -m tools.run_podman_e2e --topology aio --require-group recovery
 ```
 
@@ -492,8 +491,8 @@ sudo python3 -m tools.run_podman_e2e --topology aio --require-group recovery
 | `--runtime-archive PATH` | — | Verify and install the product from an exact runtime archive; `/repo` then holds only distributable files and test probes move to `/harness`. |
 | `--topology` | `aio` | `aio` (one host), `multi-node` (Panel server and Node) or `panel-only` (Panel and the Cover site, no traffic plane). |
 | `--distribution` | `ubuntu-24.04` | Target alias from `tests/cases/images.lock.yaml`: `ubuntu-24.04`, `ubuntu-26.04`, `debian-12`, `debian-13`. |
-| `--vision` | off | Install the optional VLESS Vision inbound. The positive-case count becomes 10 instead of 8 (AIO) or 18/20 instead of 16 (Multi-Node). Refused on `panel-only`, which has no traffic plane to terminate it. |
-| `--node-vision` | off | Configure the same optional inbound on the Multi-Node Remote node. Refused on `aio`, which has no Remote node, and on `panel-only`, which has no node. |
+| `--protocol-pack` | `1` | Protocol pack installed on the All-in-One host or the Multi-Node Panel: `1` basic (REALITY, XHTTP, Hysteria2), `2` adds TLS Vision, `3` adds compatibility (WebSocket, Trojan gRPC), `4` adds both. The matrix owes 6, 8, 10 or 12 positive cases on an All-in-One node accordingly. Refused on `panel-only`, which has no traffic plane to configure one on. For `--reuse` the kept run's pack is used and asking for another is refused. |
+| `--node-protocol-pack` | `1` | Protocol pack configured on the Multi-Node Remote node, chosen separately from the Panel's pack; a pair owes the sum of both nodes' positive cases (12, 14 or 16 for the base packs 1 and 2, 20, 22 or 24 for the compatibility packs 3 and 4). Refused on `aio`, which has no Remote node, and on `panel-only`, which has no node. |
 | `--artifact-root` | `artifacts/podman-e2e` | Directory the run's own run directory is created under. |
 | `--budget-seconds` | the matrix's `runtime_budget_seconds`: `3600` (AIO), `6300` (Multi-Node), `5400` (Panel-only) | Wall-clock deadline for the whole suite. It may be lowered, never raised. On exhaustion the cases that did not run are reported `INCOMPLETE`, never dropped and never made green. |
 | `--all-distributions` | off | Run the selected suite concurrently on all four pinned distributions, each in its own run directory; the exit status is `0` only if every cell passes and left a `PASS` result. |
@@ -505,8 +504,8 @@ sudo python3 -m tools.run_podman_e2e --topology aio --require-group recovery
 | `--panel-version VERSION` | `product.panel_version` in `tests/cases/matrix.yaml` | Single expected Panel version forwarded to installation (`GOWAVE_PANEL_VERSION`), install-time version verification (`VER-01` / `PO-INSTALL`), and the cell report (`panel_version_expected` / `panel_version_actual`); fails when the running Panel binary reports a different version. |
 
 Exit status is `0` only when `result.json` says `overall: PASS`; every other
-state exits `1`. Argument errors, including `--node-vision` on the AIO
-topology, `--vision` on Panel-only, an unknown group and a `--budget-seconds`
+state exits `1`. Argument errors, including `--node-protocol-pack` on the AIO
+topology, `--protocol-pack` on Panel-only, an unknown group and a `--budget-seconds`
 above the declared budget, exit `2` before any container is created.
 
 `panel-only` drives the operator's own command — `gowave-auto.sh install
@@ -593,7 +592,7 @@ into a shorter green. Each run is the same
 `python3 -m tools.run_podman_e2e --topology <t>` the acceptance jobs invoke,
 with the fixtures pinned by the matrix — no live host, no credential, no public
 DNS name — and it prints the commit and tree it judges. Neither the gate nor the
-required checks pass `--distribution`, `--vision`, `--node-vision` or
+required checks pass `--distribution`, `--protocol-pack`, `--node-protocol-pack` or
 `--budget-seconds`, so a pushed commit is judged against the same pinned target
 image, client releases and deadline the pull request will be judged against.
 
@@ -633,13 +632,13 @@ journey or an uncompleted run cannot report `overall: PASS`. The earlier v1
 `cases[]` view remains beside these blocks as a diagnostic projection: it keeps
 `assertion_sha256`, `status`, `duration`, `message`, `evidence_files`, and the
 `environment` block with the commit and tree state the run measured, the image
-digests it resolved, the selected Vision configuration, the `required_groups`
+digests it resolved, the selected protocol packs, the `required_groups`
 audit and the `redaction_audit`.
 
-`environment.vision` is the matrix's own combination key — `disabled`/`enabled`
-on All-in-One, `neither`/`panel-only`/`node-only`/`both` on Multi-Node — so a
-run can be matched to the positive-case count the matrix owes it (8/10 and
-16/18/20). `overall: PASS` is an aggregate and says nothing about how many
+`environment.protocol_pack` is the matrix's own combination key — `1`–`4`
+on All-in-One, `1-1`…`4-4` (Panel and Node packs) on Multi-Node — so a
+run can be matched to the positive-case count the matrix owes it (6/8/10/12
+on an All-in-One node, 12–24 on a pair). `overall: PASS` is an aggregate and says nothing about how many
 data-plane cases contributed, so the count is read back from the artifact:
 
 ```bash
@@ -685,8 +684,9 @@ The same audit maps the contracts this suite shares with the live capability in
 independence, firewall evidence, redaction and result semantics — and publishes
 them in the traceability report. Each contract quotes the live sentences it
 rests on, names the `live-parity` catalog cases a container reproduces, and
-resolves every count against `tests/cases/matrix.yaml` (`16/18/20` runtime cases
-for Multi-Node, `8/9/10` outbounds per subscription, port `3002`). A live
+resolves every count against `tests/cases/matrix.yaml` (`20/22/24` runtime cases
+for the compatibility Multi-Node packs 3/4, `6/7/8` outbounds for a base pair and
+`10/11/12` for a compatibility pair, port `3002`). A live
 sentence that was dropped or reworded, a case that is only partly reproducible,
 and a count whose numbers disagree are refusals: a divergence is a defect here,
 not a container-only variant.
@@ -766,7 +766,7 @@ sudo podman logs <container>
 ```
 
 The smallest unit a run can execute is a topology. There is no `--case`; narrow
-with `--topology`, `--distribution` and the Vision flags, and use
+with `--topology`, `--distribution` and the protocol-pack flags, and use
 `--require-group recovery` when the point of the run is that a named set of case
 ids existed at all.
 

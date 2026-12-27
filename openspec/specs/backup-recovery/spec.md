@@ -24,17 +24,24 @@ The backup subsystem SHALL use the SQLite Online Backup API under the unprivileg
 - **AND** the database is moved to the snapshot destination with mode `0600`, passes integrity verification before archive compression, and its manifest entry agrees with the database member's mode and ownership, independent of the source database mode
 
 ### Requirement: Independent Panel and Node Backup Scopes
-Резервное копирование SHALL сохранять отдельные области Панели и ноды в Format v1. Панель сохраняет БД и доступное управляемое состояние; нода — обязательный `.env` и опциональные установленные `.dat`. Новые геофайлы не становятся обязательными членами старых архивов.
+Резервное копирование SHALL сохранять отдельные области Панели и ноды в Format v1. Панель сохраняет БД и доступное управляемое состояние, но не раздельные служебные учётные данные (`credentials.env`) и памятку входа (`/root/gowave-credentials.txt`); восстановление их не заменяет. Нода — обязательный `.env` и опциональные установленные `.dat`. Старые архивы без геоданных остаются допустимыми.
 
 #### Scenario: Panel backup creation
-- **GIVEN** работающая Панель с SQLite и сертификатами
-- **WHEN** выполняется `gowave-backup.sh backup --type panel`
-- **THEN** архив содержит БД с CA/JWT, `.env`, конфигурацию NGINX, сертификаты и state при его наличии, но не удалённые геоданные.
+- **WHEN** для работающей Панели с SQLite и сертификатами выполняется `gowave-backup.sh backup --type panel`
+- **THEN** архив содержит БД с CA/JWT, `.env`, конфигурацию NGINX, сертификаты и state при наличии, но не удалённые геоданные. Раздельные `credentials.env` и `/root/gowave-credentials.txt` в архив не входят.
 
 #### Scenario: Node backup creation
-- **GIVEN** действующая нода
 - **WHEN** выполняется `gowave-backup.sh backup --type node`
-- **THEN** `.env` с SECRET_KEY обязателен, geosite.dat/geoip.dat включаются при наличии, для управляемой пары сохраняется локальный манифест выпуска. Снимок согласуется с локальной блокировкой таймера; незавершённое обновление требует восстановления до создания снимка.
+- **THEN** обязателен `.env` с SECRET_KEY. При наличии сохраняются геофайлы и достоверные метаданные отдельно для каждого поставщика. До завершения перехода учитывать незавершённый журнал и блокировку старого исполнителя, после перехода не требовать его установки. При восстановлении проверять SHA-256 архива и его файлов, не сравнивать обновлённые базы с хешами стартовых выпусков. Для Xray одна блокировка установщика не считается доказательством согласованности пары.
+
+#### Scenario: Два поставщика в одном разрешённом манифесте
+- **WHEN** подтверждённая пара включена в архив Format v1
+- **THEN** используется только прежний путь `opt/gowave-node/geodata-manifest.json`, без новых файлов. Для новой схемы `schemaVersion: 2` обязательны объекты `geoip` и `geosite` с полями `source`, `release` (непустая строка или `null`, если неизвестен) и `sha256` сохранённых байтов. Допустимы соответственно `XTLS/Xray-rules-dat` и `Loyalsoldier/v2ray-rules-dat`.
+- **AND** старый формат с едиными `source`, `release`, `geoipSha256`, `geositeSha256` проверяется по прежним правилам. Смешанные схемы, неизвестная версия, манифест без пары или несовпадение хеша отклоняются до записи. Отсутствие манифеста не подтверждает происхождение и не включает расписание автоматически.
+
+#### Scenario: Замена во время снимка
+- **WHEN** во время копирования Xray заменяет файлы или согласованность не удалось доказать
+- **THEN** не публикуется смешанный архив; допустим ограниченный повтор либо явный отказ. Проверяется SHA-256 фактически сохранённых байтов, включая служебный префикс Xray, отдельно от опубликованных хешей. Восстановление проверяет обе базы и профиль, не запускает двух исполнителей и сохраняет прежнее отключение расписания.
 
 ### Requirement: 15-Point Archive Preflight Security Validation
 The restore subsystem SHALL inspect tarball headers using a dedicated Python preflight validator before extraction, rejecting malicious archives containing traversal attacks, paths outside managed roots, SUID binaries, or resource exhaustion vectors.

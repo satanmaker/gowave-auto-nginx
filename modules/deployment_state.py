@@ -54,7 +54,7 @@ ANSWER_FIELDS = {
     'address', 'ssh_user', 'ssh_port', 'node_port', 'primary_domain',
     'reality_domain', 'vision_domain', 'cover_domain', 'cover_www', 'country',
     'email', 'dot_policy', 'shared_domain', 'routing_preset',
-    'server_routing_preset',
+    'server_routing_preset', 'protocol_pack',
 }
 CHECKPOINT_FIELDS = {
     'state', 'stage', 'attempt', 'node_uuid', 'profile_uuid', 'host_uuids',
@@ -139,6 +139,9 @@ def _answers(answers):
         elif key == 'server_routing_preset':
             if value not in {'off', 'RU', 'CN', 'IR'}:
                 raise StateError('invalid server routing preset')
+        elif key == 'protocol_pack':
+            if type(value) is not int or value not in {1, 2, 3, 4}:
+                raise StateError('invalid protocol pack')
         elif key == 'country':
             _text(value, r'(?:[A-Z]{2})?')
         elif key.endswith('_domain'):

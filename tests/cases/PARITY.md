@@ -2,7 +2,7 @@
 
 Generated from `tests/cases/catalog.yaml`; do not edit by hand.
 
-Live scenarios: 147 — container 118, partial 12, live-only 17.
+Live scenarios: 148 — container 118, partial 12, live-only 18.
 
 | Live requirement group | Scenarios | Container | Partial | Live-only |
 |---|---:|---:|---:|---:|
@@ -38,6 +38,7 @@ Live scenarios: 147 — container 118, partial 12, live-only 17.
 | Temporary SSH access with remote expiry | 2 | 2 | 0 | 0 |
 | Immediate credential revocation gates overall status | 2 | 2 | 0 | 0 |
 | Local-only live VPS credential handling | 3 | 2 | 0 | 1 |
+| Базовая пара проверяется дополнительно к полной матрице | 1 | 0 | 0 | 1 |
 | Redaction writes never follow symlinks | 2 | 2 | 0 | 0 |
 | Prerequisite and verification failures report their real status | 2 | 2 | 0 | 0 |
 | Startup advisory for a run that cannot measure everything | 4 | 0 | 0 | 4 |
@@ -201,6 +202,7 @@ be published.
 | CAS-01 | live-only | pre-push | Real clients prove Cascade, Mihomo HY2 UDP/443, bypass, and fail-closed outage on live VPS | Live VPS acceptance gate verifies real Cascade traffic across 2-server and optional 3-server setups |
 | CAS-02 | live-only | pre-push | Live quota combines direct and Cascade usage for one identity | Live VPS acceptance gate verifies real Cascade traffic across 2-server and optional 3-server setups |
 | CAS-03 | live-only | pre-push | Cascade live run restores or tears down managed state cleanly | Live VPS acceptance gate verifies real Cascade traffic across 2-server and optional 3-server setups |
+| BASE-01 | live-only | pre-push | Умолчания новой установки | Базовая пара проверяется дополнительно к полной матрице |
 
 ## Partial splits
 
@@ -236,6 +238,7 @@ be published.
 - **CAS-01** — Requires two or three real VPS hosts with public IPs, live TLS/REALITY/HY2 edges, real TCP/UDP network paths, and Panel-to-Node Cascade provisioning.
 - **CAS-02** — Requires live Panel quota accounting across real Xray and Mihomo clients transmitting traffic through direct and Cascade paths on VPS hosts.
 - **CAS-03** — Verifies live Panel profile, squad, Host, and state.json rollback/teardown against real VPS hosts after a Cascade run.
+- **BASE-01** — Verifies fresh two-node Live VPS defaults through real HTTPS subscriptions and both pinned clients; the Podman contour does not issue real ACME-certified live subscriptions.
 
 ## Podman-first cases awaiting live promotion
 

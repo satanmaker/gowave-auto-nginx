@@ -391,14 +391,31 @@ def xray_test(config: Dict[str, Any], ca_file: str, workdir: Path, label: str) -
 
 
 def mihomo_test(text: str, workdir: Path, label: str) -> int:
+    """Run `mihomo -t` and report its own exit code without raising.
+
+    The Mihomo representation is required to load (the caller checks exit 0),
+    while the Clash representation carries only the Trojan subset and is empty
+    on a protocol pack without Trojan gRPC; Mihomo rejects an empty select
+    group, so the caller decides whether a refusal is the expected shape or a
+    broken document from the scan and the exit code together.
+    """
     path = workdir / f"{label}.yaml"
     path.write_text(text, encoding="utf-8")
     path.chmod(0o600)
     home = workdir / f"{label}-home"
     home.mkdir(exist_ok=True, mode=0o700)
-    code = run_engine([MIHOMO_BINARY, "-t", "-f", str(path), "-d", str(home)])
-    path.unlink()
-    return code
+    try:
+        proc = subprocess.run(
+            [MIHOMO_BINARY, "-t", "-f", str(path), "-d", str(home)],
+            capture_output=True, text=True, timeout=COMMAND_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"{MIHOMO_BINARY} did not finish within {COMMAND_TIMEOUT_SECONDS}s")
+    except OSError as exc:
+        raise SystemExit(f"cannot run {MIHOMO_BINARY}: {exc}")
+    finally:
+        path.unlink()
+    return proc.returncode
 
 
 def singbox_test(text: str, workdir: Path, label: str) -> Dict[str, Any]:

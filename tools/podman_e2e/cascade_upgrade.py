@@ -56,6 +56,27 @@ origin, prefix = panel_settings(LOCAL)
 url = origin + (prefix.rstrip('/') + '/' if prefix else '')
 '''
 
+# Model the profile prepared by the previous release, before native geodata assets existed.
+_LEGACY = r'''
+state = json.loads(Path('/var/lib/gowave-auto-nginx/state.json').read_text())
+profile_uuid = state['cascades']['pair-cas']['entry_node']['profile_uuid']
+(_, username, password), _ = read_note(url)
+admin = GoWaveClient()
+admin.login(username, password)
+profile = admin.get_config_profile(profile_uuid)
+raw = profile['config']
+cfg = json.loads(raw) if isinstance(raw, str) else raw
+geodata = cfg.get('geodata')
+if isinstance(geodata, dict):
+    legacy = {key: value for key, value in geodata.items() if key == 'cron'}
+    if legacy:
+        cfg['geodata'] = legacy
+    else:
+        cfg.pop('geodata', None)
+admin.request('PATCH', '/api/config-profiles/' + profile_uuid,
+              {'name': profile['name'], 'config': json.dumps(cfg, indent=2)})
+'''
+
 _CHANGE = r'''
 (_, username, old), info = read_note(url)
 password = secrets.token_urlsafe(27)
@@ -171,7 +192,15 @@ def case_po_cascade_upgrade(product: Any) -> dict[str, Any]:
 
     def run(command, label, timeout=180):
         result = product.host_script('set -Eeuo pipefail\numask 077\n' + command, timeout=timeout)
-        require(CASE_ID, result.returncode == 0, f'{label} failed, exit {result.returncode}')
+        if result.returncode != 0:
+            product.host.context.evidence_text(
+                'po-cascade-upgrade-failure.txt',
+                f'command: {command}\nexit: {result.returncode}\n'
+                f'--- stdout ---\n{(result.stdout or "")[-4000:]}\n'
+                f'--- stderr ---\n{(result.stderr or "")[-4000:]}\n',
+            )
+            require(CASE_ID, False, f'{label} failed, exit {result.returncode}: '
+                    f'{((result.stderr or "") + (result.stdout or ""))[-3000:]}')
         return result.stdout.strip()
 
     def access(body, label):
@@ -226,6 +255,7 @@ def case_po_cascade_upgrade(product: Any) -> dict[str, Any]:
             group = pair['client_squad_uuid']
             subject = cascade._create_user_with_squads(product, 'cas_upgrade_subject', [original['squadUuid'], group])
             control = cascade._create_user_with_squads(product, 'cas_upgrade_control', [group])
+            access(_LEGACY, 'simulate previous-release profile without geodata.assets')
             old_reapply()
             saved, independent = subscription(subject), subscription(control)
             before = [positive(saved, '→,' + name, host.plan.data_node_ip) for name in cascade.CASCADE_TRANSPORTS]

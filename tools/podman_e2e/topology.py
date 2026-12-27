@@ -469,6 +469,12 @@ class AioTopology:
     # setup record to decide which suite the kept cell can run, and the
     # subclasses narrow it.
     setup_topology = "aio"
+    # The protocol pack the Panel (or the All-in-One host) installs and the
+    # pack the Multi-Node Remote node receives. ``None`` selects the full
+    # compatibility set the suite was written against (pack 4 with the Vision
+    # domain, pack 3 without); a suite cell or case names the pack explicitly.
+    protocol_pack: Optional[int] = None
+    node_protocol_pack: Optional[int] = None
 
     def _backup_volume(self, role: str) -> str:
         name = self.context.resource_name(f"backups-{role}")
@@ -480,8 +486,33 @@ class AioTopology:
         self.backup_volumes[role] = {"name": name, "mountpoint": str(mountpoint)}
         return name
 
+    @staticmethod
+    def _resolved_pack(declared: Optional[int], vision_domain: Optional[str]) -> int:
+        """The protocol pack a topology installs, consistent with its Vision domain.
+
+        A pack carrying Vision (2 or 4) needs a Vision domain and a pack without
+        it (1 or 3) has nowhere to terminate one, so a contradiction is refused
+        before a host is touched. A topology that names no pack keeps the full
+        compatibility set: pack 4 when it configures a Vision domain and pack 3
+        otherwise.
+        """
+        if declared is None:
+            return 4 if vision_domain else 3
+        pack = matrix.normalize_pack(declared)
+        if (vision_domain is not None) != matrix.pack_includes_vision(pack):
+            raise ValueError(
+                f"protocol pack {pack} and the Vision domain {vision_domain!r} disagree: "
+                f"pack {pack} {'includes' if matrix.pack_includes_vision(pack) else 'excludes'} "
+                "the Vision inbound"
+            )
+        return pack
+
     def __post_init__(self) -> None:
         target_image.distribution(self.distribution)
+        self.protocol_pack = self._resolved_pack(self.protocol_pack, self.vision_domain)
+        self.node_protocol_pack = self._resolved_pack(
+            self.node_protocol_pack, getattr(self, "node_vision_domain", None),
+        )
         self.context = self.podman.context
         self.network = self.context.resource_name("e2e-net")
         self.data_network = self.context.resource_name("e2e-data")
@@ -526,6 +557,12 @@ class AioTopology:
         mistaken for a complete one with a shorter schema.
         """
         node_vision = getattr(self, "node_vision_domain", None)
+        has_traffic_plane = self.setup_topology != "panel-only"
+        panel_pack = matrix.normalize_pack(self.protocol_pack) if has_traffic_plane else None
+        node_pack = (
+            matrix.normalize_pack(self.node_protocol_pack)
+            if self.setup_topology == "multi-node" else None
+        )
         containers = {
             "dns": self.dns_name,
             "target": self.target_name,
@@ -544,9 +581,14 @@ class AioTopology:
                 "enabled": self.vision_domain is not None,
                 "node_enabled": node_vision is not None,
                 "combination": matrix.combination(
-                    self.setup_topology,
-                    self.vision_domain is not None,
-                    node_vision is not None,
+                    self.setup_topology, panel_pack, node_pack,
+                ),
+            },
+            "protocol_pack": {
+                "panel": panel_pack,
+                "node": node_pack,
+                "combination": matrix.combination(
+                    self.setup_topology, panel_pack, node_pack,
                 ),
             },
             # Where the record itself lives, so a copy of the directory can be
@@ -1231,7 +1273,7 @@ class AioTopology:
 
     def transfer_facts(
         self, engine: str, network: str, security: str, timeout: int = 300, host: str = "",
-        expect_refusal: bool = False,
+        expect_refusal: bool = False, body_bytes: int = 0,
     ) -> Any:
         """Run one matrix tuple: one client through one inbound, to the endpoint.
 
@@ -1259,8 +1301,10 @@ class AioTopology:
                 "--engine", engine,
                 "--network", network,
                 "--security", security,
+                "--timeout", str(timeout),
                 *(["--host", host] if host else []),
                 *(["--expect-refusal"] if expect_refusal else []),
+                *(["--body-bytes", str(int(body_bytes))] if int(body_bytes) > 0 else []),
             ],
             check=False,
             timeout=timeout,
@@ -1436,7 +1480,8 @@ class AioTopology:
         if domain:
             arguments.append(domain)
         quoted = " ".join(f"'{value}'" for value in arguments)
-        return f"{self.routing_prefix()}bash {REPO_IN_CONTAINER}/gowave-auto.sh install {quoted}"
+        pack = f"--protocol-pack {matrix.normalize_pack(self.protocol_pack)} "
+        return f"{self.routing_prefix()}bash {REPO_IN_CONTAINER}/gowave-auto.sh install {pack}{quoted}"
 
     def install(self) -> InstallOutcome:
         """Run the real operator install, unmodified, inside the target."""
@@ -2078,6 +2123,7 @@ class MultiNodeTopology(AioTopology):
         self, name: str = NODE_NODE_NAME, environment: Optional[Dict[str, str]] = None,
         address: Optional[str] = None, node_domain: Optional[str] = None,
         reality_domain: Optional[str] = None, vision_domain: Optional[str] = None,
+        protocol_pack: Optional[int] = None,
     ) -> str:
         """The operator's ``node add`` for one Node, with optional inputs.
 
@@ -2099,7 +2145,9 @@ class MultiNodeTopology(AioTopology):
             f"'{reality_domain}'",
         ]
         vision = f"--vision-domain '{vision_domain}' " if vision_domain else ""
-        command = f"bash {REPO_IN_CONTAINER}/gowave-auto.sh node add {vision}{' '.join(arguments)}"
+        pack_value = self.node_protocol_pack if protocol_pack is None else protocol_pack
+        pack = f"--protocol-pack {matrix.normalize_pack(pack_value)} "
+        command = f"bash {REPO_IN_CONTAINER}/gowave-auto.sh node add {pack}{vision}{' '.join(arguments)}"
         prefix = " ".join(
             f"{key}={shlex.quote(value)}" for key, value in sorted((environment or {}).items())
         )
@@ -2110,6 +2158,7 @@ class MultiNodeTopology(AioTopology):
         environment: Optional[Dict[str, str]] = None,
         address: Optional[str] = None, node_domain: Optional[str] = None,
         reality_domain: Optional[str] = None, vision_domain: Optional[str] = None,
+        protocol_pack: Optional[int] = None,
         observe: bool = True, evidence_prefix: Optional[str] = None,
     ) -> InstallOutcome:
         """Provision the Node through the operator's real ``node add`` path.
@@ -2133,7 +2182,7 @@ class MultiNodeTopology(AioTopology):
         script = self.node_add_script(
             name, environment=environment, address=address,
             node_domain=node_domain, reality_domain=reality_domain,
-            vision_domain=vision_domain,
+            vision_domain=vision_domain, protocol_pack=protocol_pack,
         )
         if observe:
             self.argv_observer = argv_probe.ensure_strace(self.podman, self.target_name)
@@ -2346,14 +2395,26 @@ def adopt_topology(podman: Any, record: Dict[str, Any]) -> AioTopology:
         "egress_resolvers": [str(entry) for entry in record["egress_resolvers"]],
         "panel_version": str(record.get("panel_version") or "").strip() or None,
     }
+    packs = record.get("protocol_pack") or {}
     if kind == "aio":
-        host: AioTopology = AioTopology(podman, **shared)
+        host: AioTopology = AioTopology(
+            podman,
+            protocol_pack=int(packs.get("panel") or 3),
+            **shared,
+        )
     else:
         host = ADOPTABLE[kind](
             podman,
             node_domain=str(domains["node"]),
             node_reality_domain=str(domains["node_reality"]),
             node_vision_domain=str(domains["node_vision"]) or None,
+            **(
+                {
+                    "protocol_pack": int(packs.get("panel") or 3),
+                    "node_protocol_pack": int(packs.get("node") or 3),
+                }
+                if kind == "multi-node" else {}
+            ),
             **shared,
         )
     return host._restore_from_setup(record)

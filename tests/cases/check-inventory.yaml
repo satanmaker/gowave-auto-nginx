@@ -470,7 +470,7 @@ entries:
   path: tests/fixtures/echo_server.py
   location: file
   kind: file
-  fingerprint: e78eb1c2710159153eef05977de67a5ce3c7443dc6dccf6547eac8d2aee43d52
+  fingerprint: 9ca7eee84118a50f167b6da4710a760494e585730511967f082581e9c8e94fbf
   category: journey
   behavior: Исполняемый компонент/скрипт стенда tests/fixtures/echo_server.py.
   decision: keep
@@ -686,13 +686,13 @@ entries:
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Fail-closed local ACME test mode
-- id: CHK-7f5a6fcd12b7
+- id: CHK-2535efb21f1a
   path: tools/podman_e2e/aio.py
-  location: _login_preamble:inline@2962
+  location: _login_preamble:inline@2974
   kind: embedded
   fingerprint: 8f68fd300730f5a750dcb2432fb9f3e44c5624fdc12d2534e115a2cd2ad5f621
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт _login_preamble:inline@2962 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт _login_preamble:inline@2974 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
   requirement: 'Independent Optional Vision Domains; Pinned Version Fidelity; All-in-One Panel VPS Installation Verification;
@@ -830,7 +830,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_data_plane
   kind: function
-  fingerprint: 31991ccccf21877743d2454b11fff0b9bc4fa501c66d0eae2d857c22db407c2f
+  fingerprint: 91080592caa5fb225fb2b5cb4162479e1ed524fc67c4a686a05db435d5597bb9
   category: journey
   behavior: 'Драйвер сценария(ев) каталога VIS-03, VIS-05, VER-01, VER-02, VER-03, AIO-01, AIO-02, AIO-03, AIO-04, AIO-05,
     AIO-06, APIC-01, SUB-01, SUB-02, SUB-03, SUB-04, NGX-01, NGX-02, NGX-03, NGX-04, DP-01, DP-02, DP-03, DP-04, DP-05, DP-06,
@@ -992,7 +992,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_matrix
   kind: function
-  fingerprint: 4dc0a56575f3b0b084506eb6548db2fc7983ad1f8302c8b74064ec406d4e52aa
+  fingerprint: 275d815c21c2d31a32235b398c2c7ed780252ff20085e8e4862b64a9f93fc012
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DP-01, AIO-MATRIX, MN-MATRIX: AIO-MATRIX: the positive data-plane cases are exactly
     the matrix tuples..'
@@ -1025,7 +1025,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_ngx_hygiene
   kind: function
-  fingerprint: 06769da06b765da7984a853a790b00775ee0b0a1c846c811e5045314bec7ee56
+  fingerprint: 824fdf1989eb79d645b58973c9442604d313cbb230205f17a5dbd9cae0bc23e1
   category: journey
   behavior: 'Драйвер сценария(ев) каталога NGX-HYGIENE: NGX-HYGIENE: the edge hides its build and passes on only the peer
     address..'
@@ -1359,7 +1359,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_subscriptions
   kind: function
-  fingerprint: dc4d9baa725fe62181b65e29bfbbd6fb1374f9b8475c78afa4b447b13b9b8ea0
+  fingerprint: b64b32a4d67404c385e8e405ea13a9d530e4cd26864bd500d0eb3f421c75bfa1
   category: journey
   behavior: 'Драйвер сценария(ев) каталога SUB-02, SUB-03, SUB-04, SUB-SERVED: SUB-SERVED: every served representation is
     fetched and loaded by its real client..'
@@ -1451,7 +1451,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_vision_certificate_failure
   kind: function
-  fingerprint: 7115d1914142229bcd31e0ef90fe8616c3bf7080d0df461d3d875c12d8b84716
+  fingerprint: f0ea123ece311e3d359ee9bac67e5b2bfbf85072a5439d34d4852e5fff5cfe1d
   category: journey
   behavior: 'Драйвер сценария(ев) каталога VIS-05: VIS-05: a Vision certificate failure aborts the attempt and leaves nothing
     behind..'
@@ -1463,7 +1463,7 @@ entries:
   path: tools/podman_e2e/aio.py
   location: case_vision_route
   kind: function
-  fingerprint: 22a5e3f6da3bc975e02e50fd675ebd333a2341c271921169feb84fe433e8f519
+  fingerprint: 29c546fa67a1dc9c839d94e4e2f30ad9b941b7608a8dcbb2b88139cd621ba0f8
   category: journey
   behavior: 'Драйвер сценария(ев) каталога VIS-03, NGX-04: NGX-04: the delegated name reaches its inbound, and its fallback
     is PROXY-only..'
@@ -1471,13 +1471,13 @@ entries:
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Independent Optional Vision Domains; NGINX SNI Routing and REALITY Cover Verification
   scenario: Both Vision domains are configured; Optional Vision SNI routing and cover fallback
-- id: CHK-3160554325a1
+- id: CHK-d907533bf682
   path: tools/podman_e2e/aio.py
-  location: channel_interrupt_cleanup_script:inline@11803
+  location: channel_interrupt_cleanup_script:inline@12067
   kind: embedded
   fingerprint: 68937ac1e7fc6a0ace07106bdd30e9dda4209b58588b7bfdd4e67d8f41166e51
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт channel_interrupt_cleanup_script:inline@11803 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт channel_interrupt_cleanup_script:inline@12067 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
   requirement: 'Independent Optional Vision Domains; Pinned Version Fidelity; All-in-One Panel VPS Installation Verification;
@@ -1490,13 +1490,13 @@ entries:
     Xray versions are independently pinned; Panel service active and API ready; Installer TLS/SNI probe trusts only the per-run
     CA bundle; Credentials file has correct permissions and content; Panel services active and listeners correct; TLS certificate
     valid and shortUuid '
-- id: CHK-3d6f2465cf60
+- id: CHK-6a0780bcdfd9
   path: tools/podman_e2e/aio.py
-  location: channel_rollback_cleanup_script:inline@10532
+  location: channel_rollback_cleanup_script:inline@10726
   kind: embedded
   fingerprint: c0bebfa9edec5af0a7ace98b23207fa19bf550f1cde9f8d0224aa2cd89662c80
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт channel_rollback_cleanup_script:inline@10532 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт channel_rollback_cleanup_script:inline@10726 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
   requirement: 'Independent Optional Vision Domains; Pinned Version Fidelity; All-in-One Panel VPS Installation Verification;
@@ -1528,13 +1528,13 @@ entries:
     Xray versions are independently pinned; Panel service active and API ready; Installer TLS/SNI probe trusts only the per-run
     CA bundle; Credentials file has correct permissions and content; Panel services active and listeners correct; TLS certificate
     valid and shortUuid '
-- id: CHK-38915a19671a
+- id: CHK-029ad640c1e4
   path: tools/podman_e2e/aio.py
-  location: domain_change_cleanup_script:inline@11201
+  location: domain_change_cleanup_script:inline@11437
   kind: embedded
   fingerprint: 00b9e8173453e7fb54213a55b9f4cda528413af606acda38789f19b36f5c2521
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт domain_change_cleanup_script:inline@11201 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт domain_change_cleanup_script:inline@11437 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
   requirement: 'Independent Optional Vision Domains; Pinned Version Fidelity; All-in-One Panel VPS Installation Verification;
@@ -1757,7 +1757,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_direct_probe
   kind: function
-  fingerprint: 937127ca549148dea42ad2e6a60b1d0a9f7477b1b4469b128fc3bbda0be013c3
+  fingerprint: f86c28bca46a38f62ac90e64622921579bffc4f84a4ba5eb664a35b89a51af8e
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-DIRECT: Fresh direct-Entry/direct-Exit Cascade must pass the real mandatory
     probe..'
@@ -1768,7 +1768,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_fanout
   kind: function
-  fingerprint: 2c4aca4182c3da31f78072da17738ad98eba952374a0890b8c136463dea60b15
+  fingerprint: aeb52ad874d72dc09e8882e4961940c1bf408f29c8a740095c7f1eb6f545e4eb
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-FANOUT: 4-server 1 -> 2 fan-out and 2 -> 1 fan-in acceptance on standalone
     Panel..'
@@ -1790,7 +1790,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_pair
   kind: function
-  fingerprint: 7372d1bf01075afb137ae8ddef2bad9c4505b2c2c493e61c015cd5570fde4f21
+  fingerprint: d0d388bebf64e8cdd7e813bee4d147c70639f365537403dfe429527052469345
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-PAIR: 3-server standalone Panel Cascade acceptance: compositions, 5
     transports, UDP/443, and quota..'
@@ -1823,19 +1823,19 @@ entries:
   path: tools/podman_e2e/cascade_initial.py
   location: case_initial_cascade
   kind: function
-  fingerprint: 48e0ef20ca13bae2581b7529cfc01ba72b7c4c88912244cfaba510aae2153ed5
+  fingerprint: c61b513bacb164463c1688f444bab2418f348f28c04165347995a75cd8bbf3f3
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-CASCADE-INITIAL: case_initial_cascade.'
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Real client data-plane verification
-- id: CHK-732ed52100e9
+- id: CHK-91ae248c5ada
   path: tools/podman_e2e/cascade_shared.py
-  location: _isolation:inline@362
+  location: _isolation:inline@369
   kind: embedded
   fingerprint: 145df3653e9fcc65ae1d3f627f2a4d9276edccbefaf401b8f5ed849e3e055040
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт _isolation:inline@362 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт _isolation:inline@369 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
 - id: CHK-c8beae3de6bd
@@ -1847,29 +1847,29 @@ entries:
   behavior: Вспомогательная проверка режима внутри реального сценария cascade_shared.
   decision: keep
   rationale: Часть реального каскадного сценария; отдельных изолированных утверждений не добавляет.
-- id: CHK-e3a750d3d428
+- id: CHK-2cdc73c18191
   path: tools/podman_e2e/cascade_shared.py
-  location: _ui_grants.snapshot:inline@456
+  location: _ui_grants.snapshot:inline@463
   kind: embedded
   fingerprint: de042333c0a6be4eeaabd158f1314bcf94abe164895d2f9eab75a3d3a8492794
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт _ui_grants.snapshot:inline@456 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт _ui_grants.snapshot:inline@463 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
-- id: CHK-520e22ab42db
+- id: CHK-ab61841363ab
   path: tools/podman_e2e/cascade_shared.py
-  location: _ui_grants:inline@444
+  location: _ui_grants:inline@451
   kind: embedded
   fingerprint: 78c2528420f3a46006cb6228f75de227247db98b7ff83d0dc13cb5f3eda3798c
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт _ui_grants:inline@444 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт _ui_grants:inline@451 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
 - id: CHK-b74bca2b9e9d
   path: tools/podman_e2e/cascade_upgrade.py
   location: case_po_cascade_upgrade
   kind: function
-  fingerprint: 8a38bfa0e4c6dbc204b262317fa02457ca13213e02343e7850f9c1dbdacc0894
+  fingerprint: 68f13fd077cb21a7ecb882700a8af47e7120cb0b18145d00f82cf93700c0467e
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-UPGRADE: Use the previous installer to compile the grants, then exercise
     the candidate and its restore..'
@@ -2128,13 +2128,13 @@ entries:
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Security and network isolation verification
-- id: CHK-3dba2b0b002c
+- id: CHK-05ae3f39e97d
   path: tools/podman_e2e/fresh_install.py
-  location: _require_revocation:inline@793
+  location: _require_revocation:inline@848
   kind: embedded
   fingerprint: 5ac63a873baeaea12d47f179f3b0acbfd8c58b5ce0a68755b7e9d579eff95bf3
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт _require_revocation:inline@793 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт _require_revocation:inline@848 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
   requirement: Independent All-in-One acceptance topology; Independent Panel-only acceptance topology; Distributed Node VPS
@@ -2271,7 +2271,7 @@ entries:
   path: tools/podman_e2e/harness_audit.py
   location: check_result_v2_blocked_and_summary
   kind: function
-  fingerprint: 576cc1d1791325d393f01afa734788df8e384aa665bbcdb2f079035b55660ae8
+  fingerprint: a78ed7337001822addf8a8dc4404035926a8c9de85134df52e17f0559e58267a
   category: self-check
   behavior: 'Проверка harness_audit: check_result_v2_blocked_and_summary.'
   decision: keep
@@ -2446,7 +2446,7 @@ entries:
   path: tools/podman_e2e/login_guide.py
   location: case_login_guide
   kind: function
-  fingerprint: d66b67f2e70c183e8adf6ba4c2cbe0a23ae7456e5c5bc0e84ac69c6bc9a002e9
+  fingerprint: 5575e0a8bb6f320d3cdfebd9bf4f1aa711c1cbd0c2222b61042db96885c3d5a3
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PANEL-LOGIN-GUIDE: PANEL-LOGIN-GUIDE: first-login block, menu [i], password change,
     and confirmed deletion..'
@@ -2478,7 +2478,7 @@ entries:
   path: tools/podman_e2e/login_guide.py
   location: module:_POSITIVE_PROBE
   kind: embedded
-  fingerprint: 22c1035900bc42618916ee697f9a50a858cb7eb6165ae882474f6175d1925f36
+  fingerprint: f322575a0e667e92191a425faa9ff65aa2b4b1f85970cfd13efad3c248e72fbb
   category: embedded-check
   behavior: Встроенный исполняемый скрипт module:_POSITIVE_PROBE разобран статически (Python heredoc/shell).
   decision: keep
@@ -2512,13 +2512,13 @@ entries:
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Cover site and certificate lineage
-- id: CHK-b393c50007ad
+- id: CHK-61810e6168d9
   path: tools/podman_e2e/multi_node.py
-  location: case_acme80:inline@7487
+  location: case_acme80:inline@7514
   kind: embedded
   fingerprint: 3a7c5e3ef31127fda3135903131a3c3bf68487a2910814cd1c1b030d73198737
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт case_acme80:inline@7487 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт case_acme80:inline@7514 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
   requirement: Independent Optional Vision Domains; Pinned Version Fidelity; Effective Panel service policy on the Panel;
@@ -2769,7 +2769,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_matrix
   kind: function
-  fingerprint: b7dd972e4dbca236314f2cdb5b8bbd2c35e76a515b45795af3ccd40343debf6a
+  fingerprint: 5a1ef1072b0ef3075d59a099b0a05dabb10fc1aa210a01ae2d5b9fc366033b70
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DP-01, AIO-MATRIX, MN-MATRIX: MN-MATRIX: the positive cases are exactly the matrix
     tuples of both nodes..'
@@ -2899,7 +2899,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_node_edge
   kind: function
-  fingerprint: e8ccdaeb30a236c3eaea8d7287de04741d697458d51b5f5bd2affe888f0178c0
+  fingerprint: 20c26479710874d999ef49ce038995d182236d2eef2a654f531cd937f7e9dc24
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-NODE-EDGE: MN-NODE-EDGE: the Node''s public 443 is the surface a scanner meets..'
   decision: keep
@@ -2909,7 +2909,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_node_migration
   kind: function
-  fingerprint: 3e898c45083e157eae961bf0be64d1553ccd3ff72fcf32d9292c6b6a08caa36f
+  fingerprint: 88471b363c32fd43e506ce803f3a1f5a6e8920b0b30246450a53c7a7683f1652
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-MIGRATE: MN-MIGRATE: re-provisioning an installed Node rewrites its edge, on
     purpose..'
@@ -3031,7 +3031,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_resume_identity
   kind: function
-  fingerprint: c951352a18c8aa54d67bdc99e8401c719287d3e40d8fbac3c46292ef45e98a58
+  fingerprint: 91686cca489c6c3994011a909100a0d4ac3f7ef4632692cb82177e498e0d83bd
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-RESUME-IDENTITY: MN-RESUME-IDENTITY: the held Node stops, its sibling keeps
     its key..'
@@ -3049,13 +3049,13 @@ entries:
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Preflight SSH Trust and DNS Verification
-- id: CHK-71dc497d9ea7
+- id: CHK-707fd46afad7
   path: tools/podman_e2e/multi_node.py
-  location: case_ssh_host_key:inline@2372
+  location: case_ssh_host_key:inline@2393
   kind: embedded
   fingerprint: c8a466e838fe1a24c41886278775a6dd9f75c251259df8d28501333b131bbc35
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт case_ssh_host_key:inline@2372 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт case_ssh_host_key:inline@2393 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
   requirement: Independent Optional Vision Domains; Pinned Version Fidelity; Effective Panel service policy on the Panel;
@@ -3104,7 +3104,7 @@ entries:
   path: tools/podman_e2e/multi_node.py
   location: case_vision_independence
   kind: function
-  fingerprint: 71e50c889907e8b7a3f9e3179d53ab8d7317d93f383f486e9f616bff46800fa3
+  fingerprint: 3b4d499345247fc92d8d934eb9f8579a1e294cb0d8f757d0cb45419695f7fa1c
   category: journey
   behavior: 'Драйвер сценария(ев) каталога VIS-01, VIS-02, VIS-07, MN-VISION: MN-VISION: each node provisions — and lacks
     — the Vision endpoint on its own..'
@@ -3123,13 +3123,13 @@ entries:
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Independent Optional Vision Domains; NGINX SNI Routing and REALITY Cover Verification
   scenario: Both Vision domains are configured; Optional Vision SNI routing and cover fallback
-- id: CHK-5063d009ee96
+- id: CHK-710a5744d88d
   path: tools/podman_e2e/multi_node.py
-  location: cover_route_script:inline@6623
+  location: cover_route_script:inline@6650
   kind: embedded
   fingerprint: 1f3a619de3cec01ba8b83ff57de6ecf2d6a04cf34b439465b50f3de1572908c1
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт cover_route_script:inline@6623 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт cover_route_script:inline@6650 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
   requirement: Independent Optional Vision Domains; Pinned Version Fidelity; Effective Panel service policy on the Panel;
@@ -3199,13 +3199,13 @@ entries:
     post-installation; Server and client Xray versions are independently pinned; Panel reports the effective service policy;
     SECRET_KEY is absent from a complete process argv trace; Long argv string is not truncated; Later argv elements are not
     abbreviated; Node regis
-- id: CHK-1c648c888507
+- id: CHK-463ee794136a
   path: tools/podman_e2e/multi_node.py
-  location: restore_clean_target_script:inline@10693
+  location: restore_clean_target_script:inline@10763
   kind: embedded
   fingerprint: c2e05758dbb0c629533208329f9c0e86b73ede815375312941c4971628183110
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт restore_clean_target_script:inline@10693 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт restore_clean_target_script:inline@10763 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
   requirement: Independent Optional Vision Domains; Pinned Version Fidelity; Effective Panel service policy on the Panel;
@@ -3816,10 +3816,9 @@ entries:
   path: tools/podman_e2e/server_routing.py
   location: case_aio_server_routing
   kind: function
-  fingerprint: 1dd6765d79bb9af0f6f6ead9875480064dac76ead69f33d0355d9d03757d0c96
+  fingerprint: b2220fefe0c0c152959183ebc9c070af402399058545e474069bce4227cb6462
   category: journey
-  behavior: 'Драйвер сценария(ев) каталога AIO-SERVER-ROUTING: AIO positive acceptance: dual-outbound geodata proof, CLI set/disable,
-    reapply migration, zero-restart hot reload, and mutation probe..'
+  behavior: 'Драйвер сценария(ев) каталога AIO-SERVER-ROUTING: AIO positive acceptance: dual-outbound geodata proof, live daily geodata schedule/routeOnly/geoip:private checks, CLI set/disable, reapply migration, removed routing refresh-data refusal, and mutation probe.'
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Real client data-plane verification
@@ -3827,10 +3826,9 @@ entries:
   path: tools/podman_e2e/server_routing.py
   location: case_aio_server_routing_neg
   kind: function
-  fingerprint: 59f6e5765245212f89715684c80bf2f4d8ed11e18bdb76ef01059af1e5621bca
+  fingerprint: 2a655bc2a7c46773a1d4e1d81040d032aab287eb73803215404d2d270b71a1c9
   category: journey
-  behavior: 'Драйвер сценария(ев) каталога AIO-SERVER-ROUTING-NEG: AIO negative acceptance: bad SHA refresh refusal, FAULT_AFTER_PATCH
-    boot-provision recovery, and mutation probe..'
+  behavior: 'Драйвер сценария(ев) каталога AIO-SERVER-ROUTING-NEG: AIO negative acceptance: removed routing refresh-data refusal, FAULT_AFTER_PATCH boot-provision recovery, per-provider geodata status, and mutation probe.'
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Real client data-plane verification
@@ -3838,7 +3836,7 @@ entries:
   path: tools/podman_e2e/server_routing.py
   location: case_mn_server_routing
   kind: function
-  fingerprint: c7aa39bc3057a6ea9d70b59532dbb32057b461de0e45ad8dcff18a1d4e2bf058
+  fingerprint: bd14795afaaa73218e66ab4be60ea9f02aac2d84a7aad6167dac8774efd72e84
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-SERVER-ROUTING: Multi-Node positive acceptance: remote node geodata/timer parity,
     SSH routing set/disable, and live remote node traffic..'
@@ -3849,7 +3847,7 @@ entries:
   path: tools/podman_e2e/server_routing.py
   location: case_mn_server_routing_neg
   kind: function
-  fingerprint: 3fa2d1503f891f25467dd8586882fdc938a7106f47c06d4c5d5cdb10120c2380
+  fingerprint: 71768f0e5c029a50be5dc2299a782762b6c469b724b18aea9f23fbde792d61d1
   category: journey
   behavior: 'Драйвер сценария(ев) каталога MN-SERVER-ROUTING-NEG: Multi-Node negative acceptance: invalid rules refusal, NODE_ADD
     phase-2 cleanup verification, and mutation probe..'
@@ -3982,7 +3980,7 @@ entries:
   path: tools/podman_e2e/status.py
   location: case_status_semantics
   kind: function
-  fingerprint: d02e4ecb10b29a6e4c7a6b88f8ecf13096e3f52dd059cb8527ac72d8d3ad2d8d
+  fingerprint: 476f6213a7441de823c5af15f1325bc3e5786e71ff3a8b3ef187114c748b6aa2
   category: journey
   behavior: 'Драйвер сценария(ев) каталога DP-15, NEG-ALL-PASS, RES-01, RES-02, RES-03, GATE-STATUS: ``GATE-STATUS``: what
     an overall PASS requires, and what a red run must say..'
@@ -4144,7 +4142,7 @@ entries:
   path: tools/podman_e2e/unreachable.py
   location: case_unreachable_decision
   kind: function
-  fingerprint: 5b07c1e7ecffce23ec14c0a533bb634f24aeb5801eeef045a190f970ebb3237b
+  fingerprint: 909f283a2ec1570b8d09dcfee9d3e3bf55b66dcad57d530f9e0c3719a3ba3afc
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-UNREACHABLE, AIO-UNREACHABLE: ``PO-UNREACHABLE`` / ``AIO-UNREACHABLE``: skip
     registers nothing..'
@@ -4198,7 +4196,7 @@ entries:
   path: tools/readme_audit.py
   location: audit
   kind: function
-  fingerprint: d28c883935e9e5409231d19af432ad7260c08f272afc3917d117b701681abd58
+  fingerprint: 7f64076678a83da3790ac4bc756e2f1c55fd40348c86123b015c03863665ecc3
   category: static-audit
   behavior: Статический аудит tools/readme_audit.py.
   decision: keep

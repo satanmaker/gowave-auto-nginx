@@ -139,7 +139,10 @@ def audit(root: Path) -> None:
     link_start = source.index("cmd_user_links() {")
     links = source[link_start:link_start + 4000]
     template = json.loads(read(root, "assets/xray/vless-reality.json"))
-    require("listen" not in template, "REALITY bind warning no longer matches template")
+    require(
+        template.get("listen") == "127.0.0.1" and template.get("port") == 8443,
+        "REALITY bind warning no longer matches template",
+    )
 
     headings = (("Quick start", "Contents"), ("Быстрый старт", "Содержание"))
     install_headings = (
@@ -190,8 +193,8 @@ def audit(root: Path) -> None:
             require(f"/api/sub/$short_uuid{suffix}" in links, f"product subscription path missing: {suffix}")
         require(core in text, f"{name}: missing pinned Xray version: {core}")
         rows = [line for line in text.splitlines() if line.startswith("| `8443` |")]
-        phrase = ("does not restrict the bind address", "адрес привязки")[index]
-        require(bool(rows) and phrase in rows[0], f"{name}: missing REALITY bind warning")
+        phrase = ("binds REALITY to `127.0.0.1:8443`", "привязывает REALITY к `127.0.0.1:8443`")[index]
+        require(bool(rows) and phrase in rows[0], f"{name}: missing REALITY bind statement")
         for component, version, variable in pins:
             row = next((line for line in text.splitlines() if line.startswith(f"| `{variable}` |")), "")
             require(bool(row) and version in row and "latest" in row,

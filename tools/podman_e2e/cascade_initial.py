@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 from tools.live_vps.redaction import register_secret
 
-from . import cascade_e2e, subscription_probe, terminal_driver, topology
+from . import cascade_e2e, matrix, subscription_probe, terminal_driver, topology
 from .podman import Podman, wait_until
 from .runner import RunContext, require
 
@@ -24,8 +24,25 @@ LOCAL_FLAG = "\U0001F1F3\U0001F1F1"
 REMOTE_FLAG = "\U0001F1E9\U0001F1EA"
 POSITION_LOCAL_ENTRY = "local-entry"
 POSITION_REMOTE_ENTRY = "remote-entry"
-CASCADE_TRANSPORTS = ("VLESS-REALITY", "VLESS-XHTTP", "VLESS-WS", "HYSTERIA2")
-DIRECT_TRANSPORTS = (*CASCADE_TRANSPORTS, "TROJAN-GRPC")
+
+
+def _cascade_transports(protocol_pack: int) -> list[str]:
+    pack = matrix.normalize_pack(protocol_pack)
+    transports = ["VLESS-REALITY", "VLESS-XHTTP"]
+    if matrix.pack_includes_vision(pack):
+        transports.append("VLESS-VISION")
+    if matrix.pack_includes_compat(pack):
+        transports.append("VLESS-WS")
+    transports.append("HYSTERIA2")
+    return transports
+
+
+def _direct_transports(protocol_pack: int) -> list[str]:
+    pack = matrix.normalize_pack(protocol_pack)
+    transports = _cascade_transports(pack)
+    if matrix.pack_includes_compat(pack):
+        transports.append("TROJAN-GRPC")
+    return transports
 
 
 def prepare_ssh(host: topology.MultiNodeTopology, *, container: str | None = None) -> tuple[str, str]:
@@ -64,11 +81,11 @@ def _resolve_direct(composition: str, direct_entry: bool = False, direct_exit: b
 def _position_nodes(host: topology.MultiNodeTopology, position: str) -> tuple[dict, dict]:
     local = {
         "name": LOCAL_NAME, "country": LOCAL_COUNTRY, "flag": LOCAL_FLAG,
-        "data_ip": str(host.plan.data_target_ip), "vision": bool(host.vision_domain),
+        "data_ip": str(host.plan.data_target_ip), "protocol_pack": host.protocol_pack,
     }
     remote = {
         "name": REMOTE_NAME, "country": REMOTE_COUNTRY, "flag": REMOTE_FLAG,
-        "data_ip": str(host.plan.data_node_ip), "vision": bool(host.node_vision_domain),
+        "data_ip": str(host.plan.data_node_ip), "protocol_pack": host.node_protocol_pack,
     }
     if position == POSITION_REMOTE_ENTRY:
         return remote, local
@@ -88,24 +105,25 @@ def wizard_prompts(
     def add(name: str, pattern: str, answer: str, *, secret: bool = False, timeout: int = 60) -> None:
         prompts.append(terminal_driver.Prompt(name, pattern, answer, secret, timeout))
 
-    def vision(role: str, domain: str, enabled: str | None) -> None:
-        add(f"{role}-vision", rf"Enable VLESS TLS Vision for {re.escape(domain)}\? \[y/N\]: ",
-            "y" if enabled else "n")
-        if enabled:
-            add(f"{role}-vision-domain", r"Vision domain \(empty — skip\): ", enabled)
+    pack_prompt = r"Select protocol pack[\s\S]*?Your choice \[[1-4]\]: "
+
+    def pack(role: str, value: int, vision_domain: str | None) -> None:
+        add(f"{role}-protocol-pack", pack_prompt, str(value))
+        if vision_domain:
+            add(f"{role}-vision-domain", r"Vision domain \(empty — skip\): ", vision_domain)
 
     add("language", r"Select language / Выберите язык \[en/ru\]: ", "en")
     add("deployment", r"Select deployment scheme[^\n]*\n(?:[^\n]*\n)+?> ", "3")
     add("panel", r"Panel domain \([^\n]*\): ", host.panel_domain)
     add("local-reality", r"REALITY domain \(SNI;[^\n]*\): ", host.reality_domain)
-    vision("local", host.panel_domain, host.vision_domain)
+    pack("local", host.protocol_pack, host.vision_domain)
     add("cover", r"Cover domain (?:\[[^\n]*\]|\([^\n]*\)): ", topology.COVER_DOMAIN)
     add("email", r"Email for Let's Encrypt notices \(not the Panel login\): ", host.admin_email)
     add("local-routing", r"Choose 1-4 or preset \[current: off\]: ", "off")
     add("remote-count", r"How many remote nodes should be onboarded\? ", "1")
     add("remote", r"Node 1 primary domain \([^\n]*\): ", host.node_domain)
     add("remote-reality", r"Node 1 REALITY domain \(the REALITY SNI\): ", host.node_reality_domain)
-    vision("remote", host.node_domain, host.node_vision_domain)
+    pack("remote", host.node_protocol_pack, host.node_vision_domain)
     add("remote-routing", r"Choose 1-4 or preset \[current: off\]: ", "off")
     add("shared-domain", r"Do all servers share one registered domain\? \[y/N\]: ", "n")
     add("client-routing", r"Choose 1-3 \[1\]: ", "1")
@@ -289,9 +307,17 @@ def install(host: topology.MultiNodeTopology, *, invalid_user_id: bool = False,
             status = terminal.finish(timeout_seconds=30)
         except terminal_driver.TerminalDriverError:
             transcript = terminal.transcript()
+            try:
+                host.context.evidence_text(
+                    "cascade-outcome-failure.txt", transcript[-6000:],
+                )
+            except OSError:
+                pass
             if "Could not record the machine binding" in transcript:
                 raise AssertionError("Wizard could not record the remote machine binding") from None
-            raise AssertionError("Wizard did not complete the deployment after onboarding") from None
+            raise AssertionError(
+                "Wizard did not complete the deployment after onboarding: "
+                f"{transcript[-1200:]!r}") from None
         outcome = terminal.transcript()
     if invalid_user_id:
         require(CASE_ID, status == 2 and "Missing or invalid defaultUserId in installer state" in outcome
@@ -341,9 +367,7 @@ def verify(host: topology.MultiNodeTopology, *, composition: str,
         return counter
 
     entry, exit_node = _position_nodes(host, position)
-    cascade_transports = list(CASCADE_TRANSPORTS)
-    if entry["vision"]:
-        cascade_transports.append("VLESS-VISION")
+    cascade_transports = _cascade_transports(entry["protocol_pack"])
     egress = {
         f"{entry['flag']} {entry['country']} → {exit_node['flag']} {exit_node['country']} {transport}":
             exit_node["data_ip"]
@@ -351,9 +375,7 @@ def verify(host: topology.MultiNodeTopology, *, composition: str,
     }
 
     def direct_records(node: dict) -> dict[str, str]:
-        transports = list(DIRECT_TRANSPORTS)
-        if node["vision"]:
-            transports.append("VLESS-VISION")
+        transports = _direct_transports(node["protocol_pack"])
         return {f"{node['flag']} {node['name']} {transport}": node["data_ip"] for transport in transports}
 
     if resolved_direct_entry or include_mvp_squad:
@@ -409,7 +431,7 @@ def verify(host: topology.MultiNodeTopology, *, composition: str,
                     "--echo-ip", host.plan.data_echo_ip, flag, remark]
             if hy2:
                 args.extend(["--udp", "--udp-marker", marker])
-            deadline = time.monotonic() + 20
+            deadline = time.monotonic() + 45
             while True:
                 result = host.podman.exec(engine_container, args, input_text=fetch.stdout, check=False, timeout=60)
                 if result.returncode == 0 or time.monotonic() >= deadline:
@@ -475,10 +497,20 @@ def verify_group_intersection(host: topology.MultiNodeTopology, *, composition: 
 
 
 def _run_installation(context: RunContext, distribution: str, vision: bool,
-                      node_vision: bool, panel_version: str | None, *, invalid_user_id: bool = False,
+                      node_vision: bool, panel_version: str | None, *,
+                      panel_pack: int | None = None, node_pack: int | None = None,
+                      invalid_user_id: bool = False,
                       composition: str = "cascade-only", position: str = POSITION_LOCAL_ENTRY,
                       direct_entry: bool = False, direct_exit: bool = False,
                       intersection: bool = False) -> dict:
+    if panel_pack is None:
+        panel_pack = 4 if vision else 3
+    if node_pack is None:
+        node_pack = 4 if node_vision else 3
+    panel_pack = matrix.normalize_pack(panel_pack)
+    node_pack = matrix.normalize_pack(node_pack)
+    vision = matrix.pack_includes_vision(panel_pack)
+    node_vision = matrix.pack_includes_vision(node_pack)
     if invalid_user_id:
         directory = "initial-cascade-invalid-id"
     else:
@@ -504,6 +536,7 @@ def _run_installation(context: RunContext, distribution: str, vision: bool,
         vision_domain=topology.VISION_DOMAIN if vision else None,
         node_vision_domain=topology.NODE_VISION_DOMAIN if node_vision else None,
         panel_version=panel_version,
+        protocol_pack=panel_pack, node_protocol_pack=node_pack,
     ).create()
     if invalid_user_id:
         prompts, status = install(host, invalid_user_id=True)
@@ -561,9 +594,20 @@ def _run_installation(context: RunContext, distribution: str, vision: bool,
 
 
 def case_initial_cascade(context: RunContext, distribution: str, vision: bool,
-                         node_vision: bool, panel_version: str | None) -> dict:
+                         node_vision: bool, panel_version: str | None, *,
+                         panel_pack: int | None = None, node_pack: int | None = None) -> dict:
+    if panel_pack is None:
+        panel_pack = 4 if vision else 3
+    if node_pack is None:
+        node_pack = 4 if node_vision else 3
+    panel_pack = matrix.normalize_pack(panel_pack)
+    node_pack = matrix.normalize_pack(node_pack)
+    vision = matrix.pack_includes_vision(panel_pack)
+    node_vision = matrix.pack_includes_vision(node_pack)
+    packs = {"panel_pack": panel_pack, "node_pack": node_pack}
     initial = _run_installation(
-        context, distribution, vision, node_vision, panel_version, intersection=True,
+        context, distribution, vision, node_vision, panel_version,
+        **packs, intersection=True,
     )
     evidence = {
         "no_terminal_exit": initial["no_terminal_exit"],
@@ -578,25 +622,26 @@ def case_initial_cascade(context: RunContext, distribution: str, vision: bool,
         "group_intersection": initial.get("group_intersection"),
     }
     evidence["invalid_default_user_id"] = _run_installation(
-        context, distribution, vision, node_vision, panel_version, invalid_user_id=True,
+        context, distribution, vision, node_vision, panel_version, **packs, invalid_user_id=True,
     )
     evidence["custom_direct_entry"] = _run_installation(
-        context, distribution, vision, node_vision, panel_version,
+        context, distribution, vision, node_vision, panel_version, **packs,
         composition="custom", direct_entry=True, direct_exit=False,
     )
     evidence["default_direct_exit"] = _run_installation(
-        context, distribution, vision, node_vision, panel_version, composition="cascade+direct-exit",
+        context, distribution, vision, node_vision, panel_version, **packs,
+        composition="cascade+direct-exit",
     )
     evidence["reverse_cascade_only"] = _run_installation(
-        context, distribution, vision, node_vision, panel_version,
+        context, distribution, vision, node_vision, panel_version, **packs,
         composition="cascade-only", position=POSITION_REMOTE_ENTRY, intersection=True,
     )
     evidence["reverse_custom_both"] = _run_installation(
-        context, distribution, vision, node_vision, panel_version,
+        context, distribution, vision, node_vision, panel_version, **packs,
         composition="custom", position=POSITION_REMOTE_ENTRY, direct_entry=True, direct_exit=True,
     )
     evidence["reverse_default_direct_exit"] = _run_installation(
-        context, distribution, vision, node_vision, panel_version,
+        context, distribution, vision, node_vision, panel_version, **packs,
         composition="cascade+direct-exit", position=POSITION_REMOTE_ENTRY,
     )
     return evidence

@@ -154,8 +154,13 @@ Stable runtime SHALL публиковаться как asset обычного ve
 - **THEN** они не создают Release, не двигают tag, не загружают assets и не меняют права репозитория автоматически
 
 ### Requirement: Cascade runtime modules and CLI documentation stay synchronized
-The checked-in runtime distribution allow-list (`packaging/runtime-files.txt`) SHALL list every shipped Cascade Python module (`modules/cascade.py`, `modules/cascade_backup.py`, `modules/cascade_cli.py`), and `README.md` and `README.ru.md` SHALL document the `cascade` subcommand with matching executable bash blocks, matching ASCII inline technical identifiers, and zero forbidden terminology.
+Разрешённый список `packaging/runtime-files.txt` SHALL содержать все поставляемые Python-модули каскада, включая `modules/cascade.py`, `modules/cascade_backup.py`, `modules/cascade_cli.py`. Оба README MUST согласованно документировать `cascade`: исполняемые Bash-блоки, ASCII-идентификаторы и канонические термины. Самостоятельные статические проверки MUST сохранять эти гарантии без зависимости от удаляемых unit-классов.
 
 #### Scenario: Runtime selection and paired bilingual documentation pass CI checks
-- **WHEN** `tests.test_runtime_distribution`, `tests.test_readme`, and `tests.test_terminology_guard` run against the repository
-- **THEN** all checked-in `modules/` and `assets/` files match `packaging/runtime-files.txt` and `gowave-auto.sh cascade` is documented consistently in both `README.md` and `README.ru.md`
+- **WHEN** самостоятельные проверки состава runtime, парности README и терминологии запускаются в быстром контуре CI
+- **THEN** все поставляемые файлы `modules/` и `assets/` соответствуют `packaging/runtime-files.txt`, а `gowave-auto.sh cascade` согласованно описан в `README.md` и `README.ru.md`
+- **AND** команды и технические идентификаторы двух README согласованы, запрещённая терминология отсутствует; проверки не требуют `tests.test_runtime_distribution`, `tests.test_readme` или `tests.test_terminology_guard`.
+
+#### Scenario: Broken runtime inventory or paired documentation fails static acceptance
+- **WHEN** поставляемый модуль отсутствует в разрешённом списке, из README удалена команда `gowave-auto.sh cascade` либо нарушена парность исполняемых блоков или технических идентификаторов
+- **THEN** соответствующая самостоятельная проверка завершается ненулевым исходом с указанием нарушения до продуктового развёртывания; успешные остальные проверки не скрывают отказ.

@@ -12,7 +12,7 @@ sources:
   replacement: proven
 - path: tests/fixtures/echo_server.py
   baseline:
-    sha256: 588ea8ccce921743426897f37db02c6f291b4fc8b8ad4c60bf112f939351feec
+    sha256: 21abf3baceaf7caa219013cbba1fb6b99b04f4b2285a6cb4cb167debf7307cf4
     checks: []
   promise: 'Опорный исполняемый компонент echo_server.py: HTTP/HTTPS receiver выдаёт marker и независимый счётчик доставки/source policy. Сохранить независимый receiver и его счётчики.'
   substitution: Настоящие socket/process части сохранить; искусственный startup не равен доставке.
@@ -105,7 +105,7 @@ sources:
   replacement: proven
 - path: tools/live_vps/config.py
   baseline:
-    sha256: 3648721c181e9f1bbad7f6cc9d476b461708757e1ba7a026625667eb8269cccb
+    sha256: 80c0c68d19fcd89a6c7fe4537636be2af075753e0b053367e96c048c197712dc
     checks: []
   promise: 'Реализация tools/live_vps/config.py: Whitelist/0600/public IP/domain/boolean/enum не допускают secret persistence. '
   substitution: Настоящая реализация контроллера; подмены в старых caller-тестах не относятся автоматически к этому файлу. Настоящие whitelist/private config/public IP/domain validation; проверять через неизменённый parser настоящей CLI.
@@ -115,7 +115,7 @@ sources:
   replacement: proven
 - path: tools/live_vps/deployment.py
   baseline:
-    sha256: a18563a002d449e080cf73e1460ce17701d3cb222d2ef8723ef30f1d76a85aab
+    sha256: 2e41ef5f12a648f9e476cfdfe6f2f5970e8453d1b0d9437fe66bfeac6c0eaa17
     checks: []
   promise: 'Реализация tools/live_vps/deployment.py: SSH upload/install/core pin/version и argv observer доставляют кандидат.  Исключения: panel_policy_command source-ит verifier: сохранять диагностическим readback, не независимым принятием.'
   substitution: Настоящая реализация контроллера; подмены в старых caller-тестах не относятся автоматически к этому файлу. Реальная реализация; panel_policy_command source verifier диагностический.
@@ -255,7 +255,7 @@ sources:
   replacement: proven
 - path: tools/live_vps/subscriptions.py
   baseline:
-    sha256: 7a166d1938644ed053c9e75f4ac589d16cb9c69f3d239180caf471be0bfad1a4
+    sha256: 0eb15ee709735f85b220e83885e3ef22cc642be6d0e2352cb43ad82fd8e9137c
     checks: []
   promise: 'Реализация tools/live_vps/subscriptions.py: UA/base64/JSON/YAML выдача пригодна официальным клиентам. '
   substitution: Настоящая реализация контроллера; подмены в старых caller-тестах не относятся автоматически к этому файлу. Настоящие URL/UA/JSON/YAML/endpoint inventory; ожидаемый состав должен оставаться независимым от ответа.
@@ -285,7 +285,7 @@ sources:
   replacement: proven
 - path: tools/live_vps/traffic.py
   baseline:
-    sha256: 035fd44d9e36af49a90567bbcc5ebc7589bfa520c05e7a07e946c9bcf3e9c8ed
+    sha256: a209924637c6fe355431fd6cc8ad189e741275068b5f88ca0454eed7e70a612c
     checks: []
   promise: 'Реализация tools/live_vps/traffic.py: Трафик выбранного подключения достигает receiver без fallback и отзыв прекращает доставку. '
   substitution: Настоящая реализация контроллера; подмены в старых caller-тестах не относятся автоматически к этому файлу. Настоящие engine/capture/egress/socket; сохранить default subscription без repair и independent receiver evidence.
@@ -336,7 +336,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/aio.py
   baseline:
-    sha256: 9e1254adf92049adc03bcf83e9341c1ecf26fcc03550a90f6ab1ae440979a08f
+    sha256: 8e810eefd747285461e1bf3f726a9b558a61f27e593fedae7ac4f3fae376d8e6
     checks: []
   promise: 'Реализация tools/podman_e2e/aio.py: AIO устанавливает пакеты/Panel/Node, выдаёт auth/subscription и восстанавливает ошибки.  Исключения: Исключения: detect_local_panel/cmd_node substitutes (~3519), PANEL-ASSET-VERIFICATION fake curl (~11957), FAIL-STEP extracted on_error/failing_step (~12100) заменить 6.3; sourced TLS verifier (~1393) оставить диагностикой, требовать consumer; TXN/OWN/HOOK delegates также имеют подмены. Реальные install/API/NGINX/cert/traffic/recovery сохранить.'
   substitution: Тест FakePodman/ScriptedPodman; драйвер содержит detect_local_panel/cmd_node substitutes, fake curl и extracted handler.
@@ -367,7 +367,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/cascade_e2e.py
   baseline:
-    sha256: c4ba1d3e171b62458bd078e17eb95b7398fe227f870cbd363b33aee89a834cbc
+    sha256: b5b6e70cc76eca70e94dc8c4876db5a2715a848b2bb59c8aa819d866181dad7f
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_e2e.py: User и route ID проверяются вместе; retired/unknown labels не открывают путь, состав и service identity корректны.  Исключения: Создание _create_user_with_squads/_create_ephemeral_user и cascade reapply — административная подготовка, не fresh install. Сохранить quota/revoke/QUIC/client измерения в PO-CASCADE-PAIR/PAIR-NEG, PO-CASCADE-FANOUT/FANOUT-NEG, MN-CASCADE-2SERVER/2SERVER-NEG, CAS-01..03 по 5.1–5.2. Отдельно 3.1 default-user без назначения прав и 3.2 чувствительность без разрешения; существующий ID не доказательство замены.'
   substitution: Настоящие Panel/SSH/clients; _create_user_with_squads и cascade reapply административно назначают права до измерения. Не доказательство fresh default-user.
@@ -384,7 +384,7 @@ sources:
   evidence: 'Задача 7.1: подмена удалена/заменена реальной историей по successor: MN-CASCADE-INITIAL (задачи 3.1, 3.2, 5.1).. Подтверждено реальными прогонами этапов change: полный MN e5a8cf2 152/152, QEMU cold-boot на 4 ОС (docs/qemu-cold-boot), 6.3 podman-aio-20261220T140913-ebe801bf, 6.4 podman-aio-20261220T160506-bfda2cf3, а также статическими аудитами catalog/trace/gate/mock/harness_audit/source_syntax.'
   replacement: proven
   baseline:
-    sha256: 1c2dbac6b99dfb37ec166f2b9408c75c6ab5f22fca830b3868f7d998450ec97a
+    sha256: 6d23111465a24e40e7e529aff2fa427ceaac16cd9934101532f1fc8592c214bc
     checks: []
 - path: tools/podman_e2e/cascade_probe.py
   baseline:
@@ -404,7 +404,7 @@ sources:
   evidence: Доставка по 28 записям каждого формата и проверка жизненного цикла в PO-CASCADE-SHARED.
   replacement: pending
   baseline:
-    sha256: 47aa33137dbcfe31bf487578520cfa1b0a9195823bd50dda41e38440eb88e9fe
+    sha256: ee9510fb6b28ab578c0fd485a160bd7b20ec15b8579650b1ff2982c9671d259d
     checks: []
 - path: tools/podman_e2e/cascade_upgrade.py
   promise: Защищённый каскад сохраняет ограничения после обновления и восстановления.
@@ -414,11 +414,11 @@ sources:
   evidence: Результаты реальной доставки и отказов в PO-CASCADE-UPGRADE.
   replacement: pending
   baseline:
-    sha256: d8a78a619108e10323265b9f1e2d37bb7502c808921c8b23f73b0da77200fbfb
+    sha256: 3bfd1841783de25555111af45cd142005d33251a12a3d87bcfd550589a9bacf6
     checks: []
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: b1edd5d4213072b8b192bcfb443985f2bbd58ac7c629690e7d42ecade1c00261
+    sha256: 208517278c4bc6419588ff9d15dad2af948580b56612c609bb39985a17f23b13
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup registry полны. '
   substitution: Внутренние таблицы/fixtures не доказывают CLI отказ.
@@ -580,7 +580,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/fresh_install.py
   baseline:
-    sha256: 47846aea77d0c7b06fb852d88c7eb9a5a46a582e2ff300b1a8c4169d961e1d8b
+    sha256: a778cdc7b6132cd72f8c358c317af75df5b2c4898e7ae21d8f23fe9e0360598f
     checks: []
   promise: Чистая установка из доставленного комплекта, трафик штатного пользователя при обоих состояниях Vision и отсутствие локальной ноды в Panel-only.
   substitution: Изолированный источник раздаёт проверенный runtime; установщик, Панель и клиенты не подменяются.
@@ -623,7 +623,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/harness_audit.py
   baseline:
-    sha256: 040b62dcd2a8919d2d8a50f1d9212d528f4d643ae8b9fa8e7208b5e4aaedae36
+    sha256: 3e16216deee8d105392ea4c9ef06207bf7d6597f54c69839eba57f70f7472cf2
     checks: []
   promise: 'Реальный аудит обвязки: blocked-потомок в result/v2, summary.json после Runner, live_status CLI на реальном /proc, --only/--reuse отказы CLI, бюджеты тяжёлых шагов, образные digest-ссылки и ensure_image inspect-before-pull, настоящий pre-push CLI на dirty temp-репозитории и запись override.'
   substitution: Старые unittest-классы result_v2/run_options/live_status/timeouts/image_cache/pre_push заменены этим реальным аудитом.
@@ -753,7 +753,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/login_guide.py
   baseline:
-    sha256: 9620aef7b089fd7b7422aa6bcc8aae24c86e2b59bceca0c5f07478e5d2277adf
+    sha256: 05d03e6ef9b0584ef0f4f1b3d4ad4eadae516132c8c787d51d97ba7be396b8eb
     checks: []
   promise: Первый вход после установки, защищённый просмотр памятки через пункт [i] в /dev/tty и подтверждённое удаление без изменения служебного доступа.
   substitution: Реальная Панель, реальный PTY, реальный rescue от gowave, strace и read-only bind mount без моков.
@@ -763,7 +763,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/matrix.py
   baseline:
-    sha256: f265d0f5865a14ddd0b226c908998b4f046604a1d5581971eefe3959247bae95
+    sha256: 4b6be8b24f246a7499572a5c70791c44a8279f730589df989baa5e4ecee8a89c
     checks: []
   promise: 'Реализация tools/podman_e2e/matrix.py: Ожидаемая transport/client/security/path матрица независима от продукта. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта. Риск вычисления ожидания из returned subscription; unit fixtures.
@@ -783,7 +783,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/multi_node.py
   baseline:
-    sha256: 646dcb7d93f6cc46e0c405acc44576608e82c6513f353a5aa32d55a9570c775f
+    sha256: 21bcf13c62356ec429cf1ab45afb17f9f0a7cdfda55490c79244a50fee044e75
     checks: []
   promise: 'Реализация tools/podman_e2e/multi_node.py: SSH deployment, wizard partial success и selective retry сохраняют UUID/identity.  Исключения: resume переписывает machine-id; MN-ADD-NODE-REFUSED использует aio.add_node_refusal_script с detect_local_panel/cmd_node (заменить 6.3).'
   substitution: Тест FakePodman/StubHost; resume переписывает machine-id; MN-ADD-NODE-REFUSED использует add_node_refusal_script (detect_local_panel/cmd_node).
@@ -883,7 +883,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/panel_surface.py
   baseline:
-    sha256: 4f04bb3b6d818482cef654375ca4f306b8b6982bf0cd7f083817e8491b29f452
+    sha256: 30b545d3ea7e0bd4b035bd295cf8b1bf65157391ba731216a9f426a78db49a02
     checks: []
   promise: 'Реализация tools/podman_e2e/panel_surface.py: Credentials и актуальный Panel API surface читаются с установленной стороны. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта. Настоящий API/credential reader, не fake server.
@@ -969,7 +969,7 @@ sources:
   evidence: 'Задача 7.1: подмена удалена/заменена реальной историей по successor: Задачи 2.5; единый валидатор v2 и подключение к gate, --verify-group, trace --verify-run и release/pre-push.. Подтверждено реальными прогонами этапов change: полный MN e5a8cf2 152/152, QEMU cold-boot на 4 ОС (docs/qemu-cold-boot), 6.3 podman-aio-20261220T140913-ebe801bf, 6.4 podman-aio-20261220T160506-bfda2cf3, а также статическими аудитами catalog/trace/gate/mock/harness_audit/source_syntax.'
   replacement: proven
   baseline:
-    sha256: f655c795ae5382cd17d380df3daae73eb43823988a55a6d4c0ebad9044f7f9ec
+    sha256: 9b252d50642dc5a049535940078c0f4c840ca38501005fdeb76058f869eab86a
     checks: []
 - path: tools/podman_e2e/revocation.py
   baseline:
@@ -993,7 +993,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/run_setup.py
   baseline:
-    sha256: d1ed9e836369e24dd9325d3dbd2f8d69ea33a2bd86935b8f39bdcb0bb0abf63b
+    sha256: 2dd5d32201f735e1dbad960f4f898ef0877a101fec46a0d8e6cb46e904b388e3
     checks: []
   promise: 'Реализация tools/podman_e2e/run_setup.py: Deployment namespace/resources/cleanliness/pinned images/network separation подготовлены явно. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта. Настоящая подготовка; чистоту image нельзя предполагать без baseline.
@@ -1033,7 +1033,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/service_access.py
   baseline:
-    sha256: 8d8fca7b803f356ebbab41534ae14ee6b82c26e98511edd8f0468e533664547c
+    sha256: c18231b88c07247d5098b3459d2f69f035c3ad39376bc8392435211cecbde1ef
     checks: []
   promise: После смены пароля и удаления памятки работают установщик и управление через API Панели.
   substitution: Изолированные серверы, штатный rescue, проверка правил ядра и реального трафика.
@@ -1043,7 +1043,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/server_routing.py
   baseline:
-    sha256: fe5a0f8b09574bba15fee0af575cf81aef6c4bb0ea98f259d1fd9160466143b3
+    sha256: b9e2c8718687af07051ed217ee65ee459bed94b9f8a44e4ddf751102895e8904
     checks:
     - test_dat_categories_for_subnet
   promise: 'Реализация tools/podman_e2e/server_routing.py: CLI/core/geodata доставляют доменные/IP пути, включая rollback. '
@@ -1084,7 +1084,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/status.py
   baseline:
-    sha256: be757a480f3d5356180485241e1917863211090a40918063b10b86dbcd5c22c6
+    sha256: 3c3178177c0eea9138b5900997788a39a9cdef29ac91a91a815dc7a43c000ecb
     checks: []
   promise: 'Реализация tools/podman_e2e/status.py: Агрегация не скрывает fail/incomplete/not-applicable. '
   substitution: Приготовленные cases/statuses и самовызовы writer.
@@ -1094,7 +1094,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/subscription_probe.py
   baseline:
-    sha256: 7121c24e011b163fd89a693cc8cac5e0de019b8990718887adb0606a11e062c5
+    sha256: 8b0e819929a9b1ab0825ed7dd5db480a1e6b381e09884a2dbfa0ec8bcbb60a49
     checks: []
   promise: 'Реализация tools/podman_e2e/subscription_probe.py: Реальная URL/UA подписка даёт наблюдаемый endpoint inventory. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта. Настоящий HTTP; запрещено вычислять expected tuple set из ответа.
@@ -1154,7 +1154,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/topology.py
   baseline:
-    sha256: fd466f10ebe7e968b51408d5a32f2fe682601c415b39165d312a559d7bfb8ddb
+    sha256: a923b30e66d5027478991e3820617a2de2e6650626018b53ea4e44290e5266e0
     checks: []
   promise: 'Реализация tools/podman_e2e/topology.py: Ресурсы и сети топологии изолированы по deployment namespace. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта. Fake network plans в тесте, настоящая инфраструктура в реализации.
@@ -1164,7 +1164,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/trace.py
   baseline:
-    sha256: 30e27605c5acbe50cc080ee4d912b45a33cf49698683dc39730a47246412b5f2
+    sha256: c58d1ef6d9afce9533e7d47a68afcce2094160b5eacf879ade0df9d1bfc512c8
     checks: []
   promise: 'Реализация tools/podman_e2e/trace.py: Spec/catalog/run согласованы без выдачи наличия witness за принятую историю. '
   substitution: Старые TestCase/SUITES индексы и статическое соответствие.
@@ -1174,7 +1174,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/traffic_probe.py
   baseline:
-    sha256: 5892e8cb1f8be1a8aef6b678a620313e8d54a2000f72524540314b52a25de7e1
+    sha256: 03daad8c7de26053b4200df150260397569e1b235e60e7b9d8735beacf54f813
     checks: []
   promise: 'Реализация tools/podman_e2e/traffic_probe.py: Настоящий Xray/Mihomo обменивается данными с receiver по выбранной записи. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта. Реальные clients и receivers; ожидание нельзя брать из returned subscription.
@@ -1204,7 +1204,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/unreachable.py
   baseline:
-    sha256: cdf23603052d16e9b37c950d18ee0614ac01faa28ece20e6f6385de02eb34855
+    sha256: a8e54e378175ccfd2560fdc58d5d7e25ac9dd9552cb843d167f201dd8e31c42b
     checks: []
   promise: 'Реализация tools/podman_e2e/unreachable.py: Недоступная SSH цель даёт корректный отказ терминального onboarding. '
   substitution: PTY настоящий, но sourced installer и подставные reachability/scan/fingerprint/API.

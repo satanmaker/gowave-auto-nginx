@@ -102,32 +102,27 @@ The installer SHALL provision `SECRET_KEY` to `gowave-node` strictly via standar
 - **THEN** the base64 payload is piped via stdin or read from a mode `0600` file that is immediately unlinked, and process inspection of both local `ssh` processes and remote runners via `/proc/<pid>/cmdline` or `ps aux` reveals zero credentials.
 
 ### Requirement: Exact Node Config Profile and Inbound Association Payload
-The system SHALL link Config Profiles and active inbounds to GoWave nodes using the exact GoWave backend API structure (`activeConfigProfileUuid` and `activeInbounds`), enforcing that all active inbounds assigned to the Node belong to that single active Config Profile. Every managed profile (both Local node and Remote node) SHALL be named `GoWave Node <name> Profile`.
+Установщик SHALL привязывать к локальной и удалённой ноде один `GoWave Node <name> Profile` через `configProfile.activeConfigProfileUuid` и `configProfile.activeInbounds` со всеми и только UUID выбранных входов этого профиля. Инвариант API: all active inbounds assigned to the Node belong to that single active Config Profile.
 
 #### Scenario: Successful node profile association
-- **GIVEN** an active GoWave Node and a newly provisioned unified Config Profile with five default inbounds, including Hysteria2, plus one if Vision is enabled
-- **WHEN** `POST /api/nodes` or `PATCH /api/nodes/{uuid}` is sent with `configProfile.activeConfigProfileUuid` and array `configProfile.activeInbounds` containing every UUID belonging to that profile
-- **THEN** GoWave responds with HTTP 200/201 confirming `activeConfigProfileUuid` and `activeInbounds` are bound to the node, and the node receives the compiled Xray config.
+- **WHEN** POST `/api/nodes` или PATCH `/api/nodes/{uuid}` передаёт указанные поля
+- **THEN** ответ 200/201 подтверждает привязки, нода получает скомпилированный профиль.
 
 #### Scenario: Rejection of inbounds from differing config profiles (negative test)
-- **GIVEN** an active GoWave Node with an assigned active Config Profile
-- **WHEN** an update is dispatched attempting to add an inbound UUID that belongs to a different Config Profile
-- **THEN** GoWave rejects the transaction with an error indicating the inbound does not belong to the active config profile, and leaves the Node's active profile and inbounds unmutated.
+- **WHEN** передан UUID из другого профиля
+- **THEN** API объясняет отказ и сохраняет профиль и входы ноды.
 
 #### Scenario: Algorithmic idempotency and state reconciliation via state.json
-- **GIVEN** an existing deployment where resources have previously been provisioned
-- **WHEN** the installer runs subsequent provisioning or reconciliation cycles
-- **THEN** it reads `/var/lib/gowave-auto-nginx/state.json`, queries GoWave API to verify resource existence by name and remark, adopts existing UUIDs without creating duplicate entries, and atomically updates `state.json`.
+- **WHEN** развёртывание повторяется
+- **THEN** установщик сверяет `/var/lib/gowave-auto-nginx/state.json` и API по имени и подписи, принимает существующие UUID без дубликатов и атомарно сохраняет состояние.
 
 #### Scenario: Verification checklist for compiled Xray config
-- **GIVEN** a provisioned unified Config Profile in GoWave Panel
-- **WHEN** the installer queries `GET /api/config-profiles/{uuid}/computed-config`
-- **THEN** GoWave responds with HTTP 200 and parseable JSON containing exactly the expected profile inventory, with populated `streamSettings.security` fields, valid REALITY keys on port 8443 and zero top-level error fields. For a new node this is five inbounds without Vision and six with it. GoWave Node applies Hysteria2 on UDP/443 alongside the existing TCP transports.
+- **WHEN** запрошен `GET /api/config-profiles/{uuid}/computed-config`
+- **THEN** ответ 200 содержит корректный JSON без ошибок верхнего уровня, с `streamSettings.security`, ключами REALITY на 8443 и точно выбранными 3/4/5/6 входами для новой ноды. GoWave Node применяет Hysteria2 на UDP/443 наряду с выбранными TCP-входами.
 
 #### Scenario: Internal squad inbound union update via PATCH /api/internal-squads
-- **GIVEN** an existing Internal Squad (`Default MVP Squad`)
-- **WHEN** additional Remote node inbounds are associated during Remote node onboarding
-- **THEN** the orchestrator dispatches `PATCH /api/internal-squads` with `uuid`, `name`, and the full union array of Local node and Remote node inbound UUIDs in the request body (calling `UpdateInternalSquadCommand`), avoiding 405 Method Not Allowed errors on `/api/internal-squads/{uuid}`, and GoWave updates the squad membership.
+- **WHEN** в `Default MVP Squad` добавляются входы удалённой ноды
+- **THEN** PATCH `/api/internal-squads` (не `/{uuid}`) передаёт `uuid`, `name` и полное объединение UUID входов локальной и удалённых нод. Панель подтверждает состав без изменения членства пользователей.
 
 ### Requirement: Native Xray Core Supervision
 The `gowave-node` daemon SHALL directly supervise the Xray core child process without external systemd watchdog timers or parallel process managers.
@@ -227,21 +222,19 @@ On an installation that restarts the node, the orchestrator SHALL install the pi
 - **THEN** the pinned step does not act and the requested version is handled by the explicit-version path
 
 ### Requirement: Version-Based Idempotency of the Pinned Core Step
-При установке с перезапуском ноды готовый комплект SHALL иметь точную закреплённую версию ядра и проверенные `geosite.dat`/`geoip.dat` из именованного выпуска Loyalsoldier в каталоге assets службы. Полный комплект не скачивается повторно. Починка данных не заменяет исправное ядро и не понижает уже обновлённый выпуск.
+При установке с перезапуском ноды комплект SHALL включать закреплённое ядро и проверенные `geoip.dat` XTLS Lite и `geosite.dat` Loyalsoldier в каталоге данных службы. Стартовые выпуски закрепляются отдельно. Исправление данных не заменяет исправное ядро и не понижает рабочие базы.
 
 #### Scenario: A repeat installation does not download the core again
-- **GIVEN** ядро сообщает закреплённую версию, оба файла геоданных соответствуют активному выпуску ноды
-- **WHEN** установка повторяется
-- **THEN** архив не скачивается повторно и ядро не заменяется.
+- **WHEN** версия ядра совпадает и обе действующие базы подтверждены
+- **THEN** архив не скачивается повторно, ядро и данные не заменяются.
 
 #### Scenario: A foreign core is replaced instead of accepted
-- **GIVEN** установленное ядро сообщает другую версию
-- **WHEN** установка выполняется с версией по умолчанию
-- **THEN** до upstream-установщика доставляется закреплённый комплект из проверенного для архитектуры архива.
+- **WHEN** установлена другая версия, а запрошена штатная
+- **THEN** до установки GoWave Node доставлен закреплённый комплект из проверенного для архитектуры архива.
 
 #### Scenario: Missing geodata is not a successful fast path
-- **WHEN** версия ядра верна, но один из файлов геоданных отсутствует или не соответствует закреплённому комплекту
-- **THEN** быстрый путь не объявляет готовность; файлы доставляются с правами `0644` и проверяются до применения зависимого профиля.
+- **WHEN** ядро исправно, но база отсутствует или повреждена
+- **THEN** готовность не объявляется до доставки файлов с правами `0644`, проверки их содержимого и зависимого профиля. Доставка не зависит от ещё не запущенного Xray.
 
 ### Requirement: Fail-Closed Delivery on the Pinned Path
 
@@ -619,15 +612,15 @@ Remote node rollback compensation (`compensate_remote_node`) SHALL prefix all ge
 - **THEN** `/etc/systemd/system/gowave-geodata-refresh.{timer,service}`, `/usr/local/lib/gowave-node/geodata_refresh.py`, and `/var/lib/gowave-node/geodata-refresh/timer-initialized` are removed
 
 ### Requirement: Local geodata timer readiness tolerates transient Panel-Node resync
-Timer installation (`_install_local_geodata_timer_locked`) MUST perform a bounded retry when `read_node_internal_config` or `check_hot_reload_ready` reports a transient `GeodataHotReloadUnsupportedError` immediately after profile reconciliation, and UFW before-image rollback MUST quiesce `fail2ban` and emit a normalized ruleset diff on mismatch across all shipped `firewall_image.py` copies.
+Установка SHALL ограниченно повторять чтение применённого профиля при временной рассинхронизации, не создавая таймер для встроенной загрузки. Восстановление UFW по снимку сохраняет остановку Fail2ban и нормализованное сравнение правил во всех копиях обработчика.
 
 #### Scenario: Transient empty geodata.cron converges within retry window
-- **WHEN** `/internal/get-config` transiently returns an empty or pre-sync `geodata.cron` immediately after profile convergence and stabilizes within the retry deadline
-- **THEN** `_install_local_geodata_timer_locked` retries, observes `@every 15m`, and installs and enables the geodata refresh timer
+- **WHEN** сразу после применения `/internal/get-config` временно показывает старые данные
+- **THEN** в пределах конечного срока сверяются ожидаемые `cron`, `assets` и `outbound` из собственного профиля либо явное отключение оператором; по истечении срока — отказ и компенсация, не ложный успех.
 
 #### Scenario: Firewall before-image rollback stops fail2ban and surfaces diffs
-- **WHEN** UFW rollback restores `iptables`/`ip6tables` before-images while `fail2ban` is installed or when a post-restore ruleset differs
-- **THEN** all four synchronized firewall helper copies quiesce `fail2ban` before restoring rules and print the unified normalized diff if verification still fails
+- **WHEN** восстанавливаются снимки iptables/ip6tables при установленном Fail2ban или обнаружено расхождение
+- **THEN** все четыре копии останавливают Fail2ban до восстановления и при несовпадении выводят единое нормализованное сравнение.
 
 ### Requirement: New remote nodes activate policy after delivery
 Свежая удалённая нода SHALL добавляться двухфазно: базовый профиль, remote_payload с ядром и геоданными, проверка кандидата на ноде, PATCH политики и runtime readback, фиксация state. Это выполняется до отзыва временного ключа; ошибка компенсируется родительской транзакцией node_add.
@@ -637,15 +630,15 @@ Timer installation (`_install_local_geodata_timer_locked`) MUST perform a bounde
 - **THEN** отсутствие ядра до remote_payload не мешает созданию базового профиля, но политика не объявляется применённой до проверки установленного комплекта и runtime readback.
 
 ### Requirement: Geodata hashes support offline fast path
-Таблица пинов SHALL включать SHA-256 обоих `.dat` во всех копиях, матрице и parity-тесте. Исправление данных не перезаписывает работающий бинарник. Повторный install обслуживающей локальной ноды не выполняет скрытый backfill; явные reapply/set обеспечивают данные перед зависимым профилем.
+Таблица закреплённых выпусков SHALL содержать SHA-256 стартовых баз обоих поставщиков во всех копиях, матрице и тестах соответствия. Исправление данных не заменяет ядро. Повторная установка действующей локальной ноды не подменяет файлы скрыто; явное обслуживание проверяет их до активации профиля.
 
 #### Scenario: Default provisioning needs no release discovery
-- **WHEN** новая нода получает стартовый комплект по умолчанию
-- **THEN** файлы загружаются по URL закреплённого выпуска и сверяются с заранее записанными SHA-256 без запроса к `api.github.com`; поиск следующего выпуска выполняется только по явной команде обновления.
+- **WHEN** новая нода получает начальную пару
+- **THEN** оба файла проверяются по заранее известным SHA-256 без запроса к `api.github.com`. После активации только Xray получает новые данные по расписанию, без отдельной проверки опубликованного SHA-256.
 
 #### Scenario: Data repair leaves running executable intact
-- **WHEN** исправляется только неверный геофайл
-- **THEN** rw-core не заменяется; корректный комплект проверяется без скачивания ZIP.
+- **WHEN** исправляется только геофайл
+- **THEN** rw-core не заменяется, исправный комплект проверяется без скачивания ZIP и без подмены обновлённых баз стартовыми.
 
 ### Requirement: Geographic policies require verified target assets
 Включение геопресета SHALL требовать закреплённого ядра и проверки файлов, категорий и кандидата на целевой ноде. Для удалённой ноды используется разовый проверенный SSH-доступ без сохранения временного ключа; для локальной — проверка на месте. Серверу только с Панелью ядро не требуется.

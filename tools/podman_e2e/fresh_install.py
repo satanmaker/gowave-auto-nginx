@@ -17,6 +17,9 @@ WIZARD_FLOW_CASE_ID = 'MN-WIZARD-FLOW'
 NODE1_NAME = 'Remote Exit'
 NODE2_NAME = 'Retry Exit'
 LOCAL_NAME = 'Local Exit'
+# The wizard prints the protocol pack menu and closes it with the default in
+# brackets; the answer is the pack number.
+PACK_PROMPT = r'Select protocol pack[\s\S]*?Your choice \[[1-4]\]: '
 
 
 class ComposedWizardTopology(topology.MultiNodeTopology):
@@ -161,9 +164,22 @@ def _refresh_subscriptions(view, case_id: str) -> None:
     view.wait_tunnel_ready(case_id)
 
 
+def _matrix_transfer(view, inbound, client, *, node="", deployed_core=""):
+    deadline = time.monotonic() + 25.0
+    while True:
+        try:
+            return aio.case_data_plane(
+                view, inbound, client, node=node, deployed_core=deployed_core,
+            )
+        except AssertionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(2.0)
+
+
 def _reality_transfer(view, client: str, node: str, core: str) -> dict:
     inbound = matrix.inbound(view.matrix, 'REALITY')
-    facts = aio.case_data_plane(view, inbound, client, node=node, deployed_core=core)
+    facts = _matrix_transfer(view, inbound, client, node=node, deployed_core=core)
     return {key: facts.get(key) for key in ('inbound', 'client', 'status', 'server', 'sni', 'source_ip')}
 
 
@@ -183,8 +199,8 @@ def install_aio(context: RunContext, distribution: str, panel_version: str | Non
     if context.environment.get('product') is None:
         raise CaseNotApplicable('source-tree run has no verified runtime archive to deliver')
     evidence = {}
-    for vision in (False, True):
-        mode = 'vision-on' if vision else 'vision-off'
+    for protocol_pack in matrix.PROTOCOL_PACKS:
+        mode = f'pack-{protocol_pack}'
         isolated = RunContext('aio', context.artifact_dir / mode, int(context.remaining()),
                               distribution=distribution, campaign_id=context.campaign_id)
         isolated.product_root = context.product_root
@@ -194,7 +210,10 @@ def install_aio(context: RunContext, distribution: str, panel_version: str | Non
         podman = Podman(isolated)
         podman.register_cleanup()
         context.add_cleanup(isolated.run_cleanup)
-        product = aio.AioProduct(podman, distribution, vision, AIO_CASE_ID, panel_version)
+        product = aio.AioProduct(
+            podman, distribution, install_case_id=AIO_CASE_ID,
+            panel_version=panel_version, protocol_pack=protocol_pack,
+        )
         evidence[mode] = _install_aio(product)
         require(AIO_CASE_ID, not isolated.run_cleanup(), f'could not clean up {mode} target')
     return evidence
@@ -206,6 +225,7 @@ def _install_aio(product: aio.AioProduct) -> dict:
         product.podman, distribution=product.distribution,
         vision_domain=topology.VISION_DOMAIN if product.vision else None,
         panel_version=product.panel_version,
+        protocol_pack=product.protocol_pack,
     ).create()
     product.host = host
     delivery = distribution_cases.deliver_candidate(host)
@@ -215,8 +235,7 @@ def _install_aio(product: aio.AioProduct) -> dict:
         prompt('deployment', r'Select deployment scheme[^\n]*\n(?:[^\n]*\n)+?> ', '1'),
         prompt('panel', r'Panel domain \([^\n]*\): ', host.panel_domain),
         prompt('reality', r'REALITY domain \(SNI;[^\n]*\): ', host.reality_domain),
-        prompt('vision', rf'Enable VLESS TLS Vision for {re.escape(host.panel_domain)}\? \[y/N\]: ',
-               'y' if host.vision_domain else 'n'),
+        prompt('protocol-pack', PACK_PROMPT, str(product.protocol_pack)),
     ]
     if host.vision_domain:
         prompts.append(prompt('vision-domain', r'Vision domain \(empty — skip\): ', host.vision_domain))
@@ -229,21 +248,42 @@ def _install_aio(product: aio.AioProduct) -> dict:
         prompt('server-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
         prompt('shared-domain', r'Do all servers share one registered domain\? \[y/N\]: ', 'n'),
         prompt('client-routing', r'Choose 1-3 \[1\]: ', '1'),
+        prompt('review-edit', r'Choose an action: ', '2'),
+        prompt('review-back', r'Choose a field \(0 to go back\): ', '0'),
         prompt('apply', r'Choose an action: ', '1'),
         prompt('country', r'(?:Enter the two-letter code of its exit country|Press Enter to confirm, or type a two-letter country code): ',
                'NL', timeout_seconds=600),
         prompt('name', r'Node name in the Panel and subscriptions \([^\n]*\): ', 'Local Entry'),
     ])
     product.outcome, steps = _run_wizard(host, delivery['entrypoint'], prompts, case_id)
-    for question in ('Select deployment scheme', 'Panel domain (', 'REALITY domain (SNI;'):
-        require(case_id, product.outcome.stdout.count(question) == 1,
+    require(case_id, product.outcome.stdout.count('Select deployment scheme') == 1,
+            'correcting the duplicate Cover domain repeated the deployment question')
+    for question, pattern in (
+        ('Panel domain', r'Panel domain \([^\n]*\): '),
+        ('REALITY domain', r'REALITY domain \(SNI;[^\n]*\): '),
+    ):
+        require(case_id, len(re.findall(pattern, product.outcome.stdout)) == 1,
                 f'correcting the duplicate Cover domain repeated the question for {question}')
+    state = _state_document(product.podman, host, case_id)
+    state_nodes = [entry for entry in (state.get('nodes') or []) if isinstance(entry, dict)]
+    require(case_id, len(state_nodes) == 1,
+            f'the wizard state holds {len(state_nodes)} local nodes instead of one')
+    local_entry = state_nodes[0]
+    require(case_id, local_entry.get('protocolPack') == product.protocol_pack,
+            f"state.json records protocolPack {local_entry.get('protocolPack')!r}, "
+            f"not the selected {product.protocol_pack}")
+    require(case_id, local_entry.get('visionDomain') == (host.vision_domain or None),
+            f"state.json records Vision domain {local_entry.get('visionDomain')!r}, "
+            f"not the selected {host.vision_domain!r}")
+    require(case_id, (local_entry.get('hysteria2') or {}).get('enabled') is True,
+            'the fresh node does not carry its required Hysteria2 record in state.json')
     versions = product.require_configured_versions()
     login = aio.case_panel_auth(product)
     aio.case_subscriptions(product)
+    product.wait_tunnel_ready(case_id)
     transfers = []
-    for inbound, client in matrix.tuples(product.matrix, product.vision):
-        facts = aio.case_data_plane(product, inbound, client)
+    for inbound, client in matrix.tuples(product.matrix, product.protocol_pack):
+        facts = _matrix_transfer(product, inbound, client)
         transfers.append({key: facts[key] for key in ('client', 'inbound', 'status', 'source_ip')})
     return {'delivery': delivery, 'prompts': steps, 'vision': product.vision,
             'versions': versions, 'login_status': login['login_status'], 'transfers': transfers}
@@ -340,7 +380,7 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
         prompt('correct-remote-reality',
                rf'{re.escape(host.reality_domain)} is already used by [^\n]+ in this plan\.\s*'
                r'Node 1 REALITY domain \(the REALITY SNI\): ', host.node_reality_domain),
-        prompt('remote-vision', rf'Enable VLESS TLS Vision for {re.escape(host.node_domain)}\? \[y/N\]: ', 'n'),
+        prompt('node1-protocol-pack', PACK_PROMPT, '1'),
         prompt('remote-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
         prompt('shared-domain', r'Do all servers share one registered domain\? \[y/N\]: ', 'n'),
         prompt('client-routing', r'Choose 1-3 \[1\]: ', '1'),
@@ -373,13 +413,22 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
             'the wizard did not report the same node UUID as the Panel')
     require(case_id, inventory['default_user']['status'] == 200,
             'the default-user was not returned by the real Panel')
+    require(case_id, 'local-protocol-pack' not in steps,
+            'the Panel-only wizard asked a local protocol-pack question')
+    state = _state_document(podman, host, case_id)
+    state_nodes = [entry for entry in (state.get('nodes') or []) if isinstance(entry, dict)]
+    require(case_id, len(state_nodes) == 1
+            and state_nodes[0].get('protocolPack') == 1
+            and state_nodes[0].get('uuid') == node_uuid,
+            'the Panel-only state did not record the remote node pack 1 against its UUID')
     host_shape = panel_only.case_host_shape(product)
     _require_revocation(podman, host.node_name, case_id)
     product.case_topology = matrix.MULTI_NODE
+    _refresh_subscriptions(product, case_id)
     core = _read_core(podman, host.node_name, case_id)
     transfers = []
-    for inbound, client in matrix.tuples(product.matrix, False):
-        facts = aio.case_data_plane(product, inbound, client, node='node', deployed_core=core)
+    for inbound, client in matrix.tuples(product.matrix, 1):
+        facts = _matrix_transfer(product, inbound, client, node='node', deployed_core=core)
         transfers.append({key: facts[key] for key in ('client', 'inbound', 'status', 'source_ip')})
     require(case_id, not isolated.run_cleanup(), 'could not clean up Panel-only target')
     return {'delivery': delivery, 'prompts': steps, 'versions': versions, 'login_status': login,
@@ -417,11 +466,11 @@ def partial_onboarding(context: RunContext, distribution: str, panel_version: st
         prompt('correct-remote-reality',
                rf'{re.escape(host.reality_domain)} is already used by [^\n]+ in this plan\.\s*'
                r'Node 1 REALITY domain \(the REALITY SNI\): ', host.node_reality_domain),
-        prompt('remote-vision', rf'Enable VLESS TLS Vision for {re.escape(host.node_domain)}\? \[y/N\]: ', 'n'),
+        prompt('node1-protocol-pack', PACK_PROMPT, '1'),
         prompt('remote-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
         prompt('second-domain', r'Node 2 primary domain \([^\n]*\): ', failed_domains[0]),
         prompt('second-reality', r'Node 2 REALITY domain \(the REALITY SNI\): ', failed_domains[1]),
-        prompt('second-vision', rf'Enable VLESS TLS Vision for {re.escape(failed_domains[0])}\? \[y/N\]: ', 'n'),
+        prompt('node2-protocol-pack', PACK_PROMPT, '1'),
         prompt('second-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
         prompt('shared-domain', r'Do all servers share one registered domain\? \[y/N\]: ', 'n'),
         prompt('client-routing', r'Choose 1-3 \[1\]: ', '1'),
@@ -475,8 +524,9 @@ def partial_onboarding(context: RunContext, distribution: str, panel_version: st
             and state_nodes[0].get('name') == NODE1_NAME
             and state_nodes[0].get('uuid') == node_uuid
             and state_nodes[0].get('nodeDomain') == host.node_domain
-            and state_nodes[0].get('realityDomain') == host.node_reality_domain,
-            'the deployment state did not retain the successful node, its name and SSH domain')
+            and state_nodes[0].get('realityDomain') == host.node_reality_domain
+            and state_nodes[0].get('protocolPack') == 1,
+            'the deployment state did not retain the successful node, its name, pack and SSH domain')
     require(case_id, failed_domains[0] not in nodes['names']
             and failed_domains[0] not in [entry.get('name') for entry in state_nodes],
             'the failed node was recorded as registered')
@@ -484,8 +534,8 @@ def partial_onboarding(context: RunContext, distribution: str, panel_version: st
     core = _read_core(podman, host.node_name, case_id)
     _refresh_subscriptions(view, case_id)
     receipts = []
-    for inbound, client in matrix.tuples(view.matrix, False):
-        fact = aio.case_data_plane(view, inbound, client, node='node', deployed_core=core)
+    for inbound, client in matrix.tuples(view.matrix, 1):
+        fact = _matrix_transfer(view, inbound, client, node='node', deployed_core=core)
         receipts.append({key: fact[key] for key in ('client', 'inbound', 'status', 'source_ip')})
     require(case_id, not isolated.run_cleanup(), 'could not clean up partial installation stand')
     return {'delivery': delivery, 'prompts': steps, 'versions': versions,
@@ -543,14 +593,14 @@ def composed_wizard(context: RunContext, distribution: str, panel_version: str |
         prompt('deployment', r'Select deployment scheme[^\n]*\n(?:[^\n]*\n)+?> ', '3'),
         prompt('panel', r'Panel domain \([^\n]*\): ', host.panel_domain),
         prompt('local-reality', r'REALITY domain \(SNI;[^\n]*\): ', host.reality_domain),
-        prompt('local-vision', rf'Enable VLESS TLS Vision for {re.escape(host.panel_domain)}\? \[y/N\]: ', 'n'),
+        prompt('local-protocol-pack', PACK_PROMPT, '1'),
         prompt('cover', r'Cover domain (?:\[[^\n]*\]|\([^\n]*\)): ', topology.COVER_DOMAIN),
         prompt('email', r"Email for Let's Encrypt notices \(not the Panel login\): ", host.admin_email),
         prompt('local-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
         prompt('remote-count', r'How many remote nodes should be onboarded\? ', '2'),
         prompt('node1-domain', r'Node 1 primary domain \([^\n]*\): ', host.node_domain),
         prompt('node1-reality', r'Node 1 REALITY domain \(the REALITY SNI\): ', host.node_reality_domain),
-        prompt('node1-vision', rf'Enable VLESS TLS Vision for {re.escape(host.node_domain)}\? \[y/N\]: ', 'n'),
+        prompt('node1-protocol-pack', PACK_PROMPT, '3'),
         prompt('node1-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
         prompt('node2-domain', r'Node 2 primary domain \([^\n]*\): ', host.node2_domain),
         prompt('node2-duplicate-reality', r'Node 2 REALITY domain \(the REALITY SNI\): ',
@@ -558,7 +608,7 @@ def composed_wizard(context: RunContext, distribution: str, panel_version: str |
         prompt('node2-correct-reality',
                rf'{re.escape(host.node_reality_domain)} is already used by [^\n]+ in this plan\.\s*'
                r'Node 2 REALITY domain \(the REALITY SNI\): ', host.node2_reality_domain),
-        prompt('node2-vision', rf'Enable VLESS TLS Vision for {re.escape(host.node2_domain)}\? \[y/N\]: ', 'n'),
+        prompt('node2-protocol-pack', PACK_PROMPT, '1'),
         prompt('node2-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
         prompt('shared-domain', r'Do all servers share one registered domain\? \[y/N\]: ', 'n'),
         prompt('client-routing', r'Choose 1-3 \[1\]: ', '1'),
@@ -746,6 +796,11 @@ def composed_wizard(context: RunContext, distribution: str, panel_version: str |
     require(case_id, state_after_by_name[LOCAL_NAME].get('uuid') == local_uuid
             and state_after_by_name[NODE1_NAME].get('uuid') == observed['node1_uuid'],
             'an earlier node changed UUID in state after the retry')
+    require(case_id, state_after_by_name[LOCAL_NAME].get('protocolPack') == 1
+            and state_after_by_name[NODE1_NAME].get('protocolPack') == 3
+            and state_after_by_name[NODE2_NAME].get('protocolPack') == 1,
+            'the state did not keep each planned node protocol pack (1, 3, 1): '
+            + repr({name: entry.get('protocolPack') for name, entry in state_after_by_name.items()}))
 
     core_node2 = _read_core(podman, host.node2_name, case_id)
     _refresh_subscriptions(final_view, case_id)

@@ -118,19 +118,19 @@ The wizard SHALL ask each node's display name once, during that node's own onboa
 - **THEN** that name is accepted as typed, and no ISO code or flag is added to it.
 
 ### Requirement: Domain questions explain role and observable routing
-The wizard SHALL distinguish the Panel server Cover domain, Panel domain, Node domain, REALITY domain, and optional Vision domain in RU and EN. It SHALL explain each name before collection and never describe the Node domain as a Panel. Hysteria2 SHALL use the node's primary domain without requiring another hostname or Vision.
+Мастер настройки SHALL на RU и EN до ввода пояснять назначение доменов сайта-прикрытия сервера Панели, Панели, ноды, REALITY и необязательного Vision. Домен ноды не называется Панелью. Hysteria2 использует основное имя ноды без отдельного имени и без зависимости от Vision.
 
 #### Scenario: Panel domain explanation
-- **WHEN** the operator plans `example.com`, `panel.example.com`, `cdn.example.com` and optional `vision.example.com`
-- **THEN** the wizard identifies the Cover domain as the Cover site, the Panel domain as UI/API/subscriptions and shared TLS transports, and REALITY/Vision as protocol endpoints whose unauthenticated fallback exposes only Cover site content. With a Local node, it also identifies the Panel domain as the Hysteria2 endpoint over UDP.
+- **WHEN** планируются example.com, panel.example.com, cdn.example.com и необязательный vision.example.com
+- **THEN** отдельно указаны сайт-прикрытие, интерфейс/API/подписки Панели и включённые веб-транспорты, REALITY и Vision с переходом только на сайт-прикрытие. При локальной ноде имя Панели также обслуживает Hysteria2 по UDP. Счётчик имён ноды не подменяет общее число имён сервера.
 
 #### Scenario: Node domain explanation
-- **WHEN** a Remote node with Vision is planned
-- **THEN** the wizard asks for three distinct names: the Node domain for XHTTP/WS/gRPC, Cover site and Hysteria2 over UDP, the second for REALITY and the third for Vision. It states that no Panel is installed there.
+- **WHEN** для удалённой ноды выбран 2 или 4
+- **THEN** нужны три разных имени: основное для XHTTP, выбранных веб-транспортов, сайта и Hysteria2, второе для REALITY, третье для Vision. На этом сервере Панели нет.
 
 #### Scenario: Node without Vision
-- **WHEN** Vision is disabled for a Remote node
-- **THEN** only Node domain and REALITY domain are required; all five default inbounds remain available and no Vision certificate or listener is planned.
+- **WHEN** выбран 1 или 3
+- **THEN** удалённой ноде нужны два имени, основное и REALITY, для трёх или пяти входов соответственно; сертификат и обработчики Vision не планируются.
 
 ### Requirement: Domain and certificate ownership review
 Before mutation the plan SHALL show each hostname's target server, role, expected ordinary-client behavior, protocol address versus SNI, and certificate SAN ownership. Cover names SHALL be explicit rather than guessed from DNS suffix labels. A same-zone Remote node SHALL NOT implicitly claim the Panel server's Cover domain or www certificate names.
@@ -276,3 +276,22 @@ In review or preflight correction the wizard SHALL preserve the current Vision s
 #### Scenario: Fresh Wizard Cascade completes without manual probe setup
 - **WHEN** оператор выполняет установку с запланированным каскадом через Мастер настройки на чистых серверах без каталога `/opt/gowave-auto-nginx-probe/` и без переменных `GOWAVE_PROBE_*`
 - **THEN** регистрация локальной и удалённых нод фиксирует их исходящие IPv4-адреса, этап применения каскадов автоматически подготавливает закреплённый клиент и проверяет маршруты подписки `default-user`, включая HY2 TCP и маркированную UDP/443-доставку, а итоговая сводка установки выводит краткое напоминание о том, что после ручного изменения пользователей или групп в веб-интерфейсе Панели нужно выполнить `cascade reapply`.
+
+### Requirement: Выбор набора протоколов ноды
+Мастер настройки SHALL на одном экране предлагать четыре набора отдельно для каждой новой локальной и удалённой ноды, включая добавление к существующей Панели. Название, число доменов, полный перечень и отдельная строка дополнительных транспортов видны до выбора. По умолчанию выбран пункт 1. Для Панели без локальной ноды локального вопроса нет. Вопрос о наборе не меняет и не заменяет уже действующие в Мастере настройки согласие общего доступа каскада и вывод руководства первого входа.
+
+#### Scenario: Новая нода без терминала
+- **WHEN** при установке или добавлении новой ноды не указан `--protocol-pack 1|2|3|4`
+- **THEN** без `--vision-domain` выбирается 1, с непустым доменом — 2. Существующий план и повторное применение сохраняют прежний состав.
+
+#### Scenario: Явный набор несовместим с параметрами
+- **WHEN** переданы неизвестный набор, домен Vision для 1/3 или набор 2/4 без обязательного имени Vision в неинтерактивном вызове
+- **THEN** код 2 до SSH, изменений состояния и обращения к API, без уточняющих вопросов.
+
+#### Scenario: Четыре варианта без подменю
+- **WHEN** оператор выбирает набор
+- **THEN** 1 и 3 содержат REALITY, XHTTP, Hysteria2; 2 и 4 также TLS Vision. Только 3 и 4 добавляют WebSocket и Trojan gRPC. Под списком поясняются совместимость и рекомендация Xray использовать XHTTP. В подписке не появляются эти пояснения.
+
+#### Scenario: Изменение плана не меняет соседнюю ноду
+- **WHEN** при проверке плана оператор заменяет набор 4 на 1 и возобновляет план
+- **THEN** исчезают только зависимые параметры выбранной ноды; для неё нет Vision и транспортов совместимости, у остальных нод сохраняются их наборы. Сохранённый старый план не превращается молча в базовый.

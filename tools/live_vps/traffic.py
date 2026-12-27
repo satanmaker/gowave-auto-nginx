@@ -1338,7 +1338,9 @@ def evaluate_traffic_suite_status(
 ) -> str:
     """Evaluate overall status for traffic suite.
     Enforces that disabling traffic verification or Mihomo traffic forces INCOMPLETE, not PASS.
-    Enforces the expected active case count (10, 11, or 12 per client depending on the number of independently configured Vision domains).
+    Enforces the expected active case count per client: 6, 7 or 8 for the
+    basic packs 1/2 and 10, 11 or 12 for the compatibility packs 3/4,
+    depending on the independently configured Vision domains.
     """
     if test_traffic_verification is not True:
         return "INCOMPLETE"

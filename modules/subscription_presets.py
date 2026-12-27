@@ -110,7 +110,8 @@ def url_for(filename: str) -> str:
 #: How many times one file is fetched before the install gives up on it. A
 #: single TLS reset inside a container aborted a whole install once, and the
 #: fetch is idempotent, so two retries cost nothing when the network is healthy.
-FETCH_ATTEMPTS = 3
+FETCH_ATTEMPTS = 8
+RETRYABLE_HTTP_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
 
 
 def fetch(filename: str, timeout: float = 60.0, attempts: int = FETCH_ATTEMPTS) -> bytes:
@@ -118,7 +119,9 @@ def fetch(filename: str, timeout: float = 60.0, attempts: int = FETCH_ATTEMPTS) 
 
     A transport error is retried with a short backoff, because a container's
     first TLS handshake to a CDN can be reset while the same request succeeds a
-    moment later. An HTTP status is not retried: a missing file stays missing.
+    moment later. Transient HTTP statuses (rate limiting and upstream capacity)
+    use the same bounded retry; other HTTP statuses fail immediately because a
+    missing file stays missing.
     """
     url = url_for(filename)
     request = urllib.request.Request(url, headers={"User-Agent": "gowave-auto-nginx"})
@@ -130,7 +133,10 @@ def fetch(filename: str, timeout: float = 60.0, attempts: int = FETCH_ATTEMPTS) 
                 body = answer.read()
             break
         except urllib.error.HTTPError as error:
-            raise PresetError(f"{url}: HTTP {error.code}") from error
+            last_error = error
+            if error.code not in RETRYABLE_HTTP_STATUSES or attempt == attempts:
+                raise PresetError(f"{url}: HTTP {error.code}") from error
+            time.sleep(min(2 ** attempt, 16))
         except (urllib.error.URLError, OSError) as error:
             last_error = error
             if attempt == attempts:

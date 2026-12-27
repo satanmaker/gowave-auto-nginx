@@ -474,6 +474,64 @@ preflight_describe_socket() {
     printf '%s\n' "$line"
 }
 
+preflight_pid_cgroup_available() {
+    local pid="$1" cgroup=""
+    if [[ -z "$pid" ]]; then
+        return 1
+    fi
+    cgroup=$(cat "${PREFLIGHT_PROC_ROOT}/${pid}/cgroup" 2>/dev/null || true)
+    [[ -n "$cgroup" ]]
+}
+
+# A listener restarting under its managed unit can vanish between `ss` printing
+# its pid and `/proc/<pid>/cgroup` being read. That is not a foreign owner, so
+# re-inspect the port briefly before calling it a conflict.
+preflight_port_conflict() {
+    local port="$1" protocol="$2" label="$3"
+    local attempt line owners foreign vanished owner conflict
+    for attempt in 1 2 3 4 5; do
+        conflict=""
+        if [[ "$protocol" == "tcp" ]]; then
+            line=$(ss -Hltnp "sport = :$port" 2>/dev/null || true)
+        else
+            line=$(ss -Hlunp "sport = :$port" 2>/dev/null || true)
+        fi
+        if [[ -z "$line" ]]; then
+            return 1
+        fi
+        owners=$(printf '%s\n' "$line" | grep -o 'pid=[0-9][0-9]*' | cut -d= -f2 | sort -u || true)
+        if [[ -z "$owners" ]]; then
+            # An owner we cannot attribute is never silently forgiven.
+            printf '%s %s is in use: %s\n' "$label" "$port" "$(preflight_describe_socket "$line")"
+            return 0
+        fi
+        foreign=0
+        vanished=0
+        while IFS= read -r owner; do
+            if [[ -z "$owner" ]]; then
+                continue
+            fi
+            if ! preflight_pid_is_managed "$owner"; then
+                foreign=1
+                if ! preflight_pid_cgroup_available "$owner"; then
+                    vanished=1
+                fi
+            fi
+        done <<< "$owners"
+        if [[ "$foreign" -eq 0 ]]; then
+            return 1
+        fi
+        if [[ "$vanished" -eq 1 && "$attempt" -lt 5 ]]; then
+            sleep 0.2
+            continue
+        fi
+        conflict="$label $port is in use: $(preflight_describe_socket "$line")"
+        printf '%s\n' "$conflict"
+        return 0
+    done
+    return 1
+}
+
 check_port_availability() {
     local ports=("${@:-${PREFLIGHT_REQUIRED_PORTS[@]}}")
     local conflicts=()
@@ -483,34 +541,10 @@ check_port_availability() {
     fi
 
     for port in "${ports[@]}"; do
-        local line=""
-        line=$(ss -Hltnp "sport = :$port" 2>/dev/null || true)
-        if [[ -z "$line" ]]; then
-            continue
+        local conflict=""
+        if conflict=$(preflight_port_conflict "$port" tcp "Port"); then
+            conflicts+=("$conflict")
         fi
-
-        local owners=""
-        owners=$(printf '%s\n' "$line" | grep -o 'pid=[0-9][0-9]*' | cut -d= -f2 | sort -u || true)
-        if [[ -z "$owners" ]]; then
-            # An owner we cannot attribute is never silently forgiven.
-            conflicts+=("Port $port is in use: $(preflight_describe_socket "$line")")
-            continue
-        fi
-
-        local foreign=0
-        local owner
-        while IFS= read -r owner; do
-            if [[ -z "$owner" ]]; then
-                continue
-            fi
-            if ! preflight_pid_is_managed "$owner"; then
-                foreign=1
-            fi
-        done <<< "$owners"
-        if [[ "$foreign" -eq 0 ]]; then
-            continue
-        fi
-        conflicts+=("Port $port is in use: $(preflight_describe_socket "$line")")
     done
 
     if [[ ${#conflicts[@]} -gt 0 ]]; then
@@ -533,33 +567,10 @@ check_udp_port_availability() {
 
     local port
     for port in "${ports[@]}"; do
-        local line=""
-        line=$(ss -Hlunp "sport = :$port" 2>/dev/null || true)
-        if [[ -z "$line" ]]; then
-            continue
+        local conflict=""
+        if conflict=$(preflight_port_conflict "$port" udp "UDP port"); then
+            conflicts+=("$conflict")
         fi
-
-        local owners=""
-        owners=$(printf '%s\n' "$line" | grep -o 'pid=[0-9][0-9]*' | cut -d= -f2 | sort -u || true)
-        if [[ -z "$owners" ]]; then
-            conflicts+=("UDP port $port is in use: $(preflight_describe_socket "$line")")
-            continue
-        fi
-
-        local foreign=0
-        local owner
-        while IFS= read -r owner; do
-            if [[ -z "$owner" ]]; then
-                continue
-            fi
-            if ! preflight_pid_is_managed "$owner"; then
-                foreign=1
-            fi
-        done <<< "$owners"
-        if [[ "$foreign" -eq 0 ]]; then
-            continue
-        fi
-        conflicts+=("UDP port $port is in use: $(preflight_describe_socket "$line")")
     done
 
     if [[ ${#conflicts[@]} -gt 0 ]]; then

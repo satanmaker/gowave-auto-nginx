@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 from modules import cascade_live_probe as live_probe
+from modules.api_client import GEODATA_ASSETS, geodata_cron_for_node
 from . import terminal_driver, topology
 from .runner import require
 
@@ -75,7 +76,7 @@ def _run_gowave_cli(
     *,
     check: bool = False,
     extra_env: Optional[Dict[str, str]] = None,
-    timeout: int = 180,
+    timeout: int = 600,
 ) -> tuple[int, str, str]:
     host = _host(product)
     env_parts = []
@@ -93,6 +94,118 @@ def _panel_state(product: Any) -> dict:
     host = _host(product)
     proc = host.podman.exec(host.target_name, ["cat", "/var/lib/gowave-auto-nginx/state.json"], check=True, timeout=30)
     return json.loads(proc.stdout)
+
+
+def _panel_profile_config(product: Any, node_name: str) -> tuple[dict, dict]:
+    state = _panel_state(product)
+    entry = next(
+        (n for n in (state.get("nodes") or []) if isinstance(n, dict) and n.get("name") == node_name),
+        None,
+    )
+    require(PO_FANOUT_CASE_ID, isinstance(entry, dict),
+            f"node {node_name!r} missing from Panel state nodes: {[n.get('name') for n in (state.get('nodes') or []) if isinstance(n, dict)]}")
+    profile_uuid = str(entry.get("profileUuid") or entry.get("configProfileUuid") or "")
+    require(PO_FANOUT_CASE_ID, bool(profile_uuid), f"node {node_name!r} has no profile UUID in state: {entry}")
+    status, body = _panel_api(product, "GET", f"/api/config-profiles/{profile_uuid}")
+    require(PO_FANOUT_CASE_ID, status == 200, f"GET profile {profile_uuid} for {node_name} failed: {status} {body}")
+    data = body.get("response") if isinstance(body, dict) and isinstance(body.get("response"), dict) else body
+    raw = data.get("config") if isinstance(data, dict) else None
+    cfg = json.loads(raw) if isinstance(raw, str) else raw
+    require(PO_FANOUT_CASE_ID, isinstance(cfg, dict), f"profile {profile_uuid} for {node_name} is not a config object")
+    return entry, cfg
+
+
+def _node_live_geodata(product: Any, container_name: str) -> dict:
+    host = _host(product)
+    script = """PYTHONPATH=/repo python3 - <<'PY'
+import json
+from pathlib import Path
+from modules.geodata_refresh import DEFAULT_RUNTIME_DIR, read_node_internal_config
+
+live = read_node_internal_config(Path(DEFAULT_RUNTIME_DIR))
+geo = live.get("geodata") if isinstance(live.get("geodata"), dict) else {}
+outbounds = [
+    {"tag": str(ob.get("tag") or ""),
+     "dialerProxy": str(((ob.get("streamSettings") or {}).get("sockopt") or {}).get("dialerProxy") or "")}
+    for ob in (live.get("outbounds") or []) if isinstance(ob, dict)
+]
+print(json.dumps({"geodata": geo, "outbounds": outbounds}))
+PY"""
+    proc = host.podman.exec_bash(container_name, script, check=False, timeout=60)
+    require(PO_FANOUT_CASE_ID, proc.returncode == 0,
+            f"live node readback on {container_name} failed ({proc.returncode}): {(proc.stderr or proc.stdout or '')[-600:]}")
+    lines = [line for line in (proc.stdout or "").splitlines() if line.strip()]
+    require(PO_FANOUT_CASE_ID, bool(lines), f"live node readback on {container_name} returned no JSON")
+    return json.loads(lines[-1])
+
+
+def _outbound_graph_cycle_free(outbounds: list[dict]) -> bool:
+    by_tag = {str(ob.get("tag") or ""): ob for ob in outbounds if isinstance(ob, dict) and ob.get("tag")}
+    for tag in by_tag:
+        seen = set()
+        current = tag
+        while current:
+            if current in seen:
+                return False
+            seen.add(current)
+            ob = by_tag.get(current) or {}
+            stream = ob.get("streamSettings") if isinstance(ob.get("streamSettings"), dict) else {}
+            sockopt = stream.get("sockopt") if isinstance(stream.get("sockopt"), dict) else {}
+            current = str(sockopt.get("dialerProxy") or ob.get("dialerProxy") or "")
+    return True
+
+
+def _prove_node_geodata_schedule(
+    product: Any,
+    case_id: str,
+    node_name: str,
+    container_name: str,
+    expected_outbound: str,
+    *,
+    trunk: bool,
+) -> dict:
+    node, cfg = _panel_profile_config(product, node_name)
+    node_uuid = str(node.get("uuid") or "")
+    require(case_id, bool(node_uuid), f"node {node_name!r} has no UUID: {node}")
+    geo = cfg.get("geodata") if isinstance(cfg.get("geodata"), dict) else {}
+    outbound = str(geo.get("outbound") or "")
+    cron = str(geo.get("cron") or "")
+    expected_cron = geodata_cron_for_node(node_uuid, depends_on_trunk=trunk)
+    require(case_id, outbound == expected_outbound,
+            f"{node_name}: geodata.outbound={outbound!r}, expected {expected_outbound!r}")
+    require(case_id, cron == expected_cron,
+            f"{node_name}: geodata.cron={cron!r}, expected {expected_cron!r}")
+    match = re.fullmatch(r"CRON_TZ=UTC (\d{1,2}) (\d{1,2}) \* \* \*", cron)
+    require(case_id, match is not None, f"{node_name}: geodata.cron is not a daily UTC cron: {cron!r}")
+    hour = int(match.group(2))
+    window_ok = 4 <= hour <= 6 if trunk else 1 <= hour <= 3
+    require(case_id, window_ok,
+            f"{node_name}: geodata.cron hour {hour} is outside the {'04-06' if trunk else '01-03'} UTC window")
+    configured_assets = [
+        (str(item.get("file") or ""), str(item.get("url") or ""))
+        for item in (geo.get("assets") or []) if isinstance(item, dict)
+    ]
+    expected_assets = [(str(item["file"]), str(item["url"])) for item in GEODATA_ASSETS]
+    require(case_id, configured_assets == expected_assets,
+            f"{node_name}: geodata.assets differ from the pinned pair: {configured_assets}")
+    require(case_id, not trunk or outbound.startswith("cascade-trunk-"),
+            f"{node_name}: trunk geodata.outbound is not a service trunk tag: {outbound!r}")
+    live = _node_live_geodata(product, container_name)
+    live_geo = live.get("geodata") if isinstance(live.get("geodata"), dict) else {}
+    require(case_id, str(live_geo.get("outbound") or "") == outbound
+            and str(live_geo.get("cron") or "") == cron
+            and live_geo.get("assets") == geo.get("assets"),
+            f"{node_name}: live node geodata differs from profile: live={live_geo} profile={geo}")
+    outbounds = list(cfg.get("outbounds") or []) + list(live.get("outbounds") or [])
+    require(case_id, _outbound_graph_cycle_free(outbounds),
+            f"{node_name}: outbound graph contains a cycle: {outbounds}")
+    return {
+        "uuid": node_uuid,
+        "outbound": outbound,
+        "cron": cron,
+        "hour": hour,
+        "assets": configured_assets,
+    }
 
 
 def _echo_diagnostics(product: Any) -> dict:
@@ -445,6 +558,7 @@ def case_po_cascade_pair(product: Any) -> Dict[str, Any]:
         node_domain=topology.NODE2_DOMAIN,
         reality_domain=topology.NODE2_REALITY_DOMAIN,
         vision_domain=topology.NODE2_VISION_DOMAIN,
+        protocol_pack=4,
         observe=False,
         evidence_prefix="po-cascade-node2-add",
     )
@@ -896,6 +1010,7 @@ def case_po_cascade_direct_probe(product: Any) -> Dict[str, Any]:
             node_domain=domains[0],
             reality_domain=domains[1],
             vision_domain=domains[2],
+            protocol_pack=4,
             observe=False,
             evidence_prefix=prefix,
         )
@@ -1187,13 +1302,23 @@ def _auto_wizard_prompts(
         p("remote-count", r"How many remote nodes should be onboarded\? ", "2"),
         p("node1-domain", r"Node 1 primary domain \([^\n]*\): ", topology.NODE2_DOMAIN),
         p("node1-reality", r"Node 1 REALITY domain \(the REALITY SNI\): ", topology.NODE2_REALITY_DOMAIN),
-        p("node1-vision",
-          rf"Enable VLESS TLS Vision for {re.escape(topology.NODE2_DOMAIN)}\? \[y/N\]: ", "n"),
+        p("node1-protocol-pack", r"Select protocol pack[\s\S]*?Your choice \[[1-4]\]: ",
+          "4" if shared else "3"),
+    ]
+    if shared:
+        prompts.append(p("node1-vision-domain", r"Vision domain \(empty — skip\): ",
+                         topology.NODE2_VISION_DOMAIN))
+    prompts.extend([
         p("node1-routing", r"Choose 1-4 or preset \[current: off\]: ", "off"),
         p("node2-domain", r"Node 2 primary domain \([^\n]*\): ", topology.NODE3_DOMAIN),
         p("node2-reality", r"Node 2 REALITY domain \(the REALITY SNI\): ", topology.NODE3_REALITY_DOMAIN),
-        p("node2-vision",
-          rf"Enable VLESS TLS Vision for {re.escape(topology.NODE3_DOMAIN)}\? \[y/N\]: ", "n"),
+        p("node2-protocol-pack", r"Select protocol pack[\s\S]*?Your choice \[[1-4]\]: ",
+          "4" if shared else "3"),
+    ])
+    if shared:
+        prompts.append(p("node2-vision-domain", r"Vision domain \(empty — skip\): ",
+                         topology.NODE3_VISION_DOMAIN))
+    prompts.extend([
         p("node2-routing", r"Choose 1-4 or preset \[current: off\]: ", "off"),
         p("shared-domain", r"Do all servers share one registered domain\? \[y/N\]: ", "n"),
         p("client-routing", r"Choose 1-3 \[1\]: ", "1"),
@@ -1215,15 +1340,8 @@ def _auto_wizard_prompts(
         p("node2-password", r"SSH password for [^\n]*: ", node3_password, secret=True),
         p("node2-country", AUTO_COUNTRY_PROMPT, "NL", timeout_seconds=180),
         p("node2-name", r"Node name in the Panel and subscriptions \([^\n]*\): ", "node-three"),
-    ]
+    ])
     if shared:
-        for index, domain in ((1, topology.NODE2_VISION_DOMAIN), (2, topology.NODE3_VISION_DOMAIN)):
-            name = f"node{index}-vision"
-            pos = next(i for i, step in enumerate(prompts) if step.name == name)
-            prompts[pos:pos + 1] = [
-                p(name, prompts[pos].pattern, "y"),
-                p(name + "-domain", r"Vision domain \(empty — skip\): ", domain),
-            ]
         pos = next(i for i, step in enumerate(prompts) if step.name == "cascade-composition")
         prompts[pos:pos + 2] = [
             p("cascade-composition", prompts[pos].pattern, "3"),
@@ -1793,6 +1911,7 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
         node_domain=topology.NODE3_DOMAIN,
         reality_domain=topology.NODE3_REALITY_DOMAIN,
         vision_domain=topology.NODE3_VISION_DOMAIN,
+        protocol_pack=4,
         observe=False,
         evidence_prefix="po-cascade-node3-add",
     )
@@ -1817,6 +1936,15 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
     rc_fr, out_fr, err_fr = _run_gowave_cli(product, "cascade reapply --yes")
     require(PO_FANOUT_CASE_ID, rc_fr == 0, f"cascade reapply fan-out failed: {out_fr}\n{err_fr}")
     wait_for_node_sync(product)
+    fan_geo_initial = {}
+    for geo_node, geo_container, geo_outbound, geo_trunk in (
+        ("node-2", host.context.resource_name("node2"), "cascade-trunk-fan-1", True),
+        ("node-1", host.node_name, "DIRECT", False),
+        ("node-3", n3_name, "DIRECT", False),
+    ):
+        fan_geo_initial[geo_node] = _prove_node_geodata_schedule(
+            product, PO_FANOUT_CASE_ID, geo_node, geo_container, geo_outbound, trunk=geo_trunk
+        )
     for cid, cdata in (("fan-1", c_f1), ("fan-2", c_f2)):
         trunk = cdata.get("trunk") or {}
         svc_name = str(trunk.get("service_user_name") or "")
@@ -2162,6 +2290,11 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
     # Convert to 2 -> 1 fan-in onto node-3 (node-2 -> node-3 + node-1 -> node-3)
     rc_rm1, out_rm1, err_rm1 = _run_gowave_cli(product, "cascade remove fan-1 --yes")
     require(PO_FANOUT_CASE_ID, rc_rm1 == 0, f"fan-1 remove failed: {out_rm1}\n{err_rm1}")
+    wait_for_node_sync(product)
+    fan_geo_after_remove = _prove_node_geodata_schedule(
+        product, PO_FANOUT_CASE_ID, "node-2", host.context.resource_name("node2"),
+        "cascade-trunk-fan-2", trunk=True,
+    )
     empty_squad = _create_internal_squad(product, "Fanin Empty Squad")
     require(PO_FANOUT_CASE_ID, bool(empty_squad.get("uuid")),
             f"empty client squad was not created: {empty_squad!r}")
@@ -2171,6 +2304,16 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
     )
     require(PO_FANOUT_CASE_ID, rc_fi == 0, f"fin-1 add failed: {out_fi}\n{err_fi}")
     wait_for_node_sync(product)
+    fan_geo_fin1 = _prove_node_geodata_schedule(
+        product, PO_FANOUT_CASE_ID, "node-1", host.node_name,
+        "cascade-trunk-fin-1", trunk=True,
+    )
+    require(PO_FANOUT_CASE_ID,
+            fan_geo_fin1.get("uuid") == fan_geo_initial["node-1"].get("uuid")
+            and fan_geo_after_remove.get("uuid") == fan_geo_initial["node-2"].get("uuid"),
+            f"node UUID changed across cascade recomputation: "
+            f"n1={fan_geo_initial['node-1'].get('uuid')}/{fan_geo_fin1.get('uuid')} "
+            f"n2={fan_geo_initial['node-2'].get('uuid')}/{fan_geo_after_remove.get('uuid')}")
 
     st_shared = _panel_state(product)
     svc_u_fan2 = st_shared["cascades"]["fan-2"]["trunk"]["service_user_name"]
@@ -2180,6 +2323,18 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
     # Remove fin-1 and confirm fan-2 & shared service user stay intact
     rc_rm2, out_rm2, err_rm2 = _run_gowave_cli(product, "cascade remove fin-1 --yes")
     require(PO_FANOUT_CASE_ID, rc_rm2 == 0, f"fin-1 remove failed: {out_rm2}\n{err_rm2}")
+    wait_for_node_sync(product)
+    fan_geo_last_removed = _prove_node_geodata_schedule(
+        product, PO_FANOUT_CASE_ID, "node-1", host.node_name, "DIRECT", trunk=False,
+    )
+    fan_geo_fan2_survives = _prove_node_geodata_schedule(
+        product, PO_FANOUT_CASE_ID, "node-2", host.context.resource_name("node2"),
+        "cascade-trunk-fan-2", trunk=True,
+    )
+    require(PO_FANOUT_CASE_ID,
+            fan_geo_last_removed.get("uuid") == fan_geo_initial["node-1"].get("uuid")
+            and fan_geo_fan2_survives.get("uuid") == fan_geo_initial["node-2"].get("uuid"),
+            "node UUID changed after removing the last trunk")
     p_surv = wait_for_probe_ok(product, engine="xray", sub_url=sub_url, target_substr="→,node-3")
     require(PO_FANOUT_CASE_ID, p_surv.get("http", {}).get("source_ip") == str(host.plan.data_third_node_ip), f"Surviving fan-2 failed: {p_surv!r}")
 
@@ -2200,6 +2355,12 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
     evidence["po_fanin_shared_service_user"] = svc_u_fan2
     evidence["po_fanin_surviving_exit_ip"] = p_surv["http"].get("source_ip")
     evidence["po_squad_recipient_accepted"] = rc_fi == 0
+    evidence["po_fanout_geodata_two_trunks_deterministic"] = True
+    evidence["po_fanout_geodata_removal_deterministic"] = True
+    evidence["po_fanout_geodata_last_trunk_restores_direct"] = True
+    evidence["po_fanout_geodata_uuid_stable"] = True
+    evidence["po_fanout_geodata_outbounds_no_cycles"] = True
+    evidence["po_fanout_geodata_service_outbound_not_user"] = True
     return evidence
 
 

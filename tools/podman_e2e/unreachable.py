@@ -72,7 +72,7 @@ path = "/tmp/gowave-unreachable.sh"
 answers = [
     "NODE_DOMAIN_PLACEHOLDER\n",
     "NODE_COVER_PLACEHOLDER\n",
-    "n\n",
+    "1\n",
     "NODE_ADDRESS_PLACEHOLDER\n",
     "\n",
     "2\n",
@@ -154,6 +154,11 @@ def case_unreachable_decision(product: Any, case_id: str = CASE_ID) -> Dict[str,
         "PROBE-UNREACHABLE" in output,
         f"the flow never reached the probe verdict, so the decision was not exercised:"
         f"\n{output[-4000:]}",
+    )
+    require(
+        case_id,
+        "Select protocol pack" in output and "Your choice [1]:" in output,
+        f"the add-node flow did not ask the protocol pack before the address:\n{output[-4000:]}",
     )
     require(
         case_id,

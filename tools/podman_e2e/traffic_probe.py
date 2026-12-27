@@ -435,6 +435,7 @@ def transfer(
     log_path: Optional[Path] = None,
     expect_refusal: bool = False,
     timeout: int = REQUEST_TIMEOUT_SECONDS,
+    body_bytes: int = 0,
 ) -> Dict[str, Any]:
     """POST one unique body through a local proxy, or directly when none is given.
 
@@ -448,10 +449,15 @@ def transfer(
     """
     token = "".join(character if character.isalnum() else "-" for character in label["tag"])[:40]
     request_id = f"{engine}-{token}-{uuid.uuid4().hex[:12]}"
-    body = (
-        f"gowave-podman-e2e {request_id} {uuid.uuid4().hex}\n"
-        f"payload for the {engine} client through {label['network']}\n"
-    ).encode("utf-8")
+    if body_bytes and int(body_bytes) > 0:
+        size = int(body_bytes)
+        seed = hashlib.sha256(request_id.encode("utf-8")).digest()
+        body = (seed * ((size + len(seed) - 1) // len(seed)))[:size]
+    else:
+        body = (
+            f"gowave-podman-e2e {request_id} {uuid.uuid4().hex}\n"
+            f"payload for the {engine} client through {label['network']}\n"
+        ).encode("utf-8")
     digest = hashlib.sha256(body).hexdigest()
     host, _, port = destination.partition(":")
     if proxy_port is None:
@@ -482,7 +488,7 @@ def transfer(
         )
         response = connection.getresponse()
         status = response.status
-        raw = response.read(65536)
+        raw = response.read()
     except (OSError, http.client.HTTPException) as exc:
         if expect_refusal:
             return refusal(
@@ -512,6 +518,13 @@ def transfer(
             f"{engine_detail(log_path)}",
             request_id, status,
         )
+    echo_value = recorded.get("echo")
+    download_bytes = None
+    download_sha256 = None
+    if isinstance(echo_value, str):
+        echo_raw = echo_value.encode("utf-8")
+        download_bytes = len(echo_raw)
+        download_sha256 = hashlib.sha256(echo_raw).hexdigest()
     if status != 200 or recorded.get("error"):
         # The endpoint answered but refused the payload — an unaccepted source,
         # or a destination it will not serve. That is a refusal, not a delivery:
@@ -535,6 +548,13 @@ def transfer(
             "delivered": True,
             "status": status,
             "request_id_match": recorded.get("request_id") == request_id,
+            "sent_bytes": len(body),
+            "sent_sha256": digest,
+            "received_bytes": recorded.get("body_length"),
+            "received_sha256": recorded.get("body_sha256"),
+            "received_length_match": recorded.get("body_length") == len(body),
+            "download_bytes": download_bytes,
+            "download_sha256": download_sha256,
             "body_match": recorded.get("body_sha256") == digest and recorded.get("match") is True,
             "source_ip": str(recorded.get("source_ip") or ""),
         }
@@ -546,6 +566,13 @@ def transfer(
         "delivered": True,
         "status": status,
         "request_id_match": recorded.get("request_id") == request_id,
+        "sent_bytes": len(body),
+        "sent_sha256": digest,
+        "received_bytes": recorded.get("body_length"),
+        "received_sha256": recorded.get("body_sha256"),
+        "received_length_match": recorded.get("body_length") == len(body),
+        "download_bytes": download_bytes,
+        "download_sha256": download_sha256,
         "body_match": recorded.get("body_sha256") == digest and recorded.get("match") is True,
         "source_ip": str(recorded.get("source_ip") or ""),
     }
@@ -652,6 +679,7 @@ def xray_transfers(
     timeout: int = REQUEST_TIMEOUT_SECONDS,
     limit: Optional[int] = None,
     match: Optional[Callable[[Dict[str, str]], bool]] = None,
+    body_bytes: int = 0,
 ) -> List[Dict[str, Any]]:
     """Run every served Xray profile and send a payload through each.
 
@@ -691,6 +719,7 @@ def xray_transfers(
                     http_proxy_port(prepared), destination, label, "xray",
                     workdir / f"traffic-xray-{index}.log",
                     expect_refusal=expect_refusal, timeout=timeout,
+                    body_bytes=body_bytes,
                 ))
         finally:
             path.unlink(missing_ok=True)
@@ -997,6 +1026,7 @@ def mihomo_transfers(
     expect_refusal: bool = False,
     timeout: int = REQUEST_TIMEOUT_SECONDS,
     match: Optional[Callable[[Dict[str, str]], bool]] = None,
+    body_bytes: int = 0,
 ) -> List[Dict[str, Any]]:
     """Load the served Mihomo YAML and send a payload through every proxy it declares.
 
@@ -1066,6 +1096,7 @@ def mihomo_transfers(
                         mixed_port, destination, label, "mihomo",
                         workdir / "traffic-mihomo.log",
                         expect_refusal=expect_refusal, timeout=timeout,
+                        body_bytes=body_bytes,
                     ),
                     **facts,
                 })
@@ -1399,6 +1430,8 @@ def transfer_one(
     security: str,
     host: str = "",
     expect_refusal: bool = False,
+    body_bytes: int = 0,
+    timeout: int = REQUEST_TIMEOUT_SECONDS,
 ) -> Dict[str, Any]:
     """Send one payload through exactly the matrix tuple the arguments name.
 
@@ -1429,10 +1462,12 @@ def transfer_one(
 
     if engine == "xray":
         found = xray_transfers(payload_dir, ca_file, destination, workdir, match=selected,
-                               expect_refusal=expect_refusal)
+                               expect_refusal=expect_refusal, body_bytes=body_bytes,
+                               timeout=timeout)
     else:
         found = mihomo_transfers(payload_dir, ca_file, destination, workdir, match=selected,
-                                 expect_refusal=expect_refusal)
+                                 expect_refusal=expect_refusal, body_bytes=body_bytes,
+                                 timeout=timeout)
     if len(found) != 1:
         where = f" on {host}" if host else ""
         raise SystemExit(
@@ -1452,6 +1487,13 @@ def transfer_one(
         "delivered": bool(item.get("delivered")),
         "request_id_match": bool(item.get("request_id_match")),
         "body_match": bool(item.get("body_match")),
+        "sent_bytes": item.get("sent_bytes"),
+        "sent_sha256": item.get("sent_sha256"),
+        "received_bytes": item.get("received_bytes"),
+        "received_sha256": item.get("received_sha256"),
+        "received_length_match": bool(item.get("received_length_match")),
+        "download_bytes": item.get("download_bytes"),
+        "download_sha256": item.get("download_sha256"),
         "source_ip": item.get("source_ip") or "",
         "reason": item.get("reason", ""),
         "connect_budget_seconds": item.get("connect_budget_seconds"),
@@ -1490,6 +1532,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help="Report a refused connection as the transfer result, the way the revoked "
              "scope does, so a node that is down can be observed rather than crash the probe",
     )
+    parser.add_argument(
+        "--body-bytes", type=int, default=0,
+        help="Send one deterministic body of exactly this many bytes instead of the small payload",
+    )
+    parser.add_argument("--timeout", type=int, default=REQUEST_TIMEOUT_SECONDS)
     parser.add_argument("--workdir", default="")
     args = parser.parse_args(argv)
 
@@ -1503,7 +1550,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         facts = transfer_one(
             args.payload_dir, args.ca, args.destination, workdir,
             args.engine, args.network, args.security, host=args.host,
-            expect_refusal=args.expect_refusal,
+            expect_refusal=args.expect_refusal, body_bytes=args.body_bytes, timeout=args.timeout,
         )
     elif args.scope == "direct":
         facts = direct(args.destination)

@@ -440,7 +440,7 @@ def apply_reuse_record(args: argparse.Namespace, record: Dict[str, Any]) -> None
     The record describes hosts that exist; a command line describes hosts someone
     intends to build. Where the two disagree the command is refused rather than
     silently overridden, because the suite's case ids and its matrix tuples are
-    decided by the topology, the distribution and the Vision combination, and a
+    decided by the topology, the distribution and the protocol packs, and a
     suite built from the wrong ones would run cases the kept cell cannot answer.
     """
     run_id = str(record["run_id"])
@@ -461,17 +461,46 @@ def apply_reuse_record(args: argparse.Namespace, record: Dict[str, Any]) -> None
             f"--reuse {run_id}: the kept run installed on {distribution}, and --distribution "
             f"{args.distribution} names another row"
         )
-    vision = record.get("vision") or {}
-    if args.vision and not vision.get("enabled"):
-        raise ReuseRefused(
-            f"--reuse {run_id}: the kept run was installed without the Vision inbound, so "
-            "--vision would build a suite whose cases it cannot answer"
-        )
-    if args.node_vision and not vision.get("node_enabled"):
-        raise ReuseRefused(
-            f"--reuse {run_id}: the kept run was installed without Node Vision, so "
-            "--node-vision would build a suite whose cases it cannot answer"
-        )
+    packs = record.get("protocol_pack") or {}
+    recorded_panel = packs.get("panel")
+    recorded_node = packs.get("node")
+    stated_panel = getattr(args, "protocol_pack", None)
+    stated_node = getattr(args, "node_protocol_pack", None)
+    if kind == "panel-only":
+        if stated_panel is not None or stated_node is not None:
+            raise ReuseRefused(
+                f"--reuse {run_id}: the kept run is panel-only and carries no protocol pack"
+            )
+        args.protocol_pack = None
+        args.node_protocol_pack = None
+    else:
+        if recorded_panel is None:
+            raise ReuseRefused(
+                f"--reuse {run_id}: the kept run's setup record names no Panel protocol pack"
+            )
+        if stated_panel is not None and stated_panel != recorded_panel:
+            raise ReuseRefused(
+                f"--reuse {run_id}: the kept run installed protocol pack {recorded_panel}, and "
+                f"--protocol-pack {stated_panel} names another"
+            )
+        if kind == "aio":
+            if stated_node is not None:
+                raise ReuseRefused(
+                    f"--reuse {run_id}: the AIO topology has no Remote node to configure a pack on"
+                )
+            args.node_protocol_pack = None
+        else:
+            if recorded_node is None:
+                raise ReuseRefused(
+                    f"--reuse {run_id}: the kept run's setup record names no Node protocol pack"
+                )
+            if stated_node is not None and stated_node != recorded_node:
+                raise ReuseRefused(
+                    f"--reuse {run_id}: the kept run configured protocol pack {recorded_node} on "
+                    f"the Node, and --node-protocol-pack {stated_node} names another"
+                )
+            args.node_protocol_pack = recorded_node
+        args.protocol_pack = recorded_panel
     recorded_panel_version = str(record.get("panel_version") or "").strip() or None
     if (
         getattr(args, "panel_version", None) is not None
@@ -484,8 +513,6 @@ def apply_reuse_record(args: argparse.Namespace, record: Dict[str, Any]) -> None
         )
     args.topology = kind
     args.distribution = distribution
-    args.vision = bool(vision.get("enabled"))
-    args.node_vision = bool(vision.get("node_enabled"))
     if getattr(args, "panel_version", None) is None and recorded_panel_version is not None:
         args.panel_version = recorded_panel_version
 
@@ -539,20 +566,20 @@ def plan_adoption(args: argparse.Namespace, source: Dict[str, object]) -> Adopti
 
 def build_suite(
     podman: Podman, topology: str, distribution: str,
-    vision: bool = False, node_vision: bool = False,
+    protocol_pack: Optional[int] = None, node_protocol_pack: Optional[int] = None,
     adopted: Optional[Any] = None, source_run_id: str = "",
     node_registered: bool = False,
     panel_version: Optional[str] = None,
 ) -> List[Case]:
     if topology == "aio":
         return aio.cases(
-            podman, distribution, vision=vision,
+            podman, distribution, protocol_pack=protocol_pack,
             adopted=adopted, source_run_id=source_run_id,
             panel_version=panel_version,
         )
     if topology == "multi-node":
         return multi_node.cases(
-            podman, distribution, vision=vision, node_vision=node_vision,
+            podman, distribution, panel_pack=protocol_pack, node_pack=node_protocol_pack,
             adopted=adopted, source_run_id=source_run_id,
             node_registered=node_registered,
             panel_version=panel_version,
@@ -571,10 +598,10 @@ def run_distribution_matrix(
 ) -> int:
     root = args.artifact_root / f"matrix-{uuid4().hex}"
     options = ["--topology", args.topology, "--budget-seconds", str(budget)]
-    if args.vision:
-        options.append("--vision")
-    if args.node_vision:
-        options.append("--node-vision")
+    if args.protocol_pack is not None:
+        options.extend(["--protocol-pack", str(args.protocol_pack)])
+    if args.node_protocol_pack is not None:
+        options.extend(["--node-protocol-pack", str(args.node_protocol_pack)])
     if args.require_group:
         options.extend(["--require-group", args.require_group])
     if getattr(args, "panel_version", None):
@@ -646,22 +673,25 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help="Run the selected suite concurrently on all four pinned distributions",
     )
     parser.add_argument(
-        "--vision",
-        action="store_true",
+        "--protocol-pack",
+        type=int,
+        choices=matrix.PROTOCOL_PACKS,
         default=None,
         help=(
-            "Install the optional VLESS Vision inbound; the matrix is then 10 cases instead of 8, "
-            "or for multi-node 18/20 instead of 16. For --reuse the kept run's configuration is "
-            "used, and asking for one it does not have is refused"
+            "Protocol pack installed on the All-in-One Panel or the Multi-Node Panel: 1 basic, "
+            "2 extended (TLS Vision), 3 basic plus compatibility (WebSocket, Trojan gRPC), 4 "
+            "extended plus compatibility. Default pack 1; for --reuse the kept run's pack is used "
+            "and asking for another is refused"
         ),
     )
     parser.add_argument(
-        "--node-vision",
-        action="store_true",
+        "--node-protocol-pack",
+        type=int,
+        choices=matrix.PROTOCOL_PACKS,
         default=None,
         help=(
-            "Configure the optional VLESS TLS Vision inbound on the Multi-Node Remote node as well; for "
-            "--reuse the kept run's configuration is used"
+            "Protocol pack configured on the Multi-Node Remote node, chosen separately from the "
+            "Panel's pack. Default pack 1; for --reuse the kept run's pack is used"
         ),
     )
     parser.add_argument(
@@ -799,18 +829,31 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         args.topology = "aio"
     if args.distribution is None:
         args.distribution = DEFAULT_DISTRIBUTION
-    args.vision = bool(args.vision)
-    args.node_vision = bool(args.node_vision)
-
-    if args.node_vision and args.topology != "multi-node":
-        parser.error(
-            f"--node-vision configures a Remote node, and the {args.topology} topology has none"
-        )
-    if args.vision and args.topology == "panel-only":
-        parser.error(
-            "--vision installs the optional inbound on a traffic plane, and the panel-only "
-            "topology has none"
-        )
+    if args.topology == "panel-only":
+        if args.protocol_pack is not None or args.node_protocol_pack is not None:
+            parser.error(
+                "--protocol-pack sets the inbounds of a traffic plane, and the panel-only "
+                "topology has none"
+            )
+        args.protocol_pack = None
+        args.node_protocol_pack = None
+    else:
+        if args.protocol_pack is None:
+            args.protocol_pack = 1
+        if args.topology == "aio":
+            if args.node_protocol_pack is not None:
+                parser.error(
+                    f"--node-protocol-pack configures a Remote node, and the {args.topology} "
+                    "topology has none"
+                )
+        elif args.node_protocol_pack is None:
+            args.node_protocol_pack = 1
+        try:
+            matrix.positive_count(
+                matrix.load(), args.topology, args.protocol_pack, args.node_protocol_pack,
+            )
+        except KeyError as exc:
+            parser.error(str(exc))
     if args.require_group:
         try:
             groups.required_ids(args.require_group, args.topology)
@@ -848,16 +891,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         keep=bool(args.keep or adoption is not None),
         secret_dir=Path(str(adoption.record["secret_dir"])) if adoption is not None else None,
     )
-    # The selected Vision configuration is part of the run's identity: the
-    # matrix owes 8 or 10 positive cases (AIO) or 16/18/20 (Multi-Node). The label
-    # is the matrix's own combination key, because All-in-One has two
-    # configurations and Multi-Node has four: recording ``enabled``/``disabled``
-    # for a Multi-Node run would hide which node carried Vision.
-    context.environment["vision"] = matrix.combination(
-        args.topology, args.vision, args.node_vision
+    # The selected protocol packs are part of the run's identity: the matrix
+    # owes 6/8/10/12 positive cases for All-in-One packs 1-4 and the pair's sum
+    # for Multi-Node, so the label is the matrix's own combination key.
+    context.environment["protocol_pack"] = matrix.combination(
+        args.topology, args.protocol_pack, args.node_protocol_pack
     )
     if args.topology == "multi-node":
-        context.environment["node_vision"] = "enabled" if args.node_vision else "disabled"
+        context.environment["node_protocol_pack"] = str(args.node_protocol_pack)
     expected_panel_version = args.panel_version or str(
         matrix.product(matrix.load()).get("panel_version", "")
     )
@@ -865,8 +906,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.panel_version:
         context.environment["panel_version_override"] = args.panel_version
     context.options = {
-        "vision": bool(args.vision),
-        "node_vision": bool(args.node_vision),
+        "protocol_pack": args.protocol_pack,
+        "node_protocol_pack": args.node_protocol_pack,
         "panel_version": expected_panel_version,
         "routing_preset": args.routing_preset or "none",
     }
@@ -931,7 +972,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         parser.error(f"--reuse {adoption.run_id}: {exc}")
     suite = build_suite(
         podman, args.topology, args.distribution,
-        vision=args.vision, node_vision=args.node_vision,
+        protocol_pack=args.protocol_pack, node_protocol_pack=args.node_protocol_pack,
         adopted=adopted_host,
         source_run_id=adoption.run_id if adoption is not None else "",
         node_registered=bool(adoption and adoption.node_registered),

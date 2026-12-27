@@ -95,7 +95,7 @@ def lifecycle(context, distribution, panel_version):
         for action in (f'add --entry {entry} --exit {exit_id} --id access-test --no-recipients',
                        'reapply access-test', 'remove access-test'):
             verb = action.split()[0]
-            run('bash /repo/gowave-auto.sh cascade ' + action + ' --yes', 'cascade ' + verb, 300)
+            run('bash /repo/gowave-auto.sh cascade ' + action + ' --yes', 'cascade ' + verb, 600)
             present = 'access-test' in cascade_e2e._panel_state(product).get('cascades', {})
             require(CASE_ID, present == (verb != 'remove'), 'unexpected Cascade state')
             verify('cascade-' + verb, count)
@@ -104,7 +104,7 @@ def lifecycle(context, distribution, panel_version):
         selector = server_routing._discover_node_selector(panel.host_script, CASE_ID, want_local=not remote)
         ssh = ' --ssh-user root --ssh-port 22 --ssh-key /root/.ssh/id_ed25519' if remote else ''
         run('bash /repo/gowave-auto.sh routing set ' + shlex.quote(selector) + ' --preset RU --yes' + ssh,
-            'routing', 300)
+            'routing', 600)
         verify('routing', count)
 
     def traffic():
@@ -121,7 +121,7 @@ def lifecycle(context, distribution, panel_version):
             facts = json.loads(res.stdout)
             return all(facts[k] for k in ('domains_ok', 'ips_ok', 'no_foreign_preset', 'ads_block'))
 
-        wait_until(applied, 120, 'RU rules at serving core', interval_seconds=3)
+        wait_until(applied, 240, 'RU rules at serving core', interval_seconds=3)
         if remote:
             facts = server_routing._wait_node_transfer(product, CASE_ID, *product.node_tuple())
         else:

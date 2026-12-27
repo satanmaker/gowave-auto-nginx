@@ -13,6 +13,7 @@ from pathlib import Path
 from modules.api_client import (
     ADS_BLOCK_DOMAIN_RULE,
     CASCADE_COMPOSITIONS,
+    GEODATA_ASSETS,
     GoWaveAPIError,
     PROFILE_LABELS,
     UUIDV4_ROUTE_MAX,
@@ -820,13 +821,16 @@ def compile_entry_cascade_profile(
                                   inb_source, panel_users, panel_hosts)
 
     ads_flag = profile_has_ads_block(config_obj) if include_ads_block is None else bool(include_ads_block)
-    cron_val = profile_geodata_cron(config_obj) if geodata_cron is None else geodata_cron
+    geodata = {"assets": [dict(item) for item in GEODATA_ASSETS]}
+    if isinstance(geodata_cron, str) and geodata_cron.strip():
+        geodata["cron"] = geodata_cron
     return apply_server_routing_to_config(
         entry_raw_config,
         server_routing_policy,
         include_ads_block=ads_flag,
-        geodata_cron=cron_val or None,
+        geodata=geodata,
         cascade_state=cascade_state,
+        node_uuid=entry_node_uuid,
     )
 
 

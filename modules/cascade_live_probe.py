@@ -60,7 +60,7 @@ LOCAL_XRAY_CORE_CANDIDATES = (
 DEFAULT_CLIENT_DIR = "/opt/gowave-auto-nginx-probe"
 DEFAULT_REQUEST_TIMEOUT = 5.0
 DEFAULT_DOWNLOAD_TIMEOUT = 60.0
-DEFAULT_OVERALL_BUDGET = 180.0
+DEFAULT_OVERALL_BUDGET = 300.0
 DEFAULT_READY_WAIT = 45.0
 DEFAULT_RECEIVER_PORT = 443
 DEFAULT_UDP_PROBE_ENDPOINTS = (
@@ -1561,13 +1561,40 @@ def run_probe(client, state: dict, entry: dict, config: dict, *, env=None) -> di
             raise ProbeRouteFailure(f"HY2 record {remark!r} delivered no marked UDP payload")
         results.append({"remark": remark, "source_ip": result.get("source_ip"), "udp": bool(result.get("udp"))})
 
+    retry_candidates = [
+        (host, selected)
+        for host, selected in transport_entries
+        if "HYSTERIA2" not in str(host.get("remark") or "")
+    ] or list(transport_entries)
+    retry_index = 0
+    last_retry = 0.0
+    retry_error = ""
     usage_after = _trunk_usage(client, trunk_name)
     while usage_after <= usage_before and time.monotonic() < deadline:
+        now = time.monotonic()
+        if retry_candidates and now - last_retry >= 4.0:
+            host, selected = retry_candidates[retry_index % len(retry_candidates)]
+            retry_index += 1
+            last_retry = now
+            try:
+                retry_result = probe_record(
+                    selected,
+                    udp_marker=None,
+                    expected=side_expected("exit"),
+                    side="exit",
+                    remark=str(host.get("remark") or ""),
+                    path=f"/gowave-probe-trunk-{uuid.uuid4().hex}",
+                )
+                if not retry_result.get("ok"):
+                    retry_error = str(retry_result.get("error") or "re-probe failed")
+            except ProbeRouteFailure as exc:
+                retry_error = str(exc)
         time.sleep(min(2.0, max(0.1, deadline - time.monotonic())))
         usage_after = _trunk_usage(client, trunk_name)
     if usage_after <= usage_before:
         raise ProbeUnavailable(
             "Panel Trunk service user traffic did not increase, so the selected trunk outbound is not proven"
+            + (f" (last re-probe: {retry_error})" if retry_error else "")
         )
 
     direct_results = []

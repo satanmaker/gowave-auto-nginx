@@ -474,3 +474,7 @@ environments:
     scenario: 'Cascade live run restores or tears down managed state cleanly'
     environment: live-only
     live_only_reason: 'Verifies live Panel profile, squad, Host, and state.json rollback/teardown against real VPS hosts after a Cascade run.'
+  - requirement: 'Базовая пара проверяется дополнительно к полной матрице'
+    scenario: 'Умолчания новой установки'
+    environment: live-only
+    live_only_reason: 'Verifies fresh two-node Live VPS defaults through real HTTPS subscriptions and both pinned clients; the Podman contour does not issue real ACME-certified live subscriptions.'

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the configuration standards, GoWave API provisioning lifecycle, transport parameters, Host record entities, deterministic per-user subscription links (Xray and Mihomo), and verification scenarios for the five default native VPN transport profiles (plus optional VLESS TLS Vision) supported in the MVP release.
+Defines the configuration standards, GoWave API provisioning lifecycle, transport parameters, Host record entities, deterministic per-user subscription links (Xray and Mihomo), and verification scenarios for protocol packs 1–4: base pack 1 provides REALITY, XHTTP and Hysteria2; pack 2 adds VLESS TLS Vision; pack 3 adds WebSocket and Trojan gRPC; pack 4 adds both Vision and the compatibility transports.
 
 ## Requirements
 
@@ -28,44 +28,44 @@ The system SHALL support VLESS over XHTTP (splitHTTP) transport multiplexed behi
 - **THEN** NGINX terminates TLS on 7443 and streams the data to Xray port 10001 without chunk buffering or request body truncation, backed by kernel PLPMTUD (`net.ipv4.tcp_mtu_probing = 1`) preventing packet drops on non-standard MTU networks.
 
 ### Requirement: Native VLESS WebSocket TLS Profile
-The system SHALL support VLESS over WebSocket transport with TLS encryption for maximum CDN and proxy compatibility.
+Транспорт SHALL быть необязательным и включаться только в наборах 3/4 для совместимости с клиентами; новые ноды наборов 1/2 его не получают, а обновление действующей установки не меняет её состав. Соединение идёт через NGINX TLS на 443 к локальному Xray 10002.
 
 #### Scenario: VLESS WebSocket TLS connection
-- **GIVEN** a client configured with VLESS WebSocket parameters matching `panel_domain` and `<ws_path>`
-- **WHEN** the client negotiates a WebSocket connection via port 443
-- **THEN** NGINX terminates TLS on 7443 and upgrades the TCP connection to Xray port 10002.
+- **WHEN** выбран набор 3 или 4 и клиент с VLESS WebSocket параметрами подключается через порт 443
+- **THEN** NGINX завершает TLS на 7443 и передаёт соединение на 127.0.0.1:10002; при выключенном транспорте обработчик NGINX, сокет, Host и запись подписки отсутствуют.
 
 ### Requirement: Native Trojan gRPC TLS Profile
-The system SHALL support Trojan protocol over gRPC transport with TLS multiplexed behind `panel_domain`.
+Транспорт SHALL быть необязательным и включаться только в наборах 3/4 для совместимости с клиентами; Trojan gRPC остаётся только прямым и не участвует в каскадах. Новые ноды наборов 1/2 его не получают.
 
 #### Scenario: Trojan gRPC TLS handshake
-- **GIVEN** a client configured with Trojan gRPC parameters and valid user password
-- **WHEN** the client sends gRPC calls over HTTP/2 to the Trojan service path
-- **THEN** NGINX routes gRPC frames to Xray port 10003 and authenticates user traffic.
+- **WHEN** выбран набор 3 или 4 и клиент с Trojan gRPC параметрами и верным паролем передаёт gRPC вызовы по HTTP/2 на порт 443
+- **THEN** NGINX передаёт поток через `grpc_pass` на 127.0.0.1:10003, Xray авторизует клиента и передаёт данные в обе стороны; при выключенном транспорте обработчик, порт и запись подписки отсутствуют.
 
 ### Requirement: Optional Native VLESS TLS Vision Profile
-The system SHALL support an optional VLESS with direct XTLS-Vision flow (`xtls-rprx-vision`) routed through NGINX Stream port 443 into Xray port 8444 when a dedicated 3rd domain/subdomain (`vision_domain`) is provided.
+Для расширенного набора нода SHALL принимать VLESS TLS Vision с `xtls-rprx-vision` через NGINX Stream TCP/443 на 127.0.0.1:8444 с отдельным `vision_domain`.
 
 #### Scenario: Optional VLESS TLS Vision provisioning with 3rd domain
-- **WHEN** a node is provisioned with `vision_domain`
-- **THEN** Let's Encrypt issues certificates for `vision_domain`, Xray terminates TLS on port 8444 with `acceptProxyProtocol: true`, NGINX routes that domain to 8444, and non-VLESS HTTP fallback reaches loopback 9444. Vision adds one inbound and one Host to the five defaults.
+- **WHEN** выбран расширенный набор и задан отдельный домен
+- **THEN** Let's Encrypt выдаёт сертификат Vision, NGINX передаёт соединение в Xray с `acceptProxyProtocol: true`, Xray завершает TLS, обычный запрос уходит на 127.0.0.1:9444. Добавляются ровно один вход и один Host.
 
 #### Scenario: Default provisioning without optional Vision
-- **WHEN** a new node is provisioned without `vision_domain`
-- **THEN** exactly five default inbounds and five Hosts are provisioned, including Hysteria2; no Vision certificate, route or fallback vhost is created.
+- **WHEN** выбран базовый набор без Vision
+- **THEN** создаются три входа и Host либо пять с совместимостью, включая Hysteria2, без сертификата, маршрута и сайта Vision.
 
 ### Requirement: Automated Profile Provisioning via GoWave API
-The installer SHALL provision five default inbounds plus optional Vision in one managed Config Profile per new node using the GoWave API. It SHALL associate exactly those inbounds to the node and verify the computed and applied Xray configuration.
+Установщик SHALL создать один управляемый профиль ноды с выбранными входами, привязать только их UUID и сверить вычисленную и реально применённую конфигурации. Выключенный транспорт не оставляет обработчика NGINX, сокета, Host, разрешения группы или записи подписки.
 
 #### Scenario: Single unified Config Profile provisioning with 5 inbounds
-- **GIVEN** a newly installed GoWave Panel and registered Node
-- **WHEN** the provisioning script executes
-- **THEN** it creates one profile containing five default inbounds, or six with Vision, with unique node-scoped tags, `acceptProxyProtocol: true` only on REALITY 8443 and optional Vision 8444, loopback and cloud metadata egress blocks and random REALITY short IDs. It associates all generated inbound UUIDs and verifies `/api/config-profiles/{uuid}/computed-config` and the node's applied configuration.
+- **WHEN** выбран набор 3
+- **THEN** профиль содержит REALITY, XHTTP, Hysteria2, WS и Trojan gRPC с уникальными тегами ноды. Во всех наборах случайные shortIds, защита локальных адресов и метаданных сохраняются; PROXY protocol принимают только REALITY и выбранный Vision. Все UUID сверяются через API, `/api/config-profiles/{uuid}/computed-config` и на ноде.
+
+#### Scenario: Остальные наборы и повторное применение
+- **WHEN** выбраны 1, 2 или 4
+- **THEN** к трём основным входам добавлены соответственно ничего, Vision или Vision и оба транспорта совместимости; всего 3, 4 или 6. Повтор сохраняет UUID, ключи, Host и разрешения. Обновление старой установки не меняет состав, в том числе при отсутствии Hysteria2.
 
 #### Scenario: Cross-profile inbound association rejection (negative test)
-- **GIVEN** an active GoWave Node associated with a primary Config Profile
-- **WHEN** an API request attempts to link an inbound UUID belonging to a different Config Profile into `configProfile.activeInbounds`
-- **THEN** GoWave rejects the transaction and leaves the Node's active profile and inbounds unmutated.
+- **WHEN** передан UUID входа из чужого профиля
+- **THEN** GoWave отклоняет привязку без изменения профиля и действующих входов.
 
 ### Requirement: Managed Internal Squad and User Lifecycle Provisioning
 The system SHALL manage per-user inbound access and credential propagation through GoWave Internal Squads, linking all managed inbound UUIDs to the managed squad and provisioning an active user assigned to it.
@@ -113,37 +113,31 @@ The system SHALL create and verify one corresponding Host through GoWave API for
 - **THEN** Hosts sharing an inbound are disambiguated by `(profile_uuid, inbound_uuid, node_ids, vless_route_id)`, exact tag matching `==` is preserved, действующие прямые Host, включая Trojan-gRPC, сохраняются независимо от состава каскадной группы, and Trunk service identities stay excluded.
 
 ### Requirement: Automatic Per-User Xray and Mihomo Subscription Links
-The system SHALL provide two deterministic, per-user subscription URLs for every user: an Xray subscription URL (`GET /api/sub/{shortUuid}/v2ray-json`) and a Mihomo subscription URL (`GET /api/sub/{shortUuid}/mihomo`), ensuring Response Rules, templates, and User-Agent policies are properly configured, and displaying both links in the installer summary and CLI management commands.
+Система SHALL выдавать детерминированные персональные ссылки `/api/sub/{shortUuid}/v2ray-json` и `/api/sub/{shortUuid}/mihomo` в итогах установки и CLI. Ожидается точное множество поддерживаемых форматом, включённых и разрешённых записей без дубликатов, а не нижняя граница числа записей. Названия и порядок не изменяются ради набора.
 
 #### Scenario: Deterministic retrieval of Xray subscription
-- **GIVEN** an active user with short UUID `<shortUuid>` and a client sending a valid Xray User-Agent
-- **WHEN** an HTTP GET request is made to `https://<public-domain>/api/sub/<shortUuid>/v2ray-json`
-- **THEN** GoWave responds with HTTP 200, `Content-Type: application/json`, non-empty body (`body.strip() != ""`), valid Xray JSON containing at least 4 inbounds and zero internal loopback endpoints, and forwards `profile-update-interval: 24` and `Subscription-Userinfo` headers.
+- **WHEN** активный пользователь с корректным Xray User-Agent запрашивает свой JSON
+- **THEN** HTTP 200, `application/json`, непустое тело без внутренних адресов, точный состав, `profile-update-interval: 24` и `Subscription-Userinfo`. Базовая нода с полным прямым доступом и поддержкой всех трёх транспортов даёт три записи.
 
 #### Scenario: Deterministic retrieval of Mihomo subscription
-- **GIVEN** an active user with short UUID `<shortUuid>` and a client sending a valid Mihomo User-Agent
-- **WHEN** an HTTP GET request is made to `https://<public-domain>/api/sub/<shortUuid>/mihomo`
-- **THEN** GoWave responds with HTTP 200, `Content-Type: text/yaml` (or `text/yaml; charset=utf-8`), non-empty body (`body.strip() != ""`), valid Mihomo YAML containing at least 4 proxies matching `assets/mihomo/expected.yaml` with `GEOIP,private,DIRECT,no-resolve` private network bypass, and forwards `profile-update-interval: 24` and `Subscription-Userinfo` headers.
+- **WHEN** активный пользователь с корректным Mihomo User-Agent запрашивает YAML
+- **THEN** HTTP 200, `text/yaml` с допустимым `charset=utf-8`, непустое тело, `GEOIP,private,DIRECT,no-resolve`, `profile-update-interval: 24` и `Subscription-Userinfo`. Для полного прямого доступа ожидаются REALITY, XHTTP и Hysteria2 на каждой новой ноде, дополнительно Vision для 2/4 и пара WS + Trojan gRPC для 3/4. Сравнение по ноде, транспорту и маршруту после применения прав: каждый разрешённый Host ровно один раз, каскады без Trojan, без лишних или пропущенных записей.
 
 #### Scenario: Verification of GoWave Response Rules and Subscription Templates
-- **GIVEN** a fresh or updated GoWave deployment
-- **WHEN** subscription settings, templates, and User-Agent evaluation are tested
-- **THEN** `DisableSubscriptionAccessByPath` is verified as false in `subscription_settings`, default subscription templates for `MIHOMO` (`DefaultTemplateMihomo`) and `XRAY_JSON` (`DefaultTemplateXrayJson`) exist in `subscription_templates`, requests with valid client User-Agents return HTTP 200, and requests with missing or empty User-Agent headers return HTTP 403 Forbidden.
+- **WHEN** проверяется новая или обновлённая Панель
+- **THEN** `DisableSubscriptionAccessByPath` выключено, шаблоны Default XRAY_JSON и MIHOMO существуют, корректный User-Agent получает 200, отсутствующий или пустой — 403.
 
 #### Scenario: Live Trojan gRPC handshake and data transfer verification
-- **GIVEN** a running All-in-One deployment and active Trojan gRPC inbound
-- **WHEN** a client initiates an HTTP/2 gRPC handshake to port 443 with valid Trojan password and service path
-- **THEN** NGINX terminates TLS, proxies gRPC frames via `grpc_pass` to port 10003, and Xray establishes an authenticated bidirectional VPN data session.
+- **WHEN** на All-in-One включён Trojan gRPC и клиент подключается с верным паролем через HTTP/2 на 443
+- **THEN** NGINX завершает TLS, передаёт поток через `grpc_pass` на 10003, Xray авторизует клиента и передаёт данные в обе стороны.
 
 #### Scenario: Client parser and import validation
-- **GIVEN** fetched Xray JSON and Mihomo YAML subscription payloads
-- **WHEN** the Xray JSON payload is validated using official Xray core (`v24.11.30`+ / `v25.x` via `xray run -test -c`) and the Mihomo YAML payload is validated using Mihomo (`v1.19.22`+ / `v1.20.0`+ via `mihomo -t -f`)
-- **THEN** both tools complete validation with exit code 0, verifying proxy outbounds contain valid public server addresses, port 443, and zero internal loopback or socket references.
+- **WHEN** полученные тела проверены поддерживаемыми официальными Xray (`run -test -c`) и Mihomo (`-t -f`)
+- **THEN** обе проверки проходят, адреса выходов публичные, порт 443, нет локальных адресов и ссылок на внутренние сокеты.
 
 #### Scenario: Protocol update reflection in subscriptions
-- **GIVEN** an active user with working Xray and Mihomo subscriptions
-- **WHEN** an administrator adds, updates, or disables an MVP protocol profile or Host record in GoWave
-- **THEN** subsequent requests to both `/api/sub/<shortUuid>/v2ray-json` and `/api/sub/<shortUuid>/mihomo` immediately reflect the updated protocol configuration.
+- **WHEN** администратор добавляет, меняет или отключает профиль или Host
+- **THEN** следующий запрос обоих форматов отражает действующие права и состав без повторов и переименований сохранившихся записей.
 
 ### Requirement: Validated Public Subscription Link Generation
 The subscription engine SHALL publish client configuration links containing valid public addresses, port 443, and correct paths, never leaking internal loopback endpoints.
@@ -162,11 +156,11 @@ The system SHALL support issuing long-lived API tokens via `POST /api/tokens` wi
 - **THEN** GoWave generates a persistent API token, returns the bearer token, and the installer records the token and panel endpoint into `/root/gowave-credentials.txt` with mode `0600`.
 
 ### Requirement: Formal Scope Boundaries for Auxiliary Protocols
-The installer SHALL NOT provision AmneziaWG. Native Hysteria2 SHALL belong to the default profile set, independently of optional Vision.
+Установщик SHALL включать нативный Hysteria2 независимо от Vision на новых нодах и не устанавливать AmneziaWG.
 
 #### Scenario: Rejection of deferred non-MVP protocol options
-- **WHEN** a new node's managed protocol profile is evaluated
-- **THEN** it contains the five defaults and Vision only when selected, and AmneziaWG remains a documented non-goal.
+- **WHEN** проверяется новый профиль
+- **THEN** присутствуют только входы выбранного набора, Vision только с третьим доменом, AmneziaWG отсутствует.
 
 ### Requirement: Native Hysteria2 profile is provisioned by default
 Every newly provisioned Local node and Remote node SHALL have one native Xray Hysteria2 inbound, one corresponding Host and managed Internal Squad access for eligible users. Authentication SHALL use GoWave per-user credentials. Hysteria2 SHALL work without Vision. A binary-only update SHALL preserve whether Hysteria2 was already provisioned; Panel-only SHALL have no local Hysteria2.
@@ -202,12 +196,11 @@ When a node hosts zero active Entry Cascades while preserving retired `vlessRout
 - **THEN** validation succeeds and routes retired marks exclusively to `BLOCK`
 
 ### Requirement: Protected routing enables routeOnly sniffing on every managed non-API inbound
-The server-routing compiler MUST apply `sniffing.routeOnly = true` to every managed non-API inbound—including inbounds named in `trunk_inbound_tags`—whenever either geographic/custom server routing is active or Cascade `protected_mode` is enabled.
+Профиль SHALL использовать `routeOnly: true`, `enabled: true`, `metadataOnly: false` и `destOverride: [http, tls, quic]` на всех управляемых входах пользователей и магистрали независимо от политики. Служебный API и клиентский FakeDNS не изменяются. Нестандартный серверный FakeDNS не удаляется молча.
 
 #### Scenario: Trunk inbound in protected mode passes validation
-- **GIVEN** a Node Config Profile carrying a managed inbound in `trunk_inbound_tags` with default `"routeOnly": false` and `protected_mode = true`
-- **WHEN** `apply_server_routing_to_config` compiles and validates the profile
-- **THEN** every managed non-API client and trunk inbound has `sniffing.routeOnly = true` and passes `validate_compiled_protected_routing` without mutating `trunk_inbound_tags` `DIRECT` exclusions
+- **WHEN** компилируется защищённый профиль с прежним `routeOnly: false` на входе магистрали
+- **THEN** все управляемые входы кроме API используют распознанное имя только для выбора маршрута, проверка защиты проходит без расширения локальных исключений для магистрали.
 
 ### Requirement: Server policy preserves inbound and subscription identity
 Включение серверной политики SHALL сохранять теги и UUID клиентских входов, ключи REALITY, записи Host, данные доступа и состав подписки. При включённой политике сниффинг используется только для маршрутизации, без подмены назначения; защитные правила и служебный API сохраняются.
@@ -228,15 +221,15 @@ The server-routing compiler MUST apply `sniffing.routeOnly = true` to every mana
 - **THEN** данные и итоговый профиль проверяются до применения блокировки; состояние доступа, каскады и подписка сохраняются. Недоступность проверки оставляет прежний профиль, а обновление Панели не запускает скрытую миграцию.
 
 ### Requirement: Cascade profiles reuse verified server routing assets
-Каскад SHALL использовать уже проверенные данные `server-routing` и его стандартную блокировку рекламы, без своего установщика `.dat` или источника данных.
+Каскад SHALL использовать общие проверенные базы и рекламные правила ноды без собственного обновлятора. Пересборка учитывает доступность выбранного служебного выхода.
 
 #### Scenario: Maintenance does not downgrade Cascade geodata
-- **WHEN** общий набор ранее обновлён независимо от ядра и профиль каскада пересобирается
-- **THEN** сохраняются активный выпуск данных, `geodata.cron` и блокировка рекламы до прямых и магистральных разрешений. Расписанием и восстановлением геоданных управляет только `server-routing`; каскадные мутации согласуются с локальной блокировкой ноды.
+- **WHEN** добавляется, пересобирается или удаляется каскад
+- **THEN** действующие базы не понижаются, запрет рекламы остаётся до разрешений. Серверная политика согласует расписание и существующий тег обновления с новой топологией без второго писателя.
 
 ### Requirement: Route-only sniffing on compiled Cascade Entry inbounds
-When compiling a Config Profile for an active Cascade Entry node, the compiler SHALL set `sniffing.routeOnly` to `true` on managed client inbounds without adding extra Cascade inbounds, mutating existing direct `assets/xray/*.json` template defaults, or renaming existing node inbound tags (`GoWave Node <name> Profile`).
+When compiling a Config Profile for an active Cascade Entry node, the compiler SHALL set `sniffing.routeOnly` to `true` on managed client inbounds without adding extra Cascade inbounds, renaming existing node inbound tags (`GoWave Node <name> Profile`), or rewriting the shipped `assets/xray/*.json` template files. The shipped templates themselves carry `routeOnly: true` by default after this change; compilation applies the same rule in every mode, including `off`.
 
 #### Scenario: Entry profile enables routeOnly sniffing while keeping standard inbound inventory
 - **WHEN** a Cascade Entry Config Profile is compiled
-- **THEN** all managed Entry client inbounds have `sniffing.routeOnly: true`, pre-existing inbound tags are preserved dynamically, and no extra Cascade Trojan inbound is emitted.
+- **THEN** all managed Entry client inbounds have `sniffing.routeOnly: true`, pre-existing inbound tags are preserved dynamically, no extra Cascade Trojan inbound is emitted, and `assets/xray/*.json` templates keep `routeOnly: true` without being modified by compilation.

@@ -365,9 +365,12 @@ behaviors:
     area: data-plane
     description: >-
       The Xray and Mihomo cores deployed by the Panel move a payload through
-      every served inbound, the matrix counts them, and the credentials stop
-      carrying anything once the documented revoke rotates them while a
-      prohibited destination is never reached.
+      every inbound of the selected protocol pack — 1 is the basic set
+      (REALITY, XHTTP, Hysteria2), 2 adds TLS Vision, 3 adds WebSocket and
+      Trojan gRPC, and 4 carries both — the matrix counts 6, 8, 10 or 12 cases
+      accordingly, and the credentials stop carrying anything once the
+      documented revoke rotates them while a prohibited destination is never
+      reached.
     topology: [aio]
     gate: pre-push
     cases:
@@ -389,9 +392,10 @@ behaviors:
   - name: Both pinned clients carry a payload through every Multi-Node outbound
     area: data-plane
     description: >-
-      Every Panel and Node outbound of the Multi-Node topology is exercised
-      by both pinned clients, and a revoked credential carries nothing through
-      either node afterwards.
+      Every Panel and Node outbound of the selected protocol packs is exercised
+      by both pinned clients — the pair owes 12, 14 or 16 runtime cases for the
+      base packs 1 and 2 and 20, 22 or 24 for the compatibility packs 3 and 4 —
+      and a revoked credential carries nothing through either node afterwards.
     topology: [multi-node]
     gate: pre-push
     cases:
@@ -816,7 +820,7 @@ behaviors:
     topology: [aio, multi-node]
     gate: pre-push
     cases: [RES-03, GATE-STATUS, LIVESTATUS-01, LIVESTATUS-02]
-    error_paths: [RES-01, RES-02, DP-15]
+    error_paths: [RES-01, RES-02]
 
   - name: The acceptance gate blocks a change it cannot prove
     area: lifecycle
@@ -873,3 +877,18 @@ behaviors:
     gate: pre-push
     cases: [AIO-INTERRUPT, HOOK-03]
     error_paths: [TXN-01, TXN-02, TXN-03]
+
+  - name: A fresh live pair defaults to the base protocol pack and proves proportional cases
+    area: data-plane
+    description: >-
+      Two newly provisioned nodes take protocol pack 1 by default, so the real
+      subscriptions and both pinned clients owe six connections and twelve
+      checks; adding Vision on one side gives seven and fourteen, on both sides
+      eight and sixteen, and a skipped check forbids PASS. The full 20/22/24
+      checks run separately with explicit compatibility selected: at most six
+      direct transports per node and five per Cascade, because Trojan gRPC is
+      direct-only.
+    topology: [aio, multi-node]
+    gate: pre-push
+    cases: [BASE-01]
+    error_paths: [DP-15]

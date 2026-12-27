@@ -44,67 +44,47 @@ The test framework MUST provide an isolated All-in-One topology that starts from
 - **AND** it does not run the final transfer check
 
 ### Requirement: Independent Multi-Node acceptance topology
-
-The test framework MUST provide distinct Control, Panel/Panel, and Node roles. Control is the test orchestrator; the product's real `gowave-auto.sh install` command MUST run in the Panel host context and the real `gowave-auto.sh node add` command MUST provision Node from Panel. Node MUST be registered and reconciled through the real GoWave Panel API.
+Стенд SHALL разделять роли Control, Панели и нод. Настоящая команда `gowave-auto.sh install` MUST выполняться на сервере Панели, а настоящий `gowave-auto.sh node add` — развёртывать ноды с этого сервера. Регистрация и согласование нод MUST проходить через настоящую GoWave Panel API, без подмены разрешения имён, SSH или применения плана.
 
 #### Scenario: Multi-Node clean installation and registration
-
-- **WHEN** the Multi-Node acceptance suite runs against clean disposable nodes
-- **THEN** the real operator provisions Panel and Node according to the supported deployment flow
-- **AND** the Node is registered through the real Panel API
-- **AND** the suite verifies the Node's externally observable healthy/online state
-- **AND** no test-only API mock substitutes for the Panel or Node
+- **WHEN** Multi-Node приёмка запускается на чистых одноразовых серверах
+- **THEN** настоящий установщик развёртывает Панель и ноду штатным пользовательским путём
+- **AND** нода регистрируется настоящей Panel API и независимо подтверждается её здоровое/online-состояние
+- **AND** тестовый API не подменяет Панель или ноду.
 
 #### Scenario: Panel and Node optional domain configuration
-
-- **WHEN** the suite runs all supported Multi-Node Vision combinations
-- **THEN** it covers neither Vision domain configured, Panel only, Node only, and both configured
-- **AND** only the host with a configured Vision domain provisions its Vision certificate, inbound, Panel host, and NGINX route
-- **AND** the other host remains installable and its core protocol cases continue to pass
+- **WHEN** проверяются поддерживаемые Multi-Node сочетания Vision
+- **THEN** покрываются отсутствие Vision на обоих серверах, только на Панели, только на ноде и на обоих
+- **AND** только сервер с заданным Vision-доменом получает соответствующие сертификат, inbound, Host в Панели и NGINX-маршрут
+- **AND** другой сервер устанавливается, а его основные протоколы остаются рабочими.
 
 #### Scenario: Node dispatch is observed without the secret
-
-- **WHEN** the Panel runs the real `gowave-auto.sh node add` that provisions the Node
-- **THEN** the Panel traces its own descendant exec calls with
-  `strace -f -v -s 32*PAGE_SIZE -e trace=execve,execveat`, and before reading that trace the
-  observer proves on the same host that a sentinel after byte 32 survives in both an `execve`
-  and an `execveat` record and that a 128-element argv arrives in order with its sentinel last
-- **AND** only a complete trace passes: every argv vector whole, the SSH client's own exec record
-  present, and no `SECRET_KEY` in raw or encoded form in any argv
-- **AND** the trace is removed on the Panel, so the `envp` strace printed never enters a report or a log
-- **AND** the observation covers the Panel-side process tree only, not the remote Node beyond the
-  SSH boundary
+- **WHEN** Панель запускает настоящий `gowave-auto.sh node add`
+- **THEN** на Панели снимается трасса дочерних exec-вызовов через `strace -f -v -s 32*PAGE_SIZE -e trace=execve,execveat`; до чтения трассы наблюдатель на том же сервере доказывает сохранность маркера после байта 32 в execve и execveat и порядок 128 элементов argv с маркером в конце
+- **AND** только полная трасса допускает успех: все argv целые, собственный exec SSH-клиента присутствует, SECRET_KEY отсутствует в argv как в исходном, так и в кодированном виде
+- **AND** трасса удаляется на Панели, а напечатанный strace envp не попадает в отчёт или журнал
+- **AND** наблюдение относится только к дереву процессов Панели, не к удалённой ноде за границей SSH.
 
 #### Scenario: Multi-Node deployment with one failed node and partial success
-
-- **GIVEN** a Multi-Node deployment with multiple Nodes planned
-- **WHEN** one Node fails onboarding while the Panel installation and another Node succeed
-- **THEN** the Panel deployment and the successful Node onboarding continue
-- **AND** the failed Node is recorded with its target, phase and diagnostic reason
-- **AND** the command exits with the partial-success code distinct from a failed Panel installation
-- **AND** the per-node summary distinguishes successful and failed nodes
+- **GIVEN** запланировано несколько удалённых нод
+- **WHEN** регистрация одной ноды завершается ошибкой, а установка Панели и другой ноды успешны
+- **THEN** успешные установка и регистрация сохраняются, а отказавшая нода записывается с целью, фазой и причиной
+- **AND** команда возвращает код частичного успеха, отличный от отказа установки Панели, и раздельный итог по каждой ноде.
 
 #### Scenario: The composed wizard corrects a duplicate cover domain and retries one Node
-
-- **GIVEN** a Multi-Node deployment whose Node is registered and connected in the Panel
-- **WHEN** the interactive wizard reads a plan whose second Node enters a cover domain the
-  plan already holds, onboards a batch in which that Node fails and the registered one
-  succeeds, and offers the selective retry
-- **THEN** only the repeated cover-domain prompt is asked again and every earlier answer survives
-- **AND** the successful Node is printed as registered and verified only with the uuid the
-  Panel's own node list answered for it
-- **AND** the failed Node is recorded with its phase and diagnostic and the batch exits with
-  the partial-success code
-- **AND** the retry list names the failed Node alone, only that node is onboarded again, and
-  the operator is returned to the menu
-- **AND** the Panel's node list is unchanged, because the plan was entered but never applied
+- **GIVEN** настоящая Панель с ранее зарегистрированной рабочей нодой и сохранённой пользовательской подпиской
+- **WHEN** Мастер настройки получает план добавления двух нод, исправляет повторяющийся cover-домен второй ноды, действительно применяет план через SSH и Panel API, а реальный отказ одной цели приводит к предложению выборочного повтора
+- **THEN** повторяется только вопрос о дублирующемся домене, прежние ответы сохраняются, а успешная новая нода подтверждается UUID из настоящего списка Панели
+- **AND** отказавшая нода записывается с фазой и причиной, исход пакета — частичный успех, а список повтора содержит только её
+- **AND** после устранения внешней причины отказа пользователь повторяет только неуспешную ноду и возвращается в меню; успешная новая и прежняя ноды повторно не развёртываются
+- **AND** список Панели содержит прежнюю ноду с тем же UUID и ровно по одной записи каждой успешно добавленной ноды без дублей; до повтора проверяется фактическое состояние после частичного успеха, а после него — итоговый состав
+- **AND** независимые клиенты подтверждают сохранность прежнего трафика и работу новых подключений без ручного исправления регистрации, прав или подписки.
 
 #### Scenario: Add-node refused by Panel API verification failure
-
-- **GIVEN** a host where no GoWave Panel is installed, so the local health endpoint answers nothing
-- **WHEN** an add-node attempt is made
-- **THEN** the attempt reports the failed verification and that nodes are added only from the Panel host, and asks for no address
-- **AND** no Node-side deployment is attempted, no credentials are transmitted, and no remote node mutation begins
+- **GIVEN** GoWave Panel не установлена и локальный health endpoint не отвечает
+- **WHEN** пользователь пытается добавить ноду
+- **THEN** команда сообщает об отказе проверки и необходимости запуска с сервера Панели, не спрашивая адрес
+- **AND** развёртывание ноды не начинается, доступы не передаются и удалённые ресурсы не изменяются.
 
 ### Requirement: Independent Panel-only acceptance topology
 
@@ -177,25 +157,16 @@ The framework MUST consume every representation the Panel serves and MUST NOT tr
 - **AND** the evidence records the binary version that performed the check
 
 ### Requirement: Versioned protocol and client coverage matrix
-
-The framework MUST maintain a versioned, machine-readable protocol/client matrix derived from the authoritative product inventory and pinned generated configuration. Every applicable inbound on every installed node MUST be tested with both Xray and Mihomo using the corresponding Panel-issued representation. The `/singbox` representation MUST be validated by a pinned sing-box client of version 1.14.6 or newer.
+Стенд SHALL вести версионированную машиночитаемую матрицу по плану установки и сверять её с закреплённой конфигурацией. Каждую пару нода/вход проверяют Xray и Mihomo по реальной выдаче Панели. Представление `/singbox` проверяет закреплённый sing-box версии не ниже 1.14.6.
 
 #### Scenario: Complete client and inbound matrix is executed
-
-- **WHEN** the suite executes against a pinned product version and selected Vision configuration
-- **THEN** the matrix includes VLESS REALITY, VLESS XHTTP/TLS, VLESS WebSocket/TLS, Trojan gRPC/TLS and Hysteria2 on each newly provisioned node, plus VLESS Vision/TLS when enabled on that node
-- **AND** it validates actual Panel-issued Xray JSON and Mihomo YAML subscriptions against generated inbound/host configuration
-- **AND** Xray JSON is consumed as served: a list entry is validated as the complete per-profile config it is, a bare outbound object is wrapped with only the minimal runtime wrapper the pinned Xray binary needs, and the Panel-issued outbound is never replaced with a hand-built equivalent
-- **AND** runs every applicable inbound with both Xray and Mihomo, attributing Hysteria2 to UDP ingress at the selected host and preserving the no-bypass checks
-- **AND** reports exactly 10 or 12 positive cases for a fresh All-in-One and 20, 22 or 24 for a fresh two-node deployment according to independently enabled Vision inbounds
-- **AND** fails on any unexplained count mismatch, missing client, missing node/inbound tuple, or silently skipped case
+- **WHEN** запускается матрица свежих установок
+- **THEN** на каждой ноде обязательны REALITY, XHTTP и Hysteria2, для 2/4 добавляется Vision, для 3/4 — WS и Trojan gRPC. На ноду приходится 6/8/10/12 положительных случаев, на пару — сумма (12/14/16/18/20/22/24); полные прогоны 3/4 обязательны в дополнение к базовым.
+- **AND** Xray JSON и Mihomo YAML сверяются с входами и Host. Элемент с полной конфигурацией исполняется как выдан, одиночный outbound получает лишь минимальную оболочку, ручная подмена запрещена. Оба клиента подтверждают фактический путь без обхода и UDP-вход Hysteria2 на выбранном сервере. Пропущенный клиент, запись, сочетание или расхождение числа исключают успех.
 
 #### Scenario: Sing-box client pin is 1.14.6 or newer
-
-- **GIVEN** the matrix declares `singbox_client_version`
-- **WHEN** the client image is built
-- **THEN** the artifact URL carries that version, its SHA-256 matches the downloaded bytes, and the binary reports `sing-box version 1.14.6`
-- **AND** the representation check uses that binary rather than a JSON parser
+- **WHEN** строится образ с `singbox_client_version`
+- **THEN** URL содержит закреплённую версию, SHA-256 совпадает, бинарник сообщает соответствующую версию (ныне `sing-box version 1.14.6`) и сам проверяет представление вместо чтения JSON парсером.
 
 ### Requirement: Real client data-plane verification
 
@@ -880,45 +851,11 @@ Before executing `podman pull` in `Podman.ensure_image()`, the harness SHALL ins
 - **THEN** challenge detection finds the HTTP-01 line in the full log and issuance asserts `sequence(after[-1]) > sequence(before[-1])`
 
 ### Requirement: Cascade and restart Podman cases synchronize readiness and restore host state
-`wait_for_node_sync()` MUST reject malformed or unready node payloads (`response` list or `response.nodes`) instead of passing vacuously, Cascade domain changes MUST restore `host.reality_domain` and `mn-b` inside `finally:` cleanup, `MN-COMPOSED-MIXED` MUST poll Node TLS readiness after service restart, and `AIO-SERVER-ROUTING-NEG` MUST verify on-disk geodata assets and explicit `rc == 1` SHA refusal.
+`wait_for_node_sync()` MUST отклонять повреждённые или неготовые данные в списке `response` и `response.nodes`. При смене домена каскада восстановление `host.reality_domain` и `mn-b` обязательно в `finally`. `MN-COMPOSED-MIXED` ожидает готовности TLS после рестарта, `AIO-SERVER-ROUTING-NEG` проверяет на диске отказ при неверном SHA-256 стартового комплекта.
 
 #### Scenario: Transient domain-change or node-restart failure cleans up and avoids races
-- **WHEN** `MN-CASCADE-2SERVER`, `MN-CASCADE-2SERVER-NEG`, `MN-COMPOSED-MIXED`, or `AIO-SERVER-ROUTING-NEG` runs across all four distributions
-- **THEN** post-mutation probes wait up to bounded readiness deadlines, `finally:` restores panel/REALITY domain and removes temporary Cascades on failure, and geodata probes verify on-disk files and exit-1 SHA errors
-
-### Requirement: Server routing has isolated positive and negative acceptance
-Приёмка SHALL проверять политику реальным клиентом и закреплённым Xray в изолированной сети: категории, локальный выход, запреты, выключение, сохранность подписки и откат. Прохождение проверки конфигурации не заменяет доставку и независимое наблюдение маршрута. Отсутствие наблюдения не считается нулём пакетов.
-
-#### Scenario: Offline fixtures exercise geographic alternatives
-- **WHEN** запускается приёмка геопресетов без доступа в Интернет
-- **THEN** реальные `.dat` проверяются на наличие категорий; отдельные минимальные тестовые `.dat` с теми же именами категорий и контролируемыми доменами/адресами доказывают раздельное доменное и IP-сопоставление. Тестовые данные строятся под фактически выделенную data-plane подсеть существующего стенда и не устанавливаются в продуктовый комплект. На обычной ноде одинаковый IP выхода не доказывает совпадение: классификация проверяется отдельным pinned-Xray опытом с различимыми выходами, блокировки — получателем. Недоступный тег правила в runtime не заменяется предположением о совпадении.
-
-#### Scenario: Invalid category and failed activation preserve service
-- **WHEN** категория отсутствует либо активация кандидата завершается ошибкой
-- **THEN** прежние профиль, состояние и маршрут сохраняются или восстанавливаются; управление и существующая подписка продолжают работать, без безусловного DIRECT.
-
-#### Scenario: Shared whitelist preserves selected Cascade and permissions
-- **WHEN** после реализации каскадов один вход обслуживает два выхода и получает общий RU-список
-- **THEN** разрешённое локальное назначение выходит с входа по обеим записям без передачи через магистрали; несовпавшее использует выбранный выход, а чужая или отозванная метка блокируется. Отказ выбранного пути не переключает маршрут.
-
-#### Scenario: Standard advertising block survives migration and overrides local exceptions
-- **WHEN** новая нода получает стандарт, а действующая применяет его через `node reapply`, включая `off` и `routing disable`
-- **THEN** рекламный домен не достигает контролируемого получателя ни локально, ни через каскад. Нерекламный контроль проходит; прежняя подписка, разрешения и ключи остаются рабочими.
-
-#### Scenario: Refresh activates a distinct dataset without replacing Xray
-- **WHEN** операция обновляет проверенный старый набор до другого и отдельно испытывает сбой активации
-- **THEN** получатель подтверждает отдельно новый доменный и IP-маршрут, открытое TCP-соединение продолжает передавать данные, PID и хеш бинарника не меняются. При частичном сбое фиксируется смешанное состояние, возврат файлов не считается откатом до восстановления обоих маршрутов; неполное восстановление видно в статусе. Для Hysteria2 отдельно проверяется продолжение передачи по той же QUIC-сессии, не только успех нового подключения.
-
-#### Scenario: The node timer performs the same verified refresh as the manual command
-- **WHEN** таймер ноды запускает обновление с контролируемого источника без доступа к Панели и SSH
-- **THEN** проверяются изменение маршрутов, отсутствие понижения и повторной записи неизменных файлов, отказ до замены при плохом хеше и отсутствие перезапуска, включая восстановление после прерванного запуска.
-
-#### Scenario: Case ownership is complete before archive
-- **WHEN** серверная маршрутизация готовится к архивированию
-- **THEN** Podman-first случаи зарегистрированы в `catalog.yaml`, `behaviors.yaml`, `matrix.yaml` и `SUITES` в `tests/run_ci.py`
-- **AND** каждый сценарий этого требования сопоставлен со строкой в `tests/cases/traceability.yaml` с перегенерированными страницами (`docs/PODMAN_E2E_TRACEABILITY.md`, `docs/PODMAN_E2E_BEHAVIORS.md`, `tests/cases/PARITY.md`)
-- **AND** контейнерные пробы совместимы с `--runtime-archive` (`/repo` без `tools/`, обвязка стенда в `/harness`)
-- **AND** проверки `catalog check`, `trace --strict`, `gate --check` и `run_ci.py --check-completeness` проходят без открытых пробелов (`scenarios.yaml` остаётся классификацией 1:1 для `live-vps-e2e`).
+- **WHEN** на четырёх ОС выполняются `MN-CASCADE-2SERVER`, `MN-CASCADE-2SERVER-NEG`, `MN-COMPOSED-MIXED` и `AIO-SERVER-ROUTING-NEG`
+- **THEN** ожидание готовности ограничено, домены Панели и REALITY восстановлены и временные каскады удалены даже при отказе. Неверный закреплённый SHA-256 при первой поставке даёт `rc == 1` до публикации; проверяются файлы, не ошибка неизвестной команды.
 
 ### Requirement: Podman acceptance gate verifies M x N Cascade topologies across 5 transports
 Приёмка SHALL проверять отдельную Панель с одной парой, схемы 1 → 2 и 2 → 1 с отдельной Панелью и обе двухсерверные схемы: Панель с локальным входом и Панель с локальным выходом. Реальные клиенты Xray и Mihomo SHALL подтверждать состав подписки, маршруты, изоляцию, учёт и сохранность конфигурации.
@@ -960,3 +897,163 @@ Before executing `podman pull` in `Podman.ensure_image()`, the harness SHALL ins
 
 - **WHEN** дешёвая контрактная проверка получает раскладку, в которой отсутствует контейнерная проба каскада или серверной маршрутизации либо её зависимость от стенда
 - **THEN** проверка завершается ошибкой и называет недоступный путь или импорт без развёртывания GoWave.
+
+### Requirement: Product acceptance follows the unmodified user journey
+Приёмка SHALL запускать настоящий установочный комплект через документированную пользовательскую точку входа. Панель, ноды, SSH, Certbot и клиенты MUST быть настоящими. Подмена функций, API, команд или импортируемых продуктовых модулей запрещена, в том числе внутри контейнеров. Управляемые DNS, ACME и получатель допустимы только как окружение, не как подмена результата.
+
+#### Scenario: Interactive installation is driven through a real terminal
+- **WHEN** проверяется первоначальное развёртывание через Мастер настройки
+- **THEN** сценарий запускает поставляемую точку входа с настоящим терминалом, отвечает на фактические вопросы и проходит установку, SSH-регистрацию нод и применение выбранных настроек без вызова внутренних функций вместо пользовательских действий
+- **AND** пропавший, неожиданный вопрос или превышение ограниченного ожидания не позволяют засчитать историю.
+
+#### Scenario: Noninteractive installation is a separate supported path
+- **WHEN** проверяется документированная установка полными CLI-аргументами
+- **THEN** используется настоящий CLI без терминальных вопросов; его результат не заменяет проверку интерактивного пути.
+
+#### Scenario: Test environment cannot prepare the application for the installer
+- **WHEN** начинается новая история развёртывания
+- **THEN** стенд измеряет отсутствие установленной Панели, ноды, продуктового состояния и компонентов, которые должен установить скрипт
+- **AND** разрешённые предварительные зависимости стенда перечислены отдельно; обнаруженное продуктовое состояние останавливает историю до установки.
+
+### Requirement: Acceptance never repairs the claimed installation result
+История SHALL проверять результат действий пользователя без исправления пропущенных продуктом шагов. Диагностическое чтение допускается, скрытая запись прав, профилей, Host или дополнительное применение конфигурации — нет. Компенсация стенда MUST выполняться после фиксации исхода и не менять провал на PASS.
+
+#### Scenario: Fresh Cascade uses the installer default user without supplementation
+- **WHEN** пользователь выбирает каскад при первоначальном развёртывании
+- **THEN** проверяется подписка именно штатного пользователя, созданного установкой, без нового подготовленного пользователя, ручного назначения групп и дополнительного `cascade reapply`
+- **AND** отсутствие выбранного доступа или появление невыбранного прямого доступа даёт FAIL.
+
+#### Scenario: Explicit administration remains a legitimate user action
+- **WHEN** отдельная история проверяет назначение или отзыв доступа через документированный интерфейс Панели
+- **THEN** она выполняет это действие настоящей Панелью и проверяет последствия у клиента; это действие не может задним числом исправить результат истории первоначальной установки.
+
+### Requirement: User journey coverage spans deployment and lifecycle outcomes
+Каталог SHALL сопоставлять пользовательские обещания с исполняемыми историями, их предусловиями, действиями и независимыми проверками. Истории MUST покрывать все три схемы размещения, добавление нод, состав подписки и каскады, серверную маршрутизацию, права/квоту, повтор, смену доменов, резервное копирование, восстановление и сбои. Прежние обязательные защитные проверки не теряются при переходе.
+
+#### Scenario: Deployment variants produce their promised subscriptions
+- **WHEN** развёртываются AIO, Панель с удалёнными нодами и Панель с локальной и удалёнными нодами
+- **THEN** внешний клиент входит с выданными учётными данными и использует подписку штатного пользователя по каждому включённому протоколу согласно независимой матрице ожиданий
+- **AND** отдельно покрываются Vision включён/выключен, обе двухсерверные позиции каскада, 1 → 2 и 2 → 1, каждый поддерживаемый состав прямых и каскадных прав, включая пересечения групп
+- **AND** на исходной Panel-only установке нет локальной ноды и трафиковых слушателей.
+
+#### Scenario: Fresh planned Cascade and interactive menu run without controlled probe setup
+- **WHEN** свежий Мастер настройки разворачивает Panel-only с двумя удалёнными нодами и запланированным каскадом, а затем оператор добавляет каскад через интерактивное меню
+- **THEN** установка извлекает исходящие IPv4-адреса нод из реального развёртывания и выполняет автоматическую проверку маршрута без предустановленных бинарников и без `GOWAVE_PROBE_*`, а меню предлагает доступ `default-user` по умолчанию и напоминает о `cascade reapply`
+- **AND** каждая нода подтверждается своим SSH-отпечатком и паролем; совпадение отпечатков или переиспользование одного пароля не засчитывается, а недоступность echo-сервиса не принимается за доказанную блокировку
+- **AND** для обоих каскадов (планового и добавленного через меню) композиция `cascade+direct-exit` подтверждается непустой прямой ссылкой выходной ноды и отсутствием прямой ссылки входной, STUN-событие подтверждается от data-адреса выходной ноды, независимые VLESS и HY2-потоки выходят с её data-адреса, а подписка штатного пользователя и сводный отчёт безопасности подтверждают обе ноды без ручного исправления.
+
+#### Scenario: Adding a node preserves the existing user experience
+- **WHEN** через пользовательское меню к установленной Панели добавляется удалённая нода с SSH-именем и отображаемым именем с пробелами
+- **THEN** её запись перечитывается из настоящей Панели, новая подписка работает, прежние подключения сохранены, временный SSH-ключ и таймер отозваны
+- **AND** реальный отказ одной ноды не уничтожает успешную соседнюю; повтор выбирает только неуспешную.
+
+#### Scenario: Routing and access changes are visible at the consumer
+- **WHEN** пользователь включает, изменяет или отключает серверную политику, отзывает доступ либо исчерпывает общую квоту прямого и каскадного путей
+- **THEN** клиенты и получатель подтверждают ожидаемые разрешения, запреты и выбор выхода; нецелевые прямые пути и подписочные настройки сохраняются
+- **AND** рекламная блокировка, обновление геоданных и отказ магистрали проверяются по реальным последствиям, без запасного прямого выхода.
+
+#### Scenario: Lifecycle operations preserve usable access
+- **WHEN** выполняются повтор установки, смена доменов, поддерживаемое обновление, откат или восстановление
+- **THEN** после каждого действия проверяются вход в Панель и передача по сохранённой пользовательской подписке, а обещанные идентичности и права сохраняются
+- **AND** восстановление дополнительно выполняется на чистую совместимую цель, где нет оставшихся файлов исходной установки.
+
+### Requirement: Independent consumers prove delivery and deny bypass
+Приёмка SHALL использовать внешние клиентские контейнеры Xray и Mihomo с настоящими подписками и независимый получатель. PASS требует коррелированных нагрузки, ответа и ожидаемого сетевого источника. Состояние Панели, профиль, счётчик, открытый порт и собственная производственная проба установщика MUST NOT заменять это доказательство.
+
+#### Scenario: Every expected connection is individually usable
+- **WHEN** получена подписка после пользовательского действия
+- **THEN** её состав сравнивается с выбранными пользователем путями и матрицей поддержки, а не с количеством фактически выданных записей
+- **AND** каждый обязательный клиент/протокол/путь отдельно передаёт уникальную нагрузку без автоматического выбора прокси или прямого fallback
+- **AND** отсутствие ожидаемой записи, лишняя запись или непроверенный обязательный кортеж не допускают PASS.
+
+#### Scenario: Cascade and UDP are attributed to the actual path
+- **WHEN** проверяется каскадное подключение
+- **THEN** получатель подтверждает источник выбранного выхода, а независимое наблюдение стенда подтверждает конкретную магистраль и отсутствие обхода
+- **AND** для Hysteria2 отдельно подтверждаются входной QUIC и маркированная UDP-нагрузка с точным ответом конечного UDP/443.
+
+#### Scenario: A negative observation requires healthy controls
+- **WHEN** проверяются неверные данные доступа, чужая или неизвестная метка, недоверенный сертификат, неправильный SNI либо запрещённое назначение
+- **THEN** отрицательная нагрузка не получена, а положительный контроль и контрольный интерфейс получателя исправны в том же окне
+- **AND** недоступность наблюдения не засчитывается как успешная блокировка.
+
+### Requirement: Test replacement is complete and falsifiable
+Переход SHALL иметь проверяемый перечень прежних проверок с решением: реальная история-преемник, статическая проверка либо удалённое дублирование/проверка внутренностей с обоснованием. Тесты с моками и заглушками MUST быть удалены из проекта, а не переименованы в интеграционные. <!-- terminology-guard: allow --> Замена обещания требует положительного прогона и доказанного отказа на соответствующем дефекте.
+
+#### Scenario: A missing default permission makes fresh installation red
+- **WHEN** из изолированной дефектной сборки удалён шаг назначения каскадного доступа штатному пользователю
+- **THEN** та же полная история первоначального развёртывания не проходит, даже если API, сервисы и прямое подключение работают
+- **AND** исправная сборка проходит; результаты связывают дефект, ревизии, историю и конкретную неудачную проверку.
+
+#### Scenario: Mocked coverage cannot survive migration under a new name
+- **WHEN** переход объявляется завершённым
+- **THEN** аудит всего тестового дерева, включая `tools/tests/` и встроенные shell/Python-подмены, не находит моков, fake API, поддельных системных команд или иной замены проверяемого поведения
+- **AND** у каждого удалённого защитного обещания есть действительный преемник; незакрытая замена блокирует завершение.
+
+### Requirement: Traceability resolves executable journeys without unit registries
+Трассируемость SHALL связывать сценарии спецификации с историями/шагами единого каталога либо самостоятельными статическими аудитами и запускающими CI jobs. Проверка результатов MUST разрешать те же ID. Удалённые unit-классы, SUITES и старые jobs не могут оставаться источником обязательного покрытия.
+
+#### Scenario: Catalog identities resolve through execution and reporting
+- **WHEN** запускаются `trace --strict`, генерация страниц и `trace --verify-run`
+- **THEN** история и шаг разрешаются по каталогу, объявленный исполнитель соответствует этим ID, а фактическое исполнение проверяется по результату и ожидаемым кортежам
+- **AND** запись каталога несёт устойчивый `journey_id`, упорядоченные `step_id` с зависимостями только от более ранних шагов и явные комбинации `matrix.yaml` с полями клиента, транспорта, пути, безопасности и контроля; пропавший или лишний ID исполняемой декларации отклоняется без второго реестра
+- **AND** отсутствующий ID, исполнитель, обязательный шаг или запускающий job вызывает отказ; статическая проверка не заменяет требуемую передачу трафика.
+
+#### Scenario: Removing old tests does not leave hidden trace dependencies
+- **WHEN** удалены старые TestCase, SUITES и unit-workflow
+- **THEN** каталог, `traceability.yaml`, валидатор и генератор страниц не требуют unittest IDs, AST-индекса классов или удалённых jobs
+- **AND** каждая прежняя ссылка имеет проверенный реальный/статический преемник либо обоснованное удаление внутреннего дублирования; открытый разрыв блокирует завершение перехода
+- **AND** программное объявление настоящих кейсов допускается, если его соответствие единому каталогу проверяется без unit-реестра.
+
+### Requirement: Cold boot evidence uses the installed disk
+Свойства настоящего запуска ОС SHALL проверяться в ВМ на том же установленном диске с новым boot ID. Перезапуск служб или контейнера MUST NOT считаться холодной загрузкой. Контейнерные результаты не доказывают публичную ACME-выдачу или свойства сети провайдера.
+
+#### Scenario: Installation and restore survive a genuine boot
+- **WHEN** установленная или восстановленная система выключается и загружается с того же диска
+- **THEN** новый boot ID, свежий вход в Панель и реальная передача по прежней подписке подтверждаются после загрузки без ручной починки
+- **AND** отсутствующая возможность ВМ публикуется как неполная проверка, не PASS.
+
+### Requirement: Server routing acceptance is isolated and uses native Xray refresh
+Приёмка SHALL проверять политику реальным клиентом и закреплённым Xray в изолированной сети: категории, локальный выход, запреты, выключение, сохранность подписки и откат. Прохождение проверки конфигурации не заменяет доставку и независимое наблюдение маршрута. Отсутствие наблюдения не считается нулём пакетов.
+
+#### Scenario: Offline fixtures exercise geographic alternatives
+- **WHEN** запускается приёмка геопресетов без доступа в Интернет
+- **THEN** у реальной пары проверяются категории; отдельные минимальные `.dat` с теми же категориями и контролируемыми доменами/адресами доказывают раздельное сопоставление. Они строятся под фактическую подсеть стенда и не входят в поставку. Для обычной ноды одинаковый IP выхода недостаточен: классификацию проверяют закреплённым Xray с различимыми выходами, блокировку — получателем. Недоступный тег не подменяют предположением.
+
+#### Scenario: Invalid category and failed activation preserve service
+- **WHEN** категория отсутствует либо активация кандидата завершается ошибкой
+- **THEN** прежние профиль, состояние и маршрут сохраняются или восстанавливаются; управление и существующая подписка продолжают работать, без безусловного DIRECT.
+
+#### Scenario: Shared whitelist preserves selected Cascade and permissions
+- **WHEN** один вход обслуживает два выхода и получает общий RU-список
+- **THEN** разрешённое локальное назначение выходит с входа по обеим записям без передачи через магистрали; несовпавшее использует выбранный выход, а чужая или отозванная метка блокируется. Отказ выбранного пути не переключает маршрут.
+
+#### Scenario: Standard advertising block survives migration and overrides local exceptions
+- **WHEN** новая нода получает стандарт, а действующая применяет его через `node reapply`, включая `off` и `routing disable`
+- **THEN** рекламный домен не достигает контролируемого получателя ни локально, ни через каскад. Нерекламный контроль проходит; прежняя подписка, разрешения и ключи остаются рабочими.
+
+#### Scenario: Refresh activates a distinct dataset without replacing Xray
+- **WHEN** Xray получает другой комплект и отдельно испытывается сбой активации
+- **THEN** получатель подтверждает отдельно новый доменный и IP-маршрут, открытое TCP-соединение и та же QUIC-сессия Hysteria2 продолжают передавать данные, PID и хеш бинарника не меняются. При частичном сбое фиксируется смешанное состояние, возврат файлов не считается откатом до восстановления обоих маршрутов; неполное восстановление видно в статусе.
+
+#### Scenario: Legacy node timer and manual refresh are removed
+- **WHEN** проверяется прежний механизм таймера ноды и ручной команды после перехода
+- **THEN** `gowave-geodata-refresh.timer`, `.service`, ожидание событий xlogs и `routing refresh-data` с `--release` отсутствуют, а устаревший вызов отклоняется без изменений. Единственный путь обновления — суточный `geodata.cron` Xray со своим профилем.
+
+#### Scenario: Xray updates both assets without a timer unit or manual command
+- **WHEN** наступает заданное на стенде время `geodata.cron` без доступа к Панели и SSH
+- **THEN** контролируемые HTTPS-источники и приёмник подтверждают путь загрузки обеих баз и применение. При недоступности второго источника или прерывании проверяются сохранность либо восстановление пары и отсутствие самовольного перезапуска. Нет старой службы, таймера и второго писателя. Повторная загрузка тех же байтов допустима.
+
+#### Scenario: Проверка рабочего процесса при обновлении
+- **WHEN** `AIO-SERVER-ROUTING-NEG` определяет PID действующего `rw-core`
+- **THEN** требуется ровно один рабочий процесс; исключаются только доказанные вызовы `version` и проверки `-test`/`--test`. Два рабочих процесса означают отказ без выбора первого PID или повтора до успеха.
+- **AND** до очистки при неоднозначности сохраняются запуск, этап, число процессов, обезличенные идентификаторы, состояния, родители и время старта либо отметка о недоступности. Не раскрываются аргументы, окружение и конфигурация. Исчезновение процесса или сбой диагностики не отменяет отказ.
+
+#### Scenario: Восстановление маршрутов после сбоя
+- **WHEN** на чистой установке All-in-One завершается `recover --boot-provision`
+- **THEN** статус совпадает с фактическими доменными и IP-правилами нужного профиля ноды, чужой профиль исключён, получатель подтверждает передачу через туннель. Одного статуса недостаточно.
+
+#### Scenario: Case ownership is complete before archive
+- **WHEN** серверная маршрутизация готовится к архивированию
+- **THEN** изменения PR №36 (`replace-mocked-tests-with-user-journeys`) перенесены в основные спецификации до удаления `Server routing has isolated positive and negative acceptance`. Интеграционные истории зарегистрированы в `catalog.yaml`, `behaviors.yaml`, `matrix.yaml`; каждый сценарий связан с `tests/cases/traceability.yaml`, обновлены `docs/PODMAN_E2E_TRACEABILITY.md`, `docs/PODMAN_E2E_BEHAVIORS.md`, `tests/cases/PARITY.md`.
+- **AND** изменения проверок отражены в `tests/cases/check-inventory.yaml` (только затронутые отпечатки, `baseline_violations` не расширяется), `python3 -m tools.mock_audit` проходит без новых нарушений; новые модульные тесты и подмены не добавляются, покрытие удаляемого требования сохраняется до доказанной реальной замены (PR №41).
+- **AND** поддерживается `--runtime-archive` (`/repo` без `tools/`, обвязка в `/harness`); самостоятельные аудиты, `catalog check`, `trace --strict`, `gate --check` проходят; `scenarios.yaml` сопоставлен 1:1 с `live-vps-e2e`.

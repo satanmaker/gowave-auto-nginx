@@ -265,6 +265,12 @@ requirements:
     - id: AIO-DP-HYSTERIA2-mihomo
       steps: [aio-dp-hysteria2-mihomo]
       topologies: [aio]
+    - id: AIO-DP-VISION-xray
+      steps: [aio-dp-vision-xray]
+      topologies: [aio]
+    - id: AIO-DP-VISION-mihomo
+      steps: [aio-dp-vision-mihomo]
+      topologies: [aio]
     - id: MN-DP-panel-REALITY-xray
       steps: [mn-dp-panel-reality-xray]
       topologies: [multi-node]
@@ -295,6 +301,12 @@ requirements:
     - id: MN-DP-panel-HYSTERIA2-mihomo
       steps: [mn-dp-panel-hysteria2-mihomo]
       topologies: [multi-node]
+    - id: MN-DP-panel-VISION-xray
+      steps: [mn-dp-panel-vision-xray]
+      topologies: [multi-node]
+    - id: MN-DP-panel-VISION-mihomo
+      steps: [mn-dp-panel-vision-mihomo]
+      topologies: [multi-node]
     - id: MN-DP-node-REALITY-xray
       steps: [mn-dp-node-reality-xray]
       topologies: [multi-node]
@@ -324,6 +336,12 @@ requirements:
       topologies: [multi-node]
     - id: MN-DP-node-HYSTERIA2-mihomo
       steps: [mn-dp-node-hysteria2-mihomo]
+      topologies: [multi-node]
+    - id: MN-DP-node-VISION-xray
+      steps: [mn-dp-node-vision-xray]
+      topologies: [multi-node]
+    - id: MN-DP-node-VISION-mihomo
+      steps: [mn-dp-node-vision-mihomo]
       topologies: [multi-node]
     audits: [catalog-check]
     jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
@@ -374,6 +392,12 @@ requirements:
     - id: AIO-DP-HYSTERIA2-mihomo
       steps: [aio-dp-hysteria2-mihomo]
       topologies: [aio]
+    - id: AIO-DP-VISION-xray
+      steps: [aio-dp-vision-xray]
+      topologies: [aio]
+    - id: AIO-DP-VISION-mihomo
+      steps: [aio-dp-vision-mihomo]
+      topologies: [aio]
     - id: MN-DP-panel-REALITY-xray
       steps: [mn-dp-panel-reality-xray]
       topologies: [multi-node]
@@ -404,6 +428,12 @@ requirements:
     - id: MN-DP-panel-HYSTERIA2-mihomo
       steps: [mn-dp-panel-hysteria2-mihomo]
       topologies: [multi-node]
+    - id: MN-DP-panel-VISION-xray
+      steps: [mn-dp-panel-vision-xray]
+      topologies: [multi-node]
+    - id: MN-DP-panel-VISION-mihomo
+      steps: [mn-dp-panel-vision-mihomo]
+      topologies: [multi-node]
     - id: MN-DP-node-REALITY-xray
       steps: [mn-dp-node-reality-xray]
       topologies: [multi-node]
@@ -433,6 +463,12 @@ requirements:
       topologies: [multi-node]
     - id: MN-DP-node-HYSTERIA2-mihomo
       steps: [mn-dp-node-hysteria2-mihomo]
+      topologies: [multi-node]
+    - id: MN-DP-node-VISION-xray
+      steps: [mn-dp-node-vision-xray]
+      topologies: [multi-node]
+    - id: MN-DP-node-VISION-mihomo
+      steps: [mn-dp-node-vision-mihomo]
       topologies: [multi-node]
     jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
   - scenario: Prohibited destination remains inaccessible
@@ -613,6 +649,12 @@ requirements:
       topologies: [multi-node]
     - id: MN-DP-node-HYSTERIA2-mihomo
       steps: [mn-dp-node-hysteria2-mihomo]
+      topologies: [multi-node]
+    - id: MN-DP-node-VISION-xray
+      steps: [mn-dp-node-vision-xray]
+      topologies: [multi-node]
+    - id: MN-DP-node-VISION-mihomo
+      steps: [mn-dp-node-vision-mihomo]
       topologies: [multi-node]
     jobs: [Multi-Node Podman Acceptance]
 - requirement: Podman-only Panel address selection for Node provisioning
@@ -1225,17 +1267,35 @@ requirements:
     - id: AIO-DP-HYSTERIA2-mihomo
       steps: [aio-dp-hysteria2-mihomo]
       topologies: [aio]
+    - id: AIO-DP-VISION-xray
+      steps: [aio-dp-vision-xray]
+      topologies: [aio]
+    - id: AIO-DP-VISION-mihomo
+      steps: [aio-dp-vision-mihomo]
+      topologies: [aio]
     - id: MN-DP-panel-HYSTERIA2-xray
       steps: [mn-dp-panel-hysteria2-xray]
       topologies: [multi-node]
     - id: MN-DP-panel-HYSTERIA2-mihomo
       steps: [mn-dp-panel-hysteria2-mihomo]
       topologies: [multi-node]
+    - id: MN-DP-panel-VISION-xray
+      steps: [mn-dp-panel-vision-xray]
+      topologies: [multi-node]
+    - id: MN-DP-panel-VISION-mihomo
+      steps: [mn-dp-panel-vision-mihomo]
+      topologies: [multi-node]
     - id: MN-DP-node-HYSTERIA2-xray
       steps: [mn-dp-node-hysteria2-xray]
       topologies: [multi-node]
     - id: MN-DP-node-HYSTERIA2-mihomo
       steps: [mn-dp-node-hysteria2-mihomo]
+      topologies: [multi-node]
+    - id: MN-DP-node-VISION-xray
+      steps: [mn-dp-node-vision-xray]
+      topologies: [multi-node]
+    - id: MN-DP-node-VISION-mihomo
+      steps: [mn-dp-node-vision-mihomo]
       topologies: [multi-node]
     - id: PO-HOST
       steps: [po-host]
@@ -1292,7 +1352,7 @@ requirements:
       steps: [aio-restart]
       topologies: [aio]
     jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance, Panel-only Podman Acceptance]
-- requirement: Server routing has isolated positive and negative acceptance
+- requirement: Server routing acceptance is isolated and uses native Xray refresh
   scenarios:
   - scenario: Offline fixtures exercise geographic alternatives
     journeys:
@@ -1336,13 +1396,40 @@ requirements:
       steps: [aio-server-routing-neg-bad-sha, aio-server-routing-neg-dat-preserved, aio-server-routing-neg-no-restart, aio-server-routing-neg-partial-reload]
       topologies: [aio]
     jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
-  - scenario: The node timer performs the same verified refresh as the manual command
+  - scenario: Legacy node timer and manual refresh are removed
     journeys:
     - id: AIO-SERVER-ROUTING
       steps: [aio-server-routing-timer, aio-server-routing-manual]
       topologies: [aio]
     - id: MN-SERVER-ROUTING
       steps: [mn-server-routing]
+      topologies: [multi-node]
+    jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+  - scenario: Xray updates both assets without a timer unit or manual command
+    journeys:
+    - id: AIO-SERVER-ROUTING
+      steps: [aio-server-routing-timer, aio-server-routing-no-downgrade]
+      topologies: [aio]
+    - id: AIO-SERVER-ROUTING-NEG
+      steps: [aio-server-routing-neg-partial-reload]
+      topologies: [aio]
+    jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+  - scenario: Проверка рабочего процесса при обновлении
+    journeys:
+    - id: AIO-SERVER-ROUTING
+      steps: [aio-server-routing-mutation]
+      topologies: [aio]
+    - id: AIO-SERVER-ROUTING-NEG
+      steps: [aio-server-routing-neg-no-restart]
+      topologies: [aio]
+    jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+  - scenario: Восстановление маршрутов после сбоя
+    journeys:
+    - id: AIO-SERVER-ROUTING-NEG
+      steps: [aio-server-routing-neg-interruption]
+      topologies: [aio]
+    - id: MN-SERVER-ROUTING-NEG
+      steps: [mn-server-routing-neg]
       topologies: [multi-node]
     jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
   - scenario: Case ownership is complete before archive
@@ -1428,6 +1515,93 @@ requirements:
       steps: [dist-runtime-refused]
       topologies: [aio, multi-node, panel-only]
     jobs: [Static Lint & Contracts]
+# Appended PR36 scenario registrations
+- requirement: "Product acceptance follows the unmodified user journey"
+  scenarios:
+  - scenario: "Interactive installation is driven through a real terminal"
+    journeys: []
+    audits: [harness-audit, catalog-check]
+    jobs: ["Static Lint & Contracts"]
+  - scenario: "Noninteractive installation is a separate supported path"
+    journeys: []
+    audits: [catalog-check, harness-audit]
+    jobs: ["Static Lint & Contracts"]
+  - scenario: "Test environment cannot prepare the application for the installer"
+    journeys: []
+    audits: [harness-audit, runtime-inventory]
+    jobs: ["Static Lint & Contracts"]
+- requirement: "Acceptance never repairs the claimed installation result"
+  scenarios:
+  - scenario: "Fresh Cascade uses the installer default user without supplementation"
+    journeys: []
+    audits: [catalog-check, harness-audit]
+    jobs: ["Static Lint & Contracts"]
+  - scenario: "Explicit administration remains a legitimate user action"
+    journeys: []
+    audits: [catalog-check, harness-audit]
+    jobs: ["Static Lint & Contracts"]
+- requirement: "User journey coverage spans deployment and lifecycle outcomes"
+  scenarios:
+  - scenario: "Deployment variants produce their promised subscriptions"
+    journeys: []
+    audits: [catalog-check, trace-check, harness-audit]
+    jobs: ["Static Lint & Contracts"]
+  - scenario: "Fresh planned Cascade and interactive menu run without controlled probe setup"
+    journeys: []
+    audits: [catalog-check, trace-check, harness-audit]
+    jobs: ["Static Lint & Contracts"]
+  - scenario: "Adding a node preserves the existing user experience"
+    journeys: []
+    audits: [catalog-check, harness-audit]
+    jobs: ["Static Lint & Contracts"]
+  - scenario: "Routing and access changes are visible at the consumer"
+    journeys: []
+    audits: [catalog-check, trace-check]
+    jobs: ["Static Lint & Contracts"]
+  - scenario: "Lifecycle operations preserve usable access"
+    journeys: []
+    audits: [catalog-check, trace-check]
+    jobs: ["Static Lint & Contracts"]
+- requirement: "Independent consumers prove delivery and deny bypass"
+  scenarios:
+  - scenario: "Every expected connection is individually usable"
+    journeys: []
+    audits: [trace-check, catalog-check, harness-audit]
+    jobs: ["Static Lint & Contracts"]
+  - scenario: "Cascade and UDP are attributed to the actual path"
+    journeys: []
+    audits: [trace-check, harness-audit]
+    jobs: ["Static Lint & Contracts"]
+  - scenario: "A negative observation requires healthy controls"
+    journeys: []
+    audits: [mock-audit, harness-audit]
+    jobs: ["Static Lint & Contracts"]
+- requirement: "Test replacement is complete and falsifiable"
+  scenarios:
+  - scenario: "A missing default permission makes fresh installation red"
+    journeys: []
+    audits: [verification-migration, catalog-check, gate-check]
+    jobs: ["Static Lint & Contracts"]
+  - scenario: "Mocked coverage cannot survive migration under a new name"
+    journeys: []
+    audits: [mock-audit, verification-migration, test-map]
+    jobs: ["Static Lint & Contracts"]
+- requirement: "Traceability resolves executable journeys without unit registries"
+  scenarios:
+  - scenario: "Catalog identities resolve through execution and reporting"
+    journeys: []
+    audits: [catalog-check, trace-check, gate-check, test-map]
+    jobs: ["Static Lint & Contracts"]
+  - scenario: "Removing old tests does not leave hidden trace dependencies"
+    journeys: []
+    audits: [mock-audit, verification-migration, test-map]
+    jobs: ["Static Lint & Contracts"]
+- requirement: "Cold boot evidence uses the installed disk"
+  scenarios:
+  - scenario: "Installation and restore survive a genuine boot"
+    journeys: []
+    audits: [harness-audit, ci-audit, runtime-inventory]
+    jobs: ["Static Lint & Contracts"]
 journeys_by_requirement:
 - requirement: Safe isolation and cleanup
   journeys:
@@ -2180,7 +2354,8 @@ behaviour_obligations:
 - {path: user_agent.blank}
 - {path: representations.base64}
 - {path: representations.xray-json}
-- {path: topologies.multi-node.vision_combinations, every_value: true}
+- {path: topologies.aio.protocol_packs, every_value: true}
+- {path: topologies.multi-node.protocol_pack_pairs, every_value: true}
 behaviours:
 - behaviour: A subscription request carrying a User-Agent is served
   requirement: Real Panel subscription lifecycle
@@ -2259,9 +2434,429 @@ behaviours:
     steps: [podnet-panel-addr]
     topologies: [multi-node]
   jobs: [Multi-Node Podman Acceptance]
-- behaviour: Vision runs on neither node
-  requirement: Independent Multi-Node acceptance topology
+- behaviour: All-in-One protocol pack 1 runs its inbound set
+  requirement: Versioned protocol and client coverage matrix
   journeys:
+  - id: AIO-MATRIX
+    steps: [aio-matrix]
+    topologies: [aio]
+  - id: AIO-DP-REALITY-xray
+    steps: [aio-dp-reality-xray]
+    topologies: [aio]
+  - id: AIO-DP-REALITY-mihomo
+    steps: [aio-dp-reality-mihomo]
+    topologies: [aio]
+  - id: AIO-DP-XHTTP-xray
+    steps: [aio-dp-xhttp-xray]
+    topologies: [aio]
+  - id: AIO-DP-XHTTP-mihomo
+    steps: [aio-dp-xhttp-mihomo]
+    topologies: [aio]
+  - id: AIO-DP-HYSTERIA2-xray
+    steps: [aio-dp-hysteria2-xray]
+    topologies: [aio]
+  - id: AIO-DP-HYSTERIA2-mihomo
+    steps: [aio-dp-hysteria2-mihomo]
+    topologies: [aio]
+  jobs: [All-in-One Podman Acceptance]
+  declares: {path: topologies.aio.protocol_packs, value: 1}
+- behaviour: All-in-One protocol pack 2 runs its inbound set
+  requirement: Versioned protocol and client coverage matrix
+  journeys:
+  - id: AIO-MATRIX
+    steps: [aio-matrix]
+    topologies: [aio]
+  - id: AIO-DP-REALITY-xray
+    steps: [aio-dp-reality-xray]
+    topologies: [aio]
+  - id: AIO-DP-REALITY-mihomo
+    steps: [aio-dp-reality-mihomo]
+    topologies: [aio]
+  - id: AIO-DP-XHTTP-xray
+    steps: [aio-dp-xhttp-xray]
+    topologies: [aio]
+  - id: AIO-DP-XHTTP-mihomo
+    steps: [aio-dp-xhttp-mihomo]
+    topologies: [aio]
+  - id: AIO-DP-HYSTERIA2-xray
+    steps: [aio-dp-hysteria2-xray]
+    topologies: [aio]
+  - id: AIO-DP-HYSTERIA2-mihomo
+    steps: [aio-dp-hysteria2-mihomo]
+    topologies: [aio]
+  - id: AIO-DP-VISION-xray
+    steps: [aio-dp-vision-xray]
+    topologies: [aio]
+  - id: AIO-DP-VISION-mihomo
+    steps: [aio-dp-vision-mihomo]
+    topologies: [aio]
+  jobs: [All-in-One Podman Acceptance]
+  declares: {path: topologies.aio.protocol_packs, value: 2}
+- behaviour: All-in-One protocol pack 3 runs its inbound set
+  requirement: Versioned protocol and client coverage matrix
+  journeys:
+  - id: AIO-MATRIX
+    steps: [aio-matrix]
+    topologies: [aio]
+  - id: AIO-DP-REALITY-xray
+    steps: [aio-dp-reality-xray]
+    topologies: [aio]
+  - id: AIO-DP-REALITY-mihomo
+    steps: [aio-dp-reality-mihomo]
+    topologies: [aio]
+  - id: AIO-DP-XHTTP-xray
+    steps: [aio-dp-xhttp-xray]
+    topologies: [aio]
+  - id: AIO-DP-XHTTP-mihomo
+    steps: [aio-dp-xhttp-mihomo]
+    topologies: [aio]
+  - id: AIO-DP-WS-xray
+    steps: [aio-dp-ws-xray]
+    topologies: [aio]
+  - id: AIO-DP-WS-mihomo
+    steps: [aio-dp-ws-mihomo]
+    topologies: [aio]
+  - id: AIO-DP-TROJAN-GRPC-xray
+    steps: [aio-dp-trojan-grpc-xray]
+    topologies: [aio]
+  - id: AIO-DP-TROJAN-GRPC-mihomo
+    steps: [aio-dp-trojan-grpc-mihomo]
+    topologies: [aio]
+  - id: AIO-DP-HYSTERIA2-xray
+    steps: [aio-dp-hysteria2-xray]
+    topologies: [aio]
+  - id: AIO-DP-HYSTERIA2-mihomo
+    steps: [aio-dp-hysteria2-mihomo]
+    topologies: [aio]
+  jobs: [All-in-One Podman Acceptance]
+  declares: {path: topologies.aio.protocol_packs, value: 3}
+- behaviour: All-in-One protocol pack 4 runs its inbound set
+  requirement: Versioned protocol and client coverage matrix
+  journeys:
+  - id: AIO-MATRIX
+    steps: [aio-matrix]
+    topologies: [aio]
+  - id: AIO-DP-REALITY-xray
+    steps: [aio-dp-reality-xray]
+    topologies: [aio]
+  - id: AIO-DP-REALITY-mihomo
+    steps: [aio-dp-reality-mihomo]
+    topologies: [aio]
+  - id: AIO-DP-XHTTP-xray
+    steps: [aio-dp-xhttp-xray]
+    topologies: [aio]
+  - id: AIO-DP-XHTTP-mihomo
+    steps: [aio-dp-xhttp-mihomo]
+    topologies: [aio]
+  - id: AIO-DP-WS-xray
+    steps: [aio-dp-ws-xray]
+    topologies: [aio]
+  - id: AIO-DP-WS-mihomo
+    steps: [aio-dp-ws-mihomo]
+    topologies: [aio]
+  - id: AIO-DP-TROJAN-GRPC-xray
+    steps: [aio-dp-trojan-grpc-xray]
+    topologies: [aio]
+  - id: AIO-DP-TROJAN-GRPC-mihomo
+    steps: [aio-dp-trojan-grpc-mihomo]
+    topologies: [aio]
+  - id: AIO-DP-HYSTERIA2-xray
+    steps: [aio-dp-hysteria2-xray]
+    topologies: [aio]
+  - id: AIO-DP-HYSTERIA2-mihomo
+    steps: [aio-dp-hysteria2-mihomo]
+    topologies: [aio]
+  - id: AIO-DP-VISION-xray
+    steps: [aio-dp-vision-xray]
+    topologies: [aio]
+  - id: AIO-DP-VISION-mihomo
+    steps: [aio-dp-vision-mihomo]
+    topologies: [aio]
+  jobs: [All-in-One Podman Acceptance]
+  declares: {path: topologies.aio.protocol_packs, value: 4}
+- behaviour: Multi-Node protocol packs 1 on the Panel and 1 on the Node run their inbound sets
+  requirement: Versioned protocol and client coverage matrix
+  journeys:
+  - id: MN-MATRIX
+    steps: [mn-matrix]
+    topologies: [multi-node]
+  - id: MN-DP-panel-REALITY-xray
+    steps: [mn-dp-panel-reality-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-REALITY-mihomo
+    steps: [mn-dp-panel-reality-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-panel-XHTTP-xray
+    steps: [mn-dp-panel-xhttp-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-XHTTP-mihomo
+    steps: [mn-dp-panel-xhttp-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-panel-HYSTERIA2-xray
+    steps: [mn-dp-panel-hysteria2-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-HYSTERIA2-mihomo
+    steps: [mn-dp-panel-hysteria2-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-REALITY-xray
+    steps: [mn-dp-node-reality-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-REALITY-mihomo
+    steps: [mn-dp-node-reality-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-XHTTP-xray
+    steps: [mn-dp-node-xhttp-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-XHTTP-mihomo
+    steps: [mn-dp-node-xhttp-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-HYSTERIA2-xray
+    steps: [mn-dp-node-hysteria2-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-HYSTERIA2-mihomo
+    steps: [mn-dp-node-hysteria2-mihomo]
+    topologies: [multi-node]
+  jobs: [Multi-Node Podman Acceptance]
+  declares: {path: topologies.multi-node.protocol_pack_pairs, value: 1-1}
+- behaviour: Multi-Node protocol packs 1 on the Panel and 2 on the Node run their inbound sets
+  requirement: Versioned protocol and client coverage matrix
+  journeys:
+  - id: MN-MATRIX
+    steps: [mn-matrix]
+    topologies: [multi-node]
+  - id: MN-VISION
+    steps: [mn-vision]
+    topologies: [multi-node]
+  - id: MN-DP-panel-REALITY-xray
+    steps: [mn-dp-panel-reality-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-REALITY-mihomo
+    steps: [mn-dp-panel-reality-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-panel-XHTTP-xray
+    steps: [mn-dp-panel-xhttp-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-XHTTP-mihomo
+    steps: [mn-dp-panel-xhttp-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-panel-HYSTERIA2-xray
+    steps: [mn-dp-panel-hysteria2-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-HYSTERIA2-mihomo
+    steps: [mn-dp-panel-hysteria2-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-REALITY-xray
+    steps: [mn-dp-node-reality-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-REALITY-mihomo
+    steps: [mn-dp-node-reality-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-XHTTP-xray
+    steps: [mn-dp-node-xhttp-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-XHTTP-mihomo
+    steps: [mn-dp-node-xhttp-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-HYSTERIA2-xray
+    steps: [mn-dp-node-hysteria2-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-HYSTERIA2-mihomo
+    steps: [mn-dp-node-hysteria2-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-VISION-xray
+    steps: [mn-dp-node-vision-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-VISION-mihomo
+    steps: [mn-dp-node-vision-mihomo]
+    topologies: [multi-node]
+  jobs: [Multi-Node Podman Acceptance]
+  declares: {path: topologies.multi-node.protocol_pack_pairs, value: 1-2}
+- behaviour: Multi-Node protocol packs 2 on the Panel and 1 on the Node run their inbound sets
+  requirement: Versioned protocol and client coverage matrix
+  journeys:
+  - id: MN-MATRIX
+    steps: [mn-matrix]
+    topologies: [multi-node]
+  - id: MN-VISION
+    steps: [mn-vision]
+    topologies: [multi-node]
+  - id: MN-DP-panel-REALITY-xray
+    steps: [mn-dp-panel-reality-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-REALITY-mihomo
+    steps: [mn-dp-panel-reality-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-panel-XHTTP-xray
+    steps: [mn-dp-panel-xhttp-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-XHTTP-mihomo
+    steps: [mn-dp-panel-xhttp-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-panel-HYSTERIA2-xray
+    steps: [mn-dp-panel-hysteria2-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-HYSTERIA2-mihomo
+    steps: [mn-dp-panel-hysteria2-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-panel-VISION-xray
+    steps: [mn-dp-panel-vision-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-VISION-mihomo
+    steps: [mn-dp-panel-vision-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-REALITY-xray
+    steps: [mn-dp-node-reality-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-REALITY-mihomo
+    steps: [mn-dp-node-reality-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-XHTTP-xray
+    steps: [mn-dp-node-xhttp-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-XHTTP-mihomo
+    steps: [mn-dp-node-xhttp-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-HYSTERIA2-xray
+    steps: [mn-dp-node-hysteria2-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-HYSTERIA2-mihomo
+    steps: [mn-dp-node-hysteria2-mihomo]
+    topologies: [multi-node]
+  jobs: [Multi-Node Podman Acceptance]
+  declares: {path: topologies.multi-node.protocol_pack_pairs, value: 2-1}
+- behaviour: Multi-Node protocol packs 2 on the Panel and 2 on the Node run their inbound sets
+  requirement: Versioned protocol and client coverage matrix
+  journeys:
+  - id: MN-MATRIX
+    steps: [mn-matrix]
+    topologies: [multi-node]
+  - id: MN-VISION
+    steps: [mn-vision]
+    topologies: [multi-node]
+  - id: MN-DP-panel-REALITY-xray
+    steps: [mn-dp-panel-reality-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-REALITY-mihomo
+    steps: [mn-dp-panel-reality-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-panel-XHTTP-xray
+    steps: [mn-dp-panel-xhttp-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-XHTTP-mihomo
+    steps: [mn-dp-panel-xhttp-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-panel-HYSTERIA2-xray
+    steps: [mn-dp-panel-hysteria2-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-HYSTERIA2-mihomo
+    steps: [mn-dp-panel-hysteria2-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-panel-VISION-xray
+    steps: [mn-dp-panel-vision-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-VISION-mihomo
+    steps: [mn-dp-panel-vision-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-REALITY-xray
+    steps: [mn-dp-node-reality-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-REALITY-mihomo
+    steps: [mn-dp-node-reality-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-XHTTP-xray
+    steps: [mn-dp-node-xhttp-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-XHTTP-mihomo
+    steps: [mn-dp-node-xhttp-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-HYSTERIA2-xray
+    steps: [mn-dp-node-hysteria2-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-HYSTERIA2-mihomo
+    steps: [mn-dp-node-hysteria2-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-VISION-xray
+    steps: [mn-dp-node-vision-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-VISION-mihomo
+    steps: [mn-dp-node-vision-mihomo]
+    topologies: [multi-node]
+  jobs: [Multi-Node Podman Acceptance]
+  declares: {path: topologies.multi-node.protocol_pack_pairs, value: 2-2}
+- behaviour: Multi-Node protocol packs 3 on the Panel and 3 on the Node run their inbound sets
+  requirement: Versioned protocol and client coverage matrix
+  journeys:
+  - id: MN-MATRIX
+    steps: [mn-matrix]
+    topologies: [multi-node]
+  - id: MN-DP-panel-REALITY-xray
+    steps: [mn-dp-panel-reality-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-REALITY-mihomo
+    steps: [mn-dp-panel-reality-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-panel-XHTTP-xray
+    steps: [mn-dp-panel-xhttp-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-XHTTP-mihomo
+    steps: [mn-dp-panel-xhttp-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-panel-WS-xray
+    steps: [mn-dp-panel-ws-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-WS-mihomo
+    steps: [mn-dp-panel-ws-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-panel-TROJAN-GRPC-xray
+    steps: [mn-dp-panel-trojan-grpc-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-TROJAN-GRPC-mihomo
+    steps: [mn-dp-panel-trojan-grpc-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-panel-HYSTERIA2-xray
+    steps: [mn-dp-panel-hysteria2-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-HYSTERIA2-mihomo
+    steps: [mn-dp-panel-hysteria2-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-REALITY-xray
+    steps: [mn-dp-node-reality-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-REALITY-mihomo
+    steps: [mn-dp-node-reality-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-XHTTP-xray
+    steps: [mn-dp-node-xhttp-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-XHTTP-mihomo
+    steps: [mn-dp-node-xhttp-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-WS-xray
+    steps: [mn-dp-node-ws-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-WS-mihomo
+    steps: [mn-dp-node-ws-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-TROJAN-GRPC-xray
+    steps: [mn-dp-node-trojan-grpc-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-TROJAN-GRPC-mihomo
+    steps: [mn-dp-node-trojan-grpc-mihomo]
+    topologies: [multi-node]
+  - id: MN-DP-node-HYSTERIA2-xray
+    steps: [mn-dp-node-hysteria2-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-HYSTERIA2-mihomo
+    steps: [mn-dp-node-hysteria2-mihomo]
+    topologies: [multi-node]
+  jobs: [Multi-Node Podman Acceptance]
+  declares: {path: topologies.multi-node.protocol_pack_pairs, value: 3-3}
+- behaviour: Multi-Node protocol packs 3 on the Panel and 4 on the Node run their inbound sets
+  requirement: Versioned protocol and client coverage matrix
+  journeys:
+  - id: MN-MATRIX
+    steps: [mn-matrix]
+    topologies: [multi-node]
   - id: MN-VISION
     steps: [mn-vision]
     topologies: [multi-node]
@@ -2325,11 +2920,20 @@ behaviours:
   - id: MN-DP-node-HYSTERIA2-mihomo
     steps: [mn-dp-node-hysteria2-mihomo]
     topologies: [multi-node]
+  - id: MN-DP-node-VISION-xray
+    steps: [mn-dp-node-vision-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-VISION-mihomo
+    steps: [mn-dp-node-vision-mihomo]
+    topologies: [multi-node]
   jobs: [Multi-Node Podman Acceptance]
-  declares: {path: topologies.multi-node.vision_combinations, value: neither}
-- behaviour: Vision runs on the Panel only
-  requirement: Independent Multi-Node acceptance topology
+  declares: {path: topologies.multi-node.protocol_pack_pairs, value: 3-4}
+- behaviour: Multi-Node protocol packs 4 on the Panel and 3 on the Node run their inbound sets
+  requirement: Versioned protocol and client coverage matrix
   journeys:
+  - id: MN-MATRIX
+    steps: [mn-matrix]
+    topologies: [multi-node]
   - id: MN-VISION
     steps: [mn-vision]
     topologies: [multi-node]
@@ -2363,6 +2967,12 @@ behaviours:
   - id: MN-DP-panel-HYSTERIA2-mihomo
     steps: [mn-dp-panel-hysteria2-mihomo]
     topologies: [multi-node]
+  - id: MN-DP-panel-VISION-xray
+    steps: [mn-dp-panel-vision-xray]
+    topologies: [multi-node]
+  - id: MN-DP-panel-VISION-mihomo
+    steps: [mn-dp-panel-vision-mihomo]
+    topologies: [multi-node]
   - id: MN-DP-node-REALITY-xray
     steps: [mn-dp-node-reality-xray]
     topologies: [multi-node]
@@ -2394,10 +3004,13 @@ behaviours:
     steps: [mn-dp-node-hysteria2-mihomo]
     topologies: [multi-node]
   jobs: [Multi-Node Podman Acceptance]
-  declares: {path: topologies.multi-node.vision_combinations, value: panel-only}
-- behaviour: Vision runs on the Node only
-  requirement: Independent Multi-Node acceptance topology
+  declares: {path: topologies.multi-node.protocol_pack_pairs, value: 4-3}
+- behaviour: Multi-Node protocol packs 4 on the Panel and 4 on the Node run their inbound sets
+  requirement: Versioned protocol and client coverage matrix
   journeys:
+  - id: MN-MATRIX
+    steps: [mn-matrix]
+    topologies: [multi-node]
   - id: MN-VISION
     steps: [mn-vision]
     topologies: [multi-node]
@@ -2431,73 +3044,11 @@ behaviours:
   - id: MN-DP-panel-HYSTERIA2-mihomo
     steps: [mn-dp-panel-hysteria2-mihomo]
     topologies: [multi-node]
-  - id: MN-DP-node-REALITY-xray
-    steps: [mn-dp-node-reality-xray]
+  - id: MN-DP-panel-VISION-xray
+    steps: [mn-dp-panel-vision-xray]
     topologies: [multi-node]
-  - id: MN-DP-node-REALITY-mihomo
-    steps: [mn-dp-node-reality-mihomo]
-    topologies: [multi-node]
-  - id: MN-DP-node-XHTTP-xray
-    steps: [mn-dp-node-xhttp-xray]
-    topologies: [multi-node]
-  - id: MN-DP-node-XHTTP-mihomo
-    steps: [mn-dp-node-xhttp-mihomo]
-    topologies: [multi-node]
-  - id: MN-DP-node-WS-xray
-    steps: [mn-dp-node-ws-xray]
-    topologies: [multi-node]
-  - id: MN-DP-node-WS-mihomo
-    steps: [mn-dp-node-ws-mihomo]
-    topologies: [multi-node]
-  - id: MN-DP-node-TROJAN-GRPC-xray
-    steps: [mn-dp-node-trojan-grpc-xray]
-    topologies: [multi-node]
-  - id: MN-DP-node-TROJAN-GRPC-mihomo
-    steps: [mn-dp-node-trojan-grpc-mihomo]
-    topologies: [multi-node]
-  - id: MN-DP-node-HYSTERIA2-xray
-    steps: [mn-dp-node-hysteria2-xray]
-    topologies: [multi-node]
-  - id: MN-DP-node-HYSTERIA2-mihomo
-    steps: [mn-dp-node-hysteria2-mihomo]
-    topologies: [multi-node]
-  jobs: [Multi-Node Podman Acceptance]
-  declares: {path: topologies.multi-node.vision_combinations, value: node-only}
-- behaviour: Vision runs on both nodes
-  requirement: Independent Multi-Node acceptance topology
-  journeys:
-  - id: MN-VISION
-    steps: [mn-vision]
-    topologies: [multi-node]
-  - id: MN-DP-panel-REALITY-xray
-    steps: [mn-dp-panel-reality-xray]
-    topologies: [multi-node]
-  - id: MN-DP-panel-REALITY-mihomo
-    steps: [mn-dp-panel-reality-mihomo]
-    topologies: [multi-node]
-  - id: MN-DP-panel-XHTTP-xray
-    steps: [mn-dp-panel-xhttp-xray]
-    topologies: [multi-node]
-  - id: MN-DP-panel-XHTTP-mihomo
-    steps: [mn-dp-panel-xhttp-mihomo]
-    topologies: [multi-node]
-  - id: MN-DP-panel-WS-xray
-    steps: [mn-dp-panel-ws-xray]
-    topologies: [multi-node]
-  - id: MN-DP-panel-WS-mihomo
-    steps: [mn-dp-panel-ws-mihomo]
-    topologies: [multi-node]
-  - id: MN-DP-panel-TROJAN-GRPC-xray
-    steps: [mn-dp-panel-trojan-grpc-xray]
-    topologies: [multi-node]
-  - id: MN-DP-panel-TROJAN-GRPC-mihomo
-    steps: [mn-dp-panel-trojan-grpc-mihomo]
-    topologies: [multi-node]
-  - id: MN-DP-panel-HYSTERIA2-xray
-    steps: [mn-dp-panel-hysteria2-xray]
-    topologies: [multi-node]
-  - id: MN-DP-panel-HYSTERIA2-mihomo
-    steps: [mn-dp-panel-hysteria2-mihomo]
+  - id: MN-DP-panel-VISION-mihomo
+    steps: [mn-dp-panel-vision-mihomo]
     topologies: [multi-node]
   - id: MN-DP-node-REALITY-xray
     steps: [mn-dp-node-reality-xray]
@@ -2529,8 +3080,14 @@ behaviours:
   - id: MN-DP-node-HYSTERIA2-mihomo
     steps: [mn-dp-node-hysteria2-mihomo]
     topologies: [multi-node]
+  - id: MN-DP-node-VISION-xray
+    steps: [mn-dp-node-vision-xray]
+    topologies: [multi-node]
+  - id: MN-DP-node-VISION-mihomo
+    steps: [mn-dp-node-vision-mihomo]
+    topologies: [multi-node]
   jobs: [Multi-Node Podman Acceptance]
-  declares: {path: topologies.multi-node.vision_combinations, value: both}
+  declares: {path: topologies.multi-node.protocol_pack_pairs, value: 4-4}
 - behaviour: A Node whose pinned host key does not match is refused
   requirement: Security and network isolation verification
   journeys:
@@ -2615,27 +3172,34 @@ shared_contracts:
     = 403 in tools/live_vps/subscriptions.py, so a missing or blank header must return that 403 and not merely any refusal.
   counts:
   - {observable: proxy-capable outbounds per subscription, live: 'ten, eleven or twelve proxy outbounds match the node and
-      transport inventory', podman: 'case:SUB-02:assertion'}
+      transport inventory, excluding direct, block and routing-only entries; для базовой пары — шесть, семь или восемь',
+      podman: 'case:SUB-02:assertion'}
 - id: case-counts
   contract: Data-plane case counts
   live_requirement: Data Plane E2E Traffic Through All VPN Endpoints
   live_asserts: ['A fresh pair has twenty, twenty-two or twenty-four mandatory cases by Vision inbounds.', 'verifying client
       egress and target ingress, including UDP/443 for Hysteria2.']
   cases: [DP-15]
-  agreement: Both suites require every active endpoint to be exercised by a real Xray and a real Mihomo process, so the pair
-    owes twenty, twenty-two or twenty-four runtime cases and the Vision combinations add two each.
+  agreement: Both suites require every active endpoint to be exercised by a real Xray and a real Mihomo process. The
+    compatibility packs (3 and 4) owe twenty, twenty-two or twenty-four runtime cases on a pair; the basic packs (1
+    and 2) carry three inbounds and owe six, eight or ten cases per node, twelve, fourteen or sixteen on a base pair.
+    Vision is available only in packs 2 and 4. A missing expected case forbids PASS and does not reduce the count.
   counts:
   - {observable: mandatory Data Plane runtime cases, live: 'A fresh pair has twenty, twenty-two or twenty-four mandatory cases
-      by Vision inbounds.', podman: 'matrix:multi-node:positive-cases'}
+      by Vision inbounds. Базовая пара имеет двенадцать, четырнадцать или шестнадцать обязательных проверок',
+      podman: 'case:DP-01:assertion'}
 - id: vision-independence
   contract: Independent optional Vision domains
   live_requirement: Independent Optional Vision Domains
   live_asserts: ['It SHALL verify each configured Vision certificate, inbound, Host, route and fallback only on its owning
-      VPS.', 'Without Vision, each fresh traffic node SHALL keep all five default inbounds, including Hysteria2 using its
-      own primary certificate.']
+      VPS.', 'Для полной матрицы каждый сервер явно получает набор 3 или 4, для базовой пары — 1 или 2. Ошибка Vision
+      завершает установку этого сервера. Hysteria2 использует основной сертификат.', 'Without Vision, each fresh traffic
+      node SHALL keep all five default inbounds, including Hysteria2 using its own primary certificate.']
   cases: [VIS-01, VIS-07]
-  agreement: Enabling Vision on one node leaves the other node's five-inbound topology, certificate and route untouched in
-    both suites, and a Vision failure fails the host that owns it.
+  agreement: Enabling Vision on one node leaves the other node's topology, certificate and route untouched in both
+    suites, and a Vision failure fails the host that owns it. The full compatibility matrix selects pack 3 or 4 per
+    node; the base pair selects pack 1 or 2, so absent Vision is the three-inbound base topology (four TCP inbounds plus
+    Hysteria2 only in the full matrix).
 - id: firewall-evidence
   contract: Firewall isolation evidence
   live_requirement: UFW Firewall Isolation Verification

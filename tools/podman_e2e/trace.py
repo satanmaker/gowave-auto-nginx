@@ -269,37 +269,66 @@ def unstated(table: Dict[str, Any]) -> List[Dict[str, Any]]:
     return list(table.get("journeys_by_requirement") or [])
 
 
-def _matrix_optional_inbounds() -> Dict[str, bool]:
+def _matrix_inbound_packs() -> Dict[str, Tuple[int, ...]]:
     data = load_matrix()
     return {
-        str(entry.get("id")): bool(entry.get("optional"))
+        str(entry.get("id")): matrix_module.inbound_packs(str(entry.get("id")), data)
         for entry in data.get("inbounds") or []
     }
+
+
+def _combination_packs(
+    topology: str, combination: str,
+) -> Tuple[Optional[int], Optional[int]]:
+    """The Panel and Node protocol pack numbers one matrix combination names."""
+    if topology == "aio":
+        try:
+            return int(combination), None
+        except ValueError:
+            return None, None
+    if topology == "multi-node":
+        panel, _, node = str(combination).partition("-")
+        try:
+            return int(panel), int(node)
+        except ValueError:
+            return None, None
+    return None, None
+
+
+# Old run directories record the pre-pack Vision combination. Reading them maps
+# that combination to the packs it selected (compatibility base or extended).
+LEGACY_COMBINATIONS = {
+    "disabled": "3",
+    "enabled": "4",
+    "neither": "3-3",
+    "panel-only": "4-3",
+    "node-only": "3-4",
+    "both": "4-4",
+}
 
 
 def _tuple_applies(
     tuple_entry: Dict[str, Any],
     topology: str,
-    optional_inbounds: Dict[str, bool],
-    vision: bool,
-    node_vision: bool,
+    inbound_packs: Dict[str, Tuple[int, ...]],
+    pack: int,
+    node_pack: Optional[int],
 ) -> bool:
-    if not optional_inbounds.get(str(tuple_entry.get("inbound"))):
-        return True
+    packs = inbound_packs.get(str(tuple_entry.get("inbound")), ())
     if topology == "aio":
-        return vision
+        return pack in packs
     if topology == "multi-node":
         node = str(tuple_entry.get("node") or "")
-        return vision if node == "panel" else node_vision
+        return (pack if node == "panel" else node_pack) in packs
     return False
 
 
 def _journey_applies(
     case: Dict[str, Any],
     topology: str,
-    optional_inbounds: Dict[str, bool],
-    vision: bool,
-    node_vision: bool,
+    inbound_packs: Dict[str, Tuple[int, ...]],
+    pack: Optional[int],
+    node_pack: Optional[int],
 ) -> bool:
     tuples = [
         tuple_entry
@@ -310,8 +339,14 @@ def _journey_applies(
     ]
     if not tuples:
         return True
+    if pack is None:
+        # No pack combination chosen: the universe of declared journeys.
+        return True
     return all(
-        _tuple_applies(tuple_entry, topology, optional_inbounds, vision, node_vision)
+        _tuple_applies(
+            tuple_entry, topology, inbound_packs, pack,
+            pack if node_pack is None else node_pack,
+        )
         for tuple_entry in tuples
     )
 
@@ -326,18 +361,19 @@ def _direct_driver(case: Dict[str, Any], topology: str) -> bool:
 
 
 def declared_cases(
-    vision: bool = False,
-    node_vision: bool = False,
+    pack: Optional[int] = None,
+    node_pack: Optional[int] = None,
     catalogue: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, List[str]]:
     """The executable journeys each topology declares, from the catalog and matrix.
 
     No suite module is imported: the catalog records the executable
-    declarations, and a step's optional matrix tuples decide applicability for
-    the chosen Vision configuration, matching what the runner builds.
+    declarations, and a step's matrix tuples decide applicability by the
+    protocol pack of the node that runs them. With no pack given the universe
+    of declared journeys is returned, every inbound belonging to some pack.
     """
     catalogue = catalogue if catalogue is not None else catalog_module.load_catalog()
-    optional = _matrix_optional_inbounds()
+    inbound_packs = _matrix_inbound_packs()
     declared: Dict[str, List[str]] = {topology: [] for topology in TOPOLOGIES}
     for case in catalogue.get("cases") or []:
         if not isinstance(case, dict) or not case.get("id"):
@@ -345,7 +381,7 @@ def declared_cases(
         for topology in TOPOLOGIES:
             if not _direct_driver(case, topology):
                 continue
-            if not _journey_applies(case, topology, optional, vision, node_vision):
+            if not _journey_applies(case, topology, inbound_packs, pack, node_pack):
                 continue
             declared[topology].append(str(case["id"]))
     return declared
@@ -864,9 +900,24 @@ def resolve_count(
             return [value]
         entry = (matrix.get("topologies") or {}).get(section)
         counts = (entry or {}).get("positive_case_counts")
-        if field != "positive-cases" or not isinstance(counts, dict) or not counts:
+        if not isinstance(counts, dict) or not counts:
             raise ValueError(f"unknown count source {token!r}")
-        return sorted({int(value) for value in counts.values()})
+        if field == "positive-cases":
+            return sorted({int(value) for value in counts.values()})
+        if field == "positive-cases-compat":
+            # The compatibility packs (3 and 4) are the extended matrix; the
+            # basic packs (1 and 2) carry three inbounds and add no WebSocket
+            # or Trojan gRPC case.
+            compat = {str(pack) for pack in matrix_module.COMPAT_PACKS}
+            selected = [
+                int(value)
+                for key, value in counts.items()
+                if all(part in compat for part in str(key).split("-"))
+            ]
+            if not selected:
+                raise ValueError(f"unknown count source {token!r}")
+            return sorted(set(selected))
+        raise ValueError(f"unknown count source {token!r}")
     if kind == "case":
         case_id, _, field = rest.partition(":")
         case = next(
@@ -1130,112 +1181,93 @@ def unstated_cases(table: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def _catalog_positive_variants(catalogue: Dict[str, Any]) -> Dict[str, Dict[str, int]]:
-    optional = _matrix_optional_inbounds()
+    inbound_packs = _matrix_inbound_packs()
     data = load_matrix()
-    nodes = [
-        str(node)
-        for node in (data.get("topologies") or {}).get("multi-node", {}).get("nodes") or []
+    counts: Dict[str, Dict[str, int]] = {"aio": {}, "multi-node": {}}
+    tuples = [
+        tuple_entry
+        for case in catalogue.get("cases") or []
+        if isinstance(case, dict)
+        for step in case.get("steps") or []
+        if isinstance(step, dict)
+        for tuple_entry in step.get("matrix_tuples") or []
+        if isinstance(tuple_entry, dict)
     ]
-    aio_base = aio_optional = 0
-    multi_base = 0
-    multi_optional = {node: 0 for node in nodes}
-    for case in catalogue.get("cases") or []:
-        if not isinstance(case, dict):
-            continue
-        for step in case.get("steps") or []:
-            if not isinstance(step, dict):
-                continue
-            for tuple_entry in step.get("matrix_tuples") or []:
-                if not isinstance(tuple_entry, dict):
-                    continue
-                is_optional = bool(optional.get(str(tuple_entry.get("inbound")), False))
-                node = tuple_entry.get("node")
-                if node in (None, ""):
-                    if is_optional:
-                        aio_optional += 1
-                    else:
-                        aio_base += 1
-                else:
-                    node_name = str(node)
-                    if is_optional:
-                        multi_optional[node_name] = multi_optional.get(node_name, 0) + 1
-                    else:
-                        multi_base += 1
-    one_node = sorted(set(multi_optional.values()))
-    return {
-        "aio": {
-            "vision_disabled": aio_base,
-            "vision_enabled": aio_base + aio_optional,
-        },
-        "multi-node": {
-            "vision_neither": multi_base,
-            "vision_one_node": multi_base + (one_node[0] if len(one_node) == 1 else 0),
-            "vision_both": multi_base + sum(multi_optional.values()),
-        },
-    }
+
+    def members(tuple_entry: Dict[str, Any]) -> Tuple[int, ...]:
+        return inbound_packs.get(str(tuple_entry.get("inbound")), ())
+
+    for pack in matrix_module.PROTOCOL_PACKS:
+        counts["aio"][f"pack_{pack}"] = sum(
+            1 for entry in tuples
+            if entry.get("node") in (None, "") and pack in members(entry)
+        )
+    for pair in matrix_module.pack_pairs(data):
+        panel_pack, _, node_pack = pair.partition("-")
+        panel = int(panel_pack)
+        node = int(node_pack)
+        counts["multi-node"][f"pack_{pair.replace('-', '_')}"] = sum(
+            1 for entry in tuples
+            if (
+                entry.get("node") == "panel" and panel in members(entry)
+            ) or (
+                entry.get("node") == "node" and node in members(entry)
+            )
+        )
+    return counts
 
 
 def _matrix_positive_variants(matrix: Dict[str, Any]) -> Dict[str, Dict[str, int]]:
     clients = len(matrix_module.clients(matrix, data_plane_only=True))
-    inbounds = matrix.get("inbounds") or []
-    non_optional = sum(1 for inbound in inbounds if not inbound.get("optional"))
-    optional = len(inbounds) - non_optional
-    nodes = len((matrix.get("topologies") or {}).get("multi-node", {}).get("nodes") or [])
-    base = non_optional * clients * nodes
-    return {
-        "aio": {
-            "disabled": non_optional * clients,
-            "enabled": len(inbounds) * clients,
-        },
-        "multi-node": {
-            "neither": base,
-            "panel-only": base + optional * clients,
-            "node-only": base + optional * clients,
-            "both": base + optional * clients * nodes,
-        },
-    }
+    counts: Dict[str, Dict[str, int]] = {"aio": {}, "multi-node": {}}
+    for pack in matrix_module.PROTOCOL_PACKS:
+        counts["aio"][str(pack)] = len(matrix_module.inbounds(matrix, pack)) * clients
+    for pair in matrix_module.pack_pairs(matrix):
+        panel_pack, _, node_pack = pair.partition("-")
+        counts["multi-node"][pair] = (
+            len(matrix_module.inbounds(matrix, int(panel_pack)))
+            + len(matrix_module.inbounds(matrix, int(node_pack)))
+        ) * clients
+    return counts
 
 
 def positive_counts(catalogue: Optional[Dict[str, Any]] = None) -> List[str]:
     """Expected positive cases derive from the catalog tuples and matrix applicability.
 
-    The catalog's explicit matrix tuples count each topology/Vision variant; the
-    manifest declares both the same variant counts and the optional inbounds.
-    Disagreement between catalog tuples, catalog expected counts and the manifest
-    is reported without importing a suite module.
+    The catalog's explicit matrix tuples count each protocol-pack combination; the
+    manifest declares both the same variant counts and the inbounds of each
+    pack. Disagreement between catalog tuples, catalog expected counts and the
+    manifest is reported without importing a suite module.
     """
     catalogue = catalogue if catalogue is not None else catalog_module.load_catalog()
     derived = _catalog_positive_variants(catalogue)
     manifest = _matrix_positive_variants(load_matrix())
     expected = catalogue.get("expected_positive_case_counts") or {}
-    mapping = {
-        "aio": {
-            "vision_disabled": ("disabled",),
-            "vision_enabled": ("enabled",),
-        },
-        "multi-node": {
-            "vision_neither": ("neither",),
-            "vision_one_node": ("panel-only", "node-only"),
-            "vision_both": ("both",),
-        },
-    }
     problems: List[str] = []
-    for topology, variants in mapping.items():
-        for variant, manifest_keys in variants.items():
-            catalog_count = derived.get(topology, {}).get(variant)
-            expected_count = expected.get(topology, {}).get(variant)
+    for topology, variants in derived.items():
+        declared_expected = expected.get(topology) or {}
+        for variant, catalog_count in variants.items():
+            expected_count = declared_expected.get(variant)
             if expected_count != catalog_count:
                 problems.append(
                     f"{topology}/{variant}: the manifest declares {expected_count} positive cases, "
                     f"the catalog tuples declare {catalog_count}"
                 )
-            for key in manifest_keys:
-                manifest_count = manifest.get(topology, {}).get(key)
-                if manifest_count != catalog_count:
-                    problems.append(
-                        f"{topology}/{key}: the matrix declares {manifest_count} positive cases, "
-                        f"the catalog tuples declare {catalog_count}"
-                    )
+            if topology == "aio":
+                key = variant.removeprefix("pack_")
+            else:
+                key = variant.removeprefix("pack_").replace("_", "-")
+            manifest_count = manifest.get(topology, {}).get(key)
+            if manifest_count != catalog_count:
+                problems.append(
+                    f"{topology}/{key}: the matrix declares {manifest_count} positive cases, "
+                    f"the catalog tuples declare {catalog_count}"
+                )
+        extra = sorted(set(declared_expected) - set(variants))
+        if extra:
+            problems.append(
+                f"{topology}: the catalog names configurations no matrix pack declares: {extra}"
+            )
     return problems
 
 
@@ -1299,11 +1331,13 @@ def matrix_rows_of(row: Dict[str, Any], catalogue: Optional[Dict[str, Any]] = No
 
 
 def required_matrix_rows() -> List[Tuple[str, str, str, str]]:
-    """Every (topology, node, inbound, client) row the manifest calls non-optional.
+    """Every (topology, node, inbound, client) row the manifest declares.
 
-    A Multi-Node row is counted once per node: ``panel/REALITY/xray`` and
-    ``node/REALITY/xray`` are two cases, and a scenario that names only one of
-    them has not claimed the other. All-in-One rows carry an empty node.
+    Every inbound belongs to at least one protocol pack, so every row is owed
+    by some suite configuration. A Multi-Node row is counted once per node:
+    ``panel/REALITY/xray`` and ``node/REALITY/xray`` are two cases, and a
+    scenario that names only one of them has not claimed the other. All-in-One
+    rows carry an empty node.
     """
     matrix = load_matrix()
     # Only the clients that carry proxy traffic have a per-inbound case: the
@@ -1316,8 +1350,6 @@ def required_matrix_rows() -> List[Tuple[str, str, str, str]]:
     ]
     rows_: List[Tuple[str, str, str, str]] = []
     for inbound in matrix.get("inbounds") or []:
-        if inbound.get("optional"):
-            continue
         for client in clients:
             rows_.append(("aio", "", str(inbound["id"]), client))
             for node in nodes:
@@ -1402,10 +1434,16 @@ def _run_count_problems(directory: Path) -> List[str]:
     except json.JSONDecodeError as error:
         return [f"{result}: is not JSON ({error})"]
     topology = str(data.get("topology") or "")
-    # ``environment.vision`` is the matrix's own combination key (``disabled``,
-    # ``neither``, ``panel-only``, …), so the manifest is read with it directly
-    # rather than through a second translation table that could fall behind.
-    combination = str((data.get("environment") or {}).get("vision") or "")
+    # ``environment.protocol_pack`` is the matrix's own pack combination key
+    # (``1``, ``1-2``, …), so the manifest is read with it directly rather than
+    # through a second translation table that could fall behind. Older run
+    # directories name the pre-pack Vision combination, which is mapped to the
+    # packs it selected.
+    environment = data.get("environment") or {}
+    raw = str(environment.get("protocol_pack") or "")
+    combination = LEGACY_COMBINATIONS.get(
+        str(environment.get("vision") or ""), raw,
+    ) if not raw else raw
     counts = (
         (load_matrix().get("topologies") or {}).get(topology, {}).get("positive_case_counts")
         or {}
@@ -1415,8 +1453,8 @@ def _run_count_problems(directory: Path) -> List[str]:
     expected = counts.get(combination)
     if expected is None:
         return [
-            f"{result}: records the topology {topology!r} and the Vision combination "
-            f"{combination!r}, which the manifest declares no count for"
+            f"{result}: records the topology {topology!r} and the protocol pack "
+            f"combination {combination!r}, which the manifest declares no count for"
         ]
     known_ids = _implemented_ids(topology, catalogue)
     failures: List[str] = []
@@ -1483,21 +1521,13 @@ def _matrix_journey_ids(topology: str, catalogue: Dict[str, Any]) -> Set[str]:
 def _expected_positive_ids(
     topology: str, combination: str, catalogue: Dict[str, Any]
 ) -> Set[str]:
-    optional = _matrix_optional_inbounds()
+    inbound_packs = _matrix_inbound_packs()
+    pack, node_pack = _combination_packs(topology, combination)
+    if pack is None:
+        return set()
 
     def applies(tuple_entry: Dict[str, Any]) -> bool:
-        if not optional.get(str(tuple_entry.get("inbound"))):
-            return True
-        if topology == "aio":
-            return combination == "enabled"
-        node = str(tuple_entry.get("node") or "")
-        if combination == "both":
-            return True
-        if combination == "panel-only":
-            return node == "panel"
-        if combination == "node-only":
-            return node == "node"
-        return False
+        return _tuple_applies(tuple_entry, topology, inbound_packs, pack, node_pack)
 
     result: Set[str] = set()
     for case in catalogue.get("cases") or []:

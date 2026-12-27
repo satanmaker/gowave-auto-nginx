@@ -42,6 +42,9 @@ WHITELIST_KEYS = {
     "NODE_KNOWN_HOSTS_PATH",
     "ACME_MODE",
     "INSTALL_MODE",
+    "PANEL_PROTOCOL_PACK",
+    "NODE_PROTOCOL_PACK",
+    "EXIT_PROTOCOL_PACK",
     "ADMIN_EMAIL",
     "GOWAVE_PANEL_VERSION",
     "GOWAVE_NODE_VERSION",
@@ -343,6 +346,41 @@ def load_config(path: str | Path, skip_mode_check: bool = False) -> LiveVPSConfi
         )
     parsed["INSTALL_MODE"] = install_mode
 
+    def parse_protocol_pack(key: str, vision_key: Optional[str], vision: Any) -> int:
+        """The protocol pack a server installs, consistent with its Vision domain.
+
+        A pack carrying Vision (2 or 4) requires the domain and a pack without it
+        (1 or 3) has nowhere to terminate one. A configuration that names no pack
+        keeps the full compatibility set — pack 4 with a Vision domain and pack 3
+        without — so every existing cell keeps the matrix it was written against
+        while a base-pair cell asks for packs 1 and 2 explicitly.
+        """
+        raw = raw_pairs.get(key, "").strip()
+        if not raw:
+            return 4 if vision else 3
+        if raw not in ("1", "2", "3", "4"):
+            raise ValueError(f"Invalid {key}: '{raw}'. Must be 1, 2, 3 or 4.")
+        pack = int(raw)
+        if (pack in (2, 4)) != bool(vision):
+            if pack in (2, 4):
+                raise ValueError(f"{key}={pack} requires {vision_key}.")
+            raise ValueError(f"{key}={pack} excludes {vision_key}.")
+        return pack
+
+    if install_mode == "panel-only":
+        if raw_pairs.get("PANEL_PROTOCOL_PACK", "").strip():
+            raise ValueError(
+                "PANEL_PROTOCOL_PACK requires a traffic plane; INSTALL_MODE=panel-only deploys none on the Panel."
+            )
+        parsed["PANEL_PROTOCOL_PACK"] = None
+    else:
+        parsed["PANEL_PROTOCOL_PACK"] = parse_protocol_pack(
+            "PANEL_PROTOCOL_PACK", "PANEL_VISION_DOMAIN", parsed["PANEL_VISION_DOMAIN"],
+        )
+    parsed["NODE_PROTOCOL_PACK"] = parse_protocol_pack(
+        "NODE_PROTOCOL_PACK", "NODE_VISION_DOMAIN", parsed["NODE_VISION_DOMAIN"],
+    )
+
     # Component versions follow the upstream release channel by default: "latest"
     # is the documented value, and the runner then verifies that each component
     # reports some version instead of comparing it to a hardcoded tag. An explicit
@@ -534,6 +572,9 @@ def load_config(path: str | Path, skip_mode_check: bool = False) -> LiveVPSConfi
             validate_public_ip(raw_pairs["EXPECTED_EXIT_EGRESS_IP"], "EXPECTED_EXIT_EGRESS_IP")
             if raw_pairs.get("EXPECTED_EXIT_EGRESS_IP") else None
         )
+        parsed["EXIT_PROTOCOL_PACK"] = parse_protocol_pack(
+            "EXIT_PROTOCOL_PACK", "EXIT_VISION_DOMAIN", parsed["EXIT_VISION_DOMAIN"],
+        )
         if policy == "RESTORE_SNAPSHOT" and not raw_pairs.get("EXIT_SNAPSHOT_ID", "").strip():
             raise ValueError("EXIT_SNAPSHOT_ID is mandatory when TEST_TEARDOWN_POLICY=RESTORE_SNAPSHOT and EXIT_IP is set.")
         parsed["EXIT_SNAPSHOT_ID"] = raw_pairs.get("EXIT_SNAPSHOT_ID")
@@ -544,6 +585,7 @@ def load_config(path: str | Path, skip_mode_check: bool = False) -> LiveVPSConfi
         parsed["EXIT_DOMAIN"] = None
         parsed["EXIT_REALITY_DOMAIN"] = None
         parsed["EXIT_VISION_DOMAIN"] = None
+        parsed["EXIT_PROTOCOL_PACK"] = None
         parsed["EXIT_SSH_PORT"] = parse_port(raw_pairs.get("EXIT_SSH_PORT", "22"), "EXIT_SSH_PORT")
         parsed["EXIT_SSH_USER"] = "root"
         parsed["EXIT_SSH_KEY_PATH"] = None

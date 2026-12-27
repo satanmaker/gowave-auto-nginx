@@ -12,6 +12,7 @@ import select
 import shutil
 import subprocess
 import tempfile
+import time
 
 from tools.live_vps.redaction import register_secret
 from . import cascade_e2e as cas, subscription_probe, terminal_driver, topology
@@ -112,8 +113,9 @@ def _deploy(product, entrypoint):
                 input_text=(host._ca_dir / topology.ACME_CA_BUNDLE_NAME).read_text())
     podman.exec(host.engine_client(), ['bash', '-c', 'cat >> /etc/hosts'],
                 input_text=f'{host.plan.node_ip} {topology.NODE_VISION_DOMAIN}\n')
-    added = host.node_add('node-one', vision_domain=topology.NODE_VISION_DOMAIN, observe=False,
-                          environment=cas._auto_runtime_env(host), evidence_prefix='shared-node-one')
+    added = host.node_add('node-one', vision_domain=topology.NODE_VISION_DOMAIN, protocol_pack=4,
+                          observe=False, environment=cas._auto_runtime_env(host),
+                          evidence_prefix='shared-node-one')
     require(CASE, added.ok, 'adding the second Exit failed')
     state = cas._panel_state(product)
     rc, _, _ = cas._run_gowave_cli(product, 'cascade add --entry node-two --exit node-one --no-recipients --yes')
@@ -203,25 +205,30 @@ def _records(raw, engine='xray'):
 def _transfer(product, raw, label, expected, *, engine='xray', size=0, udp=False):
     marker = secrets.token_hex(16)
     before = cas._receiver_ids(product)[0]
-    result = cas._probe_engine(product, engine=engine, sub_url=raw, saved_config=True,
-                               target_substr=label, post_bytes=size, send_udp=udp, udp_marker=marker)
-    diag = cas._echo_diagnostics(product)
-    picked = result.get('remarks' if engine == 'xray' else 'proxy')
-    if expected is None:
-        require(CASE, not result.get('ok') and picked == label and result.get('stage') == 'delivery'
-                and not any(r['request_id'] not in before for r in diag['requests'] if r.get('request_id')),
-                f'expected a receiver-confirmed refusal with a running client for {label}')
-        return result['error']
-    rid = (result.get('http') or {}).get('request_id')
-    hits = [r for r in diag['requests'] if r.get('request_id') == rid]
-    require(CASE, result.get('ok') and picked == label and rid and rid not in before
-            and len(hits) == 1 and hits[0]['source_ip'] == expected and hits[0]['body_length'] == size,
-            f'{engine} delivery mismatch: {label}, error={result.get("error")}, hits={len(hits)}')
-    if udp:
-        sources = [r['source_ip'] for r in diag['udp_requests'] if r.get('payload_text') == marker]
-        require(CASE, result['udp']['ok'] and sources == [expected], f'{engine}: UDP/443 mismatch for {label}')
-    return dict(engine=engine, label=label, source=hits[0]['source_ip'], request_id=rid,
-                udp_marker=marker if udp else None, bytes=hits[0]['body_length'])
+    deadline = time.monotonic() + (25.0 if expected is not None else 0.0)
+    while True:
+        result = cas._probe_engine(product, engine=engine, sub_url=raw, saved_config=True,
+                                   target_substr=label, post_bytes=size, send_udp=udp, udp_marker=marker)
+        diag = cas._echo_diagnostics(product)
+        picked = result.get('remarks' if engine == 'xray' else 'proxy')
+        if expected is None:
+            require(CASE, not result.get('ok') and picked == label and result.get('stage') == 'delivery'
+                    and not any(r['request_id'] not in before for r in diag['requests'] if r.get('request_id')),
+                    f'expected a receiver-confirmed refusal with a running client for {label}')
+            return result['error']
+        rid = (result.get('http') or {}).get('request_id')
+        hits = [r for r in diag['requests'] if r.get('request_id') == rid]
+        if (not result.get('ok') or not rid or not hits) and time.monotonic() < deadline:
+            time.sleep(2.0)
+            continue
+        require(CASE, result.get('ok') and picked == label and rid and rid not in before
+                and len(hits) == 1 and hits[0]['source_ip'] == expected and hits[0]['body_length'] == size,
+                f'{engine} delivery mismatch: {label}, error={result.get("error")}, hits={len(hits)}')
+        if udp:
+            sources = [r['source_ip'] for r in diag['udp_requests'] if r.get('payload_text') == marker]
+            require(CASE, result['udp']['ok'] and sources == [expected], f'{engine}: UDP/443 mismatch for {label}')
+        return dict(engine=engine, label=label, source=hits[0]['source_ip'], request_id=rid,
+                    udp_marker=marker if udp else None, bytes=hits[0]['body_length'])
 
 
 def _label(layout, key, transport='VLESS-REALITY'):

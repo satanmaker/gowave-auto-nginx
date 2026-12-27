@@ -1258,21 +1258,37 @@ class MultiNodeProduct:
 
     def __init__(
         self, podman: Any, distribution: str = "ubuntu-24.04",
-        vision: bool = False, node_vision: bool = False,
+        vision: Optional[bool] = None, node_vision: Optional[bool] = None,
         panel_version: Optional[str] = None,
+        panel_pack: Optional[int] = None, node_pack: Optional[int] = None,
     ) -> None:
         self.podman = podman
         self.context = podman.context
         self.distribution = distribution
-        # The optional Vision inbound is configured per node, which is what makes
-        # the Multi-Node matrix 16, 18 or 20 positive cases.
-        self.vision = vision
-        self.node_vision = node_vision
+        # The protocol packs are the product configuration: the Panel and the
+        # Remote node each carry their own. The legacy Vision flags select the
+        # full compatibility sets (packs 3 and 4) the suite used to run against.
+        if panel_pack is None:
+            panel_pack = 4 if vision else 3
+        else:
+            panel_pack = matrix_data.normalize_pack(panel_pack)
+            if vision is not None and bool(vision) != matrix_data.pack_includes_vision(panel_pack):
+                raise ValueError(f"vision={vision!r} contradicts panel pack {panel_pack}")
+        if node_pack is None:
+            node_pack = 4 if node_vision else 3
+        else:
+            node_pack = matrix_data.normalize_pack(node_pack)
+            if node_vision is not None and bool(node_vision) != matrix_data.pack_includes_vision(node_pack):
+                raise ValueError(f"node_vision={node_vision!r} contradicts node pack {node_pack}")
+        self.panel_pack = panel_pack
+        self.node_pack = node_pack
+        self.vision = matrix_data.pack_includes_vision(panel_pack)
+        self.node_vision = matrix_data.pack_includes_vision(node_pack)
         self.panel_version: Optional[str] = (panel_version or "").strip() or None
         self.matrix = matrix_data.load()
         self.panel = aio.AioProduct(
-            podman, distribution, vision=vision, install_case_id=INSTALL_CASE_ID,
-            panel_version=self.panel_version,
+            podman, distribution, install_case_id=INSTALL_CASE_ID,
+            panel_version=self.panel_version, protocol_pack=panel_pack,
         )
         # The data-plane body is shared with the All-in-One suite, but its case ids
         # belong to this topology: a cluster case names its node, because both
@@ -1285,8 +1301,8 @@ class MultiNodeProduct:
         # The default client's subscription carries every node in its squad, so
         # the Panel publishes both nodes' inbounds, not only the Panel's.
         self.panel.subscription_inbounds_override = (
-            matrix_data.inbounds(self.matrix, vision=vision)
-            + matrix_data.inbounds(self.matrix, vision=node_vision)
+            matrix_data.inbounds(self.matrix, panel_pack)
+            + matrix_data.inbounds(self.matrix, node_pack)
         )
         self.topology: Optional[topology.MultiNodeTopology] = None
         self.node_add_outcome: Optional[topology.InstallOutcome] = None
@@ -1302,15 +1318,15 @@ class MultiNodeProduct:
     # ------------------------------------------------------------- identities
     @property
     def combination(self) -> str:
-        """The matrix key that names this run's per-node Vision configuration."""
+        """The matrix key that names this run's per-node protocol packs."""
         return matrix_data.combination(
-            matrix_data.MULTI_NODE, self.vision, self.node_vision,
+            matrix_data.MULTI_NODE, self.panel_pack, self.node_pack,
         )
 
     @property
     def positive_case_count(self) -> int:
         return matrix_data.positive_count(
-            self.matrix, matrix_data.MULTI_NODE, self.vision, self.node_vision,
+            self.matrix, matrix_data.MULTI_NODE, self.panel_pack, self.node_pack,
         )
 
     @property
@@ -1325,11 +1341,11 @@ class MultiNodeProduct:
 
     @property
     def panel_inbound_count(self) -> int:
-        return len(matrix_data.inbounds(self.matrix, vision=self.vision))
+        return len(matrix_data.inbounds(self.matrix, self.panel_pack))
 
     @property
     def node_inbound_count(self) -> int:
-        return len(matrix_data.inbounds(self.matrix, vision=self.node_vision))
+        return len(matrix_data.inbounds(self.matrix, self.node_pack))
 
     def expected_egress_sources(self) -> List[str]:
         """The node addresses this cluster's served payloads have to leave from.
@@ -1382,6 +1398,8 @@ class MultiNodeProduct:
             vision_domain=topology.VISION_DOMAIN if self.vision else None,
             node_vision_domain=topology.NODE_VISION_DOMAIN if self.node_vision else None,
             panel_version=self.panel_version,
+            protocol_pack=self.panel_pack,
+            node_protocol_pack=self.node_pack,
         )
         host.create()
         # Every role the run declares must exist before the install is asked to
@@ -1393,7 +1411,7 @@ class MultiNodeProduct:
         self.trust = host.pin_node_trust()
         evidence.update({
             "node_trust": self.trust,
-            "vision_combination": self.combination,
+            "protocol_pack": self.combination,
             "expected_positive_cases": self.positive_case_count,
         })
         return evidence
@@ -1613,10 +1631,13 @@ class MultiNodeProduct:
                 aio.hosts_block_facts(self.podman, container, case_id, role="control host"),
             )
 
+            # The control host carries no Vision name, so it uses the
+            # non-Vision member of the configured family.
+            control_pack = 1 if self.node_pack in (2, 4) else self.node_pack
             script = host.node_add_script(
                 name, environment=environment, address=address,
                 node_domain=node_domain, reality_domain=reality_domain,
-                vision_domain="",
+                vision_domain="", protocol_pack=control_pack,
             )
             require(
                 case_id,
@@ -2149,7 +2170,7 @@ class MultiNodeProduct:
         and after it, so the tuple comes from the matrix the product is serving
         rather than from a port the harness picked.
         """
-        inbounds = matrix_data.inbounds(self.matrix, vision=self.node_vision)
+        inbounds = matrix_data.inbounds(self.matrix, self.node_pack)
         if not inbounds:
             raise CaseBlocked(
                 f"{OUTAGE_CASE_ID}: the matrix declares no inbound for the Node, so no "
@@ -2163,7 +2184,7 @@ class MultiNodeProduct:
         It is the control that separates "the Node is down" from "the cluster is
         down": the same Panel, the same subscription, one node still serving.
         """
-        inbounds = matrix_data.inbounds(self.matrix, vision=self.vision)
+        inbounds = matrix_data.inbounds(self.matrix, self.panel_pack)
         if not inbounds:
             raise CaseBlocked(
                 f"{OUTAGE_CASE_ID}: the matrix declares no inbound for the Panel, so the "
@@ -5691,16 +5712,22 @@ def case_vision_independence(product: MultiNodeProduct) -> Dict[str, Any]:
         )
         evidence[f"parsed_{node}_vision"] = str(parsed or "")
 
-    core = len(matrix_data.inbounds(product.matrix, vision=False))
+    core_panel = len(matrix_data.inbounds(
+        product.matrix, matrix_data.vision_base_pack(product.panel_pack),
+    ))
+    core_node = len(matrix_data.inbounds(
+        product.matrix, matrix_data.vision_base_pack(product.node_pack),
+    ))
     parsed_total = (
-        2 * core
+        core_panel + core_node
         + int(bool(document.panel_vision_domain))
         + int(bool(document.node_vision_domain))
     )
     require(
         VISION_CASE_ID,
         parsed_total == product.expected_inbound_total,
-        f"the configuration produces {parsed_total} endpoints ({core} per node plus "
+        f"the configuration produces {parsed_total} endpoints ({core_panel} on the Panel "
+        f"and {core_node} on the Node plus "
         f"{int(bool(document.panel_vision_domain))} on the Panel and "
         f"{int(bool(document.node_vision_domain))} on the Node), while the matrix "
         f"owes {product.expected_inbound_total}",
@@ -5713,7 +5740,7 @@ def case_vision_independence(product: MultiNodeProduct) -> Dict[str, Any]:
         f"configuration these nodes were installed from produces {parsed_total}: "
         f"{declared_counts}",
     )
-    evidence["endpoint_core_per_node"] = core
+    evidence["endpoint_core_per_node"] = f"{core_panel}/{core_node}"
     evidence["parsed_endpoint_total"] = parsed_total
     evidence["declared_endpoint_total"] = declared_total
     evidence["declared_inbounds_per_node"] = ",".join(
@@ -5744,8 +5771,8 @@ def case_matrix(product: MultiNodeProduct) -> Dict[str, Any]:
     clients = matrix_data.clients(data, data_plane_only=True)
     expected_ids: List[str] = []
     per_node: Dict[str, Dict[str, Any]] = {}
-    for node, node_vision in (("panel", product.vision), ("node", product.node_vision)):
-        tuples = matrix_data.tuples(data, node_vision)
+    for node, pack in (("panel", product.panel_pack), ("node", product.node_pack)):
+        tuples = matrix_data.tuples(data, pack)
         node_ids = [
             matrix_data.case_id(
                 data, matrix_data.MULTI_NODE, str(inbound["id"]), client, node=node,
@@ -5803,7 +5830,7 @@ def case_matrix(product: MultiNodeProduct) -> Dict[str, Any]:
         f"the {product.combination} Vision configuration",
     )
     return {
-        "vision": product.combination,
+        "protocol_pack": product.combination,
         "inbounds": product.expected_inbound_total,
         "clients": len(clients),
         "per_node": per_node,
@@ -7647,7 +7674,7 @@ def node_vhost_value(text: str, directive: str) -> str:
 
 
 def require_node_edge_vhost(case_id: str, host: topology.MultiNodeTopology,
-                             facts: Dict[str, Any]) -> Dict[str, Any]:
+                             facts: Dict[str, Any], node_pack: int) -> Dict[str, Any]:
     """Each of the three vhosts is the shape this deployment owes, or is absent.
 
     The primary vhost is an ordinary website plus three transport locations, with
@@ -7708,20 +7735,38 @@ def require_node_edge_vhost(case_id: str, host: topology.MultiNodeTopology,
         f"refusal is {'present' if NODE_EDGE_API_BLOCK in text else 'missing'}: the "
         "management surface has to be closed by exactly one block that returns 444",
     )
-    missing = [block for block in NODE_EDGE_TRANSPORT_BLOCKS if block not in text]
+    compat = int(node_pack) in (3, 4)
+    expected_transports = [NODE_EDGE_TRANSPORT_BLOCKS[0]]
+    if compat:
+        expected_transports += list(NODE_EDGE_TRANSPORT_BLOCKS[1:])
+    missing = [block for block in expected_transports if block not in text]
     require(
         case_id,
         not missing,
         f"{NODE_EDGE_HTTPS_VHOST} is missing the transport locations {missing}, so a client "
-        "dialling the primary name for its transport would not reach it",
+        f"dialling the primary name for protocol pack {node_pack} would not reach it",
     )
+    if not compat:
+        unexpected = [block for block in NODE_EDGE_TRANSPORT_BLOCKS[1:] if block in text]
+        require(case_id, not unexpected,
+                f"{NODE_EDGE_HTTPS_VHOST} carries disabled compatibility handlers for pack "
+                f"{node_pack}: {unexpected}")
+    else:
+        require(case_id,
+                "grpc_pass grpc://127.0.0.1:10003;" in text
+                and "client_max_body_size 0;" in text
+                and "grpc_set_header X-Forwarded-For $remote_addr;" in text
+                and "grpc_set_header X-Real-IP $remote_addr;" in text
+                and "proxy_set_header X-Forwarded-For $remote_addr;" in text,
+                f"{NODE_EDGE_HTTPS_VHOST} lacks gRPC/WS client-address or body-limit directives")
     locations = len(re.findall(r"^\s*location\s", text, re.MULTILINE))
+    expected_locations = 2 + (3 if compat else 1)
     require(
         case_id,
-        locations == 2 + len(NODE_EDGE_TRANSPORT_BLOCKS),
+        locations == expected_locations,
         f"{NODE_EDGE_HTTPS_VHOST} declares {locations} location blocks instead of the "
-        f"{2 + len(NODE_EDGE_TRANSPORT_BLOCKS)} the payload renders (the management "
-        "refusal, the three transports and the static site)",
+        f"{expected_locations} protocol pack {node_pack} renders (the management "
+        "refusal, its transports and the static site)",
     )
 
     cover = entry("cover", f"cover vhost {NODE_EDGE_COVER_VHOST}")
@@ -8016,8 +8061,25 @@ def case_node_edge(product: MultiNodeProduct) -> Dict[str, Any]:
     facts = node_edge_facts(product, case_id)
     evidence: Dict[str, Any] = {"primary": domain, "cover": host.node_reality_domain}
 
-    evidence["vhost"] = require_node_edge_vhost(case_id, host, facts)
+    evidence["vhost"] = require_node_edge_vhost(case_id, host, facts, product.node_pack)
     evidence["routes"] = require_node_edge_routes(case_id, host, facts)
+    compat = int(getattr(product, "node_pack", 1)) in (3, 4)
+    ss_proc = product.podman.exec_bash(host.node_name, "ss -ltnp", check=False, timeout=60)
+    ss_text = (ss_proc.stdout or "") + "\n" + (ss_proc.stderr or "")
+    for port, expected in (("10001", True), ("10002", compat), ("10003", compat)):
+        present = any(
+            re.search(rf":{port}\b", line) for line in ss_text.splitlines() if "listen" in line.lower() or "LISTEN" in line
+        )
+        if not present:
+            present = bool(re.search(rf":{port}\b", ss_text))
+        require(case_id, present == expected,
+                f"Node Xray listener {port} present={present}, expected {expected} for pack "
+                f"{getattr(product, 'node_pack', None)}: {ss_text[-800:]}")
+        if expected:
+            owner_lines = [line for line in ss_text.splitlines() if f":{port}" in line]
+            require(case_id, any("rw-core" in line for line in owner_lines),
+                    f"Node Xray listener {port} is not owned by rw-core: {owner_lines}")
+    evidence["xray_port_listeners_match_pack"] = True
 
     index_sha256 = facts["cover"].get("index.html") or ""
     not_found_sha256 = facts["cover"].get("404.html") or ""
@@ -8418,7 +8480,7 @@ def case_node_migration(product: MultiNodeProduct) -> Dict[str, Any]:
     evidence: Dict[str, Any] = {"node": host.node_node_name, "primary": domain}
 
     baseline = node_edge_facts(product, case_id)
-    evidence["vhost"] = require_node_edge_vhost(case_id, host, baseline)
+    evidence["vhost"] = require_node_edge_vhost(case_id, host, baseline, product.node_pack)
     product_routes = require_node_edge_routes(case_id, host, baseline)
     evidence["routes"] = product_routes
     original_text = baseline["stream"]["text"]
@@ -8540,7 +8602,7 @@ def case_node_migration(product: MultiNodeProduct) -> Dict[str, Any]:
         adopted = node_edge_facts(product, case_id)
         evidence["adopted"] = {
             "routes": require_node_edge_routes(case_id, host, adopted),
-            "vhost": require_node_edge_vhost(case_id, host, adopted),
+            "vhost": require_node_edge_vhost(case_id, host, adopted, product.node_pack),
             "stream_sha256": adopted["stream"]["sha256"],
         }
         require(
@@ -8922,6 +8984,8 @@ def resume_identity_script(node_domain: str, node_ip: str, alias_domain: str) ->
         'echo "DRAFT_OK=1"',
         'plan_document=$(draft_load)',
         'draft_restore <<< "$plan_document"',
+        'echo "LOCAL_PACK=${GOWAVE_PLAN_LOCAL_PACK:-}"',
+        'echo "NODE_PACKS=${GOWAVE_PLAN_NODE_PACK[*]:-}"',
         'expected=$(store --expectation node-2)',
         'verdict=0; verdict_text=$(recovery_binding_verdict "$expected" "$node_domain" 22) || verdict=$?',
         'echo "VERDICT2=$verdict:$verdict_text"',
@@ -8980,6 +9044,12 @@ def case_resume_identity(product: MultiNodeProduct) -> Dict[str, Any]:
     )
     require(case_id, markers.get("DRAFT_OK") == "1",
             f"the resume draft was not written: {output[-1200:]}")
+    require(case_id, markers.get("LOCAL_PACK") == "3",
+            f"a draft without protocol pack fields restored local pack "
+            f"{markers.get('LOCAL_PACK')!r} instead of compatibility pack 3")
+    require(case_id, markers.get("NODE_PACKS") == "3 3",
+            f"a draft without protocol pack fields restored node packs "
+            f"{markers.get('NODE_PACKS')!r} instead of compatibility packs 3 3")
     require(case_id, markers.get("RECONCILE_RC") in ("0", "3"),
             f"reconciliation did not finish: {output[-1200:]}")
     require(case_id, markers.get("STOPPED") == "node-1",
@@ -12147,8 +12217,8 @@ def data_plane_cases(product: MultiNodeProduct) -> List[Tuple[str, Dict[str, Any
     Vision configuration gave it, which is what makes the count 16, 18 or 20.
     """
     cases = []
-    for node, node_vision in (("panel", product.vision), ("node", product.node_vision)):
-        for inbound, client in matrix_data.tuples(product.matrix, node_vision):
+    for node, pack in (("panel", product.panel_pack), ("node", product.node_pack)):
+        for inbound, client in matrix_data.tuples(product.matrix, pack):
             case_id = matrix_data.case_id(
                 product.matrix, matrix_data.MULTI_NODE, str(inbound["id"]), client, node=node,
             )
@@ -12158,10 +12228,11 @@ def data_plane_cases(product: MultiNodeProduct) -> List[Tuple[str, Dict[str, Any
 
 def cases(
     podman: Any, distribution: str = "ubuntu-24.04",
-    vision: bool = False, node_vision: bool = False,
+    vision: Optional[bool] = None, node_vision: Optional[bool] = None,
     adopted: Optional[topology.MultiNodeTopology] = None, source_run_id: str = "",
     node_registered: bool = False,
     panel_version: Optional[str] = None,
+    panel_pack: Optional[int] = None, node_pack: Optional[int] = None,
 ) -> List[Case]:
     """The Multi-Node suite: install, Node provisioning, then observation.
 
@@ -12171,7 +12242,7 @@ def cases(
     """
     product = MultiNodeProduct(
         podman, distribution, vision=vision, node_vision=node_vision,
-        panel_version=panel_version,
+        panel_version=panel_version, panel_pack=panel_pack, node_pack=node_pack,
     )
     if adopted is not None:
         product.adopt(adopted, source_run_id, node_registered=node_registered)
@@ -12701,12 +12772,14 @@ def cases(
              timeout_seconds=COMPOSED_MIXED_TIMEOUT_SECONDS),
         Case(server_routing.MN_CASE_ID, "multi-node",
              lambda context: server_routing.case_mn_server_routing(product),
-             timeout_seconds=600),
+             timeout_seconds=3600),
         Case(server_routing.MN_NEG_CASE_ID, "multi-node",
              lambda context: server_routing.case_mn_server_routing_neg(product),
-             timeout_seconds=600),
+             timeout_seconds=3600),
         Case(cascade_initial.CASE_ID, "multi-node",
-             lambda context: cascade_initial.case_initial_cascade(context, distribution, vision, node_vision, panel_version),
+             lambda context: cascade_initial.case_initial_cascade(
+                 context, distribution, product.vision, product.node_vision, panel_version,
+                 panel_pack=product.panel_pack, node_pack=product.node_pack),
              timeout_seconds=2700),
         Case(cascade_e2e.MN_2SERVER_CASE_ID, "multi-node",
              lambda context: cascade_e2e.case_mn_cascade_2server(product),

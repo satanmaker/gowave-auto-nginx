@@ -59,6 +59,9 @@ PARTIAL_REALITY_DOMAIN = sys.argv[7]
 CA_FILE = sys.argv[8]
 ENV_JSON = json.loads(sys.argv[9])
 VISION_DOMAIN = sys.argv[10]
+PROTOCOL_PACK = (sys.argv[11] if len(sys.argv) > 11 else "").strip()
+if not PROTOCOL_PACK:
+    PROTOCOL_PACK = "2" if VISION_DOMAIN else "1"
 STATE_PATH = Path("/var/lib/gowave-auto-nginx/state.json")
 DRAFT_PATH = Path("/var/lib/gowave-auto-nginx/deployment/active.json")
 ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)")
@@ -246,6 +249,8 @@ try:
     pos_cmd = ["bash", "/repo/gowave-auto.sh", "install"]
     if MODE == "panel-only":
         pos_cmd.append("--panel-only")
+    else:
+        pos_cmd.extend(["--protocol-pack", PROTOCOL_PACK])
     pos_cmd.extend([PANEL_DOMAIN, REALITY_DOMAIN, ADMIN_EMAIL])
     if VISION_DOMAIN:
         pos_cmd.append(VISION_DOMAIN)
@@ -311,11 +316,11 @@ try:
         steps.append(("panel-domain", r"(?:Panel domain|Домен панели) \([^\n]*\): ", PANEL_DOMAIN))
         steps.append(("reality-domain", r"(?:REALITY domain|Домен REALITY) \(SNI;[^\n]*\): ", REALITY_DOMAIN))
         if has_local:
-            if VISION_DOMAIN:
-                steps.append(("vision", yes_no, "y"))
+            steps.append(("local-protocol-pack",
+                          r"(?:Select protocol pack|Выберите набор протоколов)[\s\S]*?"
+                          r"(?:Your choice|Ваш выбор) \[[1-4]\]: ", PROTOCOL_PACK))
+            if PROTOCOL_PACK in ("2", "4"):
                 steps.append(("vision-domain", r"(?:Vision domain|Домен Vision)[^\n]*: ", VISION_DOMAIN))
-            else:
-                steps.append(("vision", yes_no, "n"))
             steps.append(("cover", r"(?:Cover domain|Домен сайта-прикрытия) [\[(][^\n]*[\])]: ", COVER_DOMAIN))
         steps.append(("email", r"Email [^\n]*Let's Encrypt[^\n]*: ", ADMIN_EMAIL))
         if has_local:
@@ -324,7 +329,9 @@ try:
             steps.append(("node-count", r"(?:How many remote nodes should be onboarded|Сколько удалённых нод подключить)\? ", "1"))
             steps.append(("node1-domain", r"(?:Node 1 primary domain|Основной домен ноды 1) \([^\n]*\): ", PARTIAL_NODE_DOMAIN))
             steps.append(("node1-reality", r"(?:Node 1 REALITY domain|Домен REALITY ноды 1) \([^\n]*\): ", PARTIAL_REALITY_DOMAIN))
-            steps.append(("node1-vision", yes_no, "n"))
+            steps.append(("node1-protocol-pack",
+                          r"(?:Select protocol pack|Выберите набор протоколов)[\s\S]*?"
+                          r"(?:Your choice|Ваш выбор) \[[1-4]\]: ", "1"))
             steps.append(("node1-sr", preset_pat, "off"))
         steps.append(("shared", yes_no, "n"))
         steps.append(("client-routing", r"\[1\]: ", "1"))
@@ -440,8 +447,8 @@ try:
 
     # Verify r/R and c/C work right after single-input return from i
     for key, next_pat, next_ans in (
-        ("r", r"Action \(status\|set\|disable\|refresh-data\): ", "status"),
-        ("R", r"Action \(status\|set\|disable\|refresh-data\): ", "status"),
+        ("r", r"Action \(status\|set\|disable\): ", "status"),
+        ("R", r"Action \(status\|set\|disable\): ", "status"),
         ("c", r"Action \(status\|add\|remove\|reapply\): ", "status"),
         ("C", r"Action \(status\|add\|remove\|reapply\): ", "status"),
     ):
@@ -1269,6 +1276,7 @@ def case_login_guide(product: Any) -> Dict[str, Any]:
             ca_file,
             json.dumps(install_env),
             getattr(host, "vision_domain", "") or "",
+            "" if mode == "panel-only" else str(getattr(product, "protocol_pack", "") or ""),
         ))
         + " <<'PY'\n"
         + _POSITIVE_PROBE

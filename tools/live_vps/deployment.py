@@ -231,6 +231,8 @@ def panel_install_command(
     args = [f"{target_dir}/gowave-auto.sh", "install"]
     if config.install_mode == "panel-only":
         args.append("--panel-only")
+    else:
+        args.extend(["--protocol-pack", str(config.panel_protocol_pack)])
     args.extend([
         config.panel_domain,
         config.panel_reality_domain,
@@ -555,6 +557,7 @@ def deploy_node(
     )
     node_add_args = [
         f"{target_dir}/gowave-auto.sh", "node", "add",
+        "--protocol-pack", str(config.node_protocol_pack),
     ]
     if config.node_vision_domain:
         node_add_args.extend(["--vision-domain", config.node_vision_domain])

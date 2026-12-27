@@ -22,31 +22,31 @@ The wizard SHALL offer an exit country detected using the node's own outbound co
 - **THEN** the wizard asks for a valid code, repeats only that question for empty or invalid input and never silently substitutes a country.
 
 ### Requirement: Stable labels reach subscription clients
-A direct managed profile's label SHALL read the confirmed country's flag, the node's display name and one transport token, separated by single spaces: `VLESS-REALITY`, `VLESS-VISION`, `VLESS-XHTTP`, `VLESS-WS`, `TROJAN-GRPC` or `HYSTERIA2`; Cascade profiles SHALL follow the Cascade Host label contract. Relabelling SHALL preserve managed Host identity, connectivity settings and unrelated Hosts.
+Прямая запись SHALL сохранять подтверждённый флаг, отображаемое имя ноды и один токен выбранного транспорта через одиночные пробелы: `VLESS-REALITY`, `VLESS-VISION`, `VLESS-XHTTP`, `VLESS-WS`, `TROJAN-GRPC` или `HYSTERIA2`. Название набора не добавляется. При согласовании сохраняются идентичность Host, параметры связи, порядок и чужие Host. Для каскада действует отдельное правило.
 
 #### Scenario: Confirmed labels survive import
-- **WHEN** Xray JSON and Mihomo YAML subscriptions for a named node are imported with Vision enabled
-- **THEN** all six entries read the flag, the node name and one distinct transport token, REALITY Vision is distinct from TLS Vision, and Mihomo group references resolve to the renamed entries.
+- **WHEN** импортированы Xray JSON и Mihomo YAML для ноды с Vision и полным прямым доступом
+- **THEN** набор 2 даёт четыре подписи, 4 — шесть; у каждой флаг, имя и уникальный токен, REALITY отличается от TLS Vision, ссылки групп Mihomo разрешаются в выданные записи.
 
 #### Scenario: Labels stay distinguishable within a node
-- **WHEN** the default profiles of one node are rendered with or without Vision
-- **THEN** each label differs from every other in its transport token, including `HYSTERIA2`, and no label carries the Panel's duplicate-remark suffix.
+- **WHEN** отображаются выбранные протоколы с Vision или без него
+- **THEN** токены различны, включая `HYSTERIA2`, нет суффикса дублирования Панели, у наборов 1/3 соответственно три/пять подписей при полном доступе.
 
 #### Scenario: Reconcile an existing deployment twice
-- **WHEN** a legacy managed Host is reconciled with confirmed country metadata and reconciliation is repeated
-- **THEN** the old Host is updated in place, no duplicate appears, and a similarly named unmanaged Host remains untouched.
+- **WHEN** старый управляемый Host дважды согласован с подтверждённой страной
+- **THEN** он обновлён на месте, дубликатов нет, похожий неуправляемый Host не изменён.
 
 #### Scenario: No interactive metadata
-- **WHEN** a positional operation runs without confirmed country metadata
-- **THEN** it neither prompts nor requires a GeoIP service, does not invent a flag and does not erase a previously confirmed label.
+- **WHEN** позиционная команда не имеет подтверждённой страны
+- **THEN** она не задаёт вопрос, не требует GeoIP-сервиса, не выдумывает флаг и не стирает подтверждённое имя.
 
 ### Requirement: Cascade Host labels use country pair and deterministic node-name disambiguation
-A Cascade Host label SHALL render `<entry_flag> <ENTRY_CC> → <exit_flag> <EXIT_CC> <TOKEN>` using confirmed `countryCode` values and the five Cascade tokens (`VLESS-REALITY`, `VLESS-VISION`, `VLESS-XHTTP`, `VLESS-WS`, `HYSTERIA2`) with no dot separator. Whenever either country is unconfirmed or collides across active Cascades, each side SHALL render `<flag> <node_name>` (or `<node_name>` if unconfirmed) in `<entry_part> → <exit_part> <TOKEN>`.
+Подпись каскада SHALL сохранять `<entry_flag> <ENTRY_CC> → <exit_flag> <EXIT_CC> <TOKEN>` без точек. Используются только разрешённые активные токены из `VLESS-REALITY`, `VLESS-VISION`, `VLESS-XHTTP`, `VLESS-WS`, `HYSTERIA2`. При неподтверждённой стране или совпадении пар действуют подписи по именам обеих нод.
 
 #### Scenario: Distinct confirmed countries render compact Cascade pair label
-- **WHEN** an Entry node has confirmed `countryCode` `RU` and an Exit node has confirmed `countryCode` `NL` with one active Cascade for that country pair
-- **THEN** Cascade Host labels render as `🇷🇺 RU → 🇳🇱 NL VLESS-REALITY` (and the other four Cascade transport tokens) with no dot separator or city, while direct Host labels keep `<flag> <node-name> <TOKEN>`.
+- **WHEN** пара подтверждённых разных стран уникальна
+- **THEN** формат `🇷🇺 RU → 🇳🇱 NL VLESS-REALITY` применяется к каждому доступному транспорту без города или точки. При полном доступе наборы 1–4 дают 3/4/4/5 токенов, Trojan отсутствует; прямые записи сохраняют прежний формат.
 
 #### Scenario: Same-country Exit fan-out or unconfirmed countries use deterministic disambiguation
-- **WHEN** either node lacks a confirmed `countryCode`, or `ENTRY_CC == EXIT_CC`, or one Entry connects to multiple Exits in the same country (e.g., `RU → NL-1` and `RU → NL-2`)
-- **THEN** each side renders `<flag> <node_name>` if confirmed or `<node_name>` if unconfirmed in `<entry_part> → <exit_part> <TOKEN>`, preventing duplicate Mihomo proxy names without guessing countries from IP addresses.
+- **WHEN** страна неизвестна, `ENTRY_CC == EXIT_CC` либо у входа несколько выходов одной страны
+- **THEN** каждая сторона в `<entry_part> → <exit_part> <TOKEN>` имеет вид `<flag> <node_name>` при подтверждении или `<node_name>` без него; нет повторов Mihomo и догадок о стране по IP.

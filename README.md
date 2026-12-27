@@ -89,16 +89,32 @@ services, certificates, provisioning and recovery. It sets `GOWAVE_PROXY=externa
 - Mutation locking, snapshots, SQLite Online Backup, recovery journals and Format v1 backup/restore.
   These reduce failure risk; they do not guarantee reversal of every external or host-side change.
 
-Each newly provisioned traffic node receives the five default profiles below. TLS Vision is optional. A Panel-only host receives no traffic inbounds:
+Each newly provisioned traffic node receives one of four protocol packs below (chosen in the wizard or with `--protocol-pack 1|2|3|4`). All packs include REALITY, XHTTP and Hysteria2; packs 2/4 add a dedicated Vision domain, packs 3/4 add the compatibility transports WebSocket and Trojan gRPC. A Panel-only host receives no traffic inbounds and no pack question:
 
 | Profile | Transport/security | Client-facing endpoint |
 | --- | --- | --- |
-| VLESS REALITY Vision | TCP + REALITY, `xtls-rprx-vision` | Node entry domain:443, REALITY domain as SNI |
-| VLESS XHTTP | XHTTP + TLS | Node entry domain:443, `/xhttp-down/` |
-| VLESS WebSocket | WebSocket + TLS | Node entry domain:443, `/ws` |
-| Trojan gRPC | gRPC + TLS | Node entry domain:443, service `trojan-grpc` |
-| Hysteria2 | QUIC + TLS over UDP | Node primary hostname:443 (UDP) |
-| Optional VLESS TLS Vision | TCP + TLS, `xtls-rprx-vision` | Separate Vision domain:443 |
+| VLESS REALITY (always) | TCP + REALITY, `xtls-rprx-vision` | Node entry domain:443, REALITY domain as SNI |
+| VLESS XHTTP (always) | XHTTP + TLS | Node entry domain:443, `/xhttp-down/` |
+| Hysteria2 (always) | QUIC + TLS over UDP | Node primary hostname:443 (UDP) |
+| VLESS TLS Vision (packs 2/4) | TCP + TLS, `xtls-rprx-vision` | Separate Vision domain:443 |
+| VLESS WebSocket (packs 3/4) | WebSocket + TLS | Node entry domain:443, `/ws` |
+| Trojan gRPC (packs 3/4) | gRPC + TLS | Node entry domain:443, service `trojan-grpc` |
+
+Interactive collection asks the protocol-pack screen once for every new local or remote node,
+including the menu action that adds a node to an existing Panel: item 1 is the default, items 2 and
+4 ask for the Vision domain, and items 1 and 3 refuse it. The same screen explains why WebSocket and
+Trojan gRPC are kept for compatibility and why Xray recommends XHTTP. Without a terminal, a new node
+uses pack 1, or pack 2 when `--vision-domain` (or the legacy `VISION_DOMAIN`) is given;
+`--protocol-pack` overrides that default. A Panel-only host receives no local pack question. A
+repeated install and an already registered Node keep the composition of the active Panel profile in
+`state.json` (`protocolPack`): an old Node without Hysteria2 does not gain it, and a draft saved
+before protocol packs resumes with the compatibility packs 3 or 4 instead of silently becoming a base
+pack. Editing one node's pack in the plan changes only that node.
+
+Each managed profile schedules its own daily Xray geodata download (`geodata.cron`,
+`CRON_TZ=UTC`) derived from the node UUID once `associate_node` issues it
+(`finalize_profile_geodata`); the profile selects a permitted outbound, using `DIRECT` when no trunk
+exists, and never requires a separate proxy.
 
 The four subscription families are base64 share links, Xray JSON, Mihomo YAML and compact Clash YAML.
 Use the family your application actually imports; a JSON configuration array is not a v2rayNG
@@ -232,12 +248,14 @@ All ports listed here are TCP unless noted as UDP. These are roles, not instruct
 | `443` (TCP) | Panel and Nodes | Public HTTPS/SNI/client traffic |
 | `443` (UDP) | All-in-One and Nodes (not Panel-only) | Public native Xray Hysteria2 QUIC/TLS traffic on the node's primary hostname (reuses the selected primary certificate; no Vision domain required) |
 | `3000` | Panel HTTP API/UI backend | Loopback behind NGINX; do not expose directly |
-| `3002` | Node management API | Local node: isolated from external access. Remote node: allow only the Panel's address, with mTLS |
+| `3002` | Node management API (All-in-One local node or remote Node; not Panel-only) | Local node: isolated from external access. Remote node: allow only the Panel's address, with mTLS |
 | `7443` | NGINX TLS frontend | Loopback, behind the stream entrypoint |
-| `8443` | Xray REALITY | NGINX upstream uses loopback, but the template does not restrict the bind address; block direct external access with host/provider firewalls |
-| `8444` | Optional Xray TLS Vision | Loopback, behind NGINX Stream |
+| `8443` | Xray REALITY (All-in-One and Nodes; not Panel-only) | Loopback bind: the template binds REALITY to `127.0.0.1:8443`, so only NGINX Stream reaches it |
+| `8444` | Xray TLS Vision (packs 2 and 4 only, All-in-One/Nodes) | Loopback, behind NGINX Stream; absent in packs 1 and 3 |
 | `9443` | Cover site/fallback | Loopback, not a separate public management interface |
-| `10001`, `10002`, `10003` | XHTTP, WebSocket, Trojan gRPC backends | Loopback behind NGINX |
+| `9444` | Vision fallback site (packs 2 and 4 only, All-in-One) | Loopback, not a separate public management interface; absent in packs 1 and 3 |
+| `10001` | VLESS XHTTP backend (All-in-One and Nodes; Panel-only has no Xray listener) | Loopback behind NGINX |
+| `10002`, `10003` | WebSocket and Trojan gRPC backends (packs 3 and 4 only, All-in-One/Nodes) | Loopback behind NGINX; absent in packs 1 and 2 |
 
 On both Panel server and Node, `/xhttp-down/` carries VLESS XHTTP `stream-up`. NGINX terminates TLS and forwards this location over cleartext HTTP/2 to Xray at `127.0.0.1:10001` using `grpc_pass`. This is an internal hop, not a gRPC subscription or another public port.
 
@@ -351,10 +369,10 @@ but not tests, development tools or Git history. The root-first block below is t
    also starts the setup wizard.
 2. Choose topology. For production isolation, choose **Panel-only** and request remote nodes; for
    evaluation, All-in-One gives one local traffic node.
-3. Enter Panel/REALITY domains, ACME email and optional Vision where a traffic node exists. Give
-   each node a unique name: any non-blank text up to 64 characters without control characters, spaces
-   included. The wizard trims names, rejects blanks and case-insensitive duplicates, and asks country
-   confirmation for labels when applicable.
+3. Enter Panel/REALITY domains, the protocol pack (2/4 ask for Vision), ACME email and optional Vision
+   where a traffic node exists. Give each node a unique name: any non-blank text up to 64
+   characters without control characters, spaces included. The wizard trims names, rejects blanks
+   and case-insensitive duplicates, and asks country confirmation for labels when applicable.
 4. Enter remote node cards and prepare their SSH access. The temporary password/key flow is described
    in [Remote nodes](#remote-nodes); verify fingerprints through an independent trusted channel.
 5. Review **every host, domain, topology, name and certificate count**. Edit the relevant card if wrong.
@@ -588,6 +606,10 @@ sudo ./gowave-auto.sh node add --vision-domain vision1.example.net \
   node-1 203.0.113.20 node1.example.net cdn1.example.net root 22
 ```
 
+Without `--protocol-pack`, a new Node receives pack 1, or pack 2 with `--vision-domain`; adding an
+existing Node or repeating an install keeps the active profile's pack and does not add Hysteria2 to a
+legacy Node that has none. The interactive add-node action asks the same protocol-pack screen.
+
 The two commands describe alternatives for the same Node, not a batch to run blindly. Panel API
 credentials and the Node secret are obtained locally; no secret is a positional input. Remote variables
 and secrets are serialized over SSH stdin to `bash -s`, not included in the remote command line.
@@ -762,11 +784,7 @@ not restrict clients already admitted to a shared Inbound. Without `--shared-acc
 protected. Mixing modes on one Entry node is refused. Upgrades and restores keep existing protected
 installations protected. The installer does not take over Cascades created manually in the Panel.
 
-With all transports enabled, each Cascade offers VLESS REALITY Vision, VLESS TLS Vision, VLESS XHTTP,
-VLESS WebSocket and Hysteria2. Trojan gRPC is direct only. The Trunk uses only VLESS REALITY Vision
-over TCP/443. Clients keep TCP/443 and UDP/443; no extra public IP, domain, SNI or port is needed.
-Three direct nodes (RU, NL, DE) and two Cascades (RU → NL, RU → DE) give 6 + 6 + 6 + 5 + 5 = 28 records
-in each format (Xray JSON and Mihomo YAML), under one account, subscription and quota.
+What a Cascade offers follows the Entry node's protocol pack: REALITY, XHTTP and Hysteria2 in every pack, TLS Vision in packs 2/4, and WebSocket plus Trojan gRPC in packs 3/4. Trojan gRPC is direct only and never joins a Cascade. The Trunk uses only VLESS REALITY Vision over TCP/443. Clients keep TCP/443 and UDP/443; no extra public IP, domain, SNI or port is needed. Three direct nodes (RU, NL, DE) and two Cascades (RU → NL, RU → DE) give up to 28 records in each format (Xray JSON and Mihomo YAML), under one account, subscription and quota (fewer with packs 1–2).
 
 ### Repair a v0.4.0 Cascade without `default-user` access
 
@@ -860,7 +878,7 @@ probe needs no manually supplied binaries, receiver, or `GOWAVE_PROBE_*` variabl
   unavailable before any mutation and names the Entry side. For a local Entry use its name, UUID or
   domain, not `127.0.0.1`. `GOWAVE_PROBE_PANEL_URL` overrides the subscription base
   `https://<panelDomain>`.
-- Every request is bounded to 5 seconds with at most two attempts and 180 seconds for the whole
+- Every request is bounded to 5 seconds with at most two attempts and 300 seconds for the whole
   check; a wrong path, a record from the wrong side, an empty selected direct side or a delivered
   negative label is a route failure, while a missing client, malformed subscription, incomplete
   override pair, private fallback address, unreachable receiver or absent Trunk counter is a
@@ -955,10 +973,12 @@ Panel restore preflight validates SQLite schema compatibility via column introsp
 (`config_profiles`, `nodes`), reconciles the archived DB against archived `state.json` (or preserved
 live `state.json` if omitted), and checks local `.dat` categories only for an All-in-One local Node
 without requiring remote node `.dat` files on the Panel host or opening hidden SSH. Node restore
-restores `.env` and any included `.dat`/manifest atomically (preserving existing `.dat` for legacy
-archives, deleting newly introduced `.dat` on rollback, and never re-enabling a disabled refresh
-timer). See [`docs/SERVER_ROUTING.md`](docs/SERVER_ROUTING.md#8-backup-and-restore-format-v1) for the
-full scope rules.
+restores `.env` and any included `.dat`/manifest atomically (requiring a non-empty `SECRET_KEY`,
+accepting legacy v1 and v2 manifests with matching saved-byte hashes and prefixed Xray updates with
+`release: null`, refusing an inconsistent snapshot without publishing an archive, preserving existing
+`.dat` for legacy archives, restoring the previous presence of `.env`/state/geodata on rollback or
+`INT`/`TERM`/`HUP`, and never re-enabling a disabled refresh timer). See
+[`docs/SERVER_ROUTING.md`](docs/SERVER_ROUTING.md#8-backup-and-restore-format-v1) for the full scope rules.
 
 The manifest describes the SQLite snapshot inside the archive. Restore publishes the live
 Panel database as `0600 gowave:gowave` before startup, including when restoring an older v1 archive.
@@ -1033,10 +1053,10 @@ menu; positional commands remain a separate automation interface.
 | --- | --- |
 | *(no arguments)* | Interactive language selection and lifecycle menu; needs a terminal for normal use |
 | `install` | Interactive installation wizard on a terminal; without one, usage/refusal |
-| `install [--panel-only \| --mode panel-only] <panel-domain> <REALITY-domain> <acme-email> [vision-domain]` | Complete positional install; optional Vision only with local traffic node |
+| `install [--panel-only \| --mode panel-only] [--protocol-pack 1\|2\|3\|4] <panel-domain> <REALITY-domain> <acme-email> [vision-domain]` | Complete positional install; default pack is 1, or 2 when a Vision domain is given; packs 2/4 require Vision, packs 1/3 exclude it; Panel-only takes no pack |
 | `status` | Local service/listener/certificate report |
 | `health` | Local Panel health; a silent Node listener makes a node-mode host UNHEALTHY, which is still not an end-to-end verdict |
-| `node add [--vision-domain <domain>] <node-name> <node-ip> <node-domain> <reality-domain> [ssh-user] [ssh-port]` | Provision/register a Node using existing trusted key-only SSH; defaults `root`, `22` |
+| `node add [--protocol-pack 1\|2\|3\|4] [--vision-domain <domain>] <node-name> <node-ip> <node-domain> <reality-domain> [ssh-user] [ssh-port]` | Provision/register a Node using existing trusted key-only SSH; defaults `root`, `22`; default pack 1 or 2 with `--vision-domain` |
 | `node list` | Read stored node inventory |
 | `node reapply <node-name> [ssh-user] [ssh-port]` | Reapply the stored Node's deployment; mutates that host and needs working SSH/DNS |
 | `node rollback [--vision-domain <domain>] <node-ip> <node-domain> <reality-domain> [ssh-user] [ssh-port]` | Specialist remote compensating cleanup; not a general node-delete API; inspect ownership/state first |
@@ -1066,6 +1086,7 @@ replacement for `node add`.
 | `GOWAVE_SSH_USER` | `[ssh-user]` | `root` |
 | `GOWAVE_SSH_PORT` | `[ssh-port]` | `22` |
 | `GOWAVE_VISION_DOMAIN` | `--vision-domain <domain>` | None; legacy `VISION_DOMAIN` is a fallback |
+| `GOWAVE_NODE_PROTOCOL_PACK` | `--protocol-pack 1\|2\|3\|4` | `auto`: pack 2 with `--vision-domain`, otherwise pack 1; `--panel-only` accepts no pack |
 | `XRAY_SERVER_VERSION` | No positional | `26.11.9` when unset; `latest` explicitly opts out of the pin |
 
 A non-empty positional input (or Vision flag) wins over its environment variable. An empty variable

@@ -36,7 +36,7 @@ Running `gowave-auto.sh` without arguments (and with a terminal) enters the inte
    - `8` Show User Subscription Links
    - `9` Uninstall
    - `i` Panel login credentials (with a pre-selection warning that viewing displays the initial password on screen and saves it in any session recording)
-   - `r` Configure server routing / geodata refresh
+   - `r` Configure server routing
    - `c` Manage Cascade routing (M x N)
    - `0` Exit
 
@@ -186,8 +186,8 @@ kinds of action:
 Adding remote nodes puts one `Edit node N` line per node, so node 2 is always action 4 and cannot
 reach node 1's fields. Each editor lists that group's fields with their current values and a number
 for each, and `0` returns to the action list. An empty answer keeps the current value everywhere,
-including the Vision domain: Enter preserves the selection the plan already holds, and typing `off`
-disables Vision explicitly. A refused value prints its reason and leaves the editor open, so the
+including the Vision domain and the node's protocol pack: Enter preserves the selection the plan
+already holds, typing `off` disables Vision explicitly, and an invalid pack is refused in the editor. A refused value prints its reason and leaves the editor open, so the
 operator fixes that one field instead of retyping the whole card.
 
 Every server line says what its names serve, so a Node is never read as a second Panel:
@@ -200,8 +200,13 @@ Every server line says what its names serve, so a Node is never read as a second
   selected domain and, when chosen, its `www` alias, or `none selected — no domain is inferred`.
 
 The Node question carries the same distinction: the primary name is asked as the XHTTP/WS/gRPC and
-cover-site name "no Panel runs here", and the second name as the REALITY SNI. With Vision the
-Node owns three names; without it, two. The four mandatory profiles stay in the plan either way.
+cover-site name "no Panel runs here", and the second name as the REALITY SNI. Each new node then
+shows the protocol-pack screen (pack 1 default): pack 1 keeps REALITY, XHTTP and Hysteria2 with two
+names; pack 2 adds VLESS TLS Vision and asks the Vision name (three names); packs 3/4 also add the
+compatibility transports WebSocket and Trojan gRPC without asking a separate question. Pack 2/4
+requires Vision, packs 1/3 exclude it, and a Panel-only host asks no pack question at all. Editing a
+pack field to 1/3 from 4/2 clears that node's Vision selection; setting 2/4 requires a Vision name
+first. The chosen pack is stored with the node in the draft, plan summary and `state.json`.
 
 The reviewed names are not only a screen: before the first certificate is ordered they are written
 to `state.json` as `domainOwnership` — the role (`panel` or `node`), each name by role, and the
@@ -251,13 +256,15 @@ Panel that is already deployed. The flow is:
    password or authorising a key. Resume means finishing the
    Panel install (`install` and the authenticated readback it already performs) or repairing
    `gowave.service`; there is no partial add-node state to undo because nothing was sent.
-3. **Node details** — Node name, IP, domain, and REALITY domain are prompted. The name is
-   read with the same rules as in a deployment plan: trimmed, never blank, and only the characters
-   the Panel accepts, so a rejected name costs one question instead of a finished SSH session. The
-   question also holds the Panel's own node list: a name the Panel already lists is refused there
-   and answered with the address of the node that holds it, because registering it again would
-   rewrite that server's address and move its traffic. A list that cannot be read says so and
-   offers to read it again before the question, never treating an unread list as a free name.
+3. **Node details** — Node domain, REALITY domain, protocol pack (1–4; packs 2/4 ask for a Vision
+   domain), IP and server-routing preset are prompted. The name is read with the same rules as in a
+   deployment plan: trimmed, never blank, and only the characters the Panel accepts, so a rejected
+   name costs one question instead of a finished SSH session. An existing Node keeps the composition
+   of its active Panel profile; a legacy Node without Hysteria2 is not extended. The question also
+   holds the Panel's own node list: a name the Panel already lists is refused there and answered with
+   the address of the node that holds it, because registering it again would rewrite that server's
+   address and move its traffic. A list that cannot be read says so and offers to read it again
+   before the question, never treating an unread list as a free name.
 4. **Onboarding** — The Node is registered via the Panel API and provisioned over SSH with
    temporary key authorisation (same process as initial deployment). The registration repeats the
    name check against the live Panel, and a name held by a different address or port is refused
@@ -501,7 +508,7 @@ Before confirmation, the plan summary shows for each node:
 - that standard server ads blocking (`geosite:category-ads-all -> BLOCK`) stays enabled separately even when the geo whitelist preset is `off`;
 - the TLS SNI / plaintext hostname spoofing warning whenever domain-based local exclusions are active (`off` excluded).
 
-Menu option `r` (**Configure server routing / geodata refresh**) reuses the same interactive preset selector, summary renderer, and confirmation prompt without creating a `deployment_state` draft or introducing a new draft kind. For remote nodes, interactive maintenance uses the temporary SSH bootstrap (host-key fingerprint confirmation, time-bounded expiry timer, and explicit revocation) or operator-provided SSH key options.
+Menu option `r` (**Configure server routing**) reuses the same interactive preset selector, summary renderer, and confirmation prompt without creating a `deployment_state` draft or introducing a new draft kind. For remote nodes, interactive maintenance uses the temporary SSH bootstrap (host-key fingerprint confirmation, time-bounded expiry timer, and explicit revocation) or operator-provided SSH key options.
 
 Мастер настройки предлагает серверный пресет локального обхода (`off`, `RU`, `CN`, `IR`, по умолчанию `off`) независимо от клиентских шаблонов подписок — после параметров соответствующей ноды и до итогового подтверждения. Сервер **Panel-only** не запускает локальную ноду и не получает вопрос про локальный `server_routing_preset`. В черновиках это поле сохраняется в `ANSWER_FIELDS` только при явном ответе, сохраняя прежний `digest` старых черновиков. Пункт меню `r` использует тот же общий диалог и итог без создания черновика `install`/`node_add`, а для удалённых нод применяет временный SSH-ключ с таймером и отзывом.
 
@@ -629,7 +636,10 @@ asking again, the same way it restores the Panel and node names. Only a question
 reached is asked, and the review shows the restored values before anything is built. The routing
 choice falls back to no change only when the draft holds none; an answered `none` is a recorded
 answer, not an empty field. An empty answer on an Vision field keeps the selection, and `off` is the
-explicit way to remove it.
+explicit way to remove it. A draft written before protocol packs existed has no pack recorded: when
+its plan already holds domains it resumes with the compatibility packs 3 or 4 (4 when Vision was
+selected), never silently as the new base pack. A repeated installation preserves the active
+profile's composition and does not add Hysteria2 to a Node that never had it.
 
 Черновик хранит ответы, описывающие план, а не только домены: ответ про общий домен и выбор
 маршрутизации записываются вместе с остальными. Поэтому возобновлённый запуск восстанавливает их, а
@@ -637,6 +647,10 @@ explicit way to remove it.
 до чего черновик не дошёл, а обзор показывает восстановленные значения до начала работ. Маршрутизация
 считается «без изменений» только когда в черновике её нет; записанный ответ `none` — это ответ, а не
 пустое поле. Пустой ответ в поле Vision сохраняет выбор, а `off` — явный способ его убрать.
+Черновик, сохранённый до появления наборов протоколов, не содержит номера набора: если в его плане
+уже заданы домены, он возобновляется с совместимыми наборами 3 или 4 (4 при выбранном Vision) и не
+превращается молча в новый базовый набор. Повторная установка сохраняет состав действующего профиля
+и не добавляет Hysteria2 ноде, у которой его никогда не было.
 
 ## Held Nodes on resume / Удержанные ноды при возобновлении
 

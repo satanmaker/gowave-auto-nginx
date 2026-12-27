@@ -13,18 +13,18 @@ behaviour with no case, a behaviour covered only on its happy path, an
 area the delta spec names but no entry covers, and a case no behaviour
 names (an orphan) or two behaviours claim.
 
-Behaviours: 58 across 9 areas, naming 339 of 339 catalog cases.
+Behaviours: 59 across 9 areas, naming 340 of 340 catalog cases.
 
 | Area | Behaviours | Cases | Error-path cases |
 |---|---:|---:|---:|
 | installation | 14 | 40 | 18 |
 | provisioning | 9 | 33 | 20 |
 | subscription-representations | 2 | 8 | 4 |
-| data-plane | 11 | 67 | 23 |
+| data-plane | 12 | 68 | 24 |
 | cover | 2 | 9 | 2 |
 | tls-dns-acme | 6 | 10 | 10 |
 | network-policy | 2 | 10 | 6 |
-| lifecycle | 10 | 33 | 24 |
+| lifecycle | 10 | 33 | 23 |
 | failure-injection | 2 | 15 | 7 |
 
 ## installation
@@ -82,6 +82,7 @@ Behaviours: 58 across 9 areas, naming 339 of 339 catalog cases.
 | Server routing distinguishes matched egress from fallback, blocks ads/SSRF, and survives faults | aio, multi-node | pre-push | `AIO-SERVER-ROUTING`, `MN-SERVER-ROUTING` | `AIO-SERVER-ROUTING-NEG`, `MN-SERVER-ROUTING-NEG` |
 | Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages | panel-only | pr | `PO-CASCADE-PAIR`, `PO-CASCADE-DIRECT`, `PO-CASCADE-FANOUT`, `PO-CASCADE-AUTO`, `PO-CASCADE-SHARED` | `PO-CASCADE-PAIR-NEG`, `PO-CASCADE-FANOUT-NEG`, `PO-CASCADE-UPGRADE` |
 | Two-server Cascade placements propagate domain-change and refuse unsafe Panel restore preflight | multi-node | pre-push | `MN-CASCADE-INITIAL`, `MN-CASCADE-2SERVER`, `CAS-01`, `CAS-02`, `CAS-03` | `MN-CASCADE-2SERVER-NEG` |
+| A fresh live pair defaults to the base protocol pack and proves proportional cases | aio, multi-node | pre-push | `BASE-01` | `DP-15` |
 
 ## cover
 
@@ -119,7 +120,7 @@ Behaviours: 58 across 9 areas, naming 339 of 339 catalog cases.
 | Teardown is a validated policy, not a side effect | aio, multi-node | pre-push | `TD-02`, `TD-03`, `TD-04`, `TD-05`, `TD-06`, `TD-07`, `GATE-TEARDOWN` | `TD-01`, `TD-08` |
 | A run holds both hosts exclusively for its whole duration | multi-node | pre-push | `MN-LOCK`, `MLOCK-02`, `MN-LOCK-NESTED` | `MN-LOCK-LOSS`, `MN-LOCK-PATH`, `MN-LOCK-CLI`, `LOCK-01`, `LOCK-02`, `MLOCK-01`, `MLOCK-03` |
 | Diagnostics land in a run-owned root with the secrets removed | aio, multi-node | pre-push | `RED-01`, `RED-02`, `RED-03`, `REDWRITE-01`, `REDWRITE-02` | `STATE-01`, `STATE-02`, `RUNID-01`, `RESUME-01` |
-| An overall PASS is never reported for a run that lost a case | aio, multi-node | pre-push | `RES-03`, `GATE-STATUS`, `LIVESTATUS-01`, `LIVESTATUS-02` | `RES-01`, `RES-02`, `DP-15` |
+| An overall PASS is never reported for a run that lost a case | aio, multi-node | pre-push | `RES-03`, `GATE-STATUS`, `LIVESTATUS-01`, `LIVESTATUS-02` | `RES-01`, `RES-02` |
 | The acceptance gate blocks a change it cannot prove | aio, multi-node | pre-push | `GATE-PREPUSH`, `GATE-BUDGET`, `GATE-COVERAGE`, `GATE-DIVERGENCE` | `NEG-ALL-PASS`, `NEG-NOT-SKIPPED`, `NONROOT-REFUSAL` |
 | A run states what it cannot measure before the phases it changes | aio, multi-node | pre-push | `ADV-02`, `ADV-03`, `ADV-04` | `ADV-01` |
 

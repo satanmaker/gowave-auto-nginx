@@ -244,6 +244,13 @@ class EchoHandler(BaseHTTPRequestHandler):
         }
         if control.get("body") is not None:
             payload["echo"] = control["body"]
+        echo_bytes = int(control.get("echo_bytes") or 0)
+        if echo_bytes > 0:
+            repeat = str(control.get("echo_repeat") or "G")[:128] or "G"
+            echo_value = (repeat * ((echo_bytes + len(repeat) - 1) // len(repeat)))[:echo_bytes]
+            payload["echo"] = echo_value
+            payload["echo_length"] = len(echo_value.encode("utf-8"))
+            payload["echo_sha256"] = hashlib.sha256(echo_value.encode("utf-8")).hexdigest()
         self._send_json(status, payload)
 
     def do_GET(self) -> None:

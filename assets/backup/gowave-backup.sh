@@ -496,8 +496,9 @@ create_node_backup() {
 
     # NODE_REQUIRED_MEMBERS: the Node's environment carries its keys, and a
     # backup without it is refused here rather than at restore time.
-    if [[ ! -f "$node_dir/.env" ]]; then
-        echo "Error: $node_dir/.env is missing, so a Node backup would not restore. Nothing was published." >&2
+    if [[ ! -f "$node_dir/.env" || -L "$node_dir/.env" ]] || \
+       ! grep -Eq '^SECRET_KEY=[^[:space:]]' "$node_dir/.env"; then
+        echo "Error: $node_dir/.env is missing or has no SECRET_KEY, so a Node backup would not restore. Nothing was published." >&2
         return 1
     fi
     acquire_node_geodata_lock
@@ -520,44 +521,166 @@ create_node_backup() {
         files_meta+=("{\"path\": \"opt/gowave-node/.env\", \"sha256\": \"$env_sha\", \"mode\": \"0600\", \"owner\": \"root\", \"group\": \"root\"}")
     fi
 
-    local has_geosite=0 has_geoip=0 gs_sha="" gi_sha=""
-    if [[ -f "$node_dir/geosite.dat" && ! -L "$node_dir/geosite.dat" ]]; then
-        cp "$node_dir/geosite.dat" "$tmp_staging/files/opt/gowave-node/geosite.dat"
-        chmod 0644 "$tmp_staging/files/opt/gowave-node/geosite.dat"
-        gs_sha=$(sha256sum "$tmp_staging/files/opt/gowave-node/geosite.dat" | awk '{print $1}')
-        files_meta+=("{\"path\": \"opt/gowave-node/geosite.dat\", \"sha256\": \"$gs_sha\", \"mode\": \"0644\", \"owner\": \"root\", \"group\": \"root\"}")
-        has_geosite=1
-    fi
-    if [[ -f "$node_dir/geoip.dat" && ! -L "$node_dir/geoip.dat" ]]; then
-        cp "$node_dir/geoip.dat" "$tmp_staging/files/opt/gowave-node/geoip.dat"
-        chmod 0644 "$tmp_staging/files/opt/gowave-node/geoip.dat"
-        gi_sha=$(sha256sum "$tmp_staging/files/opt/gowave-node/geoip.dat" | awk '{print $1}')
-        files_meta+=("{\"path\": \"opt/gowave-node/geoip.dat\", \"sha256\": \"$gi_sha\", \"mode\": \"0644\", \"owner\": \"root\", \"group\": \"root\"}")
-        has_geoip=1
-    fi
-    if (( has_geosite == 1 && has_geoip == 1 )) && [[ -f "$node_dir/geodata-manifest.json" && ! -L "$node_dir/geodata-manifest.json" ]]; then
-        if python3 - "$node_dir/geodata-manifest.json" "$gs_sha" "$gi_sha" <<'PY' >/dev/null 2>&1
+    local geodata_meta
+    if ! geodata_meta=$(python3 - "$node_dir" "$tmp_staging" <<'PY'
+import hashlib
 import json
+import os
+import re
+import stat
 import sys
+import time
+from pathlib import Path
 
-m = json.load(open(sys.argv[1], encoding="utf-8"))
-sys.exit(
-    0
-    if isinstance(m, dict)
-    and m.get("source") == "Loyalsoldier/v2ray-rules-dat"
-    and m.get("release")
-    and m.get("geositeSha256") == sys.argv[2]
-    and m.get("geoipSha256") == sys.argv[3]
-    else 1
-)
+node_dir = Path(sys.argv[1])
+staging = Path(sys.argv[2])
+XRAY_PREFIX = b"\x12\x01\x00"
+SHA_RE = re.compile(r"[0-9a-f]{64}")
+SOURCES = {
+    "geoip": ("geoip.dat", "XTLS/Xray-rules-dat"),
+    "geosite": ("geosite.dat", "Loyalsoldier/v2ray-rules-dat"),
+}
+
+
+def fail(message):
+    print(message, file=sys.stderr)
+    raise SystemExit(1)
+
+
+def read_regular(path, label):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        fail(f"Refusing Node backup: cannot read regular {label}: {exc.strerror}")
+    with os.fdopen(fd, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            fail(f"Refusing Node backup: {label} is not a regular file")
+        return handle.read()
+
+
+def valid_v2(doc, hashes, raw):
+    if any(key in doc for key in ("version", "source", "geositeSha256", "geoipSha256")):
+        fail("Refusing Node backup: geodata-manifest.json mixes schema v2 and legacy fields")
+    if doc.get("schemaVersion") != 2:
+        fail("Refusing Node backup: geodata-manifest.json has an unsupported schemaVersion")
+    for key, (_, source) in SOURCES.items():
+        entry = doc.get(key)
+        if not isinstance(entry, dict) or entry.get("source") != source:
+            fail(f"Refusing Node backup: geodata-manifest.json is missing the {key} provider {source}")
+        release = entry.get("release")
+        if release is not None and (not isinstance(release, str) or not release.strip()):
+            fail(f"Refusing Node backup: geodata-manifest.json has an invalid {key}.release")
+        digest = entry.get("sha256")
+        if digest == hashes[key] and (
+            release is not None or raw[key].startswith(XRAY_PREFIX)
+        ):
+            continue
+        if digest != hashes[key]:
+            return False
+        fail(f"Refusing Node backup: geodata-manifest.json has unknown {key}.release for an unmarked file")
+    return True
+
+
+def valid_v1(doc, hashes):
+    if any(key in doc for key in ("geoip", "geosite", "schemaVersion")):
+        fail("Refusing Node backup: geodata-manifest.json mixes legacy and schema v2 fields")
+    if doc.get("version") != 1:
+        fail("Refusing Node backup: geodata-manifest.json has an unknown manifest version")
+    if doc.get("source") != SOURCES["geosite"][1] or not isinstance(doc.get("release"), str) or not doc["release"].strip():
+        fail("Refusing Node backup: geodata-manifest.json has unsupported source or missing release")
+    for field, key in (("geositeSha256", "geosite"), ("geoipSha256", "geoip")):
+        digest = doc.get(field)
+        if not isinstance(digest, str) or not SHA_RE.fullmatch(digest):
+            fail(f"Refusing Node backup: geodata-manifest.json has invalid {field}")
+        if digest != hashes[key]:
+            return False
+    return True
+
+
+last_error = "geodata files changed during snapshot"
+for attempt in range(3):
+    first = {
+        "geosite": read_regular(node_dir / "geosite.dat", "geosite.dat"),
+        "geoip": read_regular(node_dir / "geoip.dat", "geoip.dat"),
+        "manifest": read_regular(node_dir / "geodata-manifest.json", "geodata-manifest.json"),
+    }
+    second = {
+        "geosite": read_regular(node_dir / "geosite.dat", "geosite.dat"),
+        "geoip": read_regular(node_dir / "geoip.dat", "geoip.dat"),
+        "manifest": read_regular(node_dir / "geodata-manifest.json", "geodata-manifest.json"),
+    }
+    if first != second:
+        last_error = "geodata files changed between reads"
+        time.sleep(0.2)
+        continue
+    raw = {"geosite": first["geosite"], "geoip": first["geoip"]}
+    manifest_raw = first["manifest"]
+    if (raw["geosite"] is None) != (raw["geoip"] is None):
+        last_error = "only one geodata database is present"
+        time.sleep(0.2)
+        continue
+    if raw["geosite"] is None:
+        if manifest_raw is not None:
+            fail("Refusing Node backup: geodata-manifest.json is present without both geodata files")
+        sys.exit(0)
+    if not raw["geosite"] or not raw["geoip"]:
+        fail("Refusing Node backup: staged geosite.dat or geoip.dat is empty")
+    hashes = {key: hashlib.sha256(value).hexdigest() for key, value in raw.items()}
+    manifest_out = None
+    if manifest_raw is not None:
+        try:
+            doc = json.loads(manifest_raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            fail(f"Refusing Node backup: malformed geodata-manifest.json: {exc}")
+        if not isinstance(doc, dict):
+            fail("Refusing Node backup: geodata-manifest.json is not a JSON object")
+        if "schemaVersion" in doc:
+            matched = valid_v2(doc, hashes, raw)
+        elif "version" in doc or "source" in doc:
+            matched = valid_v1(doc, hashes)
+        else:
+            fail("Refusing Node backup: geodata-manifest.json has an unknown or mixed schema")
+        if matched:
+            manifest_out = manifest_raw
+        else:
+            last_error = "geodata-manifest.json does not match the saved database bytes"
+            time.sleep(0.2)
+            continue
+    elif (raw["geosite"].startswith(XRAY_PREFIX)) != (raw["geoip"].startswith(XRAY_PREFIX)):
+        last_error = "only one geodata database carries the Xray update prefix"
+        time.sleep(0.2)
+        continue
+    staged_node = staging / "files" / "opt" / "gowave-node"
+    staged_node.mkdir(parents=True, exist_ok=True)
+    entries = []
+    for key, fname in (("geosite", "geosite.dat"), ("geoip", "geoip.dat")):
+        target = staged_node / fname
+        target.write_bytes(raw[key])
+        os.chmod(target, 0o644)
+        entries.append((f"opt/gowave-node/{fname}", hashlib.sha256(raw[key]).hexdigest()))
+    if manifest_out is not None:
+        target = staged_node / "geodata-manifest.json"
+        target.write_bytes(manifest_out)
+        os.chmod(target, 0o644)
+        entries.append(("opt/gowave-node/geodata-manifest.json", hashlib.sha256(manifest_out).hexdigest()))
+    for rel, digest in entries:
+        print(f"{rel}\t{digest}")
+    break
+else:
+    fail(f"Refusing Node backup: inconsistent geodata snapshot ({last_error})")
 PY
-        then
-            cp "$node_dir/geodata-manifest.json" "$tmp_staging/files/opt/gowave-node/geodata-manifest.json"
-            chmod 0644 "$tmp_staging/files/opt/gowave-node/geodata-manifest.json"
-            local mf_sha
-            mf_sha=$(sha256sum "$tmp_staging/files/opt/gowave-node/geodata-manifest.json" | awk '{print $1}')
-            files_meta+=("{\"path\": \"opt/gowave-node/geodata-manifest.json\", \"sha256\": \"$mf_sha\", \"mode\": \"0644\", \"owner\": \"root\", \"group\": \"root\"}")
-        fi
+    ); then
+        echo "Error: Node geodata snapshot is not consistent. Nothing was published." >&2
+        return 1
+    fi
+    if [[ -n "$geodata_meta" ]]; then
+        local geo_rel geo_sha
+        while IFS=$'\t' read -r geo_rel geo_sha; do
+            [[ -n "$geo_rel" ]] || continue
+            files_meta+=("{\"path\": \"$geo_rel\", \"sha256\": \"$geo_sha\", \"mode\": \"0644\", \"owner\": \"root\", \"group\": \"root\"}")
+        done <<< "$geodata_meta"
     fi
 
     local files_json
@@ -960,6 +1083,20 @@ def sha256_file(path):
     return h.hexdigest()
 
 
+env_file = staged_node / ".env"
+if not env_file.is_file() or env_file.is_symlink():
+    fail("Node archive is missing its regular .env file")
+try:
+    env_bytes = env_file.read_bytes()
+except OSError as exc:
+    fail(f"Node archive .env cannot be read: {exc}")
+if not any(
+    line.startswith(b"SECRET_KEY=") and line.split(b"=", 1)[1].strip()
+    for line in env_bytes.splitlines()
+):
+    fail("Node archive .env has no non-empty SECRET_KEY")
+
+
 has_gs = gs.is_file()
 has_gi = gi.is_file()
 has_mf = mf.is_file()
@@ -979,15 +1116,44 @@ if has_mf:
         m = json.loads(mf.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         fail(f"Malformed geodata-manifest.json in Node archive: {exc}")
-    if not isinstance(m, dict) or m.get("source") != "Loyalsoldier/v2ray-rules-dat" or not m.get("release"):
-        fail("geodata-manifest.json in Node archive has unsupported source or missing release")
-    if sha256_file(gs) != m.get("geositeSha256"):
-        fail("geosite.dat SHA-256 mismatch against geodata-manifest.json in Node archive")
-    if sha256_file(gi) != m.get("geoipSha256"):
-        fail("geoip.dat SHA-256 mismatch against geodata-manifest.json in Node archive")
+    if not isinstance(m, dict):
+        fail("Malformed geodata-manifest.json in Node archive: expected an object")
+    if "schemaVersion" in m:
+        if any(key in m for key in ("version", "source", "geositeSha256", "geoipSha256")):
+            fail("geodata-manifest.json in Node archive mixes schema v2 and legacy fields")
+        if m.get("schemaVersion") != 2:
+            fail("geodata-manifest.json in Node archive has an unsupported schemaVersion")
+        for key, fname, source, fpath in (
+            ("geoip", "geoip.dat", "XTLS/Xray-rules-dat", gi),
+            ("geosite", "geosite.dat", "Loyalsoldier/v2ray-rules-dat", gs),
+        ):
+            entry = m.get(key)
+            if not isinstance(entry, dict) or entry.get("source") != source:
+                fail(f"geodata-manifest.json in Node archive is missing the {key} provider {source}")
+            rel = entry.get("release")
+            if rel is not None and (not isinstance(rel, str) or not rel.strip()):
+                fail(f"geodata-manifest.json in Node archive has an invalid {key}.release")
+            actual_sha = sha256_file(fpath)
+            if entry.get("sha256") != actual_sha:
+                fail(f"{fname} SHA-256 mismatch against geodata-manifest.json in Node archive")
+            if rel is None and not fpath.read_bytes().startswith(b"\x12\x01\x00"):
+                fail(f"geodata-manifest.json in Node archive has unknown {key}.release for an unmarked file")
+    elif "version" in m or "source" in m:
+        if any(key in m for key in ("geoip", "geosite", "schemaVersion")):
+            fail("geodata-manifest.json in Node archive mixes legacy and schema v2 fields")
+        if m.get("version") != 1:
+            fail("geodata-manifest.json in Node archive has an unknown manifest version")
+        if m.get("source") != "Loyalsoldier/v2ray-rules-dat" or not m.get("release"):
+            fail("geodata-manifest.json in Node archive has unsupported source or missing release")
+        if sha256_file(gs) != m.get("geositeSha256"):
+            fail("geosite.dat SHA-256 mismatch against geodata-manifest.json in Node archive")
+        if sha256_file(gi) != m.get("geoipSha256"):
+            fail("geoip.dat SHA-256 mismatch against geodata-manifest.json in Node archive")
+    else:
+        fail("geodata-manifest.json in Node archive has an unknown or mixed schema")
 else:
     print(
-        "WARNING: Node archive includes geodata without geodata-manifest.json; assets are unconfirmed and timer remains disabled.",
+        "WARNING: Node archive includes geodata without geodata-manifest.json; assets are unconfirmed and the schedule stays disabled.",
         file=sys.stderr,
     )
 
@@ -1007,7 +1173,7 @@ if core_bin.is_file() and os.access(core_bin, os.X_OK):
                     },
                     {
                         "type": "field",
-                        "ip": ["geoip:ru", "geoip:cn", "geoip:ir"],
+                        "ip": ["geoip:private", "geoip:ru", "geoip:cn", "geoip:ir"],
                         "outboundTag": "DIRECT",
                     },
                 ]
@@ -1102,12 +1268,16 @@ PY
         then
             fail_snapshot_preflight "Could not capture a consistent pre-restore SQLite snapshot"
         fi
+        local had_env=0 had_state=0
         if [[ -f "$DEFAULT_GOWAVE_DIR/.env" ]]; then
+            had_env=1
             cp -p "$DEFAULT_GOWAVE_DIR/.env" "$restore_snap/.env" || fail_snapshot_preflight "Could not snapshot the Panel environment"
         fi
         if [[ -f "$STATE_FILE" ]]; then
+            had_state=1
             cp -p "$STATE_FILE" "$restore_snap/state.json" || fail_snapshot_preflight "Could not snapshot installation state"
         fi
+        printf 'HAD_ENV=%s\nHAD_STATE=%s\n' "$had_env" "$had_state" > "$restore_snap/presence.env"
         if [[ -d /etc/nginx ]]; then
             mkdir -p "$restore_snap/etc"
             cp -a /etc/nginx "$restore_snap/etc/nginx" || fail_snapshot_preflight "Could not snapshot NGINX configuration"
@@ -1117,7 +1287,9 @@ PY
             cp -a /etc/letsencrypt "$restore_snap/etc/letsencrypt" || fail_snapshot_preflight "Could not snapshot ACME certificates"
         fi
     else
+        local had_env=0
         if [[ -f "$DEFAULT_NODE_DIR/.env" ]]; then
+            had_env=1
             cp -p "$DEFAULT_NODE_DIR/.env" "$restore_snap/.env" || fail_snapshot_preflight "Could not snapshot the Node environment"
         fi
         local had_gs=0 had_gi=0 had_mf=0
@@ -1133,7 +1305,8 @@ PY
             had_mf=1
             cp -p "$DEFAULT_NODE_DIR/geodata-manifest.json" "$restore_snap/geodata-manifest.json" || fail_snapshot_preflight "Could not snapshot geodata-manifest.json"
         fi
-        printf 'HAD_GEOSITE=%s\nHAD_GEOIP=%s\nHAD_MANIFEST=%s\n' "$had_gs" "$had_gi" "$had_mf" > "$restore_snap/presence.env"
+        printf 'HAD_ENV=%s\nHAD_GEOSITE=%s\nHAD_GEOIP=%s\nHAD_MANIFEST=%s\n' \
+            "$had_env" "$had_gs" "$had_gi" "$had_mf" > "$restore_snap/presence.env"
     fi
 
     # Prune recovery snapshots
@@ -1160,6 +1333,12 @@ PY
         fi
 
         if [[ "$expected_type" == "panel" ]]; then
+            if [[ -n "${restoring_db:-}" ]]; then
+                rm -f "$restoring_db"
+            fi
+            rm -f "$DEFAULT_GOWAVE_DIR/.env.restoring" \
+                  "$DEFAULT_GOWAVE_DIR/state.json.restoring" \
+                  "$STATE_FILE.restoring"
             if [[ -f "$restore_snap/gowave.db" ]]; then
                 cp "$restore_snap/gowave.db" "$DEFAULT_GOWAVE_DIR/gowave.db.rollback"
                 chmod 0640 "$DEFAULT_GOWAVE_DIR/gowave.db.rollback"
@@ -1169,16 +1348,33 @@ PY
                 rm -f "$DEFAULT_GOWAVE_DIR/gowave.db-wal" "$DEFAULT_GOWAVE_DIR/gowave.db-shm"
                 mv -f "$DEFAULT_GOWAVE_DIR/gowave.db.rollback" "$DEFAULT_GOWAVE_DIR/gowave.db"
             fi
-            if [[ -f "$restore_snap/.env" ]]; then
+            local HAD_ENV=0 HAD_STATE=0
+            if [[ -f "$restore_snap/presence.env" ]]; then
+                local pk pv
+                while IFS='=' read -r pk pv; do
+                    case "$pk" in
+                        HAD_ENV) HAD_ENV="$pv" ;;
+                        HAD_STATE) HAD_STATE="$pv" ;;
+                    esac
+                done < "$restore_snap/presence.env"
+            else
+                [[ -f "$restore_snap/.env" ]] && HAD_ENV=1
+                [[ -f "$restore_snap/state.json" ]] && HAD_STATE=1
+            fi
+            if (( HAD_ENV == 1 )) && [[ -f "$restore_snap/.env" ]]; then
                 cp -p "$restore_snap/.env" "$DEFAULT_GOWAVE_DIR/.env"
                 chmod 0640 "$DEFAULT_GOWAVE_DIR/.env" 2>/dev/null || true
                 if [[ "$(id -u)" -eq 0 ]] && id -u gowave >/dev/null 2>&1; then
                     chown root:gowave "$DEFAULT_GOWAVE_DIR/.env" 2>/dev/null || true
                 fi
+            elif (( HAD_ENV == 0 )); then
+                rm -f "$DEFAULT_GOWAVE_DIR/.env"
             fi
-            if [[ -f "$restore_snap/state.json" ]]; then
+            if (( HAD_STATE == 1 )) && [[ -f "$restore_snap/state.json" ]]; then
                 mkdir -p "$(dirname "$STATE_FILE")"
                 install -m 0600 "$restore_snap/state.json" "$STATE_FILE"
+            elif (( HAD_STATE == 0 )); then
+                rm -f "$STATE_FILE"
             fi
             if [[ -d "$restore_snap/etc/letsencrypt" ]]; then
                 mkdir -p /etc/letsencrypt
@@ -1207,20 +1403,32 @@ PY
                 fi
             fi
         else
-            if [[ -f "$restore_snap/.env" ]]; then
-                cp -p "$restore_snap/.env" "$DEFAULT_NODE_DIR/.env"
-                chmod 0600 "$DEFAULT_NODE_DIR/.env" 2>/dev/null || true
-            fi
-            local HAD_GEOSITE=0 HAD_GEOIP=0 HAD_MANIFEST=0
+            rm -f "$DEFAULT_NODE_DIR/.env.restoring" \
+                  "$DEFAULT_NODE_DIR/geosite.dat.restoring" \
+                  "$DEFAULT_NODE_DIR/geoip.dat.restoring" \
+                  "$DEFAULT_NODE_DIR/geodata-manifest.json.restoring"
+            local HAD_ENV=0 HAD_GEOSITE=0 HAD_GEOIP=0 HAD_MANIFEST=0
             if [[ -f "$restore_snap/presence.env" ]]; then
                 local pk pv
                 while IFS='=' read -r pk pv; do
                     case "$pk" in
+                        HAD_ENV) HAD_ENV="$pv" ;;
                         HAD_GEOSITE) HAD_GEOSITE="$pv" ;;
                         HAD_GEOIP) HAD_GEOIP="$pv" ;;
                         HAD_MANIFEST) HAD_MANIFEST="$pv" ;;
                     esac
                 done < "$restore_snap/presence.env"
+            else
+                [[ -f "$restore_snap/.env" ]] && HAD_ENV=1
+                [[ -f "$restore_snap/geosite.dat" ]] && HAD_GEOSITE=1
+                [[ -f "$restore_snap/geoip.dat" ]] && HAD_GEOIP=1
+                [[ -f "$restore_snap/geodata-manifest.json" ]] && HAD_MANIFEST=1
+            fi
+            if (( HAD_ENV == 1 )) && [[ -f "$restore_snap/.env" ]]; then
+                cp -p "$restore_snap/.env" "$DEFAULT_NODE_DIR/.env"
+                chmod 0600 "$DEFAULT_NODE_DIR/.env" 2>/dev/null || true
+            elif (( HAD_ENV == 0 )); then
+                rm -f "$DEFAULT_NODE_DIR/.env"
             fi
             if (( HAD_GEOSITE == 1 )) && [[ -f "$restore_snap/geosite.dat" ]]; then
                 cp -p "$restore_snap/geosite.dat" "$DEFAULT_NODE_DIR/geosite.dat"
@@ -1249,6 +1457,17 @@ PY
         update_restore_journal "ROLLED_BACK" "$restore_snap" "$reason"
         die "Restore failed: $reason. Previous state restored."
     }
+
+    _restore_signal_seen=0
+    restore_signal_handler() {
+        if [[ "${_restore_signal_seen:-0}" -eq 1 ]]; then
+            return 0
+        fi
+        _restore_signal_seen=1
+        trap - INT TERM HUP
+        rollback_restore "Interrupted by signal before restore completed"
+    }
+    trap 'restore_signal_handler' INT TERM HUP
 
     # Step 3: Transition to APPLYING
     update_restore_journal "APPLYING"
@@ -1387,6 +1606,7 @@ PY
 
     # Step 5: Transition to COMMITTED
     update_restore_journal "COMMITTED"
+    trap - INT TERM HUP
     echo "Restore completed and verified successfully."
     if [[ "$expected_type" == "panel" ]]; then
         report_panel_access "$restore_snap" "${healthy:-false}"

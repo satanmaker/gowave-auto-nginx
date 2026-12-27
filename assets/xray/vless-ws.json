@@ -16,12 +16,21 @@
       "acceptProxyProtocol": false,
       "path": "/ws",
       "headers": {}
+    },
+    "sockopt": {
+      "trustedXForwardedFor": [
+        "X-Forwarded-For"
+      ]
     }
   },
   "sniffing": {
     "enabled": true,
-    "destOverride": ["http", "tls", "quic", "fakedns"],
+    "destOverride": [
+      "http",
+      "tls",
+      "quic"
+    ],
     "metadataOnly": false,
-    "routeOnly": false
+    "routeOnly": true
   }
 }

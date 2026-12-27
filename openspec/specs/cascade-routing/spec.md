@@ -63,30 +63,30 @@ Each Trunk SHALL reuse the Exit node's dynamically resolved REALITY inbound via 
 - **THEN** the shared Exit service user and service squad remain intact until the last active Cascade referencing that Exit is removed.
 
 ### Requirement: Five-transport vlessRouteId multiplexing without Cascade Trojan-gRPC
-The system SHALL preserve one GoWave user identity across direct and Cascade paths without `Host.mapper` or shadow accounts. Cascade routing SHALL cover the five `vlessRouteId`-native transports (`VLESS-REALITY`, optional `VLESS-VISION`, `VLESS-XHTTP`, `VLESS-WS`, `HYSTERIA2`) validated as unique per-Entry integers `1..65535` and matched in Xray by `inboundTag`, `user` as a non-empty list of decimal ID strings, and `vlessRoute` as a string, excluding `TROJAN-GRPC` from Cascade.
+Система SHALL сохранять одну учётную запись GoWave для прямых и каскадных подключений без `Host.mapper` и теневых пользователей. Каскад использует только выбранные входы REALITY, Vision, XHTTP, WS и Hysteria2 и уникальную метку `1..65535` в `vlessRoute`. В защищённом режиме правило сверяет `inboundTag`, `vlessRoute` и непустой список `user`; в общем — только `inboundTag` и `vlessRoute`. Права маршрута не зависят от служебного выхода.
 
 #### Scenario: Five transports on an Entry node multiplex N Cascades via vlessRouteId
-- **WHEN** an Entry node hosts 1..N Cascades across VLESS and Hysteria2 inbounds
-- **THEN** каждому каскаду соответствует отдельная метка из `1..65535`; разрешающее правило одновременно сверяет `inboundTag`, непустой список строковых ID `user` и `vlessRoute: "<cascade_route_id>"`. Если разрешённых пользователей нет, правило не создаётся. Дополнительные входы Xray, пути NGINX и правила UFW не нужны.
+- **WHEN** на входной ноде 1..N каскадов
+- **THEN** отдельная целая метка из `1..65535` уникальна на входной ноде для каждого каскада. Разрешающее правило сверяет `inboundTag` и `vlessRoute`; в защищённом режиме также непустой `user` из десятичных строк и без пользователей не создаётся, а в общем режиме не содержит `user` и не зависит от членства и пересборки. Для наборов 1–4 доступны соответственно 3, 4, 4, 5 каскадных транспортов до ограничений прав и формата. Trojan gRPC в каскад не входит. Дополнительные входы Xray, пути NGINX и правила UFW не создаются.
 
 #### Scenario: Direct Trojan-gRPC is independent of Cascade
-- **WHEN** каскад добавляется на входную ноду с действующими прямыми подключениями Trojan-gRPC
-- **THEN** прежние разрешённые подключения и их Host сохраняются, а каскадный Trojan-gRPC, новый порт, путь NGINX и правило UFW не создаются.
+- **WHEN** каскад добавляется к действующим прямым подключениям Trojan gRPC
+- **THEN** прежние разрешённые подключения и их Host сохраняются; каскадный Trojan gRPC, новый порт, путь NGINX и правило UFW не создаются.
 
 ### Requirement: Fail-closed routing order and Entry freedom hardening
-Entry node Xray configuration SHALL place `BLOCK` at outbound `[0]`, emit Trunk outbounds `[1..N]`, set `routing.domainStrategy` to `"AsIs"`, configure `DIRECT` (`freedom`) with explicit `settings.finalRules` blocking private/loopback/link-local/CGNAT/metadata CIDRs, keep the API rule intact, place SSRF/BitTorrent `BLOCK` rules before any `DIRECT` or Trunk rule, and scope bypass rules strictly per Cascade `vlessRoute`.
+Входная нода SHALL сохранять `BLOCK` первым, магистрали на позициях 1..N, `AsIs`, правило API, блокировку `geoip:private` и BitTorrent до разрешений. Локальные исключения привязаны к `vlessRoute`; в защищённом режиме — также к `user`, в общем — только к входу и активной метке без `user`. Конечный Freedom применяет встроенную защиту приватных адресов; явные `finalRules` создаются только для заданных оператором `blockIps`.
 
 #### Scenario: Unknown or unauthorized route is blocked
-- **WHEN** пользователь выбирает неизвестную метку или действующую метку каскада, к которому не допущен
-- **THEN** трафик блокируется и не попадает ни в магистраль, ни в правило прямого обхода, даже при совпадении назначения с этим правилом.
+- **WHEN** в защищённом режиме пользователь выбирает неизвестную или недоступную ему метку, а в общем — неизвестную или не разрешённую на этом входе метку
+- **THEN** запрос не попадает ни в магистраль, ни в локальное исключение даже при совпадении назначения.
 
 #### Scenario: Trunk outage does not fall back to direct egress
-- **WHEN** разрешённое подключение выбирает недоступную магистраль и назначение не подпадает под явно настроенный обход
-- **THEN** доставка не происходит; трафик не переключается на DIRECT или другой выход.
+- **WHEN** назначенная магистраль недоступна и запрос не подпадает под явно настроенное исключение
+- **THEN** нет доставки через DIRECT или другой выход.
 
 #### Scenario: Freedom outbound enforces finalRules instead of removed ipsBlocked
-- **WHEN** Entry node Xray config is compiled and validated against pinned Xray 26.11.9
-- **THEN** `DIRECT` uses `settings.finalRules` (never the removed `ipsBlocked` field) and `routing.domainStrategy` is `"AsIs"` so `xray run -test` exits `0`; explicit `finalRules` дополняют встроенный запрет приватных адресов, поэтому приватные и служебные назначения остаются недостижимыми после сниффинга.
+- **WHEN** профиль проверяется на Xray 26.11.9 с `blockIps` и без них
+- **THEN** `xray run -test` успешен, `ipsBlocked` не используется, девять CIDR не дублируются. Без `blockIps` нет `finalRules`; при их наличии дополнительные запреты применяются также после DNS. В обоих случаях реальные обращения к приватным, локальным, link-local, CGNAT и служебным адресам блокируются и после распознавания имени.
 
 ### Requirement: Entry node policy is shared by all Cascades
 Входная нода SHALL применять единую серверную политику ко всем своим каскадам без отдельного `entry_bypass` и переопределений на уровне пары. Доменные и IP-правила формируются раздельно, с точными разрешениями входа, пользователя и маршрутной метки. Используются каталог и активный выпуск геоданных `server-routing`, без дополнительного RU-пресета. Стандартный запрет рекламы действует до DIRECT и магистрали и не расширяет права.
@@ -336,3 +336,10 @@ The Cascade contract SHALL reflect upstream GoWave v1.4.1 and Xray v26.11.9 limi
 #### Scenario: Removing a node cleans its Direct squad
 - **WHEN** `node remove` (`node rollback|remove`) удаляет ноду, для которой создана группа `Direct: <node-name>`
 - **THEN** членство `default-user` в этой группе и сама группа очищаются с компенсацией при откате, а подписка `default-user` не ссылается на удалённую ноду.
+
+### Requirement: Служебное обновление не создаёт пользовательский маршрут
+Профиль SHALL выбирать существующий тег магистрали для загрузки, сохраняя действительный выбор между несколькими выходами. Если в новой топологии магистрали нет, выбирается собственный разрешённый DIRECT. При отсутствии допустимого выхода изменение отклоняется. Не создавать отдельный прокси, общее правило GitHub или цикл, не изменять первый BLOCK и права пользователей.
+
+#### Scenario: Удалена одна из двух магистралей
+- **WHEN** удалена магистраль, назначенная загрузчику при двух выходах
+- **THEN** загрузчик в той же редакции профиля получает тег оставшейся допустимой магистрали. При нескольких кандидатах выбирается первый по лексикографическому порядку тегов, независимо от порядка ответа API. Если магистрали остались, но все запрещены, изменение отклоняется. Второй выход не становится заменой пользовательского маршрута, а служебная передача не списывается с пользовательской квоты.

@@ -386,7 +386,7 @@ def check_result_v2_blocked_and_summary() -> List[str]:
         candidate = result_v2.candidate_identity({"commit": "a" * 40}, {})
         context.expected_execution = result_v2.build_expected_execution(
             topology="aio", distribution="debian-13",
-            options={"vision": False, "node_vision": False},
+            options={"protocol_pack": 1, "node_protocol_pack": None},
             campaign_id="audit", cell_id="audit-cell",
             candidate=candidate, tools=result_v2.build_tools_identity("a" * 40),
             budget_seconds=30,

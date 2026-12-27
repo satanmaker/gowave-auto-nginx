@@ -26,6 +26,7 @@
 | Node domain | Домен ноды | Основное публичное имя удалённой ноды: XHTTP/WS/gRPC, сайт-прикрытие и Hysteria2 на UDP/443. Например, `node.example.com`. |
 | REALITY domain | Домен REALITY | SNI для VLESS REALITY и его неаутентифицированного перехода на сайт-прикрытие. Например, `cdn.example.com`, отдельно от домена сайта-прикрытия. |
 | Vision domain | Домен Vision | Отдельное имя опционального VLESS TLS Vision; соответствует `--vision-domain` и `GOWAVE_VISION_DOMAIN`. Например, `vision.example.com`. |
+| Protocol pack | Набор протоколов | Набор входящих подключений сервера: `1` — базовый (REALITY, XHTTP, Hysteria2), `2` — с Vision, `3` — с совместимыми транспортами (WebSocket, Trojan gRPC), `4` — с Vision и совместимыми транспортами; задаётся `--protocol-pack`, `GOWAVE_NODE_PROTOCOL_PACK` и `state.json` (`protocolPack`). |
 | Cover domain | Домен сайта-прикрытия | Явно выбранное публичное имя на сервере панели, например `example.com`. Обязательно в интерактивном плане нового сервера панели в Мастере настройки. При позиционной установке опционально через `GOWAVE_COVER_DOMAIN`: если не задано, не выводится из других имён и не добавляется в маршруты или SAN. |
 | Cover site | Сайт-прикрытие | Статический многофайловый сайт из `assets/cover-sites/`, не открытый прокси и не интерфейс Панели. |
 | www alias | Псевдоним www | Опциональное имя `www.example.com`, подтверждённое DNS и владением сервера панели; перенаправляет на домен сайта-прикрытия. |
@@ -115,8 +116,8 @@
 | Миграция и ввод | `rendered.decoy_names`, `NODE_INPUT_WORKER_DOMAIN`, `PREFLIGHT_WORKER_*` | `rendered.cover_names`, `NODE_INPUT_NODE_DOMAIN`, `PREFLIGHT_NODE_PAYLOAD_*`; компонент `node-payload`, отдельно от `PREFLIGHT_NODE_*` / `node` для `node add` |
 | Профиль Panel API | `GoWave MVP Unified Profile - <name>`, `GoWave Worker <name> Profile` | `GoWave Node <name> Profile` |
 | Подписка | `VLESS-XTLS` | `VLESS-VISION` |
-| E2E CLI | `--worker-vision` | `--node-vision` |
-| Матрица | `nodes: [master, worker]`, `vision_combinations: [neither, master-only, worker-only, both]` | `nodes: [panel, node]`, `vision_combinations: [neither, panel-only, node-only, both]` |
+| E2E CLI | `--worker-vision`, `--vision` | `--node-protocol-pack`, `--protocol-pack` |
+| Матрица | `nodes: [master, worker]`, `vision_combinations: [neither, master-only, worker-only, both]` | `nodes: [panel, node]`, `protocol_packs: [1, 2, 3, 4]`, `protocol_pack_pairs: ["1-1", "1-2", …]` |
 | Runtime живой приёмки | `/run/live_vps_worker_lease`, `/run/live_vps_strace/worker_dispatch.trace` | `/run/live_vps_node_lease`, `/run/live_vps_strace/node_dispatch.trace` |
 | Ключи отчётов | `master_*`, `worker_*`, `is_decoy`, `cover_apex` | `panel_*`, `node_*`, `is_cover`, `cover_domain` |
 | Модуль E2E | `tools/podman_e2e/worker_journal.py` | `tools/podman_e2e/node_journal.py` |

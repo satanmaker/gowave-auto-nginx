@@ -1126,8 +1126,40 @@ def panel_vhost_hygiene(
     """
     short_uuid = default_user_short_uuid(panel)
     user = _user_record(panel, short_uuid)
+    local_pack = 1
+    try:
+        with open("/var/lib/gowave-auto-nginx/state.json", encoding="utf-8") as state_handle:
+            state_doc = json.load(state_handle)
+        local_node = next(
+            (node for node in (state_doc.get("nodes") or []) if isinstance(node, dict)
+             and str(node.get("address") or "") == "127.0.0.1"),
+            next((node for node in (state_doc.get("nodes") or []) if isinstance(node, dict)), {}),
+        )
+        if isinstance(local_node, dict) and local_node.get("protocolPack") in (1, 2, 3, 4):
+            local_pack = int(local_node["protocolPack"])
+    except (OSError, ValueError):
+        local_pack = 1
+    try:
+        with open("/etc/nginx/conf.d/gowave-panel.conf", encoding="utf-8", errors="replace") as vh:
+            vhost_text = vh.read()
+    except OSError:
+        vhost_text = ""
     facts: Dict[str, Any] = {
         "short_uuid_length": len(short_uuid),
+        "vhost": {
+            "protocol_pack": local_pack,
+            "has_ws": "location = /ws" in vhost_text,
+            "has_trojan_grpc": "location /trojan-grpc" in vhost_text,
+            "has_xhttp": "location ^~ /xhttp-down/" in vhost_text,
+            "xhttp_grpc_pass_10001": "grpc_pass grpc://127.0.0.1:10001;" in vhost_text,
+            "xhttp_body_zero": "client_max_body_size 0;" in vhost_text,
+            "xhttp_forwarded_remote": "grpc_set_header X-Forwarded-For $remote_addr;" in vhost_text,
+            "xhttp_real_ip_remote": "grpc_set_header X-Real-IP $remote_addr;" in vhost_text,
+            "trojan_body_zero": "grpc_pass grpc://127.0.0.1:10003;" in vhost_text
+            and "client_max_body_size 0;" in vhost_text,
+            "trojan_forwarded_remote": "grpc_set_header X-Forwarded-For $remote_addr;" in vhost_text,
+            "ws_forwarded_remote": "proxy_set_header X-Forwarded-For $remote_addr;" in vhost_text,
+        },
         "server": {},
         "error_page": {},
         "client_ip": {},

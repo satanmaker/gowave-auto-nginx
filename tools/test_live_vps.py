@@ -56,6 +56,7 @@ from live_vps.subscriptions import (
     fetch_and_validate_xray_subscription,
     fetch_and_validate_mihomo_subscription,
     expected_proxy_count,
+    config_packs,
     installed_node_count,
 )
 from live_vps.firewall import verify_panel_firewall, verify_node_firewall
@@ -721,17 +722,18 @@ def main() -> int:
             ua_res = verify_user_agent_policy(config.panel_domain, short_uuid, ssl_ctx)
             vision_count = int(bool(config.panel_vision_domain)) + int(bool(config.node_vision_domain))
             node_count = installed_node_count(config.install_mode)
+            packs = config_packs(config)
             xray_sub_ok, xray_sub_res = fetch_and_validate_xray_subscription(
                 config.panel_domain, short_uuid, ssl_ctx,
                 vision_count=vision_count, ca_bundle_path=ca_bundle,
                 reality_fingerprint=config.reality_fingerprint,
-                node_count=node_count,
+                node_count=node_count, packs=packs,
             )
             mih_sub_ok, mih_sub_res = fetch_and_validate_mihomo_subscription(
                 config.panel_domain, short_uuid, ssl_ctx,
                 vision_count=vision_count, ca_bundle_path=ca_bundle,
                 reality_fingerprint=config.reality_fingerprint,
-                node_count=node_count,
+                node_count=node_count, packs=packs,
             )
 
             verification_statuses = [
@@ -795,9 +797,11 @@ def main() -> int:
             # Fetch subscriptions
             traffic_node_count = installed_node_count(config.install_mode)
             traffic_vision_count = int(bool(config.panel_vision_domain)) + int(bool(config.node_vision_domain))
+            traffic_packs = config_packs(config)
             _, xray_sub_res = fetch_and_validate_xray_subscription(
                 config.panel_domain, short_uuid, ssl_ctx, ca_bundle_path=ca_bundle,
                 vision_count=traffic_vision_count, node_count=traffic_node_count,
+                packs=traffic_packs,
             )
             mihomo_sub_url = f"https://{config.panel_domain}/api/sub/{short_uuid}/mihomo"
             req = urllib.request.Request(mihomo_sub_url, headers={"User-Agent": "mihomo"})
@@ -911,7 +915,8 @@ def main() -> int:
             # The traffic suite runs one case per delivered endpoint, so its expected
             # case count is the same figure the subscription validator checks.
             expected_per_client = expected_proxy_count(
-                vision_count=traffic_vision_count, node_count=traffic_node_count
+                vision_count=traffic_vision_count, node_count=traffic_node_count,
+                packs=traffic_packs,
             )
             traffic_status = evaluate_traffic_suite_status(
                 test_traffic_verification=config.test_traffic_verification,

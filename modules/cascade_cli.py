@@ -14,8 +14,10 @@ import urllib.parse
 
 from modules.api_client import (
     CASCADE_COMPOSITIONS,
+    GEOIP_PRIVATE_RULE,
     GoWaveAPIError,
     GoWaveClient,
+    LEGACY_MANDATORY_BLOCK_IPS,
     _API_OUTBOUND_TAGS,
     _domain_key,
     _host_record_fields,
@@ -754,6 +756,43 @@ def _existing_group_uuid(client, name: str) -> str | None:
     return str(match["uuid"]) if match else None
 
 
+def _managed_routing_view(config):
+    """Compare legacy managed mandatory ranges as their current `geoip:private` equivalent."""
+    legacy_ips = set(LEGACY_MANDATORY_BLOCK_IPS)
+    view = copy.deepcopy(config)
+    for outbound in view.get("outbounds") or []:
+        if not isinstance(outbound, dict) or outbound.get("tag") != "DIRECT":
+            continue
+        settings = outbound.get("settings")
+        if not isinstance(settings, dict) or not isinstance(settings.get("finalRules"), list):
+            continue
+        cleaned = []
+        for rule in settings["finalRules"]:
+            if (isinstance(rule, dict) and rule.get("action") == "block"
+                    and isinstance(rule.get("ip"), list)):
+                remaining = [ip for ip in rule["ip"] if str(ip) not in legacy_ips]
+                if remaining:
+                    cleaned.append({**rule, "ip": remaining})
+            else:
+                cleaned.append(rule)
+        if cleaned:
+            settings["finalRules"] = cleaned
+        else:
+            settings.pop("finalRules", None)
+        if not settings:
+            outbound.pop("settings", None)
+    routing = view.get("routing")
+    if isinstance(routing, dict) and isinstance(routing.get("rules"), list):
+        for rule in routing["rules"]:
+            if (isinstance(rule, dict) and rule.get("type") == "field"
+                    and rule.get("outboundTag") == "BLOCK"
+                    and set(rule) == {"type", "outboundTag", "ip"}
+                    and isinstance(rule.get("ip"), list)
+                    and {str(ip) for ip in rule["ip"]} == legacy_ips):
+                rule["ip"] = [GEOIP_PRIVATE_RULE]
+    return view
+
+
 def _check_cascade_ownership(client, state, cascades, node_ids, users, hosts):
     groups = {g["uuid"]: g for g in client.list_internal_squads()}
     identities = {u["username"]: str(u.get("uuid") or u["id"]) for u in users}
@@ -786,6 +825,7 @@ def _check_cascade_ownership(client, state, cascades, node_ids, users, hosts):
             if owner[3] is not None and expected.get(hid) != owner[3]:
                 raise CascadeCliRuntimeError("Unmanaged Cascade Host on target profile; refusing to change routes")
         cfg = client.get_config_profile(profile)["config"]
+        managed = _managed_routing_view(cfg)
         tags = {"DIRECT", "BLOCK", *(f"cascade-trunk-{cid}" for cid in links)}
         actual = [ob.get("tag") for ob in cfg["outbounds"] if ob.get("tag") not in _API_OUTBOUND_TAGS]
         if set(actual) != tags or len(actual) != len(tags):
@@ -793,7 +833,7 @@ def _check_cascade_ownership(client, state, cascades, node_ids, users, hosts):
         if not links and not (state.get("cascadeRetiredRoutes") or {}).get(uid):
             policy = get_node_server_routing(state, uid) or {"preset": "off"}
             baseline = apply_server_routing_to_config(cfg, policy, include_ads_block=True)
-            if any(cfg.get(key) != baseline[key] for key in ("routing", "outbounds")):
+            if any(managed.get(key) != baseline[key] for key in ("routing", "outbounds")):
                 raise CascadeCliRuntimeError("Routing differs from the managed profile; refusing to overwrite operator rules")
         else:
             baseline = compile_entry_cascade_profile(
@@ -801,13 +841,13 @@ def _check_cascade_ownership(client, state, cascades, node_ids, users, hosts):
                 {cid: lookup_trunk_service_vless_uuid(client, c["trunk"]["service_user_name"]) for cid, c in links.items()},
                 entry_inbounds=client.list_profile_inbounds(profile),
             )
-            if cfg["outbounds"] != baseline["outbounds"]:
+            if managed["outbounds"] != baseline["outbounds"]:
                 raise CascadeCliRuntimeError("Outbound changed outside the installer; refusing to overwrite operator settings")
             fingerprints = {c.get("routing_sha256") for c in links.values()}
             if fingerprints and fingerprints != {None}:
                 if fingerprints != {cascade_routing_digest(cfg)}:
                     raise CascadeCliRuntimeError("Entry rules changed outside the installer; refusing to overwrite operator rules")
-            elif cfg["routing"] != baseline["routing"]:
+            elif managed["routing"] != baseline["routing"]:
                 if any(c.get("access_mode") == "shared" for c in links.values()):
                     raise CascadeCliRuntimeError("Shared routing changed outside the installer; refusing to overwrite operator rules")
                 # Membership and direct UUID markers may legitimately drift before protected reapply.
@@ -1203,7 +1243,6 @@ def execute_cascade_add(
             live_hosts,
             trunk_vless_uuids,
             entry_inbounds=entry_inbounds,
-            geodata_cron=geo_cron or None,
         )
         record_cascade_routing(next_state, entry_meta["uuid"], compiled_cfg)
         client.patch_config_profile(
@@ -1225,7 +1264,6 @@ def execute_cascade_add(
                 live_hosts,
                 {},
                 entry_inbounds=exit_inbounds,
-                geodata_cron=profile_geodata_cron(exit_prof["config"]) or None,
             )
             client.patch_config_profile(
                 exit_meta["profile_uuid"],
@@ -1433,7 +1471,6 @@ def execute_cascade_remove(
             live_hosts,
             trunk_vless_uuids,
             entry_inbounds=entry_inbounds,
-            geodata_cron=geo_cron or None,
         )
         record_cascade_routing(next_state, entry_uuid, compiled_cfg)
         client.patch_config_profile(
@@ -1459,7 +1496,6 @@ def execute_cascade_remove(
                 live_hosts,
                 {},
                 entry_inbounds=exit_inbounds,
-                geodata_cron=profile_geodata_cron(exit_prof["config"]) or None,
             )
             client.patch_config_profile(
                 exit_profile_uuid,
@@ -1632,7 +1668,6 @@ def execute_cascade_reapply(
                 live_hosts,
                 trunk_vless_uuids,
                 entry_inbounds=entry_inbounds,
-                geodata_cron=geo_cron or None,
             )
             record_cascade_routing(next_state, e_uuid, compiled_cfg)
             client.patch_config_profile(
@@ -1659,7 +1694,6 @@ def execute_cascade_reapply(
                 live_hosts,
                 {},
                 entry_inbounds=x_inbounds,
-                geodata_cron=profile_geodata_cron(x_prof["config"]) or None,
             )
             client.patch_config_profile(
                 x_prof_uuid,

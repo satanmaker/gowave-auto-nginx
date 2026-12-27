@@ -28,22 +28,27 @@ from .redaction import register_secret
 SUBSCRIPTION_UA_REFUSAL_STATUS = 403
 
 
-#: Core endpoints a single traffic plane delivers (REALITY, XHTTP, WS, gRPC
-#: and Hysteria2); each node adds its own set, and each Vision domain adds one
-#: more on top of its node.
-CORE_ENDPOINTS_PER_NODE = 5
+#: Core endpoints a traffic node delivers by protocol pack. The basic packs 1
+#: and 2 carry REALITY, XHTTP and Hysteria2 (three); the compatibility packs 3
+#: and 4 add WebSocket and Trojan gRPC (five). Each Vision domain adds one on
+#: top of its node.
+CORE_ENDPOINTS_BY_PACK = {1: 3, 2: 3, 3: 5, 4: 5}
 
 
 def expected_proxy_count(
     has_vision: bool = False,
     vision_count: Optional[int] = None,
     node_count: int = 2,
+    packs: Optional[Tuple[int, ...]] = None,
 ) -> int:
     """Return the expected number of core plus independently configured Vision proxies.
 
     A Panel-only install deploys no traffic plane on the Panel, so its
-    subscription carries the Node's endpoints only: five per node instead of
-    ten for the two-node all-in-one topology.
+    subscription carries the Node's endpoints only. ``packs`` names the protocol
+    pack of each traffic node (Panel first, then Node); a caller that omits it
+    asks for the full compatibility matrix (pack 3), which is the matrix the
+    suites were written against before protocol packs were selectable. A base
+    pair passes packs 1 and 2 explicitly.
     """
     if type(node_count) is not int or node_count not in (1, 2):
         raise ValueError("node_count must be an integer 1 or 2")
@@ -53,7 +58,30 @@ def expected_proxy_count(
         raise ValueError("vision_count must be an integer from 0 through 2")
     if vision_count > node_count:
         raise ValueError("vision_count cannot exceed node_count")
-    return CORE_ENDPOINTS_PER_NODE * node_count + vision_count
+    if packs is None:
+        packs = (3,) * node_count
+    packs = tuple(packs)
+    if len(packs) != node_count:
+        raise ValueError(f"packs names {len(packs)} node(s), node_count is {node_count}")
+    if any(pack not in CORE_ENDPOINTS_BY_PACK for pack in packs):
+        raise ValueError(f"packs must be protocol packs 1-4, got {packs!r}")
+    core = sum(CORE_ENDPOINTS_BY_PACK[pack] for pack in packs)
+    return core + vision_count
+
+
+#: Core endpoints a single traffic node delivers for the default basic pack.
+CORE_ENDPOINTS_PER_NODE = CORE_ENDPOINTS_BY_PACK[1]
+
+
+def config_packs(config: Any) -> Tuple[int, ...]:
+    """The protocol pack of each installed traffic node, from a live config.
+
+    The Panel's pack is omitted in Panel-only mode, where the Panel deploys no
+    traffic plane and the subscription carries the Node's endpoints only.
+    """
+    if str(config.INSTALL_MODE) == "panel-only":
+        return (int(config.NODE_PROTOCOL_PACK),)
+    return (int(config.PANEL_PROTOCOL_PACK), int(config.NODE_PROTOCOL_PACK))
 
 
 def installed_node_count(install_mode: str) -> int:
@@ -199,6 +227,7 @@ def fetch_and_validate_xray_subscription(
     reality_fingerprint: str = REALITY_DEFAULT_FINGERPRINT,
     vision_count: Optional[int] = None,
     node_count: int = 2,
+    packs: Optional[Tuple[int, ...]] = None,
 ) -> Tuple[bool, Dict[str, Any]]:
     """Fetch Xray JSON subscription and validate schema, proxy outbounds, and xray run -test."""
     url = f"https://{panel_domain}/api/sub/{short_uuid}/v2ray-json"
@@ -257,7 +286,7 @@ def fetch_and_validate_xray_subscription(
             if protocol.lower() in ("vless", "trojan", "vmess", "shadowsocks", "hysteria"):
                 proxy_outbounds.append(outbound)
 
-    expected_count = expected_proxy_count(has_vision, vision_count, node_count)
+    expected_count = expected_proxy_count(has_vision, vision_count, node_count, packs)
     if len(proxy_outbounds) != expected_count:
         return False, {
             "error": f"Expected {expected_count} proxy outbounds, found {len(proxy_outbounds)}",
@@ -359,6 +388,7 @@ def fetch_and_validate_mihomo_subscription(
     reality_fingerprint: str = REALITY_DEFAULT_FINGERPRINT,
     vision_count: Optional[int] = None,
     node_count: int = 2,
+    packs: Optional[Tuple[int, ...]] = None,
 ) -> Tuple[bool, Dict[str, Any]]:
     """Fetch Mihomo YAML subscription and validate schema, proxy entries, and mihomo -t."""
     url = f"https://{panel_domain}/api/sub/{short_uuid}/mihomo"
@@ -391,7 +421,7 @@ def fetch_and_validate_mihomo_subscription(
     if not isinstance(proxies, list):
         return False, {"error": "Mihomo subscription proxies must be a list"}
     try:
-        expected_count = expected_proxy_count(has_vision, vision_count, node_count)
+        expected_count = expected_proxy_count(has_vision, vision_count, node_count, packs)
     except ValueError as exc:
         return False, {"error": str(exc)}
     if len(proxies) != expected_count:

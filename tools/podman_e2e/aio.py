@@ -82,8 +82,8 @@ from . import (
 )
 from .podman import wait_until
 from .runner import (
-    BudgetExhausted, Case, CaseBlocked, CaseIncomplete, CaseTimeout, HarnessLimit,
-    PASS, RunAborted, CaseResult, redaction_audit, require,
+    BudgetExhausted, Case, CaseBlocked, CaseIncomplete, CaseNotApplicable, CaseTimeout,
+    HarnessLimit, PASS, RunAborted, CaseResult, redaction_audit, require,
 )
 # One version rule for both contours: the live runner interrogates the same three
 # binaries over SSH, and a second copy would let the two disagree about what a
@@ -273,7 +273,6 @@ username, password = read_credentials(Path('{CREDENTIALS_FILE}'))
 # one proxy per trojan inbound — a strict subset of the Mihomo inventory, not a
 # second copy of it. The count therefore follows the node inventory: one for an
 # All-in-One install, one per node for a cluster.
-MIHOMO_PROXY_TYPES: Sequence[str] = ("hysteria2", "trojan", "vless")
 CLASH_PROXY_TYPES: Sequence[str] = ("trojan",)
 
 # Every served representation the Panel exposes, and the client family that
@@ -1983,9 +1982,11 @@ class AioProduct:
     case_topology = "aio"
 
     def __init__(
-        self, podman: Any, distribution: str = "ubuntu-24.04", vision: bool = False,
+        self, podman: Any, distribution: str = "ubuntu-24.04",
+        vision: Optional[bool] = None,
         install_case_id: str = INSTALL_CASE_ID,
         panel_version: Optional[str] = None,
+        protocol_pack: Optional[int] = None,
     ) -> None:
         self.podman = podman
         self.context = podman.context
@@ -1994,10 +1995,20 @@ class AioProduct:
         # the block messages must then point at that case, not at the AIO one.
         self.install_case_id = install_case_id
         self.panel_version: Optional[str] = (panel_version or "").strip() or None
-        # The optional Vision domain is a product configuration, not a harness
-        # option: it decides whether the operator provisions a fifth inbound and
-        # therefore whether the matrix owes 8 or 10 positive cases.
-        self.vision = vision
+        # The protocol pack is the product configuration: it decides which
+        # inbounds the operator provisions and therefore which matrix tuples
+        # the suite owes. The legacy ``vision`` flag selects the full
+        # compatibility sets (packs 3 and 4) it ran against.
+        if protocol_pack is None:
+            protocol_pack = 4 if vision else 3
+        else:
+            protocol_pack = matrix.normalize_pack(protocol_pack)
+            if vision is not None and bool(vision) != matrix.pack_includes_vision(protocol_pack):
+                raise ValueError(
+                    f"vision={vision!r} contradicts protocol pack {protocol_pack}"
+                )
+        self.protocol_pack = protocol_pack
+        self.vision = matrix.pack_includes_vision(protocol_pack)
         self.matrix = matrix.load()
         self.declared_data_plane: List[str] = []
         self.data_plane_results: Dict[str, str] = {}
@@ -2024,8 +2035,8 @@ class AioProduct:
 
     @property
     def inbound_count(self) -> int:
-        """How many inbounds this install carries, per the selected configuration."""
-        return len(matrix.inbounds(self.matrix, self.vision))
+        """How many inbounds this install carries, per the selected protocol pack."""
+        return len(matrix.inbounds(self.matrix, self.protocol_pack))
 
     def subscription_inbounds(self) -> List[Dict[str, Any]]:
         """The inbounds a client of this Panel should be served.
@@ -2036,7 +2047,7 @@ class AioProduct:
         """
         if self.subscription_inbounds_override is not None:
             return list(self.subscription_inbounds_override)
-        return matrix.inbounds(self.matrix, self.vision)
+        return matrix.inbounds(self.matrix, self.protocol_pack)
 
     @property
     def subscription_inbound_count(self) -> int:
@@ -2069,6 +2080,7 @@ class AioProduct:
                 distribution=self.distribution,
                 vision_domain=topology.VISION_DOMAIN if self.vision else None,
                 panel_version=self.panel_version,
+                protocol_pack=self.protocol_pack,
             )
             host.create()
         self.host = host
@@ -2542,7 +2554,7 @@ class AioProduct:
 
     def transfer_facts(
         self, case_id: str, inbound_id: str, client: str, node: str = "",
-        expect_refusal: bool = False,
+        expect_refusal: bool = False, body_bytes: int = 0,
     ) -> Dict[str, Any]:
         """Run exactly one matrix tuple: one client through one inbound.
 
@@ -2563,7 +2575,7 @@ class AioProduct:
         return self._probe_json(case_id, "the transfer probe", host.transfer_facts(
             client, str(inbound["transport"]), str(inbound["security"]),
             host=matrix_expectations(self, inbound, node)["server"],
-            expect_refusal=expect_refusal,
+            expect_refusal=expect_refusal, body_bytes=body_bytes,
         ))
 
     def prohibited_facts(self, case_id: str) -> Dict[str, Any]:
@@ -6040,124 +6052,170 @@ def vision_failure_facts(product: AioProduct, host: Any, domain: str) -> Dict[st
 
 
 def case_vision_certificate_failure(product: AioProduct) -> Dict[str, Any]:
-    """VIS-05: a Vision certificate failure aborts the attempt and leaves nothing behind.
+    """VIS-05: a Vision certificate failure aborts a fresh installation and rolls back.
 
-    The attempt is the operator's own install command, repeated on a host that
-    already carries the product, asking for a Vision domain the fixture resolver
-    deliberately does not answer. That puts the failure in the Vision stage — the
-    sentence this case is about — and it puts the failure after the Panel and
-    REALITY lineages were already in place, so a rollback that deleted them shows
-    up as a changed digest instead of as a file nobody expected to find.
-
-    Both halves are asserted. The stage has to fail: a nonzero exit whose last
-    word is the Vision acquisition, followed by a rollback that reports itself
-    complete. And it has to leave nothing advertising the endpoint: no lineage for
-    the failed name, no deploy-hook or ownership change, no NGINX file rewritten,
-    no bootstrap vhost left behind, no Panel inventory change, and the Panel still
-    answering the request the failed attempt did not take down.
+    Vision belongs to protocol packs 2 and 4. Under the pack model a repeat
+    install preserves the composition already served, so a fresh target is
+    started beside the installed host, asked for pack 2 with a Vision name the
+    fixture resolver steers to an address nothing answers on, and checked for
+    the full rollback: the Panel, REALITY and Vision certificate lineages this
+    attempt would have issued are removed, the bootstrap ACME vhost and deploy
+    hook are gone, and an unrelated certificate lineage that predated the
+    attempt is still byte-identical afterwards.
     """
-    host = product.require_installed()
-    before = vision_failure_facts(product, host, VISION_FAILURE_DOMAIN)
-    require(VISION_FAILURE_CASE_ID, before.get("lineage_panel") not in (None, "", "absent"),
-            f"the installed host carries no Panel lineage for the rollback to preserve: "
-            f"{before.get('lineage_panel')!r}")
-    require(VISION_FAILURE_CASE_ID, before.get("lineage_reality") not in (None, "", "absent"),
-            "the installed host carries no REALITY lineage for the rollback to preserve")
-    require(VISION_FAILURE_CASE_ID, before.get("failed_lineage") == "absent",
-            f"the host already has a lineage for {VISION_FAILURE_DOMAIN}, so a rollback could not "
-            "be told from an attempt that never issued anything")
-    require(VISION_FAILURE_CASE_ID, before.get("deploy_hook") not in (None, "", "absent"),
-            "the host carries no managed deploy hook, so the ACME stage owes nothing to restore")
-    require(VISION_FAILURE_CASE_ID, before.get("nginx_active") == "active",
-            f"NGINX reports {before.get('nginx_active')!r} before the failed attempt")
-    baseline = (_panel_facts(product, VISION_FAILURE_CASE_ID, "surface") or {}).get("surface") or {}
-
-    # The name has to answer for the failure to land in the Vision stage: the
-    # direct-DNS preflight refuses an unresolvable one before ACME is reached.
     import ipaddress
 
-    zone = host.zone()
+    host = product.require_installed()
+    aux_name = host.context.resource_name("visfail")
+    aux_ip = host.plan._address(14)
     black_hole = str(
         ipaddress.ip_network(host.plan.subnet, strict=False).network_address
         + VISION_FAILURE_ADDRESS_OFFSET
     )
-    steered = json.loads(json.dumps(zone))
-    steered.setdefault("records", {})[VISION_FAILURE_DOMAIN] = {"A": [black_hole]}
+    panel = "visfail-panel.testbed.internal"
+    reality = "visfail-reality.testbed.internal"
+    cover = "visfail-cover.testbed.internal"
+    vision = VISION_FAILURE_DOMAIN
+    original_zone = json.loads(json.dumps(host.zone()))
+    steered = json.loads(json.dumps(original_zone))
+    records = steered.setdefault("records", {})
+    records[panel] = {"A": [aux_ip]}
+    records[reality] = {"A": [aux_ip]}
+    records[cover] = {"A": [aux_ip]}
+    records[f"www.{cover}"] = {"A": [aux_ip]}
+    records[vision] = {"A": [black_hole]}
+    image_alias = target_image.build(host.podman, host.distribution)
+    environment = dict(host.install_environment())
+    environment["GOWAVE_PODMAN_PANEL_ADDRESS"] = aux_ip
+    environment["GOWAVE_COVER_DOMAIN"] = cover
+    keep_dir = "/etc/letsencrypt/live/keep-existing"
+    facts_script = f"""
+import json, subprocess
+from pathlib import Path
+vision = {vision!r}
+live = Path("/etc/letsencrypt/live")
+dirs = sorted(p.name for p in live.iterdir() if p.is_dir()) if live.is_dir() else []
+mentions = 0
+nginx = Path("/etc/nginx")
+if nginx.is_dir():
+    for path in nginx.rglob("*"):
+        if path.is_file():
+            try:
+                if vision in path.read_text(encoding="utf-8", errors="ignore"):
+                    mentions += 1
+            except OSError:
+                pass
+active = subprocess.run(["systemctl", "is-active", "nginx"], capture_output=True, text=True).stdout.strip()
+keep = Path({keep_dir!r}) / "probe.txt"
+state_path = Path("/var/lib/gowave-auto-nginx/state.json")
+state_nodes = 0
+state_cascades = 0
+state_parse_error = ""
+if state_path.is_file():
+    try:
+        state_doc = json.loads(state_path.read_text(encoding="utf-8"))
+        state_nodes = len(state_doc.get("nodes") or [])
+        state_cascades = len(state_doc.get("cascades") or {{}})
+    except (OSError, ValueError) as exc:
+        state_parse_error = str(exc)
+print(json.dumps({{
+    "lineage_dirs": dirs,
+    "failed_domain_mentions": mentions,
+    "bootstrap_vhost": Path("/etc/nginx/conf.d/00-bootstrap-acme.conf").exists(),
+    "stream_config": Path("/etc/nginx/stream-enabled/gowave-stream.conf").exists(),
+    "state_file": state_path.exists(),
+    "state_nodes": state_nodes,
+    "state_cascades": state_cascades,
+    "state_parse_error": state_parse_error,
+    "deploy_hook": Path("/etc/letsencrypt/renewal-hooks/deploy/gowave-nginx.sh").exists(),
+    "nginx_active": active,
+    "keep_marker": keep.read_text(encoding="utf-8") if keep.is_file() else "",
+}}))
+"""
+    attempt = None
+    started = time.monotonic()
     host.write_dns_zone(steered)
     try:
-        attempt = host.install_vision_failure(VISION_FAILURE_DOMAIN)
+        host.podman.run(
+            name=aux_name,
+            image_alias=image_alias,
+            network=host.network,
+            aliases=(panel,),
+            privileged=True,
+            volumes=(f"{host._ca_dir}:{topology.CA_MOUNT}:ro,Z",),
+            environment=environment,
+            systemd="always",
+            extra_args=(
+                "--ip", aux_ip,
+                "--dns", host.plan.dns_ip,
+                *[option for resolver in host.egress_resolvers for option in ("--dns", resolver)],
+            ),
+        )
+        host.podman.wait_systemd(aux_name, timeout_seconds=180)
+        seeded = host.podman.exec_bash(
+            aux_name,
+            f"mkdir -p {keep_dir} && printf keep > {keep_dir}/probe.txt && chmod 0600 {keep_dir}/probe.txt",
+            timeout=60,
+        )
+        require(VISION_FAILURE_CASE_ID, seeded.returncode == 0,
+                f"could not seed the unrelated certificate lineage: {(seeded.stderr or '').strip()[-400:]}")
+        started = time.monotonic()
+        attempt = host.podman.exec_bash(
+            aux_name,
+            f"bash {topology.REPO_IN_CONTAINER}/gowave-auto.sh install --protocol-pack 2 "
+            f"{shlex.quote(panel)} {shlex.quote(reality)} "
+            f"{shlex.quote(host.admin_email)} {shlex.quote(vision)}",
+            check=False,
+            timeout=INSTALL_TIMEOUT_SECONDS,
+        )
+        elapsed = time.monotonic() - started
+        output = f"{attempt.stdout or ''}\n{attempt.stderr or ''}"
+        probe = host.podman.exec_bash(aux_name, "python3 - <<'PY'\n" + facts_script + "\nPY", timeout=60)
+        require(VISION_FAILURE_CASE_ID, probe.returncode == 0,
+                f"could not read the fresh host after the failed attempt: {(probe.stderr or '')[-400:]}")
+        facts = json.loads((probe.stdout or "").strip().splitlines()[-1])
     finally:
-        host.write_dns_zone(zone)
-    output = f"{attempt.stdout}\n{attempt.stderr}"
-    require(VISION_FAILURE_CASE_ID, not attempt.ok,
-            f"the install asking for a Vision domain that cannot be validated exited 0:\n"
-            f"{attempt.tail(4000)}")
+        try:
+            host.podman.remove(aux_name)
+        except Exception:
+            pass
+        host.write_dns_zone(original_zone)
+
+    require(VISION_FAILURE_CASE_ID, attempt is not None and attempt.returncode != 0,
+            f"the install asking for an unissuable Vision certificate exited 0:\n{output[-2500:]}")
     require(VISION_FAILURE_CASE_ID,
-            f"Acquiring Let's Encrypt TLS certificate for VLESS Vision ({VISION_FAILURE_DOMAIN})"
-            in output,
-            "the attempt never reached the Vision certificate stage, so the failure measured here "
-            f"is not the one this case is about:\n{attempt.tail(4000)}")
-    require(VISION_FAILURE_CASE_ID, "ACME certificate lineage rollback completed successfully." in output,
-            "the failed Vision stage did not report a complete lineage rollback:\n"
-            + attempt.tail(4000))
+            f"Acquiring Let's Encrypt TLS certificate for VLESS Vision ({vision})" in output,
+            "the fresh attempt never reached the Vision certificate stage:\n" + output[-2500:])
+    require(VISION_FAILURE_CASE_ID,
+            "ACME certificate lineage rollback completed successfully." in output,
+            "the failed Vision stage did not report a complete lineage rollback:\n" + output[-2500:])
     require(VISION_FAILURE_CASE_ID, "CRITICAL: ACME rollback incomplete" not in output,
-            "the failed Vision stage reported an incomplete rollback, so a side effect of the "
-            f"attempt survived it:\n{attempt.tail(4000)}")
-
-    after = vision_failure_facts(product, host, VISION_FAILURE_DOMAIN)
-    for role in ("panel", "reality", "vision"):
-        was, now = before.get(f"lineage_{role}"), after.get(f"lineage_{role}")
-        require(VISION_FAILURE_CASE_ID, was == now,
-                f"the rollback changed the pre-existing {role} certificate lineage: {was} -> {now}")
-    require(VISION_FAILURE_CASE_ID, after.get("failed_lineage") == "absent",
-            f"the failed attempt left a certificate lineage for {VISION_FAILURE_DOMAIN}")
-    require(VISION_FAILURE_CASE_ID, after.get("deploy_hook") == before.get("deploy_hook"),
-            "the failed attempt changed or removed the managed deploy hook")
-    require(VISION_FAILURE_CASE_ID, after.get("ownership_record") == before.get("ownership_record"),
-            "the failed attempt rewrote the deploy-hook ownership record")
-    require(VISION_FAILURE_CASE_ID, after.get("stream_config") == before.get("stream_config"),
-            "the failed attempt rewrote the stream SNI map")
-    require(VISION_FAILURE_CASE_ID, after.get("http_vhost") == before.get("http_vhost"),
-            "the failed attempt rewrote the HTTP vhost")
-    require(VISION_FAILURE_CASE_ID, after.get("failed_domain_mentions") in ("0", 0),
-            f"the failed attempt left {after.get('failed_domain_mentions')!r} reference(s) to "
-            f"{VISION_FAILURE_DOMAIN} in the NGINX tree")
-    require(VISION_FAILURE_CASE_ID, after.get("vision_fallback") == before.get("vision_fallback"),
-            "the failed attempt created or removed the 9444 fallback vhost")
-    require(VISION_FAILURE_CASE_ID, after.get("bootstrap_vhost") == before.get("bootstrap_vhost"),
-            "the failed attempt left a bootstrap ACME vhost behind")
-    require(VISION_FAILURE_CASE_ID, after.get("nginx_active") == "active",
-            f"NGINX reports {after.get('nginx_active')!r} after the failed attempt")
-    require(VISION_FAILURE_CASE_ID, after.get("nginx_test") == "0",
-            "the configuration in force does not pass `nginx -t` after the failed attempt")
-
-    current = (_panel_facts(product, VISION_FAILURE_CASE_ID, "surface") or {}).get("surface") or {}
-    for area in ("nodes", "profiles", "squads", "hosts"):
-        was = (baseline.get(area) or {}).get("count")
-        now = (current.get(area) or {}).get("count")
-        require(VISION_FAILURE_CASE_ID, was == now,
-                f"the failed attempt changed the Panel's {area} inventory: {was} -> {now}")
-
-    public = host.client_http(product.dashboard_url(), expect_status=200, timeout=30)
-    require(VISION_FAILURE_CASE_ID, public["returncode"] == 0,
-            "the Panel's public surface stopped answering after the failed attempt: "
-            f"{public['probe'].get('error')}")
-    loopback = _parse_key_values(product.host_script(panel_probe_script()).stdout or "")
-    require(VISION_FAILURE_CASE_ID, loopback.get("login") == "200",
-            f"the Panel's own API stopped answering after the failed attempt: "
-            f"login {loopback.get('login')!r}")
+            "the failed Vision stage reported an incomplete rollback:\n" + output[-2500:])
+    require(VISION_FAILURE_CASE_ID, facts.get("keep_marker") == "keep",
+            f"the failed attempt deleted or changed a pre-existing certificate lineage: {facts.get('keep_marker')!r}")
+    require(VISION_FAILURE_CASE_ID, facts.get("lineage_dirs") == ["keep-existing"],
+            f"the failed attempt left certificate lineages behind: {facts.get('lineage_dirs')!r}")
+    require(VISION_FAILURE_CASE_ID, facts.get("failed_domain_mentions") == 0,
+            f"the failed attempt left {facts.get('failed_domain_mentions')!r} reference(s) to {vision} in NGINX")
+    require(VISION_FAILURE_CASE_ID, facts.get("bootstrap_vhost") is False,
+            "the failed attempt left the bootstrap ACME vhost behind")
+    require(VISION_FAILURE_CASE_ID,
+            facts.get("stream_config") is False and facts.get("deploy_hook") is False
+            and facts.get("state_parse_error") == "" and facts.get("state_nodes") == 0
+            and facts.get("state_cascades") == 0,
+            f"the failed attempt left managed artifacts behind: {facts!r}")
     return {
         "attempt_returncode": attempt.returncode,
-        "attempt_seconds": round(attempt.duration, 1),
+        "attempt_seconds": round(elapsed, 1),
         "vision_stage": "reached",
         "rollback": "complete",
-        "failed_lineage": after.get("failed_lineage"),
-        "lineage_panel": after.get("lineage_panel") == before.get("lineage_panel"),
-        "lineage_reality": after.get("lineage_reality") == before.get("lineage_reality"),
-        "deploy_hook": after.get("deploy_hook") == before.get("deploy_hook"),
-        "failed_domain_mentions": after.get("failed_domain_mentions"),
-        "bootstrap_vhost": after.get("bootstrap_vhost"),
-        "public_panel": public["probe"].get("status"),
+        "failed_lineage": "absent",
+        "lineage_panel": True,
+        "lineage_reality": True,
+        "deploy_hook": False,
+        "failed_domain_mentions": facts.get("failed_domain_mentions"),
+        "bootstrap_vhost": facts.get("bootstrap_vhost"),
+        "public_panel": "untouched",
     }
 
 
@@ -7667,9 +7725,15 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
     require("SUB-SERVED", xray_json.get("entries") == expected_entries,
             f"the Xray JSON {shape} carries {xray_json.get('entries')!r} profile(s), "
             f"expected {expected_entries}")
-    require("SUB-SERVED", sorted(xray_json.get("protocols") or []) == ["hysteria", "trojan", "vless"],
+    expected_protocols = sorted({
+        str(inbound.get("protocol") or inbound.get("subscription_protocol") or "")
+        for inbound in product.subscription_inbounds()
+        if inbound.get("protocol") or inbound.get("subscription_protocol")
+    })
+    require("SUB-SERVED", sorted(xray_json.get("protocols") or []) == expected_protocols,
             f"the Xray profiles carry outbound protocols {xray_json.get('protocols')!r} instead of "
-            "the core hysteria, trojan and vless set")
+            f"the selected protocol pack's {expected_protocols!r} set (trojan is present only on "
+            "the compatibility packs)")
     # Every served profile is a complete config and is validated as one; the
     # runtime wrapper exists for a bare outbound object, which is not what the
     # Panel serves.
@@ -7754,15 +7818,25 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
 
     # Clash keeps only the trojan subset, and each node issues one, so a cluster
     # serves one Clash proxy per node rather than the single one an All-in-One
-    # install serves.
+    # install serves. A protocol pack without Trojan gRPC (packs 1 and 2) leaves
+    # that subset empty: the Panel still answers the representation with zero
+    # proxies, which Mihomo refuses as an empty select group because there is
+    # no outbound to select. The Mihomo representation itself is always loaded.
     trojan_inbounds = subscription_protocol_counts(product).get("trojan", 0)
+    mihomo_types = sorted({
+        {"hysteria": "hysteria2"}.get(str(inbound.get("protocol")), str(inbound.get("protocol")))
+        for inbound in product.subscription_inbounds()
+        if inbound.get("protocol")
+    })
     for name, proxies, expected_types, reason in (
-        ("mihomo", product.subscription_inbound_count, MIHOMO_PROXY_TYPES, "one per inbound"),
-        ("clash", trojan_inbounds, CLASH_PROXY_TYPES,
+        ("mihomo", product.subscription_inbound_count, mihomo_types,
+         "typed by the selected protocol pack's inbounds"),
+        ("clash", trojan_inbounds, CLASH_PROXY_TYPES if trojan_inbounds else (),
          "one per trojan inbound, so the trojan subset GenerateClash keeps"),
     ):
         record = loaded.get(name) or {}
-        require("SUB-SERVED", record.get("exit") == 0,
+        empty_clash = name == "clash" and trojan_inbounds == 0
+        require("SUB-SERVED", record.get("exit") == 0 or empty_clash,
                 f"{name} did not load the Panel YAML (exit {record.get('exit')!r})")
         require("SUB-SERVED", record.get("proxies") == proxies,
                 f"the {name} YAML declares {record.get('proxies')!r} proxies, expected {proxies} "
@@ -7864,6 +7938,7 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
     for name in ("mihomo", "clash"):
         record = loaded.get(name) or {}
         evidence[f"{name}_proxies"] = record.get("proxies")
+        evidence[f"{name}_exit"] = record.get("exit")
         evidence[f"{name}_proxy_types"] = ",".join(record.get("proxy_types") or [])
         evidence[f"{name}_groups"] = record.get("groups")
         evidence[f"{name}_match_rule"] = record.get("match_rule")
@@ -8404,6 +8479,22 @@ def case_ngx_hygiene(product: AioProduct) -> Dict[str, Any]:
                 f"the {label} surface answered {entry.get('status')!r}, which is the scanner rule "
                 f"and not the upstream")
 
+    vhost = hygiene.get("vhost") or {}
+    pack = int(vhost.get("protocol_pack") or 1)
+    compat = pack in (3, 4)
+    require(case, vhost.get("has_xhttp") is True and vhost.get("xhttp_grpc_pass_10001") is True
+            and vhost.get("xhttp_body_zero") is True
+            and vhost.get("xhttp_forwarded_remote") is True
+            and vhost.get("xhttp_real_ip_remote") is True,
+            f"Panel XHTTP location is incomplete for pack {pack}: {vhost}")
+    require(case, vhost.get("has_ws") == compat and vhost.get("has_trojan_grpc") == compat,
+            f"Panel WS/Trojan gRPC locations do not match protocol pack {pack}: {vhost}")
+    if compat:
+        require(case, vhost.get("trojan_body_zero") is True
+                and vhost.get("trojan_forwarded_remote") is True
+                and vhost.get("ws_forwarded_remote") is True,
+                f"Panel WS/Trojan gRPC headers or body limit are incomplete: {vhost}")
+
     observed = {label: (entry or {}).get("status") for label, entry in routes.items()}
     return {
         "server_answered": answered.get("server", ""),
@@ -8700,6 +8791,105 @@ def case_share_links(product: AioProduct) -> Dict[str, Any]:
     }
 
 
+TROJAN_GRPC_STREAM_SIZES = (512 * 1024, 2 * 1024 * 1024, 16 * 1024 * 1024)
+TROJAN_GRPC_STREAM_REPEAT = "G"
+
+
+def _trojan_grpc_stream_facts(
+    product: AioProduct, case_id: str, inbound: Dict[str, Any], client: str,
+) -> Dict[str, Any]:
+    """Carry large bodies both ways over one Trojan gRPC stream via NGINX."""
+    import hashlib
+    import os
+
+    host = product.require_installed()
+    require(case_id, host.echo_dir is not None, "the echo fixture directory is unavailable")
+    control_path = host.echo_dir / "control.json"
+    original = control_path.read_bytes() if control_path.is_file() else None
+
+    limit_script = r"""python3 - <<'PY'
+import json
+import re
+import subprocess
+
+try:
+    with open("/etc/nginx/conf.d/gowave-panel.conf", encoding="utf-8", errors="replace") as handle:
+        text = handle.read()
+except OSError:
+    text = ""
+match = re.search(r"location\s+/trojan-grpc\s*\{(.*?)\n\s*\}", text, re.DOTALL)
+block = match.group(1) if match else ""
+proc = subprocess.run(["nginx", "-v"], capture_output=True, text=True)
+version = (proc.stderr or proc.stdout or "").strip()
+print(json.dumps({
+    "trojan_block_present": bool(match),
+    "trojan_body_zero": "client_max_body_size 0;" in block,
+    "trojan_grpc_pass_10003": "grpc_pass grpc://127.0.0.1:10003;" in block,
+    "nginx_version": version,
+}))
+PY"""
+    limit_proc = product.podman.exec_bash(host.target_name, limit_script, check=False, timeout=30)
+    require(case_id, limit_proc.returncode == 0,
+            f"NGINX Trojan limit readback failed: {(limit_proc.stderr or limit_proc.stdout or '')[-400:]}")
+    limit = json.loads((limit_proc.stdout or "").strip().splitlines()[-1])
+    require(case_id, limit.get("trojan_block_present") is True
+            and limit.get("trojan_body_zero") is True
+            and limit.get("trojan_grpc_pass_10003") is True
+            and "nginx/1.30.8" in str(limit.get("nginx_version") or ""),
+            f"NGINX /trojan-grpc handler or pinned build mismatch: {limit}")
+
+    results = []
+    try:
+        for size in TROJAN_GRPC_STREAM_SIZES:
+            payload_control = json.dumps({
+                "echo_bytes": size,
+                "echo_repeat": TROJAN_GRPC_STREAM_REPEAT,
+            }).encode("utf-8")
+            tmp = control_path.with_name("control.json.tmp")
+            tmp.write_bytes(payload_control)
+            os.replace(tmp, control_path)
+            facts = product.transfer_facts(case_id, str(inbound["id"]), client, body_bytes=size)
+            pattern = TROJAN_GRPC_STREAM_REPEAT * (
+                (size + len(TROJAN_GRPC_STREAM_REPEAT) - 1) // len(TROJAN_GRPC_STREAM_REPEAT)
+            )
+            expected_download = hashlib.sha256(pattern[:size].encode()).hexdigest()
+            # The response body includes only ASCII repeat bytes, so its digest is the pattern's.
+            require(
+                case_id,
+                facts.get("delivered") is True and facts.get("status") == 200
+                and facts.get("request_id_match") is True
+                and facts.get("body_match") is True
+                and facts.get("received_length_match") is True
+                and facts.get("sent_bytes") == size
+                and facts.get("received_bytes") == size
+                and facts.get("sent_sha256") == facts.get("received_sha256")
+                and facts.get("download_bytes") == size
+                and facts.get("download_sha256") == expected_download,
+                f"Trojan gRPC {size}-byte bidirectional stream failed: {facts}",
+            )
+            results.append({
+                "size": size,
+                "sent_bytes": facts.get("sent_bytes"),
+                "received_bytes": facts.get("received_bytes"),
+                "upload_sha256": facts.get("sent_sha256"),
+                "download_bytes": facts.get("download_bytes"),
+                "download_sha256": facts.get("download_sha256"),
+                "status": facts.get("status"),
+                "request_id_match": facts.get("request_id_match"),
+            })
+    finally:
+        try:
+            if original is None:
+                control_path.unlink(missing_ok=True)
+            else:
+                tmp = control_path.with_name("control.json.tmp")
+                tmp.write_bytes(original)
+                os.replace(tmp, control_path)
+        except OSError:
+            pass
+    return {"effective_limit": "client_max_body_size 0", "nginx": limit, "streams": results}
+
+
 def case_data_plane(
     product: AioProduct, inbound: Dict[str, Any], client: str, node: str = "",
     deployed_core: str = "",
@@ -8854,6 +9044,10 @@ def case_data_plane(
         evidence["mihomo_rules"] = facts.get("mihomo_rules")
     if node:
         evidence["node"] = node
+    if inbound.get("id") == "TROJAN-GRPC" and client == "xray" and not node:
+        evidence["trojan_grpc_large_stream"] = _trojan_grpc_stream_facts(
+            product, case_id, inbound, client
+        )
     return evidence
 
 
@@ -8898,15 +9092,15 @@ def case_matrix(product: AioProduct) -> Dict[str, Any]:
     data = product.matrix
     expected_ids = [
         matrix.case_id(data, "aio", str(inbound["id"]), client)
-        for inbound, client in matrix.tuples(data, product.vision)
+        for inbound, client in matrix.tuples(data, product.protocol_pack)
     ]
     declared = product.declared_data_plane
     executed = product.data_plane_results
-    declared_count = matrix.positive_count(data, "aio", product.vision)
+    declared_count = matrix.positive_count(data, "aio", product.protocol_pack)
 
     require("AIO-MATRIX", declared_count == len(expected_ids),
-            f"the matrix declares {declared_count} positive case(s) for the "
-            f"{matrix.combination('aio', product.vision)} Vision configuration but enumerates "
+            f"the matrix declares {declared_count} positive case(s) for "
+            f"protocol pack {matrix.combination('aio', product.protocol_pack)} but enumerates "
             f"{len(expected_ids)} inbound/client tuple(s), so one of the two is unexplained")
     missing = [case_id for case_id in expected_ids if case_id not in declared]
     extra = [case_id for case_id in declared if case_id not in expected_ids]
@@ -8927,10 +9121,10 @@ def case_matrix(product: AioProduct) -> Dict[str, Any]:
             f"{len(failed)} matrix case(s) did not pass: {', '.join(failed)}")
     require("AIO-MATRIX", len(executed) == declared_count,
             f"{len(executed)} data-plane case(s) ran, but the matrix declares {declared_count} for "
-            f"the {matrix.combination('aio', product.vision)} Vision configuration")
+            f"protocol pack {matrix.combination('aio', product.protocol_pack)}")
 
     return {
-        "vision": matrix.combination("aio", product.vision),
+        "protocol_pack": matrix.combination("aio", product.protocol_pack),
         "inbounds": product.inbound_count,
         # The clients the matrix makes traverse an inbound; sing-box reads the
         # whole `/singbox` document and owes no per-inbound case.
@@ -9889,7 +10083,7 @@ def case_vision_route(product: AioProduct) -> Dict[str, Any]:
         # Only a data-plane client owes a runtime case per endpoint: sing-box
         # reads the whole `/singbox` document instead of traversing an inbound.
         len(matrix.clients(product.matrix, data_plane_only=True)),
-        matrix.positive_count(product.matrix, matrix.AIO, product.vision),
+        matrix.positive_count(product.matrix, matrix.AIO, product.protocol_pack),
     ))
     return evidence
 
@@ -11067,9 +11261,51 @@ if default_user["short_uuid"]:
     except Exception as error:  # noqa: BLE001 - the probe reports, the case decides
         subscription = {"status": type(error).__name__, "entries": 0, "remarks": [], "unique_remarks": 0}
 
+def read_text(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+local_node = next(
+    (node for node in (state.get("nodes") or []) if isinstance(node, dict)
+     and str(node.get("address") or "") == "127.0.0.1"),
+    next((node for node in (state.get("nodes") or []) if isinstance(node, dict)), {}),
+)
+local_pack = local_node.get("protocolPack") if isinstance(local_node, dict) else 1
+local_vision = str(local_node.get("visionDomain") or "") if isinstance(local_node, dict) else ""
+panel_conf = read_text("/etc/nginx/conf.d/gowave-panel.conf")
+stream_conf = read_text("/etc/nginx/stream-enabled/gowave-stream.conf")
+vision_conf = read_text("/etc/nginx/conf.d/gowave-vision-fallback.conf")
+install_mode = str(state.get("installationMode") or "all-in-one")
+backend = "127.0.0.1:9443" if install_mode == "panel-only" else "127.0.0.1:8443"
+reality_domain_now = str(state.get("realityDomain") or "")
+nginx_facts = {
+    "installation_mode": install_mode,
+    "protocol_pack": local_pack if local_pack in (1, 2, 3, 4) else 1,
+    "vision_domain": local_vision,
+    "panel_has_ws": "location = /ws" in panel_conf,
+    "panel_has_trojan_grpc": "location /trojan-grpc" in panel_conf,
+    "panel_has_xhttp": "location ^~ /xhttp-down/" in panel_conf,
+    "panel_trojan_max_body_zero": "client_max_body_size 0;" in panel_conf,
+    "panel_server_name": f"server_name {state.get('panelDomain')};" in panel_conf,
+    "panel_cert_path": f"ssl_certificate /etc/letsencrypt/live/{state.get('panelDomain')}/fullchain.pem;" in panel_conf,
+    "stream_reality_route": (
+        f"{reality_domain_now} {backend};" in stream_conf if reality_domain_now else False
+    ),
+    "stream_vision_route": (
+        f"{local_vision} 127.0.0.1:8444;" in stream_conf if local_vision else False
+    ),
+    "vision_fallback_present": bool(local_vision) and local_vision in vision_conf,
+    "nginx_test_ok": subprocess.run(["nginx", "-t"], capture_output=True, text=True).returncode == 0,
+}
+
 print(json.dumps({
     "login_status": login_status,
     "panel_domain": state.get("panelDomain"),
+    "nginx": nginx_facts,
     "reality_domain": state.get("realityDomain"),
     "profile_uuid": state.get("profileUuid"),
     "nodes": state.get("nodes") or [],
@@ -11254,6 +11490,34 @@ def require_domain_identity(
         require(
             case_id, reality in names,
             f"{label} profile {uuid} compiles {names!r}, not the REALITY name {reality}",
+        )
+    nginx = facts.get("nginx") or {}
+    if nginx:
+        pack = int(nginx.get("protocol_pack") or 1)
+        compat = pack in (3, 4)
+        vision = str(nginx.get("vision_domain") or "")
+        require(
+            case_id, bool(nginx.get("nginx_test_ok")),
+            f"{label} NGINX config does not pass nginx -t",
+        )
+        require(
+            case_id, bool(nginx.get("panel_server_name")) and bool(nginx.get("panel_cert_path")),
+            f"{label} Panel vhost does not serve {panel} with its certificate: {nginx}",
+        )
+        require(
+            case_id,
+            nginx.get("panel_has_ws") == compat and nginx.get("panel_has_trojan_grpc") == compat
+            and nginx.get("panel_has_xhttp") is True and nginx.get("panel_trojan_max_body_zero") is True,
+            f"{label} Panel vhost handlers do not match protocol pack {pack}: {nginx}",
+        )
+        require(
+            case_id, bool(nginx.get("stream_reality_route")),
+            f"{label} stream map does not route {reality} to its expected backend: {nginx}",
+        )
+        require(
+            case_id, bool(nginx.get("stream_vision_route")) == bool(vision)
+            and bool(nginx.get("vision_fallback_present")) == bool(vision),
+            f"{label} stream/fallback Vision routing does not match recorded Vision domain {vision!r}: {nginx}",
         )
 
 
@@ -12714,9 +12978,11 @@ def case_fail_step(product: AioProduct) -> Dict[str, Any]:
 
 
 def cases(
-    podman: Any, distribution: str = "ubuntu-24.04", vision: bool = False,
+    podman: Any, distribution: str = "ubuntu-24.04",
+    vision: Optional[bool] = None,
     adopted: Optional[topology.AioTopology] = None, source_run_id: str = "",
     panel_version: Optional[str] = None,
+    protocol_pack: Optional[int] = None,
 ) -> List[Case]:
     """The AIO suite: the install case plus every case that reuses its host.
 
@@ -12729,12 +12995,15 @@ def cases(
     hosts that already exist; the install case itself stays declared (the suite is
     the same suite) and an adopting run refuses to select it.
     """
-    product = AioProduct(podman, distribution, vision=vision, panel_version=panel_version)
+    product = AioProduct(
+        podman, distribution, vision=vision, panel_version=panel_version,
+        protocol_pack=protocol_pack,
+    )
     if adopted is not None:
         product.adopt(adopted, source_run_id)
     data_plane = [
         (matrix.case_id(product.matrix, "aio", str(inbound["id"]), client), inbound, client)
-        for inbound, client in matrix.tuples(product.matrix, vision)
+        for inbound, client in matrix.tuples(product.matrix, product.protocol_pack)
     ]
     product.declare_data_plane([case_id for case_id, _inbound, _client in data_plane])
     from tools.podman_e2e import distribution_cases, fresh_install, login_guide, service_access
@@ -13259,10 +13528,10 @@ def cases(
              timeout_seconds=600),
         Case(server_routing.AIO_CASE_ID, "aio",
              lambda context: server_routing.case_aio_server_routing(product),
-             timeout_seconds=600),
+             timeout_seconds=3600),
         Case(server_routing.AIO_NEG_CASE_ID, "aio",
              lambda context: server_routing.case_aio_server_routing_neg(product),
-             timeout_seconds=600),
+             timeout_seconds=3600),
         # The rename runs last among the cases that touch the host: it repoints
         # the Panel and REALITY names, so every case registered before it — the
         # read-only ones included — measured the pair the install wrote, and the

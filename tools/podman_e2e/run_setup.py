@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Sequence, Tuple
 # The schema is versioned because an adopting process reads a file written by an
 # earlier revision of the suite, and a record it cannot interpret must be
 # refused instead of half-understood.
-SETUP_SCHEMA = "gowave-podman-e2e-run-setup/v1"
+SETUP_SCHEMA = "gowave-podman-e2e-run-setup/v2"
 SETUP_FILE_NAME = "run-setup.json"
 
 # Every key an adopting run reads. A record missing one is not adoptable and
@@ -35,6 +35,7 @@ REQUIRED_KEYS: Sequence[str] = (
     "topology",
     "distribution",
     "vision",
+    "protocol_pack",
     "artifact_root",
     "secret_dir",
     "fixtures",
@@ -55,6 +56,7 @@ REQUIRED_KEYS: Sequence[str] = (
 
 REQUIRED_SECTIONS: Dict[str, Sequence[str]] = {
     "vision": ("enabled", "node_enabled", "combination"),
+    "protocol_pack": ("panel", "node", "combination"),
     "fixtures": ("dns", "echo", "acme", "client_ca", "payloads"),
     "network": ("control", "data"),
     "addresses": (
@@ -167,6 +169,14 @@ def validate_setup(record: Any) -> List[str]:
         for key in keys:
             if key not in value:
                 problems.append(f"{section}.{key} is missing")
+    packs = record.get("protocol_pack")
+    if isinstance(packs, dict):
+        for key in ("panel", "node"):
+            value = packs.get(key)
+            if value is not None and (
+                isinstance(value, bool) or value not in (1, 2, 3, 4)
+            ):
+                problems.append(f"protocol_pack.{key} must be 1, 2, 3, 4 or null")
     network = record.get("network")
     if isinstance(network, dict):
         for side in ("control", "data"):

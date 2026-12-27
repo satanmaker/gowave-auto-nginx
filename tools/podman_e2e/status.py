@@ -76,9 +76,9 @@ _MESSAGES: Dict[str, str] = {
 
 
 def runtime_case_ids(
-    topology: str, vision: bool = False, node_vision: bool = False,
+    topology: str, protocol_pack: int = 1, node_pack: Optional[int] = None,
 ) -> List[str]:
-    """The Data Plane case ids the matrix declares for one configuration.
+    """The Data Plane case ids the matrix declares for one pack combination.
 
     The ids come from ``tests/cases/matrix.yaml`` rather than from a list kept
     here, so a probe that counted its own cases would notice a matrix that grew
@@ -87,14 +87,17 @@ def runtime_case_ids(
     """
     data = matrix.load()
     if topology == matrix.MULTI_NODE:
-        nodes = (("panel", vision), ("node", node_vision))
+        nodes = (
+            ("panel", protocol_pack),
+            ("node", protocol_pack if node_pack is None else node_pack),
+        )
     elif topology == matrix.AIO:
-        nodes = (("", vision),)
+        nodes = (("", protocol_pack),)
     else:
         raise KeyError(f"no Data Plane case pattern is declared for {topology!r}")
     ids: List[str] = []
-    for node, node_vision in nodes:
-        for inbound, client in matrix.tuples(data, node_vision):
+    for node, pack in nodes:
+        for inbound, client in matrix.tuples(data, pack):
             ids.append(matrix.case_id(
                 data, topology, str(inbound["id"]), client, node=node,
             ))
@@ -129,8 +132,8 @@ def probe(
     topology: str,
     failing: Sequence[str] = (),
     incomplete: Sequence[str] = (),
-    vision: bool = False,
-    node_vision: bool = False,
+    protocol_pack: int = 1,
+    node_pack: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Run the real runner over the matrix's own case ids and read the report back.
 
@@ -138,7 +141,7 @@ def probe(
     silently dropped: a probe measuring a case it invented would report on a
     suite nobody runs.
     """
-    ids = runtime_case_ids(topology, vision=vision, node_vision=node_vision)
+    ids = runtime_case_ids(topology, protocol_pack=protocol_pack, node_pack=node_pack)
     chosen: Dict[str, str] = {}
     for case_id in ids:
         if case_id in failing:
@@ -186,8 +189,9 @@ def case_status_semantics(context: RunContext) -> Dict[str, Any]:
     """``GATE-STATUS``: what an overall PASS requires, and what a red run must say."""
     data = matrix.load()
     topology = context.topology
-    runtime = runtime_case_ids(topology)
-    declared = matrix.positive_count(data, topology)
+    base_node_pack = 1 if topology == matrix.MULTI_NODE else None
+    runtime = runtime_case_ids(topology, protocol_pack=1, node_pack=base_node_pack)
+    declared = matrix.positive_count(data, topology, 1, base_node_pack)
     assert len(runtime) == declared, (
         f"the matrix declares {declared} runtime cases for {topology} and the probe "
         f"built {len(runtime)}: a tuple the suite runs but this count does not see "
@@ -245,14 +249,14 @@ def case_status_semantics(context: RunContext) -> Dict[str, Any]:
             f"were all {INCOMPLETE}"
         )
 
-    # The same question with Vision configured, which is where the count is
-    # eighteen or twenty, and where the report and JUnit both have to name the
-    # failing case rather than only the aggregate.
-    both_nodes = topology == matrix.MULTI_NODE
-    vision_ids = runtime_case_ids(topology, vision=True, node_vision=both_nodes)
-    expected = matrix.positive_count(data, topology, vision=True, node_vision=both_nodes)
+    # The same question with the Vision pack, which is where the count grows,
+    # and where the report and JUnit both have to name the failing case rather
+    # than only the aggregate.
+    vision_node_pack = 2 if topology == matrix.MULTI_NODE else None
+    vision_ids = runtime_case_ids(topology, protocol_pack=2, node_pack=vision_node_pack)
+    expected = matrix.positive_count(data, topology, 2, vision_node_pack)
     assert len(vision_ids) == expected, (
-        f"with Vision configured the matrix owes {expected} runtime cases for "
+        f"with the Vision pack the matrix owes {expected} runtime cases for "
         f"{topology} and the probe built {len(vision_ids)}"
     )
     vision_id = next(
@@ -260,11 +264,12 @@ def case_status_semantics(context: RunContext) -> Dict[str, Any]:
     )
     assert vision_id, (
         f"no case id of {vision_ids} names the {matrix.VISION_INBOUND} inbound: a "
-        "Vision-enabled run that cannot name its Vision case cannot report on it"
+        "Vision pack run that cannot name its Vision case cannot report on it"
     )
     core_id = next(case_id for case_id in vision_ids if case_id != vision_id)
     vision_red = probe(
-        topology, failing=(core_id, vision_id), vision=True, node_vision=both_nodes,
+        topology, failing=(core_id, vision_id), protocol_pack=2,
+        node_pack=vision_node_pack,
     )
     assert vision_red["overall"] == FAIL, (
         f"a Vision-enabled run with {core_id} and {vision_id} failing reports "

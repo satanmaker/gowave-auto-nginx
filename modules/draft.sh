@@ -112,6 +112,7 @@ draft_plan_document() {
             "${GOWAVE_PLAN_NODE_REALITY[$i]:-}"
             "${GOWAVE_PLAN_NODE_VISION[$i]:-}"
             "${GOWAVE_PLAN_NODE_SERVER_ROUTING[$i]:-}"
+            "${GOWAVE_PLAN_NODE_PACK[$i]:-1}"
         )
     done
     for i in "${!GOWAVE_PLAN_CASCADE_ENTRIES[@]}"; do
@@ -132,6 +133,7 @@ draft_plan_document() {
         "${GOWAVE_PLAN_COVER_DOMAIN:-}" "${GOWAVE_PLAN_COVER_WWW:-}" "${GOWAVE_PLAN_EMAIL:-}" \
         "${GOWAVE_PLAN_SHARED_DOMAIN:-}" "${GOWAVE_PLAN_ROUTING_PRESET:-}" \
         "${GOWAVE_PLAN_SERVER_ROUTING_PRESET:-}" \
+        "${GOWAVE_PLAN_LOCAL_PACK:-}" \
         "${#node_arguments[@]}" \
         "${node_arguments[@]}" \
         "${cascade_arguments[@]}" <<'PY'
@@ -140,7 +142,7 @@ import sys
 
 (kind, topology, language, revision, panel, reality, vision, cover,
  cover_www, email, shared_domain, routing_preset, server_routing_preset,
- node_arg_count_s, *rest) = sys.argv[1:]
+ local_pack, node_arg_count_s, *rest) = sys.argv[1:]
 node_arg_count = int(node_arg_count_s)
 nodes = rest[:node_arg_count]
 cascade_args = rest[node_arg_count:]
@@ -176,17 +178,21 @@ if routing_preset:
     answers['routing_preset'] = routing_preset
 if server_routing_preset and topology != 'panel-only':
     answers['server_routing_preset'] = server_routing_preset
+if local_pack in ('1', '2', '3', '4') and topology != 'panel-only':
+    answers['protocol_pack'] = int(local_pack)
 
 collection = {}
-for position in range(0, len(nodes), 4):
-    name, node_reality, node_vision, node_server_routing = nodes[position:position + 4]
+for position in range(0, len(nodes), 5):
+    name, node_reality, node_vision, node_server_routing, node_pack = nodes[position:position + 5]
     node = {}
     for key, value in (('primary_domain', name),
                        ('reality_domain', node_reality), ('vision_domain', node_vision),
                        ('server_routing_preset', node_server_routing)):
         if present(value):
             node[key] = value
-    collection['node-%d' % (position // 4 + 1)] = node
+    if node_pack in ('1', '2', '3', '4'):
+        node['protocol_pack'] = int(node_pack)
+    collection['node-%d' % (position // 5 + 1)] = node
 
 cascades = []
 for position in range(0, len(cascade_args), 7):
@@ -283,6 +289,23 @@ def value(text):
 
 
 answers = document["answers"]
+nodes_document = document["nodes"]
+# A draft written before protocol packs has neither answer. Its topology,
+# domains and nodes are the saved plan, so it must resume with the
+# compatibility composition that plan was built for (packs 3/4) rather than
+# silently falling into the new base pack (1/2).
+has_pack_field = "protocol_pack" in answers or any(
+    isinstance(node, dict) and "protocol_pack" in node for node in nodes_document.values()
+)
+legacy_plan = (not has_pack_field) and (
+    bool(answers.get("primary_domain")) or bool(nodes_document)
+)
+
+
+def legacy_pack(node):
+    return 4 if str(node.get("vision_domain") or "") else 3
+
+
 VARIANT = {"aio": "all-in-one", "panel-only": "panel-only", "multi-node": "multi-node"}
 print("variant\t" + VARIANT.get(document["topology"], document["topology"]))
 print("language\t" + document["language"])
@@ -296,14 +319,22 @@ if "cover_www" in answers:
 for key in ("shared_domain", "routing_preset", "server_routing_preset"):
     if key in answers:
         print("answer\t%s\t%s" % (key, value(answers[key])))
-for identity in sorted(document["nodes"], key=lambda item: int(item.split("-")[1])):
-    node = document["nodes"][identity]
-    print("node\t%s\t%s\t%s\t%s\t%s" % (
+if "protocol_pack" in answers:
+    print("answer\tprotocol_pack\t%s" % answers["protocol_pack"])
+elif legacy_plan and document["topology"] != "panel-only" and answers.get("primary_domain"):
+    print("answer\tprotocol_pack\t%d" % legacy_pack(answers))
+for identity in sorted(nodes_document, key=lambda item: int(item.split("-")[1])):
+    node = nodes_document[identity]
+    node_pack = node.get("protocol_pack")
+    if not node_pack and legacy_plan:
+        node_pack = legacy_pack(node)
+    print("node\t%s\t%s\t%s\t%s\t%s\t%s" % (
         identity.split("-")[1],
         value(node.get("primary_domain")),
         value(node.get("reality_domain")),
         value(node.get("vision_domain")),
         value(node.get("server_routing_preset")),
+        node_pack or "",
     ))
 for idx, item in enumerate(document.get("cascades") or []):
     comp = item.get("composition") or "cascade+direct-exit"
@@ -336,7 +367,9 @@ draft_restore() {
     GOWAVE_PLAN_NODE_REALITY=()
     GOWAVE_PLAN_NODE_VISION=()
     GOWAVE_PLAN_NODE_SERVER_ROUTING=()
+    GOWAVE_PLAN_NODE_PACK=()
     GOWAVE_PLAN_NODE_KEYS=()
+    GOWAVE_PLAN_LOCAL_PACK=""
     GOWAVE_PLAN_CASCADE_COUNT=0
     GOWAVE_PLAN_CASCADE_IDS=()
     GOWAVE_PLAN_CASCADE_ENTRIES=()
@@ -368,6 +401,7 @@ draft_restore() {
                         ;;
                     routing_preset) GOWAVE_PLAN_ROUTING_PRESET="${fields[2]}" ;;
                     server_routing_preset) GOWAVE_PLAN_SERVER_ROUTING_PRESET="${fields[2]}" ;;
+                    protocol_pack) GOWAVE_PLAN_LOCAL_PACK="${fields[2]}" ;;
                 esac
                 ;;
             node)
@@ -380,6 +414,9 @@ draft_restore() {
                 GOWAVE_PLAN_NODE_REALITY[index]=$(_draft_blank "${fields[3]}")
                 GOWAVE_PLAN_NODE_VISION[index]=$(_draft_blank "${fields[4]}")
                 GOWAVE_PLAN_NODE_SERVER_ROUTING[index]=$(_draft_blank "${fields[5]:--}")
+                if [[ -n "${fields[6]:-}" ]]; then
+                    GOWAVE_PLAN_NODE_PACK[index]="${fields[6]}"
+                fi
                 GOWAVE_PLAN_NODE_COUNT="${fields[1]}"
                 ;;
             cascade)
