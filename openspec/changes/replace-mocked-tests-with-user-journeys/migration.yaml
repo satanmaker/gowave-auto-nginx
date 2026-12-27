@@ -64,7 +64,7 @@ sources:
   replacement: proven
 - path: tests/systemd/pair.py
   baseline:
-    sha256: 4bca6e5e5e16f3ad152a587a622d74c8c65159a9d6c693be2b797acf3734e8cf
+    sha256: 530c4c036fda5e2ce8ca78dc958a99ebfb75a9ce0fd58597653e4ddb4ad05eba
     checks: []
   promise: Эксперимент с парой машин QEMU на каждой из ОС Debian 12/13 и Ubuntu 24.04/26.04.
   substitution: Изолированные DNS и ACME, настоящий SSH и клиент Xray.

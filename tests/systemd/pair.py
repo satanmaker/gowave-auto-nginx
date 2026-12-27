@@ -87,6 +87,23 @@ def wait_boot(ip, distro, previous=b''):
     raise TimeoutError('boot')
 
 
+def wait_listeners():
+    # A new boot ID and successful panel API calls do not imply that the
+    # remote node is already accepting REALITY through its stream frontend.
+    ports = {'frontend': '443', 'reality': '8443', 'cover': '9443'}
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        rows = remote(node, 'ss -H -ltn').decode().splitlines()
+        listening = {row.split()[3].rsplit(':', 1)[-1] for row in rows}
+        missing = [label for label, port in ports.items() if port not in listening]
+        if not missing:
+            mark('node-listeners-ready')
+            return
+        mark('waiting-for-' + '-'.join(missing))
+        time.sleep(3)
+    raise TimeoutError('listeners')
+
+
 def journey(work, distro):
     url, checksum, digest = images[distro]
     accel = 'kvm' if os.access('/dev/kvm', os.R_OK | os.W_OK) else 'tcg'
@@ -187,6 +204,7 @@ export GOWAVE_COVER_DOMAIN=cover.testbed.internal GOWAVE_COVER_WWW=yes
             run('python3', str(root/'tests/systemd/qemu_host_checks.py'), 'subscriptions', '--panel-url', 'http://127.0.0.1:13002', '--credentials', str(note), '--edge-base', 'https://panel.testbed.internal', '--ca', 'bundle', '--payload-dir', phase)
         tunnel.terminate()
         tunnel.wait(timeout=10)
+        wait_listeners()
         mark('xray-'+phase)
         flows = traffic_probe.xray_transfers(phase, str(work/'bundle'), receiver+':18080', work, timeout=60, limit=1, match=lambda x: x['server'] in (node, 'node.testbed.internal', 'node-reality.testbed.internal') and x['security']=='reality')
         if not flows or not flows[0]['request_id_match'] or flows[0]['source_ip'] != node:
@@ -202,6 +220,9 @@ if __name__ == '__main__':
             journey(Path(tmp), sys.argv[1])
         except (Exception, SystemExit) as exc:
             print('FAIL', stage, type(exc).__name__, getattr(exc, 'returncode', ''), flush=True)
+            if isinstance(exc, traffic_probe.TransferFailure):
+                hints = ('refused', 'timeout', 'reset', 'eof', 'rejected', 'handshake', 'no route', 'resolve', 'closed')
+                print('transfer-status', exc.status, [s for s in hints if s in str(exc).lower()], flush=True)
             for n in ('10', '11'):
                 path = Path(n+'.log')
                 if path.exists():

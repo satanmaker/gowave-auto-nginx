@@ -524,7 +524,7 @@ entries:
   path: tests/systemd/pair.py
   location: file
   kind: file
-  fingerprint: db5dc16a7ed61f6328d5b3431ecf01cf4050e64ae47985330d3c973e4534ba1f
+  fingerprint: 2bf76f925145248e1e771d103b3ad3416402f1364e299bd726dad96aa37dcf33
   category: journey
   behavior: Проверить установку и трафик через две машины QEMU с отдельными дисками для каждой из четырёх ОС.
   decision: keep
