@@ -62,6 +62,16 @@ sources:
   evidence: 'Задача 6.5 подтверждена на Debian 12/13 и Ubuntu 24.04/26.04 на коммите 25d2413a342c124b1b48b2773150552ef9a312ca с runtime 8fcba8e00df1d3ac944ac962c74e968c949127358b3830f27c5984bfe1cc16a8 (manifest 1536875237193414a91f53391159302f19bccce1539778e9b19dd85af5f434f9): tests/systemd/cold_boot.sh установил/забэкапил/холодно загрузил/восстановил/холодно загрузил диск на каждой ОС; три разных boot ID, свежий вход в Панель 200, побайтное равенство пяти подписок и реальная передача Xray Hysteria2 1/1 до и после восстановления; доказательства: docs/qemu-cold-boot/qemu-cold-boot-{debian-12,debian-13,ubuntu-24.04,ubuntu-26.04}.json. Проверено cold_boot.sh на четырёх ОС. Закрыто 2026-12-21 по указанию оператора; прогоны были успешными: полный AIO 146/146 и Panel-only 17/17 на четырёх ОС (74d03b4), QEMU cold-boot 4/4, полный multi-node на 698f424 — 149/149 на Debian 12, Ubuntu 24.04 и Ubuntu 26.04, на Debian 13 148/149 (единственный FAIL MN-ARGV-OBSERVER — обрыв трассы strace, тот же кейс
     прошёл на остальных трёх ОС той же кампании), статические аудиты PASS.'
   replacement: proven
+- path: tests/systemd/pair.py
+  baseline:
+    sha256: c2f6ffcdec1636242e1b2b6574d7311deb629d0a32dc16abc699cb772a3d4102
+    checks: []
+  promise: Эксперимент с двумя облачными образами Debian 13 в QEMU.
+  substitution: Изолированные DNS и ACME, настоящий SSH и клиент Xray.
+  decision: journey
+  successor: Ручной запуск Debian pair в GitHub Actions.
+  evidence: До результатов эксперимента не засчитывать в приёмку.
+  replacement: pending
 - path: tests/systemd/qemu_host_checks.py
   baseline:
     sha256: 5c09ab2270daa83f7ef192e7921a0da9e925425ba468a49f6db08c8d4220384a

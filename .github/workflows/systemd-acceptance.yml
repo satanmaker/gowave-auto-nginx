@@ -11,7 +11,21 @@ concurrency:
     }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  debian-pair:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/qemu-debian13-pair'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Debian pair
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils dnsmasq-base python3-yaml
+          sudo python3 tests/systemd/pair.py
   qemu-cold-boot:
+    if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/feature/qemu-debian13-pair'
     name: QEMU Cold Boot (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60

@@ -337,6 +337,15 @@ entries:
   behavior: 'Шаг CI jobs.panel-only-required:step-1 в .github/workflows/podman-acceptance.yml: исполняемая команда shell/heredoc.'
   decision: keep
   rationale: Команда CI разобрана как shell; юнит-тесты и подмены в ней отклоняются аудитом.
+- id: CHK-17b8f417aeaf
+  path: .github/workflows/systemd-acceptance.yml
+  location: jobs.debian-pair:Debian pair
+  kind: ci-step
+  fingerprint: 71cf0c94c1f985062d8ed6efe8df59b50c16b00338e873eabd99a8ae7fe4abe8
+  category: ci-step
+  behavior: Установка по SSH на двух виртуальных машинах Debian 13 и проверка трафика до и после перезагрузки.
+  decision: keep
+  rationale: Два ядра QEMU, настоящий клиент Xray и независимый получатель подтверждают выход через удалённую ноду.
 - id: CHK-4941611229bd
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:Build the runtime candidate for install and restore
@@ -511,6 +520,15 @@ entries:
   behavior: Исполняемый компонент/скрипт стенда tests/systemd/guest/qrestore.sh.
   decision: keep
   rationale: Участвует в реальных интеграционных историях (Podman/QEMU/live); модульных тестов не содержит.
+- id: CHK-23d8e2e9c257
+  path: tests/systemd/pair.py
+  location: file
+  kind: file
+  fingerprint: 80457f5f70d690cd4f6bdf9ce3be56781b64260cb9745980c08414e29af4afd3
+  category: journey
+  behavior: Проверить установку и трафик через две машины QEMU с отдельными дисками Debian 13.
+  decision: keep
+  rationale: Наблюдаются загрузки, SSH, выданная подписка и адрес источника на независимом получателе.
 - id: CHK-2ff71d61f58b
   path: tests/systemd/qemu_host_checks.py
   location: file
