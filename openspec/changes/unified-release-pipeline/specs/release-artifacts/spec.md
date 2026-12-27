@@ -15,20 +15,20 @@
 #### Scenario: The artifact names its commit
 
 - **GIVEN** a clean tree at commit `abc1234`
-- **WHEN** the source archive is built
-- **THEN** the artifact name and its sidecar record `abc1234` and the tree identity, and the archive contents equal `git archive abc1234`
+- **WHEN** собирается `install.sh`
+- **THEN** заголовок, манифест и файл суммы указывают на этот коммит и его дерево, а шаблон и рабочие файлы берутся из этого коммита
 
 #### Scenario: The installer embeds the runtime payload
 
 - **GIVEN** a clean tree at commit `abc1234`
 - **WHEN** the self-extracting installer is built
 - **THEN** the sidecar `install.sh.sha256` records `abc1234`, the tree identity, kind `installer` and the release identifier
-- **AND** the payload extracted from `install.sh` is byte-identical to the runtime tar.gz archive built from that commit
+- **AND** сумма извлечённых байтов совпадает с заголовком, а каталог сборки содержит только `install.sh` и `install.sh.sha256`
 
 #### Scenario: Stable release from a non-main commit is refused
 
 - **GIVEN** a clean commit that is neither the tip of `main` nor its ancestor
-- **WHEN** the release tool is asked for a runtime, source or installer artifact with a semantic version identifier
+- **WHEN** сборщику передают запрос на `install.sh` со стабильной версией
 - **THEN** it exits non-zero, names the requested commit and the `main` tip, and writes no artifact
 
 #### Scenario: Diverged local main is refused
@@ -40,8 +40,93 @@
 #### Scenario: Development candidate is not tied to main
 
 - **GIVEN** a clean commit on `develop`
-- **WHEN** the runtime or installer candidate is built with `installer-dev-<commit>`
+- **WHEN** собирается `install.sh` с идентификатором `installer-dev-<commit>`
 - **THEN** the artifact is produced and records that commit and its tree
+
+### Requirement: Release archive is byte-reproducible
+
+Повторная сборка из одних входов одним инструментом SHALL давать одинаковые байты `install.sh`, его вложения и `install.sh.sha256` независимо от текущего времени, пользователя и владельцев файлов.
+
+#### Scenario: Two builds compare equal
+
+- **WHEN** сборщик дважды обрабатывает один коммит с одинаковой версией и `SOURCE_DATE_EPOCH`
+- **THEN** скрипты и файлы сумм побайтово совпадают
+
+#### Scenario: Metadata is normalised
+
+- **WHEN** проверяется вложение
+- **THEN** записи отсортированы, время, uid/gid и имена владельцев нормализованы, заголовок gzip не содержит времени запуска сборки
+
+### Requirement: Source and runtime archives are distinct
+
+Для новых выпусков и кандидатов сборщик SHALL формировать только `install.sh` и `install.sh.sha256`. Архив рабочего комплекта SHALL существовать лишь как сжатые в памяти данные внутри скрипта. Отдельные архивы исходников и рабочего комплекта MUST NOT создаваться или передаваться между заданиями поставки.
+
+#### Scenario: Existing source invocation
+
+- **WHEN** оператору нужны полные исходники выпуска
+- **THEN** они доступны через Git по тегу и автоматические ссылки GitHub, без отдельной сборки исходников в конвейере
+
+#### Scenario: Two artifacts from one commit
+
+- **WHEN** сборщик формирует скрипт и файл суммы
+- **THEN** вложение содержит только разрешённую часть того же коммита и сгенерированный манифест, а файл суммы относится ко всему скрипту
+
+#### Scenario: Dirty runtime build
+
+- **WHEN** дерево содержит отслеживаемые изменения или неигнорируемые неотслеживаемые файлы
+- **THEN** сборка отказывает до записи результатов с перечислением путей
+
+### Requirement: Runtime contents are explicitly permitted
+
+Вложение MUST содержать только поимённо разрешённые отслеживаемые рабочие файлы, пользовательские руководства, лицензии и манифест. Отсутствие разрешённого файла, ссылка, подмодуль, небезопасный путь или запрещённый служебный файл MUST блокировать сборку.
+
+#### Scenario: Development files remain outside
+
+- **WHEN** коммит содержит `tests/`, `tools/`, `openspec/`, `.github/`, инструкции агентов или произвольный новый каталог
+- **THEN** они не попадают в комплект, исходники в Git не меняются
+
+#### Scenario: Manifest path attacks
+
+- **WHEN** перечень содержит шаблон пути, абсолютный путь, `..`, повтор, symlink или gitlink
+- **THEN** сборка отклоняется с именем записи без расширения или пропуска
+
+#### Scenario: Unlisted new dependency
+
+- **WHEN** рабочий код требует не включённый в перечень ресурс
+- **THEN** проверка комплектности или приёмка завершается ошибкой без чтения ресурса из исходного дерева
+
+### Requirement: Runtime provenance and file inventory are embedded
+
+Вложение MUST содержать детерминированный `distribution.json` v1 с видом комплекта, версией, полными commit/tree, суммой разрешённого списка и отсортированным перечнем файлов с SHA-256, размером и правами. Манифест SHALL исключаться из собственного перечня. Заголовок скрипта SHALL связывать сумму вложения с его происхождением, `install.sh.sha256` — сумму скрипта с его именем и происхождением.
+
+#### Scenario: Independent inventory inspection
+
+- **WHEN** оператор читает распакованный комплект без Git и сети
+- **THEN** доступны commit/tree, версия и ожидаемый перечень файлов
+
+#### Scenario: Payload modification
+
+- **WHEN** файл изменён, удалён или добавлен
+- **THEN** проверка перечня отвергает комплект
+
+#### Scenario: No cyclic digest
+
+- **WHEN** проверяется манифест
+- **THEN** его сумма вычисляется по фактическим байтам при приёмке, сумма вложения берётся из заголовка; обе суммы не требуются внутри манифеста
+
+### Requirement: Runtime builds are reproducible
+
+При одинаковых коммите, версии, перечне и эффективном `SOURCE_DATE_EPOCH` вложение SHALL воспроизводиться побайтово, с правами исполнения из Git и без зависимости от локального uid, umask и времени запуска.
+
+#### Scenario: Repeat runtime build
+
+- **WHEN** сборки выполняются в разных каталогах с разными umask и временем запуска
+- **THEN** совпадают вложения, манифесты, скрипты и файлы сумм
+
+#### Scenario: Target commit controls selection
+
+- **WHEN** чистое дерево сборщика новее запрошенного коммита
+- **THEN** шаблон, перечень и содержимое берутся из запрошенного коммита
 
 ### Requirement: Publication preserves immutable installer identities
 
@@ -116,17 +201,17 @@ Stable self-extracting `install.sh` SHALL публиковаться как asse
 
 ### Requirement: Release acceptance runs in CI on the exact installer payload
 
-Workflow выпуска SHALL собирать runtime-payload и self-extracting `install.sh` дважды из коммита тега, сравнивать байты и sidecar, прогонять матрицу 12 ячеек Podman на точном runtime-payload и требовать исполнения собранного `install.sh` в ячейках aio и `verify_distribution.py --installer` PASS до черновика.
+Workflow выпуска SHALL дважды собирать `install.sh` из коммита тега, сравнивать скрипты и файлы сумм, передавать одну совпавшую пару всем 12 ячейкам Podman и требовать исполнения собранного `install.sh` в ячейках aio и `verify_distribution.py --installer` PASS до черновика.
 
 #### Scenario: Repeat builds match
 
-- **WHEN** runtime-payload и `install.sh` собираются дважды из коммита тега
-- **THEN** байты payload, `install.sh` и их sidecar совпадают, а расхождение останавливает выпуск
+- **WHEN** `install.sh` собирается дважды из коммита тега
+- **THEN** совпадают байты скрипта, включая вложение, и `install.sh.sha256`, а расхождение останавливает выпуск
 
 #### Scenario: Matrix runs on the release payload
 
 - **WHEN** релизный `install.sh` собран
-- **THEN** 12 ячеек (aio, multi-node, panel-only × Debian 12/13, Ubuntu 24.04/26.04) запускаются с встроенным в него runtime-payload, и каждый `result.json` связывает commit, SHA-256 payload и сумму манифеста
+- **THEN** 12 ячеек (aio, multi-node, panel-only × Debian 12/13, Ubuntu 24.04/26.04) используют только вложение переданного установщика, и каждый `result.json` связывает commit, `installer_sha256`, сумму вложения и сумму манифеста с независимым планом
 
 #### Scenario: Built installer runs in aio cells
 

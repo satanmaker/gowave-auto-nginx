@@ -28,7 +28,7 @@ Workflow выпуска SHALL запускаться по push тега `v*.*.*`
 
 ### Requirement: Release workflow builds and verifies the self-extracting installer
 
-Workflow выпуска SHALL собирать runtime-payload и `install.sh` дважды, сравнивать байты и sidecar, прогревать кэш базовых образов до матриц, запускать `verify_distribution.py --installer install.sh --results ...` с установленным PyYAML и создавать черновик только с `install.sh`, `install.sh.sha256` и `install.sh.acceptance.json`.
+Workflow выпуска SHALL дважды собирать `install.sh` со встроенным комплектом, сравнивать скрипты и файлы сумм, передавать только одну совпавшую пару, прогревать кэш базовых образов до матриц, запускать `verify_distribution.py --installer install.sh --results ...` с установленным PyYAML и создавать черновик только с `install.sh`, `install.sh.sha256` и `install.sh.acceptance.json`.
 
 #### Scenario: Repeat installer build matches
 
@@ -42,8 +42,14 @@ Workflow выпуска SHALL собирать runtime-payload и `install.sh` �
 
 #### Scenario: Matrix cells receive the release installer
 
-- **WHEN** ячейка матрицы запускается
-- **THEN** она получает `runtime-artifact` и `installer-artifact` релизного запуска; `require-group: recovery` передаётся только ячейкам `aio` и `multi-node`
+- **WHEN** запускается ячейка приёмки PR, `develop` или выпуска
+- **THEN** единственный вход поставки — `installer-artifact` с `install.sh` и `install.sh.sha256`, без сборки и передачи отдельных архивов; `require-group: recovery` передаётся только ячейкам `aio` и `multi-node`
+- **AND** отсутствие файла или несовпадение суммы останавливает запуск без перехода к исходному дереву
+
+#### Scenario: An installer cannot be substituted between jobs
+
+- **WHEN** содержимое скрипта отличается от проверенного хотя бы одним байтом, даже при неизменном вложении
+- **THEN** сверка `installer_sha256` каждой ячейки с фактическим скриптом блокирует создание черновика
 
 #### Scenario: Verification uses the installer
 
@@ -62,7 +68,7 @@ Workflow выпуска SHALL собирать runtime-payload и `install.sh` �
 
 ### Requirement: Release evidence belongs to one complete attempt
 
-Выпуск SHALL использовать сборку и 12 независимых результатов `result/v2` только текущих `github.run_id` и `github.run_attempt`. Каждая ячейка SHALL сохранять отдельный `expected-execution.json`, составленный до выполнения. Итоговая проверка MUST заново сверить каждую пару с каталогом, архивом и контекстом текущей попытки. Переиспользовать сборки, планы или результаты других попыток MUST NOT.
+Выпуск SHALL использовать сборку и 12 независимых результатов `result/v2` только текущих `github.run_id` и `github.run_attempt`. Каждая ячейка SHALL сохранять отдельный `expected-execution.json`, составленный до выполнения. Итоговая проверка MUST заново сверить каждую пару с каталогом, установщиком, его вложением и контекстом текущей попытки. Переиспользовать сборки, планы или результаты других попыток MUST NOT.
 
 #### Scenario: Each cell is independently verified
 
