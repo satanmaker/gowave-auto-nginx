@@ -154,9 +154,11 @@ export GOWAVE_COVER_DOMAIN=cover.testbed.internal GOWAVE_COVER_WWW=yes
         time.sleep(20)
         mark('subscriptions-'+phase)
         tunnel = spawn(*ssh, '-N', '-L', '127.0.0.1:13002:127.0.0.1:3000', 'root@'+panel)
-        Path('credentials').write_bytes(remote(panel, 'cat /root/gowave-credentials.txt'))
-        time.sleep(2)
-        run('python3', str(root/'tests/systemd/qemu_host_checks.py'), 'subscriptions', '--panel-url', 'http://127.0.0.1:13002', '--credentials', 'credentials', '--edge-base', 'https://panel.testbed.internal', '--ca', 'bundle', '--payload-dir', phase)
+        with tempfile.TemporaryDirectory(dir='/run') as private:
+            note = Path(private)/'credentials.txt'
+            note.write_bytes(remote(panel, 'cat /root/gowave-credentials.txt'))
+            time.sleep(2)
+            run('python3', str(root/'tests/systemd/qemu_host_checks.py'), 'subscriptions', '--panel-url', 'http://127.0.0.1:13002', '--credentials', str(note), '--edge-base', 'https://panel.testbed.internal', '--ca', 'bundle', '--payload-dir', phase)
         tunnel.terminate()
         tunnel.wait(timeout=10)
         mark('xray-'+phase)

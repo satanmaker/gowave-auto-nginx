@@ -64,7 +64,7 @@ sources:
   replacement: proven
 - path: tests/systemd/pair.py
   baseline:
-    sha256: c2f6ffcdec1636242e1b2b6574d7311deb629d0a32dc16abc699cb772a3d4102
+    sha256: a9c4ec4fc2afb493fcfce7233b523a24a8a4ffcd63584991a60b4860243c4fae
     checks: []
   promise: Эксперимент с двумя облачными образами Debian 13 в QEMU.
   substitution: Изолированные DNS и ACME, настоящий SSH и клиент Xray.
