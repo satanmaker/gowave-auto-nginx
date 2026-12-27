@@ -337,13 +337,13 @@ entries:
   behavior: 'Шаг CI jobs.panel-only-required:step-1 в .github/workflows/podman-acceptance.yml: исполняемая команда shell/heredoc.'
   decision: keep
   rationale: Команда CI разобрана как shell; юнит-тесты и подмены в ней отклоняются аудитом.
-- id: CHK-17b8f417aeaf
+- id: CHK-4aeb8b41f948
   path: .github/workflows/systemd-acceptance.yml
-  location: jobs.debian-pair:Debian pair
+  location: jobs.qemu-pair:Cloud pair
   kind: ci-step
-  fingerprint: 71cf0c94c1f985062d8ed6efe8df59b50c16b00338e873eabd99a8ae7fe4abe8
+  fingerprint: 58f40f90afb05be692d2e5f3135bc22cd6a612d28564d7c6527690ff2d321729
   category: ci-step
-  behavior: Установка по SSH на двух виртуальных машинах Debian 13 и проверка трафика до и после перезагрузки.
+  behavior: Установка по SSH на парах виртуальных машин Debian 12/13 и Ubuntu 24.04/26.04 и проверка трафика до и после перезагрузки.
   decision: keep
   rationale: Два ядра QEMU, настоящий клиент Xray и независимый получатель подтверждают выход через удалённую ноду.
 - id: CHK-4941611229bd
@@ -524,9 +524,9 @@ entries:
   path: tests/systemd/pair.py
   location: file
   kind: file
-  fingerprint: 9d60d9b3f54e956fafb016e80a0f3bbbf28e8f864005708de5143dbc9eb202f1
+  fingerprint: db5dc16a7ed61f6328d5b3431ecf01cf4050e64ae47985330d3c973e4534ba1f
   category: journey
-  behavior: Проверить установку и трафик через две машины QEMU с отдельными дисками Debian 13.
+  behavior: Проверить установку и трафик через две машины QEMU с отдельными дисками для каждой из четырёх ОС.
   decision: keep
   rationale: Наблюдаются загрузки, SSH, выданная подписка и адрес источника на независимом получателе.
 - id: CHK-2ff71d61f58b

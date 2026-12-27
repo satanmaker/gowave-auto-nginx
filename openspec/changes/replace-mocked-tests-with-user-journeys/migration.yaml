@@ -64,12 +64,12 @@ sources:
   replacement: proven
 - path: tests/systemd/pair.py
   baseline:
-    sha256: a9c4ec4fc2afb493fcfce7233b523a24a8a4ffcd63584991a60b4860243c4fae
+    sha256: 4bca6e5e5e16f3ad152a587a622d74c8c65159a9d6c693be2b797acf3734e8cf
     checks: []
-  promise: Эксперимент с двумя облачными образами Debian 13 в QEMU.
+  promise: Эксперимент с парой машин QEMU на каждой из ОС Debian 12/13 и Ubuntu 24.04/26.04.
   substitution: Изолированные DNS и ACME, настоящий SSH и клиент Xray.
   decision: journey
-  successor: Ручной запуск Debian pair в GitHub Actions.
+  successor: Ручной запуск матрицы QEMU Pair в GitHub Actions.
   evidence: До результатов эксперимента не засчитывать в приёмку.
   replacement: pending
 - path: tests/systemd/qemu_host_checks.py

@@ -21,6 +21,22 @@ children = []
 vms = []
 stage = 'setup'
 
+# Dated upstream releases, pinned against Debian SHA512SUMS / Ubuntu SHA256SUMS.
+images = {
+    'debian-13': (
+        'https://cloud.debian.org/images/cloud/trixie/20261217-2695/debian-13-genericcloud-amd64-20261217-2695.qcow2',
+        'sha512sum', '95353a3ba8480eb3560ccbb6cff82738d9d0fb066cc30fff9ce8d6978468f8cb82d5b935b8f150d3f481f33dba62be6b2236e7a79111e33569762269867a2e42'),
+    'debian-12': (
+        'https://cloud.debian.org/images/cloud/bookworm/20261217-2695/debian-12-genericcloud-amd64-20261217-2695.qcow2',
+        'sha512sum', '13fdbdd402156a8ba32e985c5fdf25288d6be4e0adb24a99ae3201335d0ccc960cdb484dcb9378ed7706cf56f3294bba74a4e81e2def278f3e7881abbd16d368'),
+    'ubuntu-24.04': (
+        'https://cloud-images.ubuntu.com/releases/noble/release-20261213/ubuntu-24.04-server-cloudimg-amd64.img',
+        'sha256sum', 'ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2'),
+    'ubuntu-26.04': (
+        'https://cloud-images.ubuntu.com/releases/resolute/release-20261212/ubuntu-26.04-server-cloudimg-amd64.img',
+        'sha256sum', '3deac6366b7ab3a2f0c60e96292362ec707ea245c8a5d3cbdff02f5afaa6f1c0'),
+}
+
 
 def mark(label):
     global stage
@@ -53,11 +69,17 @@ def remote(ip, script, timeout=120):
     return run(*ssh, 'root@'+ip, 'bash -s', data=('set -Eeuo pipefail\n'+script+'\n').encode(), timeout=timeout)
 
 
-def wait_boot(ip, previous=b''):
-    for _ in range(90):
-        result = sp.run([*ssh, 'root@'+ip, 'cat /proc/sys/kernel/random/boot_id'], capture_output=True, timeout=12)
+def wait_boot(ip, distro, previous=b''):
+    for _ in range(120):
+        try:
+            result = sp.run([*ssh, 'root@'+ip, 'cat /proc/sys/kernel/random/boot_id'], capture_output=True, timeout=12)
+        except sp.TimeoutExpired:
+            continue  # ssh.socket may accept connections before sshd is ready.
         if result.returncode == 0 and result.stdout.strip() and result.stdout != previous:
-            remote(ip, 'cloud-init status --wait >/dev/null || test "$?" = 2\ngrep -q VERSION_ID=\\\"13 /etc/os-release || grep -q VERSION_ID=13 /etc/os-release')
+            remote(ip, 'cloud-init status --wait >/dev/null || test "$?" = 2', timeout=240)
+            actual = remote(ip, '. /etc/os-release; printf "%s-%s" "$ID" "$VERSION_ID"')
+            if actual != distro.encode():
+                raise RuntimeError('unexpected guest distribution')
             return result.stdout
         if any(vm.poll() is not None for vm in vms):
             raise RuntimeError('guest stopped')
@@ -65,14 +87,12 @@ def wait_boot(ip, previous=b''):
     raise TimeoutError('boot')
 
 
-def journey(work):
+def journey(work, distro):
+    url, checksum, digest = images[distro]
     accel = 'kvm' if os.access('/dev/kvm', os.R_OK | os.W_OK) else 'tcg'
     mark('download-'+accel)
-    build = '20261217-2695'
-    image = f'debian-13-genericcloud-amd64-{build}.qcow2'
-    digest = '95353a3ba8480eb3560ccbb6cff82738d9d0fb066cc30fff9ce8d6978468f8cb82d5b935b8f150d3f481f33dba62be6b2236e7a79111e33569762269867a2e42'
-    run('curl', '-fsSL', '--retry', '2', '-o', 'base.qcow2', f'https://cloud.debian.org/images/cloud/trixie/{build}/{image}', timeout=300)
-    run('sha512sum', '-c', '-', data=f'{digest}  base.qcow2\n'.encode())
+    run('curl', '-fsSL', '--retry', '2', '-o', 'base.qcow2', url, timeout=300)
+    run(checksum, '-c', '-', data=f'{digest}  base.qcow2\n'.encode())
     mark('network')
     run('ip', 'link', 'add', 'pair0', 'type', 'bridge')  # terminology-guard: allow
     run('ip', 'addr', 'add', gateway+'/24', 'dev', 'pair0')
@@ -102,7 +122,13 @@ def journey(work):
     Path('issued.crt').write_text(issued)
     Path('bundle').write_text(ca.read_text()+'\n'+issued)
     run('ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', 'key')
-    Path('user').write_text('#cloud-config\ndisable_root: false\nssh_pwauth: false\nusers:\n  - name: root\n    ssh_authorized_keys:\n      - '+Path('key.pub').read_text())
+    Path('user').write_text('#cloud-config\n' + yaml.safe_dump({
+        'disable_root': False, 'ssh_pwauth': False,
+        'users': [{'name': 'root', 'lock_passwd': True,
+                   'ssh_authorized_keys': [Path('key.pub').read_text().strip()]}],
+        'ssh_genkeytypes': ['ed25519', 'rsa'],
+        'runcmd': [['systemctl', 'disable', '--now', 'apt-daily.timer', 'apt-daily-upgrade.timer']],
+    }))
     mark('boot-pair')
     for n in ('10', '11'):
         tap = 'tap'+n
@@ -112,8 +138,8 @@ def journey(work):
         run('cloud-localds', n+'.iso', 'user', 'meta')
         run('qemu-img', 'create', '-f', 'qcow2', '-F', 'qcow2', '-b', 'base.qcow2', n+'.qcow2', '8G')
         vms.append(spawn('qemu-system-x86_64', '-accel', accel, '-cpu', 'host' if accel == 'kvm' else 'max', '-m', '3072', '-smp', '2', '-display', 'none', '-serial', 'file:'+n+'.log', '-drive', f'file={n}.qcow2,if=virtio,format=qcow2', '-drive', f'file={n}.iso,if=virtio,format=raw,readonly=on', '-netdev', f'tap,id=nic,ifname={tap},script=no,downscript=no', '-device', f'virtio-net-pci,netdev=nic,mac=52:54:00:00:31:{n}'))
-    boots = {ip: wait_boot(ip) for ip in names if ip != gateway}
-    mark('ssh-ready')
+    boots = {ip: wait_boot(ip, distro) for ip in (panel, node)}
+    mark('ssh-ready-'+distro)
     for ip in boots:
         remote(ip, 'mkdir -p /etc/gowave-fixture\ncat >> /etc/hosts <<EOF\n'+mapping+'EOF')
         run('scp', *ssh[1:], str(ca), 'issued.crt', 'root@'+ip+':/etc/gowave-fixture/')
@@ -149,7 +175,7 @@ export GOWAVE_COVER_DOMAIN=cover.testbed.internal GOWAVE_COVER_WWW=yes
                 remote(ip, 'systemd-run --on-active=3s systemctl reboot')
             time.sleep(8)
             for ip, boot in boots.items():
-                wait_boot(ip, boot)
+                wait_boot(ip, distro, boot)
             mark('both-boot-ids-changed')
         time.sleep(20)
         mark('subscriptions-'+phase)
@@ -173,7 +199,7 @@ if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
         os.chdir(tmp)
         try:
-            journey(Path(tmp))
+            journey(Path(tmp), sys.argv[1])
         except (Exception, SystemExit) as exc:
             print('FAIL', stage, type(exc).__name__, getattr(exc, 'returncode', ''), flush=True)
             for n in ('10', '11'):
