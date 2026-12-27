@@ -217,16 +217,22 @@ def audit(root: Path) -> None:
 
     contribution = read(root, "CONTRIBUTING.md")
     check_links(root / "CONTRIBUTING.md", contribution)
-    for value in ("`develop`", "set -Eeuo pipefail"):
+    for value in ("`develop`", "set -Eeuo pipefail",
+                  "`gh pr merge <N> --squash --delete-branch`",
+                  "Never push directly to `develop`"):
         require(value in contribution, f"CONTRIBUTING.md: missing {value}")
     for topology in ("aio", "multi-node", "panel-only"):
         require(f"tools.run_podman_e2e --topology {topology}" in contribution,
                 f"CONTRIBUTING.md: missing topology entrypoint: {topology}")
+    agents = read(root, "AGENTS.md")
+    for value in ("`gh pr merge <N> --squash --delete-branch`",
+                  "Never push directly to `develop`"):
+        require(value in agents, f"AGENTS.md: missing {value}")
 
 
 def snapshot(root: Path, destination: Path) -> None:
     """Copy audit inputs and actual local link targets, not a fake repository."""
-    files = {root / name for name in (*PAGES, "CONTRIBUTING.md", *OWNER_FILES)}
+    files = {root / name for name in (*PAGES, "CONTRIBUTING.md", "AGENTS.md", *OWNER_FILES)}
     for name in (*PAGES, "CONTRIBUTING.md"):
         for _target, path, _fragment in local_links(root / name, read(root, name)):
             require(path.is_relative_to(root), f"self-check link escapes root: {path}")

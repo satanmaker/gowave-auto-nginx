@@ -3,9 +3,12 @@
 ## Branching & Pull Request Workflow
 
 - Target development pull requests at `develop`. `main` carries releases only; its release guard accepts pull requests only from this repository's `develop` branch.
-- Merge pull requests into `develop` with a squash merge (one commit per pull request) and delete the source branch after a successful merge. Do not keep or reuse merged feature branches.
-- Promote releases with a merge commit from `develop` into `main` (not a squash), so `develop` remains an ancestor of `main`; the release tag points to that merge commit.
 - Use `feature/<topic>` for every working branch, including fixes, documentation and tests. Only `develop` and `main` are exempt.
+- Never push directly to `develop` or `main`, including documentation and task checkoffs. The `develop` ruleset requires a pull request, allows only a squash merge (`allowed_merge_methods: ["squash"]`) and has no bypass actor.
+- Merge pull requests into `develop` only after every required check is green and only with a squash merge, deleting the source branch: `gh pr merge <N> --squash --delete-branch`. Never use `--merge`, `--rebase` or `--admin`, and never keep or reuse merged feature branches. A red required check is fixed with another commit on the pull request branch.
+- Never rewrite the history of `develop` or `main` (no force-push, `reset` or `rebase`). Squash your own commits inside the feature branch before merging.
+- After the merge run `git fetch --prune`, update the local `develop` with `git merge --ff-only origin/develop`, and delete the local feature branch.
+- Promote releases with a merge commit from `develop` into `main` (not a squash), so `develop` remains an ancestor of `main`; the release tag points to that merge commit.
 - The Podman product-acceptance workflow runs on pull requests into `develop`, pushes to `develop`, and manual dispatch (recovery jobs exclude pushes). Lint/nonroot and root/integration workflows run on pull requests into `develop` and manual dispatch, not every feature-branch push.
 - Keep pull requests focused on specific tasks or issues.
 - All commits should have clear, descriptive commit messages referencing related tasks or specs.

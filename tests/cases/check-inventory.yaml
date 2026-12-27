@@ -4196,7 +4196,7 @@ entries:
   path: tools/readme_audit.py
   location: audit
   kind: function
-  fingerprint: 7f64076678a83da3790ac4bc756e2f1c55fd40348c86123b015c03863665ecc3
+  fingerprint: 4a00d518d452b362bcc2382f2f0297a27b1cc5705d5774d56ee9e242457c0cba
   category: static-audit
   behavior: Статический аудит tools/readme_audit.py.
   decision: keep
