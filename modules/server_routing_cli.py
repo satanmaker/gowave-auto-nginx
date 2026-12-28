@@ -609,8 +609,13 @@ def main(argv: list[str] | None = None) -> int:
                 include_ads_block=True,
             )
         else:
+            from modules.server_dns import get_node_server_dns
+
             candidate = migrate_managed_profile_to_standard(
-                profile["config"], policy_entry=next_policy, node_uuid=node_uuid
+                profile["config"],
+                policy_entry=next_policy,
+                node_uuid=node_uuid,
+                dns_entry=get_node_server_dns(state_data, node_uuid),
             )
 
         safe_node = _SAFE_TX_PART_RE.sub("_", node_uuid)[:24]

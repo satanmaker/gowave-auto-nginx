@@ -44,11 +44,11 @@ geodata:
   schema_version: 2
   geoip:
     source: "XTLS/Xray-rules-dat"
-    release: "20261219210220"
-    archive_url: "https://github.com/XTLS/Xray-rules-dat/releases/download/20261219210220/geoip-lite.dat.gz"
-    archive_sha256: "2d707c8bb85bbcb41ef9e251aed8f6ecd2b404b18ff09f5d5f0ec75eb8e21582"
+    release: "20261227220010"
+    archive_url: "https://github.com/XTLS/Xray-rules-dat/releases/download/20261227220010/geoip-lite.dat.gz"
+    archive_sha256: "4e6688f260ff41606b85921c243ed579d0e5cc9c6194b0ff876fc0c9e2ae80ec"
     file: "geoip.dat"
-    sha256: "1639d62e3a4d902f7aa39ebc2710d9cd24ebbd6cfaf13086bb44ae3dba59a25a"
+    sha256: "1020cc2400c0091965a77df19440779a5a24210177addab8018ff9d2138529e7"
   geosite:
     source: "Loyalsoldier/v2ray-rules-dat"
     release: "202612202206"

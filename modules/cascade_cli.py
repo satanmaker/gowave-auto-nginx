@@ -824,15 +824,25 @@ def _check_cascade_ownership(client, state, cascades, node_ids, users, hosts):
                 raise CascadeCliRuntimeError("Conflicting Host profile or node assignment")
             if owner[3] is not None and expected.get(hid) != owner[3]:
                 raise CascadeCliRuntimeError("Unmanaged Cascade Host on target profile; refusing to change routes")
+        from modules.server_dns import get_node_server_dns, is_managed_doh_outbound_tag
+
         cfg = client.get_config_profile(profile)["config"]
         managed = _managed_routing_view(cfg)
         tags = {"DIRECT", "BLOCK", *(f"cascade-trunk-{cid}" for cid in links)}
-        actual = [ob.get("tag") for ob in cfg["outbounds"] if ob.get("tag") not in _API_OUTBOUND_TAGS]
+        actual = [
+            ob.get("tag") for ob in cfg["outbounds"]
+            if ob.get("tag") not in _API_OUTBOUND_TAGS and not is_managed_doh_outbound_tag(ob.get("tag"))
+        ]
         if set(actual) != tags or len(actual) != len(tags):
             raise CascadeCliRuntimeError("Unmanaged outbound or missing Trunk on target profile")
         if not links and not (state.get("cascadeRetiredRoutes") or {}).get(uid):
             policy = get_node_server_routing(state, uid) or {"preset": "off"}
-            baseline = apply_server_routing_to_config(cfg, policy, include_ads_block=True)
+            baseline = apply_server_routing_to_config(
+                cfg,
+                policy,
+                include_ads_block=True,
+                server_dns=get_node_server_dns(state, uid),
+            )
             if any(managed.get(key) != baseline[key] for key in ("routing", "outbounds")):
                 raise CascadeCliRuntimeError("Routing differs from the managed profile; refusing to overwrite operator rules")
         else:

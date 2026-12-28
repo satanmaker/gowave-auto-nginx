@@ -30,14 +30,14 @@ XRAY_ASSETS_DIR = REPO_ROOT / "assets" / "xray"
 REALITY_MLKEM_MIN_XRAY_VERSION = (26, 9, 9)
 
 DEFAULT_GEODATA_SOURCE = "XTLS/Xray-rules-dat"
-PINNED_GEODATA_RELEASE = "20261219210220"
+PINNED_GEODATA_RELEASE = "20261227220010"
 GEOIP_SOURCE = "XTLS/Xray-rules-dat"
-GEOIP_RELEASE = "20261219210220"
+GEOIP_RELEASE = "20261227220010"
 GEOIP_LITE_URL = (
-    "https://github.com/XTLS/Xray-rules-dat/releases/download/20261219210220/geoip-lite.dat.gz"
+    "https://github.com/XTLS/Xray-rules-dat/releases/download/20261227220010/geoip-lite.dat.gz"
 )
-GEOIP_LITE_SHA256 = "2d707c8bb85bbcb41ef9e251aed8f6ecd2b404b18ff09f5d5f0ec75eb8e21582"
-GEOIP_SHA256 = "1639d62e3a4d902f7aa39ebc2710d9cd24ebbd6cfaf13086bb44ae3dba59a25a"
+GEOIP_LITE_SHA256 = "4e6688f260ff41606b85921c243ed579d0e5cc9c6194b0ff876fc0c9e2ae80ec"
+GEOIP_SHA256 = "1020cc2400c0091965a77df19440779a5a24210177addab8018ff9d2138529e7"
 GEOSITE_SOURCE = "Loyalsoldier/v2ray-rules-dat"
 GEOSITE_RELEASE = "202612202206"
 GEOSITE_URL = (
@@ -410,12 +410,17 @@ def select_geodata_outbound(outbounds, previous=None, *, trunk_tags=()):
     A configured trunk that is absent or unusable is refused instead of silently
     falling back to DIRECT.
     """
+    from modules.server_dns import is_managed_doh_outbound_tag
+
     ob_list = [ob for ob in (outbounds or []) if isinstance(ob, dict)]
     by_tag = {str(ob.get("tag") or ""): ob for ob in ob_list if str(ob.get("tag") or "")}
     special = {"BLOCK", *_API_OUTBOUND_TAGS}
     permitted = {
         tag for tag in by_tag
-        if tag not in special and tag != "DIRECT" and by_tag[tag].get("protocol") != "blackhole"
+        if tag not in special
+        and tag != "DIRECT"
+        and not is_managed_doh_outbound_tag(tag)
+        and by_tag[tag].get("protocol") != "blackhole"
     }
     configured_trunks = {str(t) for t in (trunk_tags or ()) if str(t)}
     named_trunks = {tag for tag in by_tag if tag.startswith("cascade-trunk-")}
@@ -444,7 +449,7 @@ def select_geodata_outbound(outbounds, previous=None, *, trunk_tags=()):
     return chosen
 
 
-def build_direct_outbound(block_ips=()):
+def build_direct_outbound(block_ips=(), *, force_ip=False):
     """Build the DIRECT freedom outbound; only operator blockIps become finalRules."""
     normalized_block_ips = [validate_custom_ip_rule(ip) for ip in block_ips]
     outbound = {"tag": "DIRECT", "protocol": "freedom"}
@@ -456,6 +461,12 @@ def build_direct_outbound(block_ips=()):
                     "ip": _dedup_preserve_order(normalized_block_ips),
                 }
             ]
+        }
+    if force_ip:
+        outbound["streamSettings"] = {
+            "sockopt": {
+                "domainStrategy": "ForceIP",
+            }
         }
     return outbound
 
@@ -650,15 +661,36 @@ def validate_compiled_protected_routing(
                 f"Protected routing inbound {inbound.get('tag')!r} must have sniffing.routeOnly=True"
             )
 
+    from modules.server_dns import is_managed_doh_inbound_tag, is_managed_doh_outbound_tag, is_managed_doh_rule
+
     trojan_tags = {
         inbound.get("tag") for inbound in config.get("inbounds") or []
         if isinstance(inbound, dict) and inbound.get("protocol") == "trojan" and inbound.get("tag")
+    }
+    client_inbound_tags = {
+        inbound.get("tag") for inbound in config.get("inbounds") or []
+        if isinstance(inbound, dict) and not _is_api_inbound(inbound) and inbound.get("tag")
     }
     retired_checks = sorted({int(r) for r in expected_retired_routes or ()})
     seen_allow_rule = False
     early_blocked_specs = []
     for rule in routing.get("rules") or []:
         if not isinstance(rule, dict) or _is_api_rule(rule):
+            continue
+        if is_managed_doh_rule(rule):
+            doh_inbounds = rule.get("inboundTag") or []
+            if any(tag in client_inbound_tags or not is_managed_doh_inbound_tag(tag) for tag in doh_inbounds):
+                raise ValueError(f"Managed DoH rule overlaps non-DoH inbound tag: {rule!r}")
+            if rule.get("outboundTag") != "BLOCK":
+                if (
+                    not is_managed_doh_outbound_tag(rule.get("outboundTag"))
+                    or rule.get("network") != "tcp"
+                    or not rule.get("port")
+                    or not isinstance(rule.get("domain"), list)
+                    or not rule["domain"]
+                    or not all(isinstance(d, str) and d.startswith("full:") for d in rule["domain"])
+                ):
+                    raise ValueError(f"Managed DoH bootstrap rule must pin exact domain, port, and tcp: {rule!r}")
             continue
         if rule.get("outboundTag") == "BLOCK":
             if not seen_allow_rule and isinstance(rule.get("vlessRoute"), str):
@@ -709,6 +741,7 @@ def apply_server_routing_to_config(
     cascade_state=None,
     trunk_inbound_tags=(),
     node_uuid=None,
+    server_dns=None,
 ):
     """Compile first-match-wins server routing rules, sniffing, and outbounds into an Xray config."""
     was_string = isinstance(raw_config, str)
@@ -1023,6 +1056,8 @@ def apply_server_routing_to_config(
     else:
         config["outbounds"] = [direct_outbound, block_outbound, *api_outbounds]
 
+    from modules.server_dns import apply_server_dns_to_config, is_managed_doh_outbound_tag
+
     if isinstance(geodata, dict) or (isinstance(geodata_cron, str) and geodata_cron):
         geo = dict(geodata) if isinstance(geodata, dict) else {}
         prior_geo = config.get("geodata") if isinstance(config.get("geodata"), dict) else {}
@@ -1032,6 +1067,7 @@ def apply_server_routing_to_config(
             for ob in (config.get("outbounds") or [])
             if isinstance(ob, dict) and str(ob.get("tag") or "")
             and str(ob.get("tag")) not in {"DIRECT", "BLOCK", *_API_OUTBOUND_TAGS}
+            and not is_managed_doh_outbound_tag(ob.get("tag"))
         ]
         outbound = select_geodata_outbound(
             config.get("outbounds"), prior_outbound, trunk_tags=configured_trunks
@@ -1070,6 +1106,9 @@ def apply_server_routing_to_config(
             log_cfg["loglevel"] = "info"
         config["log"] = log_cfg
 
+    if server_dns is not None:
+        config = apply_server_dns_to_config(config, server_dns)
+
     if protected_mode:
         validate_compiled_protected_routing(
             config,
@@ -1095,11 +1134,12 @@ def profile_has_ads_block(raw_config):
     config = _load_xray_config_dict(raw_config)
     if config is None:
         return False
+    from modules.server_dns import is_managed_doh_outbound_tag
     rules = (config.get("routing") or {}).get("rules") or []
     for rule in rules:
         if not isinstance(rule, dict):
             continue
-        if _is_api_rule(rule):
+        if _is_api_rule(rule) or is_managed_doh_outbound_tag(rule.get("outboundTag")):
             continue
         if rule.get("outboundTag") == "BLOCK":
             domains = rule.get("domain") or []
@@ -2308,7 +2348,7 @@ class GoWaveClient:
                                vision_cert_dir=None, primary_cert_dir=None, include_hysteria2=None,
                                server_routing=None, include_ads_block=True, geodata_cron=None,
                                cascade_state=None, trunk_inbound_tags=(), protocol_pack=None,
-                               node_uuid=None, geodata=None):
+                               node_uuid=None, geodata=None, server_dns=None):
         if short_ids is None:
             short_ids = [secrets.token_hex(8) for _ in range(8)]
 
@@ -2445,11 +2485,13 @@ class GoWaveClient:
             cascade_state=cascade_state,
             trunk_inbound_tags=trunk_inbound_tags,
             node_uuid=node_uuid,
+            server_dns=server_dns,
         )
         return json.dumps(compiled, indent=2)
 
     def finalize_profile_geodata(self, profile_uuid, node_uuid, *, policy=None,
-                                 include_ads_block=True, cascade_state=None):
+                                 include_ads_block=True, cascade_state=None,
+                                 server_dns=None):
         """Attach the node-specific daily geodata schedule once the node UUID exists."""
         profile = self.get_config_profile(profile_uuid)
         raw_config = profile.get("config")
@@ -2461,6 +2503,7 @@ class GoWaveClient:
             geodata={"assets": [dict(item) for item in GEODATA_ASSETS]},
             cascade_state=cascade_state,
             node_uuid=node_uuid,
+            server_dns=server_dns,
         )
         return self.provision_config_profile(profile["name"], compiled)
 

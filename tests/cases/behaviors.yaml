@@ -542,6 +542,23 @@ behaviors:
     cases: [AIO-SERVER-ROUTING, MN-SERVER-ROUTING]
     error_paths: [AIO-SERVER-ROUTING-NEG, MN-SERVER-ROUTING-NEG]
 
+  - name: Per-node Xray DoH DNS resolves user destinations on the actual exit without leaking across groups
+    area: data-plane
+    description: >-
+      Fresh AIO and remote-node onboarding activate verified Xray DoH profiles
+      strictly from confirmed node country without calling GeoIP on positional
+      runs; RU/CN/IR domain sets stay bound to SERVER_ROUTING_PRESETS independently
+      of server routing, TCP and UDP failover stays isolated within each group
+      under synchronously verified outages, ads/blocked names avoid DoH while
+      post-DNS IP blocks and routeOnly IP+SNI hold, menu option d / CLI / Backup
+      v1 preserve selection and flush cache before TTL, failed switches verify
+      rollback at message time or report INCOMPLETE, and 3-node RU->NL/CN
+      Cascades resolve remote destinations only at the selected Exit.
+    topology: [aio, multi-node]
+    gate: pre-push
+    cases: [AIO-SERVER-DNS, MN-SERVER-DNS]
+    error_paths: [AIO-SERVER-DNS-NEG, MN-SERVER-DNS-NEG]
+
   - name: Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages
     area: data-plane
     description: >-

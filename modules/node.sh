@@ -610,17 +610,22 @@ verify_local_node_candidate_config() {
     )
 }
 
+read_local_core_identity() {
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_routing_runtime core-instance 2>/dev/null
+}
+
 verify_local_node_runtime_readback() {
     local expected_json="$1"
     local timeout_s="${2:-240}"
     local runtime_dir="${3:-${GOWAVE_NODE_RUNTIME_DIR:-/run/gowave-node}}"
+    local previous_core="${4:-${GOWAVE_READBACK_PREVIOUS_CORE:-}}"
 
     if [[ -z "$expected_json" || -L "$expected_json" || ! -f "$expected_json" ]]; then
         echo "Error: Expected runtime config file is missing or unsafe: $expected_json" >&2
         return 1
     fi
     PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_runtime readback \
-        --runtime-dir "$runtime_dir" --timeout "$timeout_s" < "$expected_json"
+        --runtime-dir "$runtime_dir" --timeout "$timeout_s" --previous-core "$previous_core" < "$expected_json"
 }
 
 local_geodata_timer_optout_state() {

@@ -50,7 +50,7 @@ from tools.podman_e2e import (
     signal_compensation,
     skip_policy, staging_trust, status, teardown, tls_anchors, topology, transaction_recovery,
     trust_bundle,
-    vision as vision_policy, node_journal, server_routing, cascade_e2e, cascade_initial,
+    vision as vision_policy, node_journal, server_dns, server_routing, cascade_e2e, cascade_initial,
 )
 from tools.podman_e2e.podman import wait_until
 from tools.podman_e2e.runner import Case, CaseBlocked, CaseIncomplete, require
@@ -12775,6 +12775,12 @@ def cases(
              timeout_seconds=3600),
         Case(server_routing.MN_NEG_CASE_ID, "multi-node",
              lambda context: server_routing.case_mn_server_routing_neg(product),
+             timeout_seconds=3600),
+        Case(server_dns.MN_CASE_ID, "multi-node",
+             lambda context: server_dns.case_mn_server_dns(product),
+             timeout_seconds=3600),
+        Case(server_dns.MN_NEG_CASE_ID, "multi-node",
+             lambda context: server_dns.case_mn_server_dns_neg(product),
              timeout_seconds=3600),
         Case(cascade_initial.CASE_ID, "multi-node",
              lambda context: cascade_initial.case_initial_cascade(

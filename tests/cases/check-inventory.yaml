@@ -466,11 +466,20 @@ entries:
   behavior: Исполняемый компонент/скрипт стенда tests/fixtures/dns_server.py.
   decision: keep
   rationale: Участвует в реальных интеграционных историях (Podman/QEMU/live); модульных тестов не содержит.
+- id: CHK-d47740961db0
+  path: tests/fixtures/doh_server.py
+  location: file
+  kind: file
+  fingerprint: f86e8d94c6faffb26caa940bd90cc5e144ecf2c1da2abcaa0d2d71805070d324
+  category: implementation
+  behavior: Реальный многослушательный HTTPS DoH-сервер (RFC 8484) стенда Podman для наблюдаемой проверки серверного DNS.
+  decision: keep
+  rationale: Настоящий HTTPS-процесс фикстуры стенда с журналом запросов; не подменяет продукт и не содержит модульных тестов.
 - id: CHK-39135bd65a6b
   path: tests/fixtures/echo_server.py
   location: file
   kind: file
-  fingerprint: 9ca7eee84118a50f167b6da4710a760494e585730511967f082581e9c8e94fbf
+  fingerprint: fce93d1cf8c5d79e17cc430a3d5af9b08a3af87a6a6480561dd4f52dca64da19
   category: journey
   behavior: Исполняемый компонент/скрипт стенда tests/fixtures/echo_server.py.
   decision: keep
@@ -686,9 +695,9 @@ entries:
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Fail-closed local ACME test mode
-- id: CHK-2535efb21f1a
+- id: CHK-b7b6fb393194
   path: tools/podman_e2e/aio.py
-  location: _login_preamble:inline@2974
+  location: _login_preamble:inline@2975
   kind: embedded
   fingerprint: 8f68fd300730f5a750dcb2432fb9f3e44c5624fdc12d2534e115a2cd2ad5f621
   category: embedded-check
@@ -1471,9 +1480,9 @@ entries:
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Independent Optional Vision Domains; NGINX SNI Routing and REALITY Cover Verification
   scenario: Both Vision domains are configured; Optional Vision SNI routing and cover fallback
-- id: CHK-d907533bf682
+- id: CHK-9a7130b58d35
   path: tools/podman_e2e/aio.py
-  location: channel_interrupt_cleanup_script:inline@12067
+  location: channel_interrupt_cleanup_script:inline@12068
   kind: embedded
   fingerprint: 68937ac1e7fc6a0ace07106bdd30e9dda4209b58588b7bfdd4e67d8f41166e51
   category: embedded-check
@@ -1490,9 +1499,9 @@ entries:
     Xray versions are independently pinned; Panel service active and API ready; Installer TLS/SNI probe trusts only the per-run
     CA bundle; Credentials file has correct permissions and content; Panel services active and listeners correct; TLS certificate
     valid and shortUuid '
-- id: CHK-6a0780bcdfd9
+- id: CHK-a54af5b91d96
   path: tools/podman_e2e/aio.py
-  location: channel_rollback_cleanup_script:inline@10726
+  location: channel_rollback_cleanup_script:inline@10727
   kind: embedded
   fingerprint: c0bebfa9edec5af0a7ace98b23207fa19bf550f1cde9f8d0224aa2cd89662c80
   category: embedded-check
@@ -1528,9 +1537,9 @@ entries:
     Xray versions are independently pinned; Panel service active and API ready; Installer TLS/SNI probe trusts only the per-run
     CA bundle; Credentials file has correct permissions and content; Panel services active and listeners correct; TLS certificate
     valid and shortUuid '
-- id: CHK-029ad640c1e4
+- id: CHK-efbb66628471
   path: tools/podman_e2e/aio.py
-  location: domain_change_cleanup_script:inline@11437
+  location: domain_change_cleanup_script:inline@11438
   kind: embedded
   fingerprint: 00b9e8173453e7fb54213a55b9f4cda528413af606acda38789f19b36f5c2521
   category: embedded-check
@@ -1768,7 +1777,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_fanout
   kind: function
-  fingerprint: aeb52ad874d72dc09e8882e4961940c1bf408f29c8a740095c7f1eb6f545e4eb
+  fingerprint: 4b18f2e6284098aa2139a077c82f9f390e8697f2d4798320272125adeeafcca8
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-FANOUT: 4-server 1 -> 2 fan-out and 2 -> 1 fan-in acceptance on standalone
     Panel..'
@@ -3812,13 +3821,79 @@ entries:
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Durable Run State for Partial CLI Modes
   scenario: Run ID cannot escape the artifact root
+- id: CHK-35cc38f7e477
+  path: tools/podman_e2e/server_dns.py
+  location: _probe_via_subscription:driver
+  kind: embedded
+  fingerprint: 04a2b4e0626d0ded22940407d10f14d8626f61015d7a8fac2d839b5a8625f60b
+  category: embedded-check
+  behavior: Встроенный драйвер реального клиента Xray (SOCKS5 TCP, TLS-IP-SNI, SOCKS5 UDP STUN) по опубликованной подписке
+    Панели.
+  decision: keep
+  rationale: Запускает закреплённый бинарник Xray в клиентском контейнере против реальной Панели/нод и echo-приёмника без
+    подмен.
+- id: CHK-9b71225f9c65
+  path: tools/podman_e2e/server_dns.py
+  location: _verify_geoip_two_points_and_positional_silence:inline@930
+  kind: embedded
+  fingerprint: 6767397f66cd49c6c6909c6ed2e80dbde88f5a679f32c553a064ad3557b0b3fa
+  category: embedded-check
+  behavior: Встроенный вспомогательный скрипт _verify_geoip_two_points_and_positional_silence:inline@930 в tools/podman_e2e/server_dns.py
+    для реальной проверки внутри контейнера Podman.
+  decision: keep
+  rationale: Выполняется как реальный процесс внутри контейнера стенда без моков и подмен.
+- id: CHK-77695292fbc1
+  path: tools/podman_e2e/server_dns.py
+  location: case_aio_server_dns
+  kind: function
+  fingerprint: 94ef0f34031b5c39e21b53fcec99e85fb2cafd34df316d4309174cd449053959
+  category: journey
+  behavior: 'Позитивный Podman E2E кейс AIO-SERVER-DNS: свежая установка RU, GeoIP, 5 режимов, меню d, кэш TTL, сброс кэша
+    и Backup v1.'
+  decision: keep
+  rationale: Реальный контейнерный пользовательский путь AIO с настоящим Xray, DoH-фикстурой и проверкой логов с принимающей
+    стороны.
+- id: CHK-5a6eeeff53ac
+  path: tools/podman_e2e/server_dns.py
+  location: case_aio_server_dns_neg
+  kind: function
+  fingerprint: 32d0e5dd3ad56ce5b1ba504291471584698a91b33bb1b0fa8e9a69009d9046b5
+  category: journey
+  behavior: 'Негативный Podman E2E кейс AIO-SERVER-DNS-NEG: отказы IR/URL/TLS, изоляция отказов TCP+UDP, блокировки, синхронный
+    откат и INCOMPLETE.'
+  decision: keep
+  rationale: Реальные отказы через iptables на ноде, проверка отсутствия утечек в DoH/порт-53, синхронный откат и сохранение
+    чужого dns.
+- id: CHK-32e004aab9b6
+  path: tools/podman_e2e/server_dns.py
+  location: case_mn_server_dns
+  kind: function
+  fingerprint: 022e5175cbba0c03177c6d7ca883957bced8fdab32c20000f4031e906d4448d8
+  category: journey
+  behavior: 'Позитивный Podman E2E кейс MN-SERVER-DNS: удалённая нода CN, IPv4/dual-stack, каскады RU->NL и RU->CN, доменная
+    магистраль и бэкап ноды.'
+  decision: keep
+  rationale: Реальный 3-нодовый стенд Podman с атрибуцией DoH и адреса получателя по каждой стороне без моков.
+- id: CHK-4b8f4245c079
+  path: tools/podman_e2e/server_dns.py
+  location: case_mn_server_dns_neg
+  kind: function
+  fingerprint: 052f80f6618af6a73364bb7efaf47e6014523d6c93b47ec92e4e7ad539a759d4
+  category: journey
+  behavior: 'Негативный Podman E2E кейс MN-SERVER-DNS-NEG: запрещённый vlessRoute, недоступная магистраль, откат удалённой
+    ноды и rejected при node add.'
+  decision: keep
+  rationale: Реальный мультинодовый стенд с проверкой отказа новой ноды при недоступной DoH-группе и неизменности статуса
+    при reapply.
 - id: CHK-78cf2220cf3f
   path: tools/podman_e2e/server_routing.py
   location: case_aio_server_routing
   kind: function
   fingerprint: b2220fefe0c0c152959183ebc9c070af402399058545e474069bce4227cb6462
   category: journey
-  behavior: 'Драйвер сценария(ев) каталога AIO-SERVER-ROUTING: AIO positive acceptance: dual-outbound geodata proof, live daily geodata schedule/routeOnly/geoip:private checks, CLI set/disable, reapply migration, removed routing refresh-data refusal, and mutation probe.'
+  behavior: 'Драйвер сценария(ев) каталога AIO-SERVER-ROUTING: AIO positive acceptance: dual-outbound geodata proof, live
+    daily geodata schedule/routeOnly/geoip:private checks, CLI set/disable, reapply migration, removed routing refresh-data
+    refusal, and mutation probe.'
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Real client data-plane verification
@@ -3828,7 +3903,8 @@ entries:
   kind: function
   fingerprint: 2a655bc2a7c46773a1d4e1d81040d032aab287eb73803215404d2d270b71a1c9
   category: journey
-  behavior: 'Драйвер сценария(ев) каталога AIO-SERVER-ROUTING-NEG: AIO negative acceptance: removed routing refresh-data refusal, FAULT_AFTER_PATCH boot-provision recovery, per-provider geodata status, and mutation probe.'
+  behavior: 'Драйвер сценария(ев) каталога AIO-SERVER-ROUTING-NEG: AIO negative acceptance: removed routing refresh-data refusal,
+    FAULT_AFTER_PATCH boot-provision recovery, per-provider geodata status, and mutation probe.'
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Real client data-plane verification
@@ -4315,7 +4391,8 @@ resolved_violations:
   reason: 'isolated in-process call: self_check() calls audit() directly; run the CLI as a separate process with --root on
     real files'
   decision: replace
-  evidence: 'Отдельные CLI-процессы с --root на временных деревьях; mock_audit --self-check PASS (8 сценариев, включая отказ на изолированном вызове, скрытом коде, неизвестном формате и неполном перечне).'
+  evidence: Отдельные CLI-процессы с --root на временных деревьях; mock_audit --self-check PASS (8 сценариев, включая отказ
+    на изолированном вызове, скрытом коде, неизвестном формате и неполном перечне).
 - id: CHK-c0f27faa7edc
   path: tools/podman_e2e/harness_audit.py
   location: _heavy_timeout_synthetic_controls
@@ -4323,7 +4400,8 @@ resolved_violations:
   base: fa3b57c
   reason: 'isolated synthetic check helper _heavy_timeout_synthetic_controls(): uses prepared data for a direct internal call'
   decision: replace
-  evidence: 'Заменено реальными копиями multi_node.py и CLI --heavy-timeout-only: чистая копия проходит, удалённый и ниже порога timeout отклоняются; harness_audit --self-check PASS.'
+  evidence: 'Заменено реальными копиями multi_node.py и CLI --heavy-timeout-only: чистая копия проходит, удалённый и ниже
+    порога timeout отклоняются; harness_audit --self-check PASS.'
 - id: CHK-e7fd8a24e4a1
   path: tools/podman_e2e/harness_audit.py
   location: check_traffic_capture_parser
@@ -4332,7 +4410,8 @@ resolved_violations:
   reason: 'isolated call with prepared values: parse_ingress_evidence() receives only literal or locally constructed data
     inside a verification function'
   decision: replace
-  evidence: 'Удалено как дубликат: реальные PROBE-CAPTURE/PROBE-DEGRADED читают настоящие сводки tcpdump (1, 0 и 5 пакетов) и отсутствие сводки; PROBE-CAPTURE и PROBE-DEGRADED PASS на 4 ОС (чистый прогон 6f98e49).'
+  evidence: 'Удалено как дубликат: реальные PROBE-CAPTURE/PROBE-DEGRADED читают настоящие сводки tcpdump (1, 0 и 5 пакетов)
+    и отсутствие сводки; PROBE-CAPTURE и PROBE-DEGRADED PASS на 4 ОС (чистый прогон 6f98e49).'
 - id: CHK-7dac89733b2e
   path: tools/podman_e2e/pathprobe_case.py
   location: module:_DRIVER
@@ -4341,7 +4420,9 @@ resolved_violations:
   reason: 'isolated call with prepared values: evaluate_path() receives only literal or locally constructed data inside a
     verification function'
   decision: replace
-  evidence: 'Четыре подготовленных вызова evaluate_path заменены реальными захватами с отсутствующей UDP/TCP-сводкой, чужой датаграммой рядом, реальным SNAT-only и реальной ошибкой send; PROBE-DEGRADED PASS на 4 ОС (чистый прогон 6f98e49: podman-aio-20261225T193309-d66b97df, -f151052c, -5d2f7a9d, -7be4a419).'
+  evidence: 'Четыре подготовленных вызова evaluate_path заменены реальными захватами с отсутствующей UDP/TCP-сводкой, чужой
+    датаграммой рядом, реальным SNAT-only и реальной ошибкой send; PROBE-DEGRADED PASS на 4 ОС (чистый прогон 6f98e49: podman-aio-20261225T193309-d66b97df,
+    -f151052c, -5d2f7a9d, -7be4a419).'
 - id: CHK-1b9e1b293dc2
   path: tools/podman_e2e/reachability_case.py
   location: module:_SERVER_SCRIPT
@@ -4350,4 +4431,5 @@ resolved_violations:
   reason: 'fabricated measurement result: finished_result() sets [''rawOutput'', ''resolvedAddress'', ''stats'', ''statusCode'']
     without performing a real measurement'
   decision: replace
-  evidence: 'Сервер-фикстура переведён на реальные измерения DNS/ICMP/HTTPS отдельным probe-процессом на действующих целях; REACH-OPT-IN и REACH-PROVIDER PASS на 4 ОС (чистый прогон 6f98e49).'
+  evidence: Сервер-фикстура переведён на реальные измерения DNS/ICMP/HTTPS отдельным probe-процессом на действующих целях;
+    REACH-OPT-IN и REACH-PROVIDER PASS на 4 ОС (чистый прогон 6f98e49).

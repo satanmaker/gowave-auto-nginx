@@ -7,8 +7,8 @@ counts:
   container: 118
   partial: 12
   live_only: 18
-  podman_first: 192
-  total: 340
+  podman_first: 196
+  total: 344
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -12908,6 +12908,150 @@ cases:
       - remote_service_preserved
   steps:
   - id: mn-server-routing-neg
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: AIO-SERVER-DNS
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: On All-in-One hosts, positional install without a confirmed country records inactive automatic
+    DNS without calling GeoIP while preserving system resolution; a fresh All-in-One container installed
+    with confirmed RU and `serverRouting=off` proves on its very first connection before any manual change
+    that RU domains query only the RU DoH group (pinned domain-cert bootstrap without cycles), non-RU
+    boundary names (`.ru.test`) query only the international DoH group, and port-53 OS DNS receives zero
+    queries while `routing.domainStrategy` stays `IPIfNonMatch` and `DIRECT` carries `ForceIP`. Setup
+    Wizard plan summaries in EN/RU show per-node user-traffic DNS without assigning a node profile to
+    Panel-only; interactive menu option `d` and CLI `gowave-auto.sh dns` verify read-only `check`, all
+    five modes (`auto`, `regional`, `international`, `custom` single/split including RU, CN and IR domain
+    catalogs from `SERVER_ROUTING_PRESETS`, and `system` with its warning), independence from `serverRouting`,
+    TTL caching and expiry, immediate cache flush before TTL on profile switch and Backup v1 restore,
+    and untouched OS DoT and client subscriptions.
+  assertion_sha256: 63e54cafe38b56494f26ae0da2008c10ee1c02b63122f7177672d29e1835d1a7
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: server_dns:case_aio_server_dns
+      evidence:
+      - backup_v1_auto_and_legacy_restored
+      - backup_v1_restore_and_cache_flush
+      - cache_flush_on_switch
+      - fresh_aio_ru
+      - geoip_two_points
+      - os_dot_and_subscriptions_unchanged
+      - positional_no_country
+      - ttl_cache_and_expiry
+      - wizard_summary_en_ru
+  steps:
+  - id: aio-server-dns
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: AIO-SERVER-DNS-NEG
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: On All-in-One hosts, `gowave-auto.sh dns set` refuses unverified `IR`, empty local/general
+    groups, URLs with credentials (without leaking secrets), non-HTTPS schemes, loopback/private/CGNAT/link-local
+    literals and domains resolving to loopback before connecting, untrusted DoH TLS certificates, and
+    missing GeoSite categories. Under synchronously verified iptables DoH outages with guaranteed post-probe
+    cleanup, primary failure fails over to secondary within the same group for both TCP and UDP while
+    full group outage fails closed without crossing groups or falling back to OS port-53 DNS in both split
+    directions; ads and `blockDomains` produce zero DoH queries, post-DNS `blockIps` and private IPs block
+    delivery, literal IP with sniffed SNI (`routeOnly`) preserves the original IP with zero DoH queries,
+    failed DNS switches verify restored snapshot profile and traffic at the moment rollback reports success,
+    unconfirmed rollback reports `INCOMPLETE` with `SERVER_DNS_ROLLBACK_REQUIRED`, and legacy unmanaged
+    `dns` blocks survive migration untouched.
+  assertion_sha256: 94f0c8b71bfda36085d75d6f10dd7fcd26037b9c0dd89b31786719686a25e2f1
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: server_dns:case_aio_server_dns_neg
+      evidence:
+      - blocks_before_after_dns_and_routeonly_sni
+      - invalid_inputs_and_tls_rejected
+      - missing_geosite_refused_and_legacy_dns_preserved
+      - rollback_verified_at_message
+      - tcp_udp_failover_and_isolation
+      - unconfirmed_rollback_incomplete
+  steps:
+  - id: aio-server-dns-neg
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: MN-SERVER-DNS
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: In a multi-node cluster with a freshly onboarded remote CN node, dual-stack Panel (RU) and
+    IPv4-only primary Node (NL), the remote CN node activates combined CN DNS automatically on fresh onboarding,
+    dual-stack queries A+AAAA while IPv4-only queries A only, and a 3-node topology (RU Entry with direct
+    access, local exception, and two Cascades to NL and CN) proves through published subscriptions, DoH
+    logs, and receiver source IPs that direct and local-exception names resolve only on Entry RU while
+    remote Cascade destinations resolve only on the selected Exit (NL international or CN local/international)
+    with zero Entry DoH leaks, domain-addressed Trunks connect during Entry local DoH outage without querying
+    user DoH, `routing.domainStrategy` follows `active or protected_mode`, and node-scope backup/restore
+    leaves Panel `state.json` untouched.
+  assertion_sha256: 96f544fd3644963df19bbb9febc4eb3af78406d88a3dcdccdd5b59b9623ccfa7
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - multi-node
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    multi-node:
+      driver: server_dns:case_mn_server_dns
+      evidence:
+      - cascade_4_2_group_counts
+      - cascade_4_2_window
+      - domain_trunk_independent_of_local_doh
+      - dual_stack_vs_ipv4_qtypes
+      - node_scope_backup_isolated
+  steps:
+  - id: mn-server-dns
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: MN-SERVER-DNS-NEG
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: In a multi-node Cascade cluster, an unauthorized `vlessRoute` mark and a stopped Exit Trunk
+    both fail closed with zero Entry/Exit target DoH queries and zero delivery without falling back to
+    another Exit or Entry direct, and a failed remote node DNS switch restores and verifies the previous
+    live remote node profile at the moment rollback reports success.
+  assertion_sha256: 52bf3f1828e5af8b2c0d961c13b23a8c2c3a1af1cfc4d6cae0b1f7031a8ae28a
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - multi-node
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    multi-node:
+      driver: server_dns:case_mn_server_dns_neg
+      evidence:
+      - down_trunk_no_entry_doh
+      - new_node_rejected_and_reapply_stable
+      - remote_rollback_verified_at_message
+      - unauthorized_route_no_doh
+  steps:
+  - id: mn-server-dns-neg
     depends_on: []
     matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints

@@ -502,7 +502,7 @@ When saved to a deployment draft, `server_routing_preset` is written to `ANSWER_
 
 Before confirmation, the plan summary shows for each node:
 
-- the selected preset (`RU` lists all 10 RU suffixes `.ru`, `.su`, `.xn--p1ai` / `.рф`, `.moscow`, `.xn--80adxhks`, `.tatar`, `.yandex`, `.vk`, `.sber`, `.ru.com` plus `geosite:category-ru` and `geoip:ru`; `CN` lists `geosite:cn` and `geoip:cn`; `IR` lists `domain:ir`, `geosite:category-ir` and `geoip:ir`; `off` uses no geo whitelist);
+- the selected preset (`RU` lists all 10 RU suffixes `.ru`, `.su`, `.xn--p1ai` / `.рф`, `.xn--p1acf` / `.рус`, `.xn--80asehdb` / `.онлайн`, `.xn--c1avg` / `.орг`, `.xn--80aswg` / `.сайт`, `.xn--80adxhks` / `.москва`, `.moscow`, `.xn--d1acj3b` / `.дети` plus `geosite:category-ru` and `geoip:ru`; `CN` lists `geosite:cn` and `geoip:cn`; `IR` lists `domain:ir`, `geosite:category-ir` and `geoip:ir`; `off` uses no geo whitelist);
 - that matching exclusions exit from the node itself while remaining permitted traffic uses its normal outbound or selected cascade trunk;
 - that the policy applies uniformly to every cascade configured on that node;
 - that standard server ads blocking (`geosite:category-ads-all -> BLOCK`) stays enabled separately even when the geo whitelist preset is `off`;
@@ -511,6 +511,24 @@ Before confirmation, the plan summary shows for each node:
 Menu option `r` (**Configure server routing**) reuses the same interactive preset selector, summary renderer, and confirmation prompt without creating a `deployment_state` draft or introducing a new draft kind. For remote nodes, interactive maintenance uses the temporary SSH bootstrap (host-key fingerprint confirmation, time-bounded expiry timer, and explicit revocation) or operator-provided SSH key options.
 
 Мастер настройки предлагает серверный пресет локального обхода (`off`, `RU`, `CN`, `IR`, по умолчанию `off`) независимо от клиентских шаблонов подписок — после параметров соответствующей ноды и до итогового подтверждения. Сервер **Panel-only** не запускает локальную ноду и не получает вопрос про локальный `server_routing_preset`. В черновиках это поле сохраняется в `ANSWER_FIELDS` только при явном ответе, сохраняя прежний `digest` старых черновиков. Пункт меню `r` использует тот же общий диалог и итог без создания черновика `install`/`node_add`, а для удалённых нод применяет временный SSH-ключ с таймером и отзывом.
+
+## User-traffic Node DNS / Серверный DNS пользовательского трафика (DoH в Xray)
+
+Independently of host OS DNS-over-TLS (`systemd-resolved`) and independently of each node's server-routing geo whitelist, GoWave Auto NGINX manages Xray built-in DoH resolution per traffic node (`state.json.serverDns`).
+
+- **No extra mandatory wizard question:** during normal installation, the Setup Wizard prints a per-node user-traffic DNS summary (distinct from OS DoT). A **Panel-only** host runs no local traffic node and receives no local node DNS profile.
+- **Confirmed node country only:** only the Setup Wizard and interactive `Add node` may suggest an exit country via GeoIP. Positional `install` / `node add` never queries GeoIP or prompts; without an explicit confirmed country code or stored `countryCode`, installation continues with previous system resolution and prints a clear diagnostic pointing to `gowave-auto.sh dns set` or menu option `d`.
+- **Verified groups only & fail-closed isolation:** a regional split profile (`RU`, `CN`, `IR`) activates only when both local and international DoH groups are verified, the required GeoSite category is present, and the live node probe passes. Unverified regions (including `IR` and any region without regional VPS verification) fail closed with an explicit reason instead of silently substituting another provider or OS DNS. When a managed DoH group fails in operation, fallback stays strictly within that group without crossing groups or falling back to OS DNS.
+- **Menu option `d` (`Configure node DNS`) and CLI `gowave-auto.sh dns`:** allow read-only `status`/`check` and switching a single node between five modes (`auto`, `regional`, `international`, `custom`, `system`) without changing OS DoT or client subscriptions.
+- **Domain-over-VLESS vs client DNS boundary:** passing a domain destination over VLESS lets the actual exit node resolve it via its managed Xray DoH profile. If the user's device resolved the domain locally first and sent a literal IP address, the server cannot rewrite that earlier client DNS query.
+
+Независимо от системного DNS-over-TLS ОС (`systemd-resolved`) и серверного белого списка (`server-routing`), установщик управляет встроенным DoH-разрешением Xray отдельно для каждой трафиковой ноды (`state.json.serverDns`):
+
+- **Без нового обязательного вопроса в Мастере настройки:** в сводке плана и по завершении установки выводится профиль DNS пользовательского трафика каждой создаваемой ноды (отдельно от DoT ОС). Серверу **Panel-only** профиль ноды не назначается.
+- **Только подтверждённый код ноды:** только Мастер настройки и интерактивное добавление ноды предлагают страну по GeoIP; позиционная установка не вызывает GeoIP и не задаёт вопросов (без кода установка продолжается с прежним системным разрешением и подсказкой про `gowave-auto.sh dns` / пункт меню `d`).
+- **Только проверенные группы и изоляция отказов:** комбинированный региональный профиль (`RU`, `CN`, `IR`) включается лишь при подтверждённых местной и международной группах, наличии категории GeoSite и успешной проверке с ноды. Неподтверждённые регионы (включая `IR` и регионы без проверки с целевой VPS) отклоняются с явной причиной. В работе отказ группы DoH не переключает запросы на другую группу или DNS ОС.
+- **Пункт меню `d` («Настроить DNS ноды») и CLI `gowave-auto.sh dns`:** позволяют выполнить проверку без изменений (`check`) и переключить одну ноду между пятью режимами (`auto`, `regional`, `international`, `custom`, `system`) без изменения DoT ОС и подписок.
+- **Граница между передачей домена и клиентским DNS:** передача доменного назначения через VLESS позволяет разрешать его на фактической точке выхода через DoH Xray. Если устройство клиента уже разрешило домен у себя и передало готовый IP, сервер не может изменить этот предыдущий DNS-запрос клиента.
 
 ## Edge access log / Журнал соединений на краю
 

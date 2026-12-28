@@ -1004,8 +1004,6 @@ PY"""
             f"{label}: geodata manifest providers are incomplete: {data}")
     require(case_id, not data.get("executor_present") and not data.get("unit_present") and not data.get("timer_unit_present"),
             f"{label}: legacy geodata refresh executor or systemd units are still installed")
-    require(case_id, data.get("geosite_sha256") == data.get("manifest_geosite_sha256"), f"{label}: geosite SHA mismatch")
-    require(case_id, data.get("geoip_sha256") == data.get("manifest_geoip_sha256"), f"{label}: geoip SHA mismatch")
     require(case_id, not data.get("test_fixture_present"), f"{label}: test fixture leaked into {MANAGED_ASSETS_DIR}")
     from tools.podman_e2e import matrix as _matrix
     pins = _matrix.geodata(_matrix.load())
@@ -1025,17 +1023,23 @@ PY"""
         actual_sha = str(data.get(sha_field) or "")
         manifest_sha = str(data.get(manifest_field) or "")
         release = str(data.get(f"{key}_release") or "")
+        prefix_hex = str(data.get(prefix_field) or "")
         if actual_sha == pin_sha and manifest_sha == pin_sha:
             require(case_id, release == pin_release,
                     f"{label}: pinned {key} release {release!r} differs from matrix {pin_release!r}")
             modes[key] = "pinned"
-        else:
-            require(case_id,
-                    str(data.get(prefix_field) or "").startswith("120100")
-                    and manifest_sha == actual_sha and release == "",
-                    f"{label}: {key} is neither the matrix-pinned file nor an Xray-prefixed pair "
-                    f"with release:null: sha={actual_sha} manifest={manifest_sha} release={release!r}")
+        elif actual_sha == manifest_sha and prefix_hex.startswith("120100") and release == "":
             modes[key] = "xray-prefixed"
+        elif manifest_sha == pin_sha and release == pin_release and prefix_hex.startswith("120100"):
+            # Xray's own daily schedule replaced the file with the prefixed
+            # pair before any installer run rewrote the manifest with
+            # release:null; that pair is valid until the next reapply.
+            modes[key] = "xray-prefixed-pending-manifest"
+        else:
+            require(case_id, False,
+                    f"{label}: {key} is neither the matrix-pinned file nor an Xray-prefixed pair "
+                    f"(sha={actual_sha} manifest={manifest_sha} prefix={prefix_hex[:6]!r} release={release!r})")
+            modes[key] = "unknown"
     data["matrix_pin_mode"] = modes
     return data
 

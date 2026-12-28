@@ -70,6 +70,7 @@ DNS_OFFSET = 53
 TARGET_OFFSET = 10
 PEBBLE_OFFSET = 20
 ECHO_OFFSET = 30
+DOH_OFFSET = 31
 CLIENT_OFFSET = 40
 # The engine client runs the real xray/mihomo binaries; it is a second, distinct
 # role from the standard-library Control Machine above.
@@ -99,7 +100,22 @@ SYSTEMD_UPSTREAM_RESOLV_CONFS = (
 
 FIXTURE_IMAGE = "fixture-echo"
 DNS_FIXTURE_SCRIPT = "/repo/tests/fixtures/dns_server.py"
+DOH_FIXTURE_SCRIPT = "/repo/tests/fixtures/doh_server.py"
 ECHO_FIXTURE_SCRIPT = "/repo/tests/fixtures/echo_server.py"
+DOH_MOUNT = "/fixtures/doh"
+DOH_DOMAIN_HOST = "common.doh.testbed.internal"
+DOH_CATALOG_NAME = "doh-catalog.json"
+DOH_PORTS: Dict[str, int] = {
+    "ru-primary": 14431,
+    "ru-secondary": 14432,
+    "cn-primary": 14433,
+    "cn-secondary": 14434,
+    "intl-primary": 14435,
+    "intl-secondary": 14436,
+    "custom-a": 14437,
+    "custom-b": 14438,
+    "untrusted": 14439,
+}
 DNS_QUERY_LOG_NAME = "queries.jsonl"
 DNS_ZONE_NAME = "zone.json"
 REPO_IN_CONTAINER = "/repo"
@@ -115,6 +131,9 @@ ECHO_MOUNT = "/fixtures/echo"
 ECHO_HTTP_PORT = 18080
 ECHO_HTTPS_PORT = 18443
 ECHO_UDP_PORT = 443
+# VLESS/XTLS refuses UDP/443 at the client, so probes that tunnel a datagram
+# through a VLESS subscription use a second UDP listener on a non-443 port.
+ECHO_UDP_PROBE_PORT = 18053
 ECHO_CERT_NAME = "echo.crt"
 ECHO_KEY_NAME = "echo.key"
 
@@ -270,6 +289,14 @@ class NetworkPlan:
     @property
     def data_echo_ip(self) -> str:
         return self._address(ECHO_OFFSET, self.data_subnet)
+
+    @property
+    def doh_ip(self) -> str:
+        return self._address(DOH_OFFSET)
+
+    @property
+    def data_doh_ip(self) -> str:
+        return self._address(DOH_OFFSET, self.data_subnet)
 
     @property
     def data_engine_client_ip(self) -> str:
@@ -449,6 +476,10 @@ class AioTopology:
     _clean_facts: Dict[str, Any] = field(default_factory=dict)
     echo_dir: Optional[Path] = None
     dns_dir: Optional[Path] = None
+    doh_dir: Optional[Path] = None
+    doh_name: str = field(default="", init=False)
+    local_country: str = ""
+    server_dns_catalog_in_container: str = ""
     # Whether the disposable host stands in for a dual-stack VPS. Off by
     # default, because a plain IPv4 host is what most of the run measures; the
     # IPv6 case turns it on for the role it has to prove.
@@ -519,6 +550,7 @@ class AioTopology:
         self.dns_name = self.context.resource_name("dns")
         self.target_name = self.context.resource_name("aio")
         self.echo_name = self.context.resource_name("echo")
+        self.doh_name = self.context.resource_name("doh")
         self.client_name = self.context.resource_name("client")
         self.engine_client_name = self.context.resource_name("engines")
         self.payload_dir = self.context.secret_dir / "subscriptions"
@@ -1040,6 +1072,7 @@ class AioTopology:
                 "--http-port", str(ECHO_HTTP_PORT),
                 "--https-port", str(ECHO_HTTPS_PORT),
                 "--udp-port", str(ECHO_UDP_PORT),
+                "--probe-udp-port", str(ECHO_UDP_PROBE_PORT),
                 "--control", f"{ECHO_MOUNT}/control.json",
                 "--log", f"{ECHO_MOUNT}/requests.jsonl",
                 "--cert", f"{CA_MOUNT}/{ECHO_CERT_NAME}",
@@ -1061,6 +1094,219 @@ class AioTopology:
         # installed node is asked to reach through the tunnel it was issued.
         self.podman.network_connect(self.echo_name, self.data_network, ip=self.plan.data_echo_ip)
         self.podman.wait_tcp(self.echo_name, "127.0.0.1", ECHO_HTTP_PORT, timeout_seconds=60)
+
+    def install_doh_trust(self, container: str) -> None:
+        """Install the run fixture CA into a container's system trust store for DoH tests."""
+        ca_file = self._ca_dir / CA_FILE_NAME if self._ca_dir is not None else None
+        if ca_file is None or not ca_file.is_file():
+            raise TopologyError("DoH fixture CA is not available for trust installation")
+        ca_pem = ca_file.read_text(encoding="utf-8")
+        self.podman.exec_bash(
+            container,
+            "set -e\n"
+            "mkdir -p /usr/local/share/ca-certificates /etc/ssl/certs\n"
+            "cat > /usr/local/share/ca-certificates/gowave-e2e-fixture-ca.crt\n"
+            "cp -f /usr/local/share/ca-certificates/gowave-e2e-fixture-ca.crt "
+            "/etc/ssl/certs/gowave-e2e-fixture-ca.crt\n"
+            "if command -v update-ca-certificates >/dev/null 2>&1; then\n"
+            "    update-ca-certificates >/dev/null 2>&1 || true\n"
+            "else\n"
+            "    touch /etc/ssl/certs/ca-certificates.crt\n"
+            "    cat /usr/local/share/ca-certificates/gowave-e2e-fixture-ca.crt "
+            ">> /etc/ssl/certs/ca-certificates.crt\n"
+            "fi\n",
+            input_text=ca_pem,
+            timeout=60,
+        )
+
+    def ensure_doh_fixture(self, *, trust_containers: Sequence[str] = ()) -> Dict[str, Any]:
+        """Start the observable multi-listener HTTPS DoH fixture on `data_network` once."""
+        if self._ca_dir is None or self.acme is None or self.acme.ca is None:
+            raise TopologyError("DoH fixture requires the run fixture CA")
+        if self.doh_dir is None:
+            doh_ip = str(self.plan.data_doh_ip)
+            ip_leaf = acme_fixture.generate_leaf(
+                self.acme.ca.directory,
+                "doh-ip",
+                ("DNS:doh-ip.testbed.internal", f"IP:{doh_ip}"),
+            )
+            dom_leaf = acme_fixture.generate_leaf(
+                self.acme.ca.directory,
+                "doh-domain",
+                (f"DNS:{DOH_DOMAIN_HOST}",),
+            )
+            for src, dst_name, mode in (
+                (ip_leaf["cert"], "doh-ip.crt", 0o644),
+                (ip_leaf["key"], "doh-ip.key", 0o600),
+                (dom_leaf["cert"], "doh-domain.crt", 0o644),
+                (dom_leaf["key"], "doh-domain.key", 0o600),
+            ):
+                dst = self._ca_dir / dst_name
+                dst.write_bytes(src.read_bytes())
+                dst.chmod(mode)
+
+            # Generate a genuinely untrusted self-signed cert (not signed by fixture CA)
+            untrusted_key = self._ca_dir / "doh-untrusted.key"
+            untrusted_cert = self._ca_dir / "doh-untrusted.crt"
+            acme_fixture._openssl([
+                "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30",
+                "-keyout", str(untrusted_key),
+                "-out", str(untrusted_cert),
+                "-subj", "/CN=untrusted-doh.invalid",
+                "-addext", f"subjectAltName=IP:{doh_ip}",
+            ])
+            untrusted_key.chmod(0o600)
+            untrusted_cert.chmod(0o644)
+
+            directory = self.context.secret_dir / "doh"
+            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            self.doh_dir = directory
+
+            listeners = [
+                {"id": "ru-primary", "group": "RU", "role": "primary", "listen": "0.0.0.0", "port": DOH_PORTS["ru-primary"], "cert": f"{CA_MOUNT}/doh-domain.crt", "key": f"{CA_MOUNT}/doh-domain.key"},
+                {"id": "ru-secondary", "group": "RU", "role": "secondary", "listen": "0.0.0.0", "port": DOH_PORTS["ru-secondary"], "cert": f"{CA_MOUNT}/doh-domain.crt", "key": f"{CA_MOUNT}/doh-domain.key"},
+                {"id": "cn-primary", "group": "CN", "role": "primary", "listen": "0.0.0.0", "port": DOH_PORTS["cn-primary"], "cert": f"{CA_MOUNT}/doh-ip.crt", "key": f"{CA_MOUNT}/doh-ip.key"},
+                {"id": "cn-secondary", "group": "CN", "role": "secondary", "listen": "0.0.0.0", "port": DOH_PORTS["cn-secondary"], "cert": f"{CA_MOUNT}/doh-ip.crt", "key": f"{CA_MOUNT}/doh-ip.key"},
+                {"id": "intl-primary", "group": "international", "role": "primary", "listen": "0.0.0.0", "port": DOH_PORTS["intl-primary"], "cert": f"{CA_MOUNT}/doh-ip.crt", "key": f"{CA_MOUNT}/doh-ip.key"},
+                {"id": "intl-secondary", "group": "international", "role": "secondary", "listen": "0.0.0.0", "port": DOH_PORTS["intl-secondary"], "cert": f"{CA_MOUNT}/doh-ip.crt", "key": f"{CA_MOUNT}/doh-ip.key"},
+                {"id": "custom-a", "group": "custom-a", "role": "primary", "listen": "0.0.0.0", "port": DOH_PORTS["custom-a"], "cert": f"{CA_MOUNT}/doh-ip.crt", "key": f"{CA_MOUNT}/doh-ip.key"},
+                {"id": "custom-b", "group": "custom-b", "role": "primary", "listen": "0.0.0.0", "port": DOH_PORTS["custom-b"], "cert": f"{CA_MOUNT}/doh-ip.crt", "key": f"{CA_MOUNT}/doh-ip.key"},
+                {"id": "untrusted", "group": "untrusted", "role": "primary", "listen": "0.0.0.0", "port": DOH_PORTS["untrusted"], "cert": f"{CA_MOUNT}/doh-untrusted.crt", "key": f"{CA_MOUNT}/doh-untrusted.key"},
+            ]
+            (directory / "listeners.json").write_text(json.dumps(listeners, indent=2), encoding="utf-8")
+            initial_zone = {
+                "ttl": 30,
+                "records": {
+                    "probe-intl.testbed.internal": {"A": [str(self.plan.data_echo_ip)]},
+                    "probe-ru.ru": {"A": [str(self.plan.data_echo_ip)]},
+                    "probe-cn.cn": {"A": [str(self.plan.data_echo_ip)]},
+                    "irnic.ir": {"A": [str(self.plan.data_echo_ip)]},
+                    "echo.testbed.internal": {"A": [str(self.plan.data_echo_ip)]},
+                },
+                "group_records": {},
+                "listener_records": {},
+                "behaviors": {},
+            }
+            (directory / "doh-zone.json").write_text(json.dumps(initial_zone, indent=2), encoding="utf-8")
+            (directory / "queries.jsonl").write_text("", encoding="utf-8")
+
+            catalog_doc = {
+                "international": {
+                    "verified": True,
+                    "provider": "Testbed International DoH",
+                    "probeDomain": "probe-intl.testbed.internal",
+                    "unverifiedReason": "",
+                    "servers": [
+                        {"url": f"https://{doh_ip}:{DOH_PORTS['intl-primary']}/dns-query", "ips": [doh_ip], "ipMode": "local"},
+                        {"url": f"https://{doh_ip}:{DOH_PORTS['intl-secondary']}/dns-query", "ips": [doh_ip], "ipMode": "local"},
+                    ],
+                },
+                "RU": {
+                    "verified": True,
+                    "provider": "Testbed RU Domain-Cert DoH",
+                    "probeDomain": "probe-ru.ru",
+                    "unverifiedReason": "",
+                    "servers": [
+                        {"url": f"https://{DOH_DOMAIN_HOST}:{DOH_PORTS['ru-primary']}/dns-query", "ips": [doh_ip], "ipMode": "pinned"},
+                        {"url": f"https://{DOH_DOMAIN_HOST}:{DOH_PORTS['ru-secondary']}/dns-query", "ips": [doh_ip], "ipMode": "pinned"},
+                    ],
+                },
+                "CN": {
+                    "verified": True,
+                    "provider": "Testbed CN DoH",
+                    "probeDomain": "probe-cn.cn",
+                    "unverifiedReason": "",
+                    "servers": [
+                        {"url": f"https://{doh_ip}:{DOH_PORTS['cn-primary']}/dns-query", "ips": [doh_ip], "ipMode": "local"},
+                        {"url": f"https://{doh_ip}:{DOH_PORTS['cn-secondary']}/dns-query", "ips": [doh_ip], "ipMode": "local"},
+                    ],
+                },
+                "IR": {
+                    "verified": False,
+                    "provider": "",
+                    "probeDomain": "irnic.ir",
+                    "unverifiedReason": "IR has no verified unfiltered local DoH resolver; refusing automatic and manual IR activation.",
+                    "servers": [],
+                },
+            }
+            cat_path = self._ca_dir / DOH_CATALOG_NAME
+            cat_path.write_text(json.dumps(catalog_doc, indent=2), encoding="utf-8")
+            cat_path.chmod(0o644)
+
+            volumes = [
+                f"{self._ca_dir}:{CA_MOUNT}:ro,Z",
+                f"{directory}:{DOH_MOUNT}:Z",
+            ]
+            cmd = [
+                "python3", DOH_FIXTURE_SCRIPT,
+                "--listeners-json", f"{DOH_MOUNT}/listeners.json",
+                "--doh-zone", f"{DOH_MOUNT}/doh-zone.json",
+                "--log", f"{DOH_MOUNT}/queries.jsonl",
+            ]
+            if self.dns_dir is not None:
+                volumes.append(f"{self.dns_dir}:/fixtures/dns:ro,Z")
+                cmd.extend(["--base-zone", f"/fixtures/dns/{DNS_ZONE_NAME}"])
+
+            self.podman.run(
+                name=self.doh_name,
+                image_alias=FIXTURE_IMAGE,
+                network=self.network,
+                aliases=(DOH_DOMAIN_HOST,),
+                privileged=False,
+                volumes=tuple(volumes),
+                command=tuple(cmd),
+                systemd="false",
+                extra_args=("--ip", self.plan.doh_ip, "--dns", self.plan.dns_ip),
+            )
+            self.started.append(self.doh_name)
+            self.podman.network_connect(self.doh_name, self.data_network, ip=doh_ip)
+            self.podman.wait_tcp(self.doh_name, "127.0.0.1", DOH_PORTS["intl-primary"], timeout_seconds=60)
+            self.podman.wait_tcp(self.doh_name, "127.0.0.1", DOH_PORTS["untrusted"], timeout_seconds=60)
+            if self.dns_dir is not None:
+                self.add_dns_records({DOH_DOMAIN_HOST: {"A": [doh_ip]}})
+
+        for container in trust_containers:
+            if container:
+                self.install_doh_trust(container)
+        return {
+            "doh_ip": str(self.plan.data_doh_ip),
+            "ports": dict(DOH_PORTS),
+            "catalog_in_container": f"{CA_MOUNT}/{DOH_CATALOG_NAME}",
+            "zone_path": self.doh_dir / "doh-zone.json",
+            "log_path": self.doh_dir / "queries.jsonl",
+        }
+
+    def write_doh_zone(self, data: Dict[str, Any]) -> None:
+        if self.doh_dir is None:
+            raise TopologyError("DoH fixture has not been started")
+        path = self.doh_dir / "doh-zone.json"
+        tmp = path.with_suffix(".tmp")
+        with tmp.open("w", encoding="utf-8") as handle:
+            handle.write(json.dumps(data, indent=2, sort_keys=True))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+        stamp = time.time_ns()
+        os.utime(path, ns=(stamp, stamp))
+
+    def read_doh_queries(self, *, since_ts: float = 0.0) -> List[Dict[str, Any]]:
+        if self.doh_dir is None:
+            return []
+        log_path = self.doh_dir / "queries.jsonl"
+        if not log_path.is_file():
+            return []
+        events: List[Dict[str, Any]] = []
+        for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if float(ev.get("ts") or 0.0) >= since_ts:
+                events.append(ev)
+        return events
 
     def _start_client(self) -> None:
         """The Control Machine role: independent of the host it probes.
@@ -1481,7 +1727,15 @@ class AioTopology:
             arguments.append(domain)
         quoted = " ".join(f"'{value}'" for value in arguments)
         pack = f"--protocol-pack {matrix.normalize_pack(self.protocol_pack)} "
-        return f"{self.routing_prefix()}bash {REPO_IN_CONTAINER}/gowave-auto.sh install {pack}{quoted}"
+        env_bits = []
+        if self.local_country:
+            env_bits.append(f"GOWAVE_LOCAL_COUNTRY={shlex.quote(self.local_country)}")
+        if self.server_dns_catalog_in_container:
+            env_bits.append(
+                f"GOWAVE_SERVER_DNS_CATALOG_FILE={shlex.quote(self.server_dns_catalog_in_container)}"
+            )
+        prefix = (" ".join(env_bits) + " ") if env_bits else ""
+        return f"{prefix}{self.routing_prefix()}bash {REPO_IN_CONTAINER}/gowave-auto.sh install {pack}{quoted}"
 
     def install(self) -> InstallOutcome:
         """Run the real operator install, unmodified, inside the target."""

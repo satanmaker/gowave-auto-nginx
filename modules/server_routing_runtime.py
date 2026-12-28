@@ -46,6 +46,11 @@ from modules.geodata_refresh import (
     read_core_instance,
     read_node_internal_config,
 )
+from modules.server_dns import (
+    apply_server_dns_to_config,
+    is_managed_doh_outbound_tag,
+    probe_server_dns_groups,
+)
 
 PINNED_XRAY_CORE_VERSION = "26.11.9"
 _XRAY_VER_RE = re.compile(r"\bXray\s+v?([0-9]+(?:\.[0-9]+)+)\b")
@@ -168,7 +173,43 @@ def _norm_outbound(outbound: dict) -> dict | None:
                     item["domain"] = [str(x) for x in fr["domain"]]
                 norm_finals.append(item)
             entry["finalRules"] = norm_finals
+        stream = outbound.get("streamSettings")
+        sockopt = stream.get("sockopt") if isinstance(stream, dict) else None
+        if isinstance(sockopt, dict) and sockopt.get("domainStrategy"):
+            entry["domainStrategy"] = str(sockopt["domainStrategy"])
+    elif is_managed_doh_outbound_tag(tag):
+        settings = outbound.get("settings")
+        if isinstance(settings, dict) and settings.get("redirect"):
+            entry["redirect"] = str(settings["redirect"])
     return entry
+
+
+def _norm_dns(dns_cfg: dict | None) -> dict | None:
+    if not isinstance(dns_cfg, dict) or not dns_cfg:
+        return None
+    norm_servers = []
+    for srv in dns_cfg.get("servers") or []:
+        if isinstance(srv, str):
+            norm_servers.append({"address": srv})
+            continue
+        if not isinstance(srv, dict):
+            continue
+        item: dict = {"address": str(srv.get("address") or "")}
+        if isinstance(srv.get("domains"), list) and srv["domains"]:
+            item["domains"] = [str(d) for d in srv["domains"]]
+        if "skipFallback" in srv:
+            item["skipFallback"] = bool(srv["skipFallback"])
+        if srv.get("tag"):
+            item["tag"] = str(srv["tag"])
+        norm_servers.append(item)
+    return {
+        "queryStrategy": str(dns_cfg.get("queryStrategy") or ""),
+        "disableCache": bool(dns_cfg.get("disableCache", False)),
+        "disableFallback": bool(dns_cfg.get("disableFallback", False)),
+        "disableFallbackIfMatch": bool(dns_cfg.get("disableFallbackIfMatch", False)),
+        "enableParallelQuery": bool(dns_cfg.get("enableParallelQuery", False)),
+        "servers": norm_servers,
+    }
 
 
 def normalize_runtime_config(config: dict) -> dict:
@@ -214,6 +255,7 @@ def normalize_runtime_config(config: dict) -> dict:
         "domainStrategy": str(routing.get("domainStrategy") or ""),
         "rules": rules,
         "outbounds": outbounds,
+        "dns": _norm_dns(config.get("dns")),
         "sniffing": sniffing,
         "geodataCron": str(geodata.get("cron") or ""),
         "geodataOutbound": str(geodata.get("outbound") or ""),
@@ -239,6 +281,10 @@ def configs_match_runtime(expected_config: dict, actual_config: dict) -> tuple[b
     if exp["outbounds"] != act["outbounds"]:
         diffs.append(
             f"outbounds/finalRules mismatch (expected {[o['tag'] for o in exp['outbounds']]}, got {[o['tag'] for o in act['outbounds']]})"
+        )
+    if exp["dns"] != act["dns"]:
+        diffs.append(
+            f"dns configuration mismatch (expected {'managed' if exp['dns'] else 'none'}, got {'present' if act['dns'] else 'none'})"
         )
     for tag, exp_sniff in exp["sniffing"].items():
         act_sniff = act["sniffing"].get(tag)
@@ -306,6 +352,168 @@ def _default_error_checker(
     return found
 
 
+def _core_start_epoch(starttime: str) -> float | None:
+    """Convert `/proc/<pid>/stat` starttime ticks into a Unix epoch timestamp."""
+    try:
+        boot_time = None
+        for line in Path("/proc/stat").read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("btime "):
+                boot_time = int(line.split()[1])
+                break
+        hz = os.sysconf("SC_CLK_TCK")
+        if boot_time is None or hz <= 0:
+            return None
+        return boot_time + int(starttime) / float(hz)
+    except (OSError, ValueError):
+        return None
+
+
+def _node_traffic_ready(node_bin: Path, pid: int) -> tuple[bool, str]:
+    """Require core readiness and, when users exist, their post-restart sync.
+
+    Lines are anchored to the concrete core PID: the Panel profile arrives with
+    empty inbound ``clients``, and gowave-node adds the node's users to the
+    restarted core via its HandlerService.  Before the ``Batch adding N users``
+    line after ``Core is ready`` the core rejects authenticated traffic.
+    """
+    try:
+        proc = subprocess.run(
+            [str(node_bin), "logs", "-n", "500"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False, "node logs are unavailable"
+    if proc.returncode != 0:
+        return False, "node logs are unavailable"
+    lines = (proc.stdout or "").splitlines()
+    started_marker = f"Core process started (PID: {pid})"
+    start_idx = None
+    for idx, line in enumerate(lines):
+        if started_marker in line:
+            start_idx = idx
+    if start_idx is None:
+        return False, "rw-core start was not recorded in node logs"
+
+    state_users = 0
+    idx = start_idx - 1
+    while idx >= 0:
+        line = lines[idx]
+        if "Core is ready and running" in line or "Core process started (PID:" in line:
+            break
+        if "[STATE]" in line:
+            match = re.search(r"·\s*(\d+)\s+users\b", line)
+            if match:
+                state_users = max(state_users, int(match.group(1)))
+        idx -= 1
+
+    ready_seen = False
+    for idx in range(start_idx + 1, len(lines)):
+        line = lines[idx]
+        if "Core process started (PID:" in line:
+            break
+        if not ready_seen:
+            if "Core is ready and running" in line:
+                ready_seen = True
+                if state_users <= 0:
+                    return True, ""
+            continue
+        if "Batch adding" in line and " users" in line:
+            return True, ""
+    if not ready_seen:
+        return False, "rw-core has not reported ready yet"
+    return False, "node users have not been added to the restarted core yet"
+
+
+def _core_listening_ports(pid: int) -> set[tuple[str, int]]:
+    """Listeners owned by exactly this core process, read from /proc."""
+    inodes: set[str] = set()
+    try:
+        for fd_name in os.listdir(f"/proc/{pid}/fd"):
+            try:
+                target = os.readlink(f"/proc/{pid}/fd/{fd_name}")
+            except OSError:
+                continue
+            if target.startswith("socket:[") and target.endswith("]"):
+                inodes.add(target[8:-1])
+    except OSError:
+        return set()
+    if not inodes:
+        return set()
+    found: set[tuple[str, int]] = set()
+    tables = (
+        ("tcp", "/proc/net/tcp", "0A"),
+        ("tcp", "/proc/net/tcp6", "0A"),
+        ("udp", "/proc/net/udp", None),
+        ("udp", "/proc/net/udp6", None),
+    )
+    for proto, path, expected_state in tables:
+        try:
+            lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()[1:]
+        except OSError:
+            continue
+        for line in lines:
+            parts = line.split()
+            if len(parts) < 10:
+                continue
+            if parts[9] not in inodes:
+                continue
+            if expected_state is not None and parts[3] != expected_state:
+                continue
+            try:
+                port = int(parts[1].rsplit(":", 1)[1], 16)
+            except (IndexError, ValueError):
+                continue
+            found.add((proto, port))
+    return found
+
+
+def _expected_inbound_ports(expected_config: dict) -> set[tuple[str, int]]:
+    """Listener sockets the candidate profile requires the live core to open."""
+    ports: set[tuple[str, int]] = set()
+    for inbound in expected_config.get("inbounds") or []:
+        if not isinstance(inbound, dict):
+            continue
+        port = inbound.get("port")
+        if not isinstance(port, int) or isinstance(port, bool) or port <= 0:
+            continue
+        stream = inbound.get("streamSettings") if isinstance(inbound.get("streamSettings"), dict) else {}
+        network = str(stream.get("network") or "tcp").lower()
+        protocol = str(inbound.get("protocol") or "").lower()
+        proto = "udp" if network in ("hysteria", "hysteria2", "kcp") or protocol in ("hysteria", "hysteria2") else "tcp"
+        ports.add((proto, port))
+    return ports
+
+
+def wait_runtime_traffic_ready(
+    *,
+    timeout_s: float = 120.0,
+    poll_interval: float = 0.5,
+    node_bin: Path = DEFAULT_NODE_BIN,
+    core_reader=read_core_instance,
+) -> dict:
+    """Wait for the current core to accept user traffic (used after service restart)."""
+    deadline = time.monotonic() + float(timeout_s)
+    last_reason = "rw-core has not started after the service restart"
+    while True:
+        try:
+            pid, starttime = core_reader(require_settled=True)
+            ready_ok, ready_reason = _node_traffic_ready(node_bin, pid)
+            if ready_ok:
+                return {"ready": True, "pid": pid, "starttime": starttime}
+            last_reason = ready_reason
+        except (GeodataRefreshError, ServerRoutingRuntimeError) as exc:
+            last_reason = str(exc)
+        if time.monotonic() >= deadline:
+            raise ServerRoutingRuntimeError(
+                f"Node traffic readiness timed out after {float(timeout_s):.0f}s: {last_reason}"
+            )
+        time.sleep(min(float(poll_interval), max(0.05, deadline - time.monotonic())))
+
+
 def verify_runtime_readback_local(
     expected_config: dict,
     *,
@@ -318,19 +526,29 @@ def verify_runtime_readback_local(
     timeout_s: float = 240.0,
     poll_interval: float = 1.0,
     rollback: bool = False,
+    previous_core: str = "",
 ) -> dict:
-    """Verify live `rw-core` on the target node matches `expected_config` via `/internal/get-config`."""
+    """Verify live `rw-core` on the target node matches `expected_config` via `/internal/get-config`.
+
+    The node serves the new profile before the core has restarted with it, so an
+    apply also waits for a new core process (``previous_core`` captured before PATCH)
+    and for that process to own the candidate's inbound listeners.
+    """
     check_service = service_checker or _default_service_active
     check_errors = error_checker or (lambda: _default_error_checker(node_bin=node_bin, since_ts=since_ts))
     deadline = time.monotonic() + float(timeout_s)
     last_reason = "runtime readback did not complete"
     previous_match = None
+    prior_identity = str(previous_core or "").strip()
 
     while True:
         try:
             if not check_service():
                 raise ServerRoutingRuntimeError("gowave-node.service is not active")
-            pid, starttime = core_reader(require_settled=True) if rollback else core_reader()
+            pid, starttime = core_reader(require_settled=True)
+            identity = f"{pid}:{starttime}"
+            if prior_identity and identity == prior_identity:
+                raise ServerRoutingRuntimeError("rw-core has not restarted with the new configuration yet")
             actual_config = read_node_internal_config(runtime_dir)
             matched, diffs = configs_match_runtime(expected_config, actual_config)
             if not matched:
@@ -341,17 +559,28 @@ def verify_runtime_readback_local(
                 previous_match = (pid, starttime)
                 last_reason = "Restored profile not yet confirmed on a stable core"
             else:
-                errors = check_errors()
-                if errors:
-                    raise ServerRoutingRuntimeError(
-                        f"Runtime Xray log reported geodata/config errors: {errors[0]}"
+                missing = _expected_inbound_ports(expected_config) - _core_listening_ports(pid)
+                if missing:
+                    previous_match = None
+                    last_reason = "configured inbound listeners are not ready: " + ", ".join(
+                        f"{proto}/{port}" for proto, port in sorted(missing)
                     )
-                return {
-                    "verified": True,
-                    "pid": pid,
-                    "starttime": starttime,
-                    "matched": True,
-                }
+                else:
+                    if Path(node_bin).is_file():
+                        ready_ok, ready_reason = _node_traffic_ready(node_bin, pid)
+                        if not ready_ok:
+                            raise ServerRoutingRuntimeError(ready_reason)
+                    errors = check_errors()
+                    if errors:
+                        raise ServerRoutingRuntimeError(
+                            f"Runtime Xray log reported geodata/config errors: {errors[0]}"
+                        )
+                    return {
+                        "verified": True,
+                        "pid": pid,
+                        "starttime": starttime,
+                        "matched": True,
+                    }
         except (GeodataRefreshError, ServerRoutingRuntimeError) as exc:
             previous_match = None
             last_reason = str(exc)
@@ -482,6 +711,7 @@ def _attach_protected_geodata(doc, node_uuid, geodata_cron):
         for ob in (doc.get("outbounds") or [])
         if isinstance(ob, dict) and str(ob.get("tag") or "")
         and str(ob.get("tag")) not in {"DIRECT", "BLOCK", *_API_OUTBOUND_TAGS}
+        and not is_managed_doh_outbound_tag(ob.get("tag"))
     ]
     outbound = select_geodata_outbound(
         doc.get("outbounds"), prior.get("outbound"), trunk_tags=configured_trunks
@@ -507,6 +737,7 @@ def migrate_managed_profile_to_standard(
     geodata_cron: str | None = None,
     trunk_inbound_tags: list[str] | tuple[str, ...] = (),
     node_uuid: str | None = None,
+    dns_entry: dict | None = None,
 ) -> dict:
     """Upgrade a legacy managed node profile to the current standard.
 
@@ -587,6 +818,8 @@ def migrate_managed_profile_to_standard(
         routing["domainStrategy"] = "AsIs"
         doc["routing"] = routing
         _attach_protected_geodata(doc, node_uuid, geodata_cron)
+        if dns_entry is not None:
+            doc = apply_server_dns_to_config(doc, dns_entry)
         log_cfg = dict(doc.get("log") or {})
         log_cfg["access"] = "none"
         if str(log_cfg.get("loglevel") or "").lower() != "debug":
@@ -606,6 +839,7 @@ def migrate_managed_profile_to_standard(
         geodata=geodata,
         trunk_inbound_tags=trunk_inbound_tags,
         node_uuid=node_uuid,
+        server_dns=dns_entry,
     )
     if geodata_cron == "":
         result.pop("geodata", None)
@@ -637,15 +871,35 @@ def main(argv: list[str] | None = None) -> int:
     p_readback.add_argument("--runtime-dir", type=Path, default=DEFAULT_RUNTIME_DIR)
     p_readback.add_argument("--timeout", type=float, default=240.0)
     p_readback.add_argument("--poll-interval", type=float, default=1.0)
+    p_readback.add_argument("--rollback", action="store_true")
+    p_readback.add_argument("--previous-core", default="")
+
+    sub.add_parser("core-instance")
+
+    p_wait = sub.add_parser("wait-ready")
+    p_wait.add_argument("--timeout", type=float, default=120.0)
+    p_wait.add_argument("--poll-interval", type=float, default=0.5)
 
     p_migrate = sub.add_parser("migrate-profile")
     p_migrate.add_argument("--cron", default=None)
     p_migrate.add_argument("--node-uuid", default="")
 
+    p_probe = sub.add_parser("probe-doh")
+    p_probe.add_argument("--timeout", type=float, default=5.0)
+
     args = parser.parse_args(argv)
     try:
         if args.command == "check-core":
             res = verify_core_policy_compatibility(args.core_version_output, args.preset)
+        elif args.command == "core-instance":
+            pid, starttime = read_core_instance()
+            print(f"{pid}:{starttime}")
+            return 0
+        elif args.command == "wait-ready":
+            res = wait_runtime_traffic_ready(
+                timeout_s=args.timeout,
+                poll_interval=args.poll_interval,
+            )
         elif args.command == "readback":
             expected = _read_stdin_json()
             res = verify_runtime_readback_local(
@@ -653,16 +907,29 @@ def main(argv: list[str] | None = None) -> int:
                 runtime_dir=args.runtime_dir,
                 timeout_s=args.timeout,
                 poll_interval=args.poll_interval,
+                rollback=args.rollback,
+                previous_core=args.previous_core,
+            )
+        elif args.command == "probe-doh":
+            payload = _read_stdin_json()
+            res = probe_server_dns_groups(
+                payload.get("dnsEntry"),
+                probe_domains=payload.get("probeDomains"),
+                timeout_s=float(payload.get("timeout", args.timeout)),
+                ca_file=payload.get("caFile") or None,
             )
         else:
             payload = _read_stdin_json()
             existing = payload.get("config")
             policy = payload.get("policy")
             res = migrate_managed_profile_to_standard(
-                existing, policy, geodata_cron=args.cron,
+                existing,
+                policy,
+                geodata_cron=args.cron,
                 node_uuid=args.node_uuid or payload.get("nodeUuid"),
+                dns_entry=payload.get("serverDns"),
             )
-    except (ServerRoutingRuntimeError, ValueError) as exc:
+    except (ServerRoutingRuntimeError, GeodataRefreshError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 

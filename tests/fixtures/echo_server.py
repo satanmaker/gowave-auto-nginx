@@ -274,10 +274,11 @@ class DualStackServer:
         cert: Optional[Path],
         key: Optional[Path],
         udp_port: int = 0,
+        probe_udp_port: int = 0,
     ) -> None:
         self.http = ThreadingHTTPServer((host, http_port), EchoHandler)
         self.https: Optional[ThreadingHTTPServer] = None
-        self.udp_sock: Optional[socket.socket] = None
+        self.udp_socks: list[socket.socket] = []
         self._udp_stop = threading.Event()
         if https_port and cert and key and cert.exists() and key.exists():
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -294,19 +295,19 @@ class DualStackServer:
             context.set_servername_callback(remember_sni)
             self.https = ThreadingHTTPServer((host, https_port), EchoHandler)
             self.https.socket = context.wrap_socket(self.https.socket, server_side=True)
-        if udp_port and udp_port > 0:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            sock.settimeout(0.25)
-            sock.bind((host, udp_port))
-            self.udp_sock = sock
+        for port in (udp_port, probe_udp_port):
+            if port and port > 0:
+                sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                sock.settimeout(0.25)
+                sock.bind((host, port))
+                self.udp_socks.append(sock)
 
-    def _serve_udp(self) -> None:
-        assert self.udp_sock is not None
-        _, udp_port = self.udp_sock.getsockname()
+    def _serve_udp(self, sock: socket.socket) -> None:
+        _, udp_port = sock.getsockname()
         while not self._udp_stop.is_set():
             try:
-                data, addr = self.udp_sock.recvfrom(65535)
+                data, addr = sock.recvfrom(65535)
             except socket.timeout:
                 continue
             except OSError:
@@ -330,7 +331,7 @@ class DualStackServer:
                     "denied": False,
                 })
                 try:
-                    self.udp_sock.sendto(stun_reply, addr)
+                    sock.sendto(stun_reply, addr)
                 except OSError:
                     pass
                 continue
@@ -367,7 +368,7 @@ class DualStackServer:
                 "sha256": digest,
             }, sort_keys=True).encode("utf-8")
             try:
-                self.udp_sock.sendto(reply, addr)
+                sock.sendto(reply, addr)
             except OSError:
                 pass
 
@@ -375,14 +376,14 @@ class DualStackServer:
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
         if self.https is not None:
             threading.Thread(target=self.https.serve_forever, daemon=True).start()
-        if self.udp_sock is not None:
-            threading.Thread(target=self._serve_udp, daemon=True).start()
+        for sock in self.udp_socks:
+            threading.Thread(target=self._serve_udp, args=(sock,), daemon=True).start()
 
     def close(self) -> None:
         self._udp_stop.set()
-        if self.udp_sock is not None:
+        for sock in self.udp_socks:
             try:
-                self.udp_sock.close()
+                sock.close()
             except OSError:
                 pass
         self.http.shutdown()
@@ -399,6 +400,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--http-port", type=int, default=8080)
     parser.add_argument("--https-port", type=int, default=0)
     parser.add_argument("--udp-port", type=int, default=0)
+    parser.add_argument("--probe-udp-port", type=int, default=0)
     parser.add_argument("--control", type=Path, default=Path("/fixtures/echo-control.json"))
     parser.add_argument("--log", type=Path, default=Path("/fixtures/echo-requests.jsonl"))
     parser.add_argument("--cert", type=Path)
@@ -421,11 +423,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         args.cert,
         args.key,
         udp_port=args.udp_port,
+        probe_udp_port=args.probe_udp_port,
     )
     server.start()
     print(
         f"echo-fixture http={args.listen}:{args.http_port} "
         f"https={args.listen}:{args.https_port} udp={args.listen}:{args.udp_port} "
+        f"probe-udp={args.listen}:{args.probe_udp_port} "
         f"control={args.control} allowed={','.join(sorted(ALLOWED_SOURCES)) or '*'}",
         flush=True,
     )

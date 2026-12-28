@@ -849,6 +849,7 @@ node_dir = Path(node_dir_s)
 
 from modules.api_client import GoWaveAPIError, atomic_write_state, get_server_routing_map
 from modules.cascade_backup import CascadeBackupPreflightError, preflight_panel_cascade_restore
+from modules.server_dns import ServerDnsStateError, extract_dns_geosite_refs, get_server_dns_map
 
 
 def fail(msg):
@@ -873,6 +874,9 @@ def _extract_geodata_refs(raw_cfg_text):
         for ip_item in (rule.get("ip") or []):
             if isinstance(ip_item, str) and ip_item.startswith("geoip:") and ip_item not in geoips:
                 geoips.append(ip_item)
+    for d in extract_dns_geosite_refs(cfg):
+        if d not in geosites:
+            geosites.append(d)
     return geosites, geoips
 
 
@@ -945,6 +949,25 @@ if effective_state is not None:
             active_p = db_nodes[uid]["active_profile_uuid"]
             if active_p and active_p != p_ref:
                 fail(f"{state_source} state.json profileUuid '{p_ref}' mismatches archived node '{uid}' active_config_profile_uuid '{active_p}'")
+
+    if "serverDns" in effective_state:
+        try:
+            sdns_map = get_server_dns_map(effective_state)
+        except ServerDnsStateError as exc:
+            fail(f"{state_source} state.json has invalid serverDns: {exc}")
+    else:
+        sdns_map = {}
+
+    for uid, entry in sdns_map.items():
+        if uid not in db_nodes:
+            fail(f"{state_source} state.json serverDns references missing node UUID '{uid}' in archived database")
+        p_ref = str(entry.get("profileUuid") or "")
+        if p_ref:
+            if p_ref not in db_profiles:
+                fail(f"{state_source} state.json serverDns references missing profile UUID '{p_ref}' in archived database")
+            active_p = db_nodes[uid]["active_profile_uuid"]
+            if active_p and active_p != p_ref:
+                fail(f"{state_source} state.json serverDns profileUuid '{p_ref}' mismatches archived node '{uid}' active_config_profile_uuid '{active_p}'")
 
     if state_source == "preserved":
         local_uid = str(effective_state.get("localNodeUuid") or "")
@@ -1595,6 +1618,17 @@ PY
                 rollback_restore "Panel health check failed on http://127.0.0.1:3000 after restore"
             fi
             echo "GoWave Panel health check PASSED."
+            # On an All-in-One host, restart the local GoWave Node so rw-core reloads
+            # the restored profile with an empty in-memory Xray DNS cache before TTL expiry.
+            if systemctl is-active --quiet gowave-node.service 2>/dev/null; then
+                systemctl restart --no-ask-password gowave-node.service || rollback_restore "gowave-node.service failed to restart after Panel restore"
+                if [[ -f "$SCRIPT_DIR/modules/server_routing_runtime.py" ]] && command -v python3 >/dev/null 2>&1; then
+                    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_routing_runtime wait-ready \
+                        --timeout 120 >/dev/null; then
+                        rollback_restore "Local GoWave Node did not become traffic-ready after Panel restore"
+                    fi
+                fi
+            fi
         else
             systemctl start --no-ask-password gowave-node.service || rollback_restore "gowave-node.service failed to start"
             if ! systemctl is-active --quiet gowave-node.service; then

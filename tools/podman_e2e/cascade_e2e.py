@@ -2249,7 +2249,9 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
             f"{topology.REPO_IN_CONTAINER}/gowave-node-auto.sh "
             f"{shlex.quote(str(node2_addr))} 22 root /root/.ssh/known_hosts /root/.ssh/id_ed25519"
         )
-        rb_proc = host.podman.exec_bash(host.target_name, rb_cmd, check=False, timeout=120)
+        # The rollback CLI waits up to 240s for the remote readback, so the
+        # exec must outlive that limit instead of killing the waiter first.
+        rb_proc = host.podman.exec_bash(host.target_name, rb_cmd, check=False, timeout=300)
         require(
             PO_FANOUT_CASE_ID,
             rb_proc.returncode == 0,

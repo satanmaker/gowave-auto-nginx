@@ -1331,9 +1331,13 @@ wizard_plan_summary() {
     printf '%s\n' "$(wizard_routing_plan_line)"
     if [[ "$GOWAVE_PLAN_VARIANT" != "panel-only" ]]; then
         wizard_server_routing_summary "${GOWAVE_PLAN_SERVER_ROUTING_PRESET:-off}" "$(t wizard.owner.local_node)"
+        printf '%s\n' "$(tf wizard.server_dns.plan_auto "$(t wizard.owner.local_node)")"
+    else
+        printf '%s\n' "$(t wizard.server_dns.plan_panel_only)"
     fi
     for i in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
         wizard_server_routing_summary "${GOWAVE_PLAN_NODE_SERVER_ROUTING[$i]:-off}" "${GOWAVE_PLAN_NODE_NAMES[$i]}"
+        printf '%s\n' "$(tf wizard.server_dns.plan_auto "${GOWAVE_PLAN_NODE_NAMES[$i]}")"
     done
     wizard_cascade_summary
 }

@@ -9,7 +9,7 @@ promise that owns it, and the journey column lists where its step is cited.
 
 | Catalog entries | Behaviours | Journeys | Static audits | Open gaps |
 | ---: | ---: | ---: | ---: | ---: |
-| 340 | 59 | 265 | 11 | 0 |
+| 344 | 60 | 269 | 11 | 0 |
 
 ## Case catalog
 
@@ -303,6 +303,10 @@ promise that owns it, and the journey column lists where its step is cited.
 | `AIO-SERVER-ROUTING-NEG` | Real client data-plane verification | container | incubating | aio | Server routing distinguishes matched egress from fallback, blocks ads/SSRF, and survives faults (error) | On an installed All-in-One host, the removed `routing refresh-data --release` call is refused non-zero before modifying `/opt/gowave-node/geosite.dat`,… |
 | `MN-SERVER-ROUTING` | Real client data-plane verification | container | incubating | multi-node | Server routing distinguishes matched egress from fallback, blocks ads/SSRF, and survives faults (happy) | In a multi-node cluster, both the Panel and remote Node carry verified v2 geodata manifests (XTLS GeoIP Lite and Loyalsoldier GeoSite) with no legacy refresh executor/timer and… |
 | `MN-SERVER-ROUTING-NEG` | Real client data-plane verification | container | incubating | multi-node | Server routing distinguishes matched egress from fallback, blocks ads/SSRF, and survives faults (error) | In a multi-node cluster, `gowave-auto.sh routing set` with an unknown geosite category refuses before mutating the remote Node, `remove_node_server_routing` clears orphaned… |
+| `AIO-SERVER-DNS` | Real client data-plane verification | container | incubating | aio | Per-node Xray DoH DNS resolves user destinations on the actual exit without leaking across groups (happy) | On All-in-One hosts, positional install without a confirmed country records inactive automatic DNS without calling GeoIP while preserving system resolution; a fresh All-in-One… |
+| `AIO-SERVER-DNS-NEG` | Real client data-plane verification | container | incubating | aio | Per-node Xray DoH DNS resolves user destinations on the actual exit without leaking across groups (error) | On All-in-One hosts, `gowave-auto.sh dns set` refuses unverified `IR`, empty local/general groups, URLs with credentials (without leaking secrets), non-HTTPS schemes,… |
+| `MN-SERVER-DNS` | Real client data-plane verification | container | incubating | multi-node | Per-node Xray DoH DNS resolves user destinations on the actual exit without leaking across groups (happy) | In a multi-node cluster with a freshly onboarded remote CN node, dual-stack Panel (RU) and IPv4-only primary Node (NL), the remote CN node activates combined CN DNS automatically… |
+| `MN-SERVER-DNS-NEG` | Real client data-plane verification | container | incubating | multi-node | Per-node Xray DoH DNS resolves user destinations on the actual exit without leaking across groups (error) | In a multi-node Cascade cluster, an unauthorized `vlessRoute` mark and a stopped Exit Trunk both fail closed with zero Entry/Exit target DoH queries and zero delivery without… |
 | `PO-CASCADE-PAIR` | Real client data-plane verification | container | incubating | panel-only | Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages (happy) | On a 3-server standalone Panel deployment (`panel` + `node-1` Exit + `node-2` Entry), a bare `cascade add` without a recipient decision and `--squad` naming a Cascade Trunk… |
 | `PO-CASCADE-PAIR-NEG` | Real client data-plane verification | container | incubating | panel-only | Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages (error) | On a 3-server standalone Panel deployment, `node remove` and `node rollback` refuse on dependent Cascade nodes, an Exit Trunk outage fails closed without Entry-DIRECT fallback… |
 | `PO-CASCADE-DIRECT` | Real client data-plane verification | container | incubating | panel-only | Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages (happy) | On a standalone Panel deployment with two Vision-enabled remote nodes (`panel`, `node-2` Entry, `node-3` Exit), `cascade add --default-user-id --composition custom --direct-entry… |
@@ -360,7 +364,7 @@ promise that owns it, and the journey column lists where its step is cited.
 
 | Environment | Entries |
 | --- | ---: |
-| `container` | 310 |
+| `container` | 314 |
 | `live-only` | 18 |
 | `partial` | 12 |
 
@@ -419,6 +423,8 @@ promise that owns it, and the journey column lists where its step is cited.
 | `AIO-PRESTART-WINDOW` | Independent All-in-One acceptance topology / All-in-One clean installation |
 | `AIO-RESTART` | Cascade and restart Podman cases synchronize readiness and restore host state / Transient domain-change or node-restart failure cleans up and avoids races; Independent All-in-One… |
 | `AIO-REVOKE` | Real Panel subscription lifecycle / Subscription is issued, updated where supported, and revoked |
+| `AIO-SERVER-DNS` | Server routing acceptance is isolated and uses native Xray refresh (requirement note) |
+| `AIO-SERVER-DNS-NEG` | Server routing acceptance is isolated and uses native Xray refresh (requirement note) |
 | `AIO-SERVER-ROUTING` | Server routing acceptance is isolated and uses native Xray refresh / Legacy node timer and manual refresh are removed; Server routing acceptance is isolated and uses native Xray… |
 | `AIO-SERVER-ROUTING-NEG` | Server routing acceptance is isolated and uses native Xray refresh / Invalid category and failed activation preserve service; Server routing acceptance is isolated and uses… |
 | `AIO-SERVICE-ACCESS` | Real Panel subscription lifecycle (requirement note) |
@@ -525,6 +531,8 @@ promise that owns it, and the journey column lists where its step is cited.
 | `MN-RESTORE` | Lifecycle recovery acceptance / Restore Panel and Node backups |
 | `MN-RESUME-IDENTITY` | Failure injection and recovery / Interrupted operator execution |
 | `MN-REVOKE` | Real Panel subscription lifecycle / Subscription is issued, updated where supported, and revoked |
+| `MN-SERVER-DNS` | Server routing acceptance is isolated and uses native Xray refresh (requirement note) |
+| `MN-SERVER-DNS-NEG` | Server routing acceptance is isolated and uses native Xray refresh (requirement note) |
 | `MN-SERVER-ROUTING` | Server routing acceptance is isolated and uses native Xray refresh / Legacy node timer and manual refresh are removed; Server routing acceptance is isolated and uses native Xray… |
 | `MN-SERVER-ROUTING-NEG` | Server routing acceptance is isolated and uses native Xray refresh / Invalid category and failed activation preserve service; Server routing acceptance is isolated and uses… |
 | `MN-SSH-DOWN` | Failure injection and recovery / Recovery after Node outage |

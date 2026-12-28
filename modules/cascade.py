@@ -820,6 +820,8 @@ def compile_entry_cascade_profile(
         _add_personal_permissions(cascade_state, entry_cascades, cascades, entry_node_uuid,
                                   inb_source, panel_users, panel_hosts)
 
+    from modules.server_dns import get_node_server_dns
+
     ads_flag = profile_has_ads_block(config_obj) if include_ads_block is None else bool(include_ads_block)
     geodata = {"assets": [dict(item) for item in GEODATA_ASSETS]}
     if isinstance(geodata_cron, str) and geodata_cron.strip():
@@ -831,6 +833,7 @@ def compile_entry_cascade_profile(
         geodata=geodata,
         cascade_state=cascade_state,
         node_uuid=entry_node_uuid,
+        server_dns=get_node_server_dns(state_data, entry_node_uuid),
     )
 
 

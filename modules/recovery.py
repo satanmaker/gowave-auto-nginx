@@ -22,6 +22,7 @@ VALID_OPS = {
     "channel_switch",
     "restore",
     "server_routing",
+    "server_dns",
     "cascade_add",
     "cascade_remove",
     "cascade_reapply",
@@ -39,6 +40,10 @@ OP_ALLOWED_STATES = {
     "server_routing": {
         "SERVER_ROUTING_PREPARED", "SERVER_ROUTING_APPLYING", "SERVER_ROUTING_VERIFYING",
         "SERVER_ROUTING_COMMITTED", "SERVER_ROUTING_ROLLBACK_REQUIRED", "SERVER_ROUTING_ROLLED_BACK",
+    },
+    "server_dns": {
+        "SERVER_DNS_PREPARED", "SERVER_DNS_APPLYING", "SERVER_DNS_VERIFYING",
+        "SERVER_DNS_COMMITTED", "SERVER_DNS_ROLLBACK_REQUIRED", "SERVER_DNS_ROLLED_BACK",
     },
     "cascade_add": {
         "CASCADE_ADD_PREPARED", "CASCADE_ADD_APPLYING", "CASCADE_ADD_VERIFYING",
@@ -61,6 +66,7 @@ TERMINAL_STATES = {
     "PROVISION_COMMITTED", "PROVISION_ROLLED_BACK",
     "NODE_ADD_COMMITTED", "NODE_ADD_ROLLED_BACK",
     "SERVER_ROUTING_COMMITTED", "SERVER_ROUTING_ROLLED_BACK",
+    "SERVER_DNS_COMMITTED", "SERVER_DNS_ROLLED_BACK",
     "CASCADE_ADD_COMMITTED", "CASCADE_ADD_ROLLED_BACK",
     "CASCADE_REMOVE_COMMITTED", "CASCADE_REMOVE_ROLLED_BACK",
     "CASCADE_REAPPLY_COMMITTED", "CASCADE_REAPPLY_ROLLED_BACK",
@@ -169,12 +175,13 @@ def validate_journal(journal_data):
         if not isinstance(snapshot_dir, str) or not snapshot_dir.startswith("/"):
             raise JournalValidationError(f"Missing absolute recovery snapshot path for state {state}")
 
-    if op == "server_routing":
+    if op in ("server_routing", "server_dns"):
+        prefix = op.upper()
         if state in {
-            "SERVER_ROUTING_PREPARED",
-            "SERVER_ROUTING_APPLYING",
-            "SERVER_ROUTING_VERIFYING",
-            "SERVER_ROUTING_ROLLBACK_REQUIRED",
+            f"{prefix}_PREPARED",
+            f"{prefix}_APPLYING",
+            f"{prefix}_VERIFYING",
+            f"{prefix}_ROLLBACK_REQUIRED",
         }:
             snapshot_dir = journal_data.get("snapshot_dir")
             if not isinstance(snapshot_dir, str) or not snapshot_dir.startswith("/"):
@@ -183,9 +190,9 @@ def validate_journal(journal_data):
             if field in journal_data:
                 val = journal_data[field]
                 if not isinstance(val, str) or not val.strip():
-                    raise JournalValidationError(f"Invalid {field} in server_routing journal")
+                    raise JournalValidationError(f"Invalid {field} in {op} journal")
         if "is_local" in journal_data and not isinstance(journal_data["is_local"], bool):
-            raise JournalValidationError("Invalid is_local flag in server_routing journal")
+            raise JournalValidationError(f"Invalid is_local flag in {op} journal")
         if "rollback_sides" in journal_data:
             sides = journal_data["rollback_sides"]
             if not isinstance(sides, dict):
@@ -285,7 +292,7 @@ def record_rollback_sides(journal_path, node_status, api_status, *, state_status
     data = load_journal_file(journal_path)
     validate_journal(data)
     op = data["op"]
-    if op not in ("provision", "node_add", "server_routing", *CASCADE_OPS):
+    if op not in ("provision", "node_add", "server_routing", "server_dns", *CASCADE_OPS):
         raise JournalValidationError(f"Refusing a rollback outcome for operation: {op}")
     if api_status not in ROLLBACK_SIDES:
         raise JournalValidationError(f"Invalid Panel API rollback status: {api_status}")
@@ -293,6 +300,7 @@ def record_rollback_sides(journal_path, node_status, api_status, *, state_status
         "PROVISION_COMMITTED",
         "NODE_ADD_COMMITTED",
         "SERVER_ROUTING_COMMITTED",
+        "SERVER_DNS_COMMITTED",
         "CASCADE_ADD_COMMITTED",
         "CASCADE_REMOVE_COMMITTED",
         "CASCADE_REAPPLY_COMMITTED",
@@ -319,7 +327,7 @@ def record_rollback_sides(journal_path, node_status, api_status, *, state_status
         write_journal_atomically(journal_path, data)
         return verified
 
-    allowed_node_sides = SERVER_ROUTING_ROLLBACK_SIDES if op == "server_routing" else ROLLBACK_SIDES
+    allowed_node_sides = SERVER_ROUTING_ROLLBACK_SIDES if op in ("server_routing", "server_dns") else ROLLBACK_SIDES
     if node_status not in allowed_node_sides:
         raise JournalValidationError(f"Invalid Node rollback status: {node_status}")
 
@@ -331,6 +339,8 @@ def record_rollback_sides(journal_path, node_status, api_status, *, state_status
             data["state"] = "PROVISION_ROLLED_BACK"
         elif op == "node_add":
             data["state"] = "NODE_ADD_ROLLED_BACK"
+        elif op == "server_dns":
+            data["state"] = "SERVER_DNS_ROLLED_BACK"
         else:
             data["state"] = "SERVER_ROUTING_ROLLED_BACK"
         data.pop("rollback_errors", None)
@@ -339,6 +349,8 @@ def record_rollback_sides(journal_path, node_status, api_status, *, state_status
             data["state"] = "PROVISION_ROLLBACK_REQUIRED"
         elif op == "node_add":
             data["state"] = "NODE_ADD_ROLLBACK_REQUIRED"
+        elif op == "server_dns":
+            data["state"] = "SERVER_DNS_ROLLBACK_REQUIRED"
         else:
             data["state"] = "SERVER_ROUTING_ROLLBACK_REQUIRED"
     write_journal_atomically(journal_path, data)
@@ -370,6 +382,7 @@ def prune_snapshots(recovery_dir, max_snapshots=3, max_bytes=5 * 1024 * 1024 * 1
             or item.name.startswith("restore-")
             or item.name.startswith("pre-channel-")
             or item.name.startswith("server-routing-")
+            or item.name.startswith("server-dns-")
             or item.name.startswith("cascade-")
         ):
             if active_snap is not None and item.resolve() == active_snap:

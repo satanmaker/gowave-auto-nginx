@@ -1627,6 +1627,21 @@ journeys_by_requirement:
     steps: [redwrite-02]
     topologies: [aio, multi-node]
   reason: the diagnostics contract requires sanitized artifacts; the same real writer publishes the redacted text at mode 0600 and leaves no temporary sibling behind.
+- requirement: Server routing acceptance is isolated and uses native Xray refresh
+  journeys:
+  - id: AIO-SERVER-DNS
+    steps: [aio-server-dns]
+    topologies: [aio]
+  - id: AIO-SERVER-DNS-NEG
+    steps: [aio-server-dns-neg]
+    topologies: [aio]
+  - id: MN-SERVER-DNS
+    steps: [mn-server-dns]
+    topologies: [multi-node]
+  - id: MN-SERVER-DNS-NEG
+    steps: [mn-server-dns-neg]
+    topologies: [multi-node]
+  reason: per-node Xray built-in DoH DNS shares SERVER_ROUTING_PRESETS domain sets while staying independent of server routing, verified via observable HTTPS DoH fixtures, published subscriptions, real TCP/UDP traffic, synchronous outage/cleanup proof, rollback-at-message, and 3-node RU->NL/CN Cascade exit attribution before archiving server-dns-over-vless
 - requirement: Podman acceptance gate verifies M x N Cascade topologies across 5 transports
   journeys:
   - id: MN-CASCADE-INITIAL

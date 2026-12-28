@@ -745,6 +745,7 @@ sudo ./gowave-auto.sh status
 sudo ./gowave-auto.sh health
 sudo ./gowave-auto.sh node list
 sudo ./gowave-auto.sh routing status
+sudo ./gowave-auto.sh dns status
 sudo ./gowave-auto.sh cascade status
 ```
 
@@ -754,7 +755,11 @@ UNHEALTHY when a node-mode host's Node listener is silent; **HEALTHY is not a pu
 subscription or traffic test**.
 `node list` prints stored node state, not an independent live traffic measurement. `routing status`
 inspects the node-level geographic whitelist preset and custom routing rules documented in
-[`docs/SERVER_ROUTING.md`](docs/SERVER_ROUTING.md). `cascade status` inspects active Entry-to-Exit
+[`docs/SERVER_ROUTING.md`](docs/SERVER_ROUTING.md). `dns status` and `dns check` inspect and verify
+per-node Xray built-in DoH resolution (managed via `gowave-auto.sh dns set` or interactive menu option
+`d`, independent of host OS DoT, client subscriptions, and server routing; failing DoH groups stay
+isolated without falling back to another group or OS DNS, and literal IP requests already resolved on
+the client device are not rewritten). `cascade status` inspects active Entry-to-Exit
 Cascade tunnels and retired route marks without modifying Panel or node state. Combine these with
 the Panel UI and a real client connection after every meaningful change.
 

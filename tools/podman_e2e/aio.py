@@ -78,6 +78,7 @@ from . import (
     # name the parameter cannot shadow.
     vision as vision_policy,
     hosts_block,
+    server_dns,
     server_routing,
 )
 from .podman import wait_until
@@ -13531,6 +13532,12 @@ def cases(
              timeout_seconds=3600),
         Case(server_routing.AIO_NEG_CASE_ID, "aio",
              lambda context: server_routing.case_aio_server_routing_neg(product),
+             timeout_seconds=3600),
+        Case(server_dns.AIO_CASE_ID, "aio",
+             lambda context: server_dns.case_aio_server_dns(product),
+             timeout_seconds=3600),
+        Case(server_dns.AIO_NEG_CASE_ID, "aio",
+             lambda context: server_dns.case_aio_server_dns_neg(product),
              timeout_seconds=3600),
         # The rename runs last among the cases that touch the host: it repoints
         # the Panel and REALITY names, so every case registered before it — the

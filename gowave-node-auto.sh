@@ -5623,10 +5623,10 @@ GOWAVE_PINNED_XRAY_ARM64_URL="https://github.com/XTLS/Xray-core/releases/downloa
 GOWAVE_PINNED_XRAY_ARM64_SHA256="64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be"
 
 GOWAVE_PINNED_GEOIP_SOURCE="XTLS/Xray-rules-dat"
-GOWAVE_PINNED_GEOIP_RELEASE="20261219210220"
-GOWAVE_PINNED_GEOIP_URL="https://github.com/XTLS/Xray-rules-dat/releases/download/20261219210220/geoip-lite.dat.gz"
-GOWAVE_PINNED_GEOIP_ARCHIVE_SHA256="2d707c8bb85bbcb41ef9e251aed8f6ecd2b404b18ff09f5d5f0ec75eb8e21582"
-GOWAVE_PINNED_GEOIP_SHA256="1639d62e3a4d902f7aa39ebc2710d9cd24ebbd6cfaf13086bb44ae3dba59a25a"
+GOWAVE_PINNED_GEOIP_RELEASE="20261227220010"
+GOWAVE_PINNED_GEOIP_URL="https://github.com/XTLS/Xray-rules-dat/releases/download/20261227220010/geoip-lite.dat.gz"
+GOWAVE_PINNED_GEOIP_ARCHIVE_SHA256="4e6688f260ff41606b85921c243ed579d0e5cc9c6194b0ff876fc0c9e2ae80ec"
+GOWAVE_PINNED_GEOIP_SHA256="1020cc2400c0091965a77df19440779a5a24210177addab8018ff9d2138529e7"
 GOWAVE_PINNED_GEOSITE_SOURCE="Loyalsoldier/v2ray-rules-dat"
 GOWAVE_PINNED_GEOSITE_RELEASE="202612202206"
 GOWAVE_PINNED_GEOSITE_URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612202206/geosite.dat"
@@ -8478,6 +8478,7 @@ _build_remote_routing_bundle_b64() {
         modules/api_client.py \
         modules/recovery.py \
         modules/geodata_refresh.py \
+        modules/server_dns.py \
         modules/server_routing_runtime.py | base64 -w 0
 }
 
@@ -8506,10 +8507,10 @@ remote_verify_candidate() {
     ssh_cmd+=(-p "$port" "${ssh_user}@${host}" "bash -s")
 
     {
-        printf 'export GOWAVE_REMOTE_PRESET=%q\n' "$preset"
-        printf 'export GOWAVE_REMOTE_REPAIR_GEODATA=%q\n' "$repair_geodata"
-        printf 'export GOWAVE_REMOTE_CANDIDATE_B64=%q\n' "$candidate_b64"
-        printf 'export GOWAVE_REMOTE_BUNDLE_B64=%q\n' "$bundle_b64"
+        printf 'GOWAVE_REMOTE_PRESET=%q\n' "$preset"
+        printf 'GOWAVE_REMOTE_REPAIR_GEODATA=%q\n' "$repair_geodata"
+        printf 'GOWAVE_REMOTE_CANDIDATE_B64=%q\n' "$candidate_b64"
+        printf 'GOWAVE_REMOTE_BUNDLE_B64=%q\n' "$bundle_b64"
         cat <<'REMOTE_VERIFY_SCRIPT'
 set -Eeuo pipefail
 if [[ "$(id -u)" -ne 0 ]]; then
@@ -8529,11 +8530,88 @@ REMOTE_VERIFY_SCRIPT
     } | "${ssh_cmd[@]}"
 }
 
+remote_core_identity() {
+    local host="${1:?Node host is required}"
+    local port="${2:-22}"
+    local ssh_user="${3:-root}"
+    local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
+    local ssh_key="${GOWAVE_SSH_KEY:-}"
+
+    _validate_remote_ssh_target "$host" "$port" "$ssh_user" "$known_hosts" "$ssh_key" || return $?
+
+    local -a ssh_cmd=("${GOWAVE_SSH_BIN:-ssh}" -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known_hosts" -o ServerAliveInterval=15)
+    if [[ -n "$ssh_key" ]]; then
+        ssh_cmd+=(-i "$ssh_key")
+    fi
+    ssh_cmd+=(-p "$port" "${ssh_user}@${host}" "bash -s")
+
+    cat <<'REMOTE_CORE_IDENTITY_SCRIPT' | "${ssh_cmd[@]}"
+set -Eeuo pipefail
+python3 - <<'PY'
+import os
+
+matches = []
+for name in os.listdir('/proc'):
+    if not name.isdigit():
+        continue
+    try:
+        if open(f'/proc/{name}/comm', encoding='utf-8').read().strip() != 'rw-core':
+            continue
+        stat = open(f'/proc/{name}/stat', encoding='utf-8').read()
+        rest = stat[stat.rfind(')') + 2:].split()
+        if not rest or rest[0] in ('Z', 'X'):
+            continue
+        args = open(f'/proc/{name}/cmdline', 'rb').read().split(b'\0')
+        if args[1:3] in ([b'run', b'-test'], [b'run', b'--test']) or args[1:] == [b'version', b'']:
+            continue
+        matches.append((int(name), rest[19]))
+    except OSError:
+        continue
+if len(matches) != 1:
+    raise SystemExit(1)
+print(f'{matches[0][0]}:{matches[0][1]}')
+PY
+REMOTE_CORE_IDENTITY_SCRIPT
+}
+
+remote_ipv6_enabled() {
+    local host="${1:?Node host is required}"
+    local port="${2:-22}"
+    local ssh_user="${3:-root}"
+    local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
+    local ssh_key="${GOWAVE_SSH_KEY:-}"
+
+    _validate_remote_ssh_target "$host" "$port" "$ssh_user" "$known_hosts" "$ssh_key" || return $?
+
+    local -a ssh_cmd=("${GOWAVE_SSH_BIN:-ssh}" -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known_hosts" -o ServerAliveInterval=15)
+    if [[ -n "$ssh_key" ]]; then
+        ssh_cmd+=(-i "$ssh_key")
+    fi
+    ssh_cmd+=(-p "$port" "${ssh_user}@${host}" "bash -s")
+
+    cat <<'REMOTE_IPV6_SCRIPT' | "${ssh_cmd[@]}"
+set -Eeuo pipefail
+if ! grep -q '[^[:space:]]' /proc/net/if_inet6 2>/dev/null; then
+    echo 0
+    exit 0
+fi
+if command -v sysctl >/dev/null 2>&1; then
+    disabled=$(sysctl -n net.ipv6.conf.all.disable_ipv6 2>/dev/null || echo 0)
+    if [[ "$disabled" == "1" ]]; then
+        echo 0
+        exit 0
+    fi
+fi
+echo 1
+REMOTE_IPV6_SCRIPT
+}
+
 remote_readback_config() {
     local host="${1:?Node host is required}"
     local port="${2:-22}"
     local ssh_user="${3:-root}"
     local timeout_s="${4:-240}"
+    local rollback_flag="${5:-0}"
     local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
     local ssh_key="${GOWAVE_SSH_KEY:-}"
 
@@ -8553,9 +8631,11 @@ remote_readback_config() {
     ssh_cmd+=(-p "$port" "${ssh_user}@${host}" "bash -s")
 
     {
-        printf 'export GOWAVE_REMOTE_TIMEOUT=%q\n' "$timeout_s"
-        printf 'export GOWAVE_REMOTE_EXPECTED_B64=%q\n' "$expected_b64"
-        printf 'export GOWAVE_REMOTE_BUNDLE_B64=%q\n' "$bundle_b64"
+        printf 'GOWAVE_REMOTE_TIMEOUT=%q\n' "$timeout_s"
+        printf 'GOWAVE_REMOTE_ROLLBACK=%q\n' "$rollback_flag"
+        printf 'GOWAVE_REMOTE_PREVIOUS_CORE=%q\n' "${GOWAVE_REMOTE_PREVIOUS_CORE:-}"
+        printf 'GOWAVE_REMOTE_EXPECTED_B64=%q\n' "$expected_b64"
+        printf 'GOWAVE_REMOTE_BUNDLE_B64=%q\n' "$bundle_b64"
         cat <<'REMOTE_READBACK_SCRIPT'
 set -Eeuo pipefail
 if [[ "$(id -u)" -ne 0 ]]; then
@@ -8569,9 +8649,61 @@ printf '%s' "$GOWAVE_REMOTE_BUNDLE_B64" | base64 -d | tar -C "$workdir" -xzf -
 printf '%s' "$GOWAVE_REMOTE_EXPECTED_B64" | base64 -d > "$workdir/expected.json"
 chmod 0600 "$workdir/expected.json"
 unset GOWAVE_REMOTE_BUNDLE_B64 GOWAVE_REMOTE_EXPECTED_B64
-source "$workdir/modules/node.sh"
-verify_local_node_runtime_readback "$workdir/expected.json" "$GOWAVE_REMOTE_TIMEOUT" "/run/gowave-node" </dev/null
+if [[ "${GOWAVE_REMOTE_ROLLBACK:-0}" == "1" ]]; then
+    PYTHONPATH="$workdir" python3 -B -m modules.server_routing_runtime readback \
+        --runtime-dir /run/gowave-node --timeout "$GOWAVE_REMOTE_TIMEOUT" --rollback \
+        --previous-core "${GOWAVE_REMOTE_PREVIOUS_CORE:-}" < "$workdir/expected.json"
+else
+    source "$workdir/modules/node.sh"
+    verify_local_node_runtime_readback "$workdir/expected.json" "$GOWAVE_REMOTE_TIMEOUT" "/run/gowave-node" "${GOWAVE_REMOTE_PREVIOUS_CORE:-}" </dev/null
+fi
 REMOTE_READBACK_SCRIPT
+    } | "${ssh_cmd[@]}"
+}
+
+remote_probe_doh() {
+    local host="${1:?Node host is required}"
+    local port="${2:-22}"
+    local ssh_user="${3:-root}"
+    local timeout_s="${4:-5}"
+    local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
+    local ssh_key="${GOWAVE_SSH_KEY:-}"
+
+    _validate_remote_ssh_target "$host" "$port" "$ssh_user" "$known_hosts" "$ssh_key" || return $?
+    local payload_b64 bundle_b64
+    payload_b64=$(base64 -w 0)
+    if [[ -z "$payload_b64" ]]; then
+        log_err "Expected DoH probe JSON on stdin for remote_probe_doh."
+        return 2
+    fi
+    bundle_b64=$(_build_remote_routing_bundle_b64) || return 1
+
+    local -a ssh_cmd=("${GOWAVE_SSH_BIN:-ssh}" -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known_hosts" -o ServerAliveInterval=15)
+    if [[ -n "$ssh_key" ]]; then
+        ssh_cmd+=(-i "$ssh_key")
+    fi
+    ssh_cmd+=(-p "$port" "${ssh_user}@${host}" "bash -s")
+
+    {
+        printf 'GOWAVE_REMOTE_DOH_TIMEOUT=%q\n' "$timeout_s"
+        printf 'GOWAVE_REMOTE_DOH_PAYLOAD_B64=%q\n' "$payload_b64"
+        printf 'GOWAVE_REMOTE_BUNDLE_B64=%q\n' "$bundle_b64"
+        cat <<'REMOTE_DOH_PROBE_SCRIPT'
+set -Eeuo pipefail
+if [[ "$(id -u)" -ne 0 ]]; then
+    echo "Error: remote DoH probe requires root." >&2
+    exit 1
+fi
+workdir=$(mktemp -d "/tmp/gowave-node-doh-probe-XXXXXX")
+trap 'rm -rf -- "$workdir"' EXIT HUP INT TERM
+chmod 0700 "$workdir"
+printf '%s' "$GOWAVE_REMOTE_BUNDLE_B64" | base64 -d | tar -C "$workdir" -xzf -
+printf '%s' "$GOWAVE_REMOTE_DOH_PAYLOAD_B64" | base64 -d > "$workdir/probe.json"
+chmod 0600 "$workdir/probe.json"
+unset GOWAVE_REMOTE_BUNDLE_B64 GOWAVE_REMOTE_DOH_PAYLOAD_B64
+PYTHONPATH="$workdir" python3 -B -m modules.server_routing_runtime probe-doh \
+    --timeout "$GOWAVE_REMOTE_DOH_TIMEOUT" < "$workdir/probe.json"
+REMOTE_DOH_PROBE_SCRIPT
     } | "${ssh_cmd[@]}"
 }
 
@@ -8602,8 +8734,8 @@ remote_manage_timer() {
     ssh_cmd+=(-p "$port" "${ssh_user}@${host}" "bash -s")
 
     {
-        printf 'export GOWAVE_REMOTE_TIMER_ACTION=%q\n' "$action"
-        printf 'export GOWAVE_REMOTE_BUNDLE_B64=%q\n' "$bundle_b64"
+        printf 'GOWAVE_REMOTE_TIMER_ACTION=%q\n' "$action"
+        printf 'GOWAVE_REMOTE_BUNDLE_B64=%q\n' "$bundle_b64"
         cat <<'REMOTE_TIMER_SCRIPT'
 set -Eeuo pipefail
 if [[ "$(id -u)" -ne 0 ]]; then
@@ -8674,6 +8806,18 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
             shift
             remote_readback_config "$@"
             ;;
+        remote_core_identity)
+            shift
+            remote_core_identity "$@"
+            ;;
+        remote_ipv6_enabled)
+            shift
+            remote_ipv6_enabled "$@"
+            ;;
+        remote_probe_doh)
+            shift
+            remote_probe_doh "$@"
+            ;;
         remote_manage_timer)
             shift
             remote_manage_timer "$@"
@@ -8683,7 +8827,7 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
             remote_security_report "$@"
             ;;
         *)
-            echo "Usage: gowave-node-auto.sh <pack-cover|remote_payload|remote_rollback|remote_finalize|remote_verify_candidate|remote_readback_config|remote_manage_timer|remote_security_report> [args]"
+            echo "Usage: gowave-node-auto.sh <pack-cover|remote_payload|remote_rollback|remote_finalize|remote_verify_candidate|remote_readback_config|remote_core_identity|remote_ipv6_enabled|remote_manage_timer|remote_security_report> [args]"
             exit 1
             ;;
     esac

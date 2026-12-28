@@ -475,7 +475,19 @@ class Podman:
             timeout_seconds,
             f"{host}:{port} reachability from {name}",
         ):
-            raise RuntimeError(f"{host}:{port} was not reachable from {name} within {timeout_seconds}s")
+            # A port that never answers is reported with the container's own
+            # state and last log lines: without them an exited server and a
+            # server bound elsewhere look the same from the host.
+            state = self._run(
+                ["ps", "-a", "--filter", f"name={name}", "--format", "{{.Names}} {{.Status}}"],
+                check=False,
+            ).stdout.strip()
+            logs = self._run(["logs", "--tail", "80", name], check=False)
+            detail = ((logs.stdout or "") + (logs.stderr or "")).strip()[-2000:]
+            raise RuntimeError(
+                f"{host}:{port} was not reachable from {name} within {timeout_seconds}s "
+                f"(state: {state or 'unknown'}; logs: {detail or '<empty>'})"
+            )
 
     def stop(self, name: str, timeout_seconds: int = 30) -> int:
         """Stop one run container, reporting the exit code instead of raising.

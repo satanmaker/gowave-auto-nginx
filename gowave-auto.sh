@@ -1061,7 +1061,7 @@ cmd_install() {
 
     # Step 7: Local Node Installation (the traffic plane is absent in Panel-only)
     CURRENT_STEP="install: local node"
-    local local_country=""
+    local local_country="${GOWAVE_LOCAL_COUNTRY:-}"
     if [[ "$install_mode" == "all-in-one" ]]; then
         local secret_key identity
         secret_key=$(extract_secret_key "$GOWAVE_DIR")
@@ -1089,9 +1089,14 @@ for node in state.get("nodes") or []:
         break
 PY
         )
+        local identity_country=""
         identity=$(wizard_local_node_identity 127.0.0.1 "$recorded_name") || identity=""
-        if [[ -n "$identity" ]]; then
-            IFS=$'\t' read -r local_country local_node_name <<< "$identity"
+        if [[ "$identity" == *$'\t'* ]]; then
+            identity_country="${identity%%$'\t'*}"
+            local_node_name="${identity#*$'\t'}"
+        fi
+        if [[ -n "$identity_country" ]]; then
+            local_country="$identity_country"
         fi
         # The handshake that just completed is the local node's evidence: the
         # checkpoint records the verdict and the name it registered, and a
@@ -1120,11 +1125,30 @@ PY
     if declare -F check_kernel_ipv6 >/dev/null 2>&1 && check_kernel_ipv6 /proc/net/if_inet6 2>/dev/null; then
         local_ipv6_enabled="1"
     fi
+    local local_dns_query_strategy="UseIPv4"
+    if [[ "$local_ipv6_enabled" == "1" ]]; then
+        local_dns_query_strategy="UseIP"
+    fi
     if [[ "$install_mode" == "all-in-one" && "$include_hysteria2" == "1" ]]; then
         if [[ ! -r "$panel_live/fullchain.pem" || ! -r "$panel_live/privkey.pem" ]]; then
             echo "Error: primary certificate files under $panel_live are not readable for Hysteria2." >&2
             rollback_acme_lineages
             return 1
+        fi
+    fi
+
+    local had_existing_local_node=0
+    if [[ -f "$STATE_FILE" ]]; then
+        if PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B - "$STATE_FILE" <<'PY'
+import json, sys
+try:
+    st = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    raise SystemExit(1)
+raise SystemExit(0 if isinstance(st, dict) and str(st.get("localNodeUuid") or "").strip() else 1)
+PY
+        then
+            had_existing_local_node=1
         fi
     fi
 
@@ -1148,6 +1172,7 @@ PY
         GOWAVE_PRIMARY_CERT_DIR="${panel_live}" \
         GOWAVE_VISION_CERT_DIR="${vision_live}" \
         GOWAVE_IPV6_ENABLED="$local_ipv6_enabled" \
+        GOWAVE_DNS_QUERY_STRATEGY="$local_dns_query_strategy" \
         GOWAVE_LOCAL_NODE_NAME="$local_node_name" \
         GOWAVE_LOCAL_COUNTRY="$local_country" \
         GOWAVE_PANEL_LOGIN_URL="$panel_login_url" \
@@ -1371,6 +1396,12 @@ if installed_material:
 else:
     x25519 = client.generate_x25519()
     short_ids = None
+from modules.server_dns import get_node_server_dns
+
+existing_local_dns = None
+if isinstance(existing_state, dict) and existing_state.get("localNodeUuid"):
+    existing_local_dns = get_node_server_dns(existing_state, existing_state["localNodeUuid"])
+
 primary_cert_dir = os.environ.get("GOWAVE_PRIMARY_CERT_DIR") or f"/etc/letsencrypt/live/{panel_domain}"
 raw_config = client.compile_config_profile(
     local_node_name, reality_domain, x25519["privateKey"], short_ids=short_ids,
@@ -1380,6 +1411,7 @@ raw_config = client.compile_config_profile(
     include_hysteria2=include_hysteria2,
     server_routing=initial_local_policy,
     protocol_pack=protocol_pack,
+    server_dns=existing_local_dns,
 )
 verify_compiled_profile_with_core(
     raw_config,
@@ -1400,6 +1432,7 @@ write_journal_atomically(journal_path, journal)
 
 client.finalize_profile_geodata(
     profile_uuid, node_uuid, policy=initial_local_policy, include_ads_block=True,
+    server_dns=existing_local_dns,
 )
 journal["entities"] = client.transaction_entities
 write_journal_atomically(journal_path, journal)
@@ -1549,6 +1582,17 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
     if [[ "$install_mode" == "all-in-one" ]]; then
         remove_local_geodata_refresh_timer || true
         record_local_node_server_routing_after_install "$STATE_FILE" || return 1
+        local local_dns_uuid=""
+        local_dns_uuid=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B - "$STATE_FILE" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    st = json.load(handle)
+print(str(st.get("localNodeUuid") or ""))
+PY
+        ) || local_dns_uuid=""
+        if [[ -n "$local_dns_uuid" ]] && (( had_existing_local_node == 0 )); then
+            apply_initial_node_server_dns "$local_dns_uuid" "$local_country" 1 || true
+        fi
     fi
 
     # The Panel answered its own health check, its public SNI and its API, so
@@ -1704,6 +1748,7 @@ install_finish() {
     print_install_login_block "$login_url" "$wizard_dialog"
     # What the subscriptions now carry, in the wizard's own vocabulary.
     wizard_routing_notice
+    print_install_dns_summary "$STATE_FILE"
     echo ""
     cmd_user_links default-user
     if (( ${GOWAVE_PLAN_CASCADE_COUNT:-0} > 0 )); then
@@ -1944,6 +1989,7 @@ import json
 import sys
 
 from modules.api_client import GoWaveAPIError, get_server_routing_map
+from modules.server_dns import ServerDnsStateError, get_server_dns_map
 
 try:
     with open(sys.argv[1], encoding="utf-8") as handle:
@@ -1955,6 +2001,11 @@ if isinstance(data, dict) and "serverRouting" in data:
         get_server_routing_map(data)
     except GoWaveAPIError as exc:
         raise SystemExit(f"Error: invalid serverRouting state in {sys.argv[1]}: {exc}")
+if isinstance(data, dict) and "serverDns" in data:
+    try:
+        get_server_dns_map(data)
+    except ServerDnsStateError as exc:
+        raise SystemExit(f"Error: invalid serverDns state in {sys.argv[1]}: {exc}")
 PY
 }
 
@@ -2126,6 +2177,14 @@ if isinstance(sr, dict):
             changed = True
     if not sr:
         state.pop("serverRouting", None)
+sdns = state.get("serverDns")
+if isinstance(sdns, dict):
+    for uid in removed_uuids:
+        if uid in sdns:
+            sdns.pop(uid, None)
+            changed = True
+    if not sdns:
+        state.pop("serverDns", None)
 if changed:
     atomic_write_state(state, state_path)
 
@@ -2197,6 +2256,7 @@ import sys
 state_path, node_name, mode, before_out, candidate_out, meta_out = sys.argv[1:7]
 
 from modules.api_client import GoWaveClient, get_node_server_routing, get_server_routing_map, normalize_server_routing_policy
+from modules.server_dns import get_node_server_dns
 from modules.server_routing_runtime import (
     ServerRoutingRuntimeError,
     check_profile_shared_with_other_nodes,
@@ -2239,6 +2299,7 @@ candidate = migrate_managed_profile_to_standard(
     policy_entry=policy_entry,
     node_uuid=node_uuid,
     geodata_cron="" if os.environ.get("GOWAVE_CONVERGE_GEODATA_OPTOUT") == "1" else None,
+    dns_entry=get_node_server_dns(state, node_uuid),
 )
 
 with open(before_out, "w", encoding="utf-8") as handle:
@@ -2755,6 +2816,34 @@ PY
                 fi
             fi
 
+            local had_existing_remote_node=0
+            if [[ -f "$STATE_FILE" ]] && PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B - "$STATE_FILE" "$name" "$ip" <<'PY'
+import json, sys
+try:
+    st = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    raise SystemExit(1)
+for item in (st.get("nodes") or []) if isinstance(st, dict) else []:
+    if isinstance(item, dict) and (item.get("name") == sys.argv[2] or item.get("address") == sys.argv[3]) and item.get("uuid"):
+        raise SystemExit(0)
+raise SystemExit(1)
+PY
+            then
+                had_existing_remote_node=1
+            fi
+
+            local node_ipv6_enabled="0"
+            local node_ipv6_probe=""
+            node_ipv6_probe=$(SSH_KNOWN_HOSTS="$known_hosts" GOWAVE_SSH_KEY="${GOWAVE_SSH_KEY:-}" \
+                "$SCRIPT_DIR/gowave-node-auto.sh" remote_ipv6_enabled "$ip" "$ssh_port" "$ssh_user" 2>/dev/null || true)
+            if [[ "$node_ipv6_probe" == "1" ]]; then
+                node_ipv6_enabled="1"
+            fi
+            local node_dns_query_strategy="UseIPv4"
+            if [[ "$node_ipv6_enabled" == "1" ]]; then
+                node_dns_query_strategy="UseIP"
+            fi
+
             # 2. Register the node using argv for data and FD 3 for the password.
             # User-controlled values are never interpolated into Python source.
             local register_rc=0
@@ -2771,6 +2860,8 @@ PY
                 GOWAVE_NODE_PLAN_KEY="${GOWAVE_NODE_PLAN_KEY:-}" \
                 GOWAVE_NODE_PROTOCOL_PACK="$protocol_pack" \
                 GOWAVE_NODE_INCLUDE_HYSTERIA2="$include_hysteria2" \
+                GOWAVE_IPV6_ENABLED="$node_ipv6_enabled" \
+                GOWAVE_DNS_QUERY_STRATEGY="$node_dns_query_strategy" \
                 python3 - \
                 "$SCRIPT_DIR" "$name" "$ip" "$node_domain" "$reality_domain" \
                 "$node_port" "$JOURNAL_FILE" "$STATE_FILE" "$vision_domain" <<'PY' || register_rc=$?
@@ -2920,9 +3011,13 @@ if existing_composition is not None:
         )
     else:
         vision_domain = ""
+from modules.server_dns import get_node_server_dns
+
 existing_policy = None
+existing_node_dns = None
 if existing_composition is not None and existing_composition.get("nodeUuid"):
     existing_policy = get_node_server_routing(state_data, existing_composition["nodeUuid"])
+    existing_node_dns = get_node_server_dns(state_data, existing_composition["nodeUuid"])
 planned_routing_preset = (os.environ.get("GOWAVE_NODE_SERVER_ROUTING_PRESET") or "").strip()
 if existing_policy is not None:
     server_routing_policy = existing_policy
@@ -2956,6 +3051,7 @@ raw_config = client.compile_config_profile(
     include_ads_block=True,
     server_routing=server_routing_policy,
     protocol_pack=protocol_pack,
+    server_dns=existing_node_dns,
 )
 profile = client.provision_config_profile(profile_name, raw_config)
 profile_uuid = profile["profile_uuid"]
@@ -2978,6 +3074,7 @@ write_journal_atomically(journal_path, journal)
 
 client.finalize_profile_geodata(
     profile_uuid, node_uuid, policy=server_routing_policy, include_ads_block=True,
+    server_dns=existing_node_dns,
 )
 journal["entities"] = client.transaction_entities
 write_journal_atomically(journal_path, journal)
@@ -3052,7 +3149,9 @@ if include_hysteria2:
         "enabled": True,
         "primaryDomain": node_domain,
         "primaryCertDir": node_primary_cert_dir,
+        "ipv6": os.environ.get("GOWAVE_IPV6_ENABLED") == "1",
     }
+node_entry["ipv6"] = os.environ.get("GOWAVE_IPV6_ENABLED") == "1"
 if vision_domain:
     node_entry["visionDomain"] = vision_domain
 if node_country:
@@ -3098,6 +3197,7 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
             if [[ -n "${node_progress_host:-}" ]]; then
                 interactive_deployment=1
             fi
+
             local node_result_dir node_result_file
             node_result_dir=$(mktemp -d "${TMPDIR:-/tmp}/gowave-node-result.XXXXXX") || return 1
             track_temp_dir "$node_result_dir"
@@ -3139,6 +3239,22 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
                     "$node_domain" "$reality_domain" "$ssh_user" "$acme_tx_id" || true
                 release_temp_dir "$node_result_dir" || true
                 return 1
+            fi
+
+            local remote_dns_uuid=""
+            remote_dns_uuid=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B - "$STATE_FILE" "$name" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    st = json.load(handle)
+for item in st.get("nodes") or []:
+    if isinstance(item, dict) and item.get("name") == sys.argv[2] and item.get("uuid"):
+        print(str(item["uuid"]))
+        break
+PY
+            ) || remote_dns_uuid=""
+            if [[ -n "$remote_dns_uuid" ]] && (( had_existing_remote_node == 0 )); then
+                apply_initial_node_server_dns "$remote_dns_uuid" "${GOWAVE_NODE_COUNTRY:-}" 0 \
+                    "$ip" "$ssh_port" "$ssh_user" "$known_hosts" "${GOWAVE_SSH_KEY:-}" || true
             fi
 
             # Capture the Node's own security report while the onboarding
@@ -4086,6 +4202,559 @@ PY
     cmd_routing "${cmd_args[@]}" --yes
 }
 
+print_install_dns_summary() {
+    local state_file="${1:-$STATE_FILE}"
+    [[ -f "$state_file" ]] || return 0
+    local out=""
+    out=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B - "$state_file" <<'PY'
+import json, sys
+from modules.server_dns_cli import build_dns_status_report, format_dns_status_text
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        st = json.load(handle)
+    report = build_dns_status_report(st)
+    if report.get("nodes"):
+        print("\nUser-traffic Node DNS summary (independent of OS DoT):")
+        print(format_dns_status_text(report))
+except Exception:
+    pass
+PY
+    ) || true
+    if [[ -n "$out" ]]; then
+        printf '%s\n' "$out"
+    fi
+}
+
+apply_initial_node_server_dns() {
+    local node_uuid="${1:-}"
+    local explicit_country="${2:-}"
+    local is_local="${3:-1}"
+    local host_ip="${4:-}"
+    local ssh_port="${5:-22}"
+    local ssh_user="${6:-root}"
+    local known_hosts="${7:-/root/.ssh/known_hosts}"
+    local ssh_key="${8:-}"
+
+    [[ -n "$node_uuid" && -f "$STATE_FILE" ]] || return 0
+    local workdir
+    workdir=$(mktemp -d "/tmp/gowave-init-dns-XXXXXX") || return 0
+    track_temp_dir "$workdir"
+    chmod 0700 "$workdir"
+
+    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_dns_cli \
+        plan-auto-install "$STATE_FILE" "$node_uuid" "$explicit_country" "$workdir"; then
+        echo "Warning: automatic node DNS planning failed; keeping system DNS resolution." >&2
+        release_temp_dir "$workdir"
+        return 0
+    fi
+
+    local action="" reason="" mode_desc="" region=""
+    IFS=$'\x1f' read -r action reason mode_desc region < <(
+        python3 -B - "$workdir/plan.json" <<'PY'
+import json, sys
+p = json.load(open(sys.argv[1], encoding="utf-8"))
+e = p.get("entry") or {}
+reason = str(e.get("reason", "")).replace(chr(9), " ").replace(chr(10), " ").replace(chr(31), " ")
+print(
+    "\x1f".join([
+        str(p.get("action", "")),
+        reason,
+        str(e.get("profileKind", "")),
+        str(e.get("region", "")),
+    ])
+)
+PY
+    )
+
+    if [[ "$action" == "preserve" || "$action" == "preserve-unmanaged" ]]; then
+        release_temp_dir "$workdir"
+        return 0
+    fi
+
+    if [[ "$action" == "recorded-inactive" ]]; then
+        echo "Node DNS ($node_uuid): automatic DoH profile is not active ($reason)."
+        echo "  Keeping previous system DNS resolution. You can choose a DNS mode via 'gowave-auto.sh dns set' or menu item [d]."
+        release_temp_dir "$workdir"
+        return 0
+    fi
+
+    if [[ "$action" != "apply" ]]; then
+        release_temp_dir "$workdir"
+        return 0
+    fi
+
+    local check_preset="off"
+    if [[ -n "$region" ]]; then
+        check_preset="$region"
+    fi
+
+    local fail_reason=""
+    local patched=0
+    local node_dir="${GOWAVE_NODE_INSTALL_DIR:-/opt/gowave-node}"
+
+    # 1. Verify compiled candidate with pinned rw-core run -test on target node
+    if (( is_local == 1 )); then
+        if ! verify_local_node_candidate_config "$workdir/candidate.json" "$check_preset" "$node_dir" 0; then
+            fail_reason="core_test_failed: candidate DNS config failed rw-core run -test on local node"
+        fi
+    else
+        if ! SSH_KNOWN_HOSTS="$known_hosts" GOWAVE_SSH_KEY="$ssh_key" \
+            "$SCRIPT_DIR/gowave-node-auto.sh" remote_verify_candidate \
+            "$host_ip" "$ssh_port" "$ssh_user" "$check_preset" 0 < "$workdir/candidate.json"; then
+            fail_reason="core_test_failed: candidate DNS config failed rw-core run -test on remote node"
+        fi
+    fi
+
+    # 2. Live DoH group reachability probe from the target node before patching
+    if [[ -z "$fail_reason" ]]; then
+        local probe_out=""
+        if (( is_local == 1 )); then
+            probe_out=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_routing_runtime \
+                probe-doh --timeout 5 < "$workdir/probe_payload.json") || probe_out=""
+        else
+            probe_out=$(SSH_KNOWN_HOSTS="$known_hosts" GOWAVE_SSH_KEY="$ssh_key" \
+                "$SCRIPT_DIR/gowave-node-auto.sh" remote_probe_doh \
+                "$host_ip" "$ssh_port" "$ssh_user" 5 < "$workdir/probe_payload.json") || probe_out=""
+        fi
+        [[ -n "$probe_out" ]] || probe_out='{}'
+        if ! python3 -B -c 'import json, sys; d = json.loads(sys.argv[1]); sys.exit(0 if d.get("ok") else 1)' "$probe_out" 2>/dev/null; then
+            fail_reason="probe_failed: required DoH group probe failed from target node"
+        fi
+    fi
+
+    # 3. Patch profile via Panel API and confirm live runtime readback on target node
+    local previous_core=""
+    if [[ -z "$fail_reason" ]]; then
+        if (( is_local == 1 )); then
+            previous_core=$(read_local_core_identity) || previous_core=""
+        else
+            previous_core=$(SSH_KNOWN_HOSTS="$known_hosts" GOWAVE_SSH_KEY="$ssh_key" \
+                "$SCRIPT_DIR/gowave-node-auto.sh" remote_core_identity \
+                "$host_ip" "$ssh_port" "$ssh_user" 2>/dev/null) || previous_core=""
+        fi
+        if PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_dns_cli \
+            patch-profile "$workdir/meta.json" "$workdir/candidate.json" "$STATE_FILE"; then
+            patched=1
+        else
+            fail_reason="panel_patch_failed: Panel API rejected compiled DNS profile"
+        fi
+    fi
+
+    if [[ -z "$fail_reason" ]]; then
+        if (( is_local == 1 )); then
+            if ! verify_local_node_runtime_readback "$workdir/candidate.json" 120 "/run/gowave-node" "$previous_core"; then
+                fail_reason="readback_failed: local node did not apply compiled DNS profile"
+            fi
+        else
+            if ! GOWAVE_REMOTE_PREVIOUS_CORE="$previous_core" \
+                SSH_KNOWN_HOSTS="$known_hosts" GOWAVE_SSH_KEY="$ssh_key" \
+                "$SCRIPT_DIR/gowave-node-auto.sh" remote_readback_config \
+                "$host_ip" "$ssh_port" "$ssh_user" 120 < "$workdir/candidate.json"; then
+                fail_reason="readback_failed: remote node did not apply compiled DNS profile"
+            fi
+        fi
+    fi
+
+    if [[ -z "$fail_reason" ]]; then
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_dns_cli \
+            record-install-result "$STATE_FILE" "$node_uuid" "active" "$workdir/next_entry.json" || true
+        echo "Node DNS ($node_uuid): activated automatic DoH profile ($mode_desc${region:+, region=$region})."
+    else
+        local rollback_profile_arg=""
+        if (( patched == 1 )); then
+            rollback_profile_arg="$workdir/before-profile.json"
+        fi
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_dns_cli \
+            record-install-result "$STATE_FILE" "$node_uuid" "rejected" "$workdir/next_entry.json" "$fail_reason" "$rollback_profile_arg" || true
+        if (( patched == 1 )); then
+            python3 -B - "$workdir/before-profile.json" > "$workdir/before-config.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+cfg = json.loads(d["config"]) if isinstance(d["config"], str) else d["config"]
+print(json.dumps(cfg))
+PY
+            if (( is_local == 1 )); then
+                verify_local_node_runtime_readback "$workdir/before-config.json" 60 "/run/gowave-node" || true
+            else
+                SSH_KNOWN_HOSTS="$known_hosts" GOWAVE_SSH_KEY="$ssh_key" \
+                    "$SCRIPT_DIR/gowave-node-auto.sh" remote_readback_config \
+                    "$host_ip" "$ssh_port" "$ssh_user" 60 1 < "$workdir/before-config.json" || true
+            fi
+        fi
+        echo "Node DNS ($node_uuid): automatic DoH activation rejected ($fail_reason)."
+        echo "  Continuing installation with previous system DNS resolution. You can choose a DNS mode via 'gowave-auto.sh dns set' or menu item [d]."
+    fi
+
+    release_temp_dir "$workdir"
+    return 0
+}
+
+cmd_dns() {
+    local parsed_json="" parse_rc=0
+    parsed_json=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_dns_cli parse-args "$@") || parse_rc=$?
+    if (( parse_rc != 0 )); then
+        return "$parse_rc"
+    fi
+
+    local subcmd="" selector="" as_json="0" dns_mode="" ssh_port="22" ssh_user="root" ssh_key="" known_hosts="/root/.ssh/known_hosts"
+    IFS=$'\x1f' read -r subcmd selector as_json dns_mode ssh_port ssh_user ssh_key known_hosts < <(
+        python3 -B - "$parsed_json" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1])
+print("\x1f".join([
+    str(d.get("subcommand", "")),
+    str(d.get("node", "")),
+    "1" if d.get("json") else "0",
+    str(d.get("mode", "")),
+    str(d.get("sshPort", "22")),
+    str(d.get("sshUser", "root")),
+    str(d.get("sshKey", "")),
+    str(d.get("knownHosts", "/root/.ssh/known_hosts")),
+]))
+PY
+    )
+
+    if [[ "$subcmd" == "status" ]]; then
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_dns_cli \
+            status "$STATE_FILE" "$selector" "$as_json"
+        return $?
+    fi
+
+    if [[ "$subcmd" == "check" ]]; then
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_dns_cli \
+            check "$STATE_FILE" "$selector" "$as_json" "$SCRIPT_DIR/gowave-node-auto.sh" \
+            "$ssh_port" "$ssh_user" "$known_hosts" "${ssh_key:-${GOWAVE_SSH_KEY:-}}"
+        return $?
+    fi
+
+    # Mutating `dns set` under global lock and recovery journal
+    require_root "gowave-auto.sh dns set" || return 1
+    acquire_lock
+    require_no_incomplete_journal "$JOURNAL_FILE" || return 1
+    require_panel_access dns || return 1
+
+    local workdir
+    workdir=$(mktemp -d "/tmp/gowave-dns-set-XXXXXX") || return 1
+    track_temp_dir "$workdir"
+    chmod 0700 "$workdir"
+
+    printf '%s' "$parsed_json" > "$workdir/parsed.json"
+    chmod 0600 "$workdir/parsed.json"
+
+    local prep_rc=0
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_dns_cli \
+        prepare "$STATE_FILE" "$JOURNAL_FILE" "$(dirname "$JOURNAL_FILE")" "$workdir" "$workdir/parsed.json" || prep_rc=$?
+    if (( prep_rc != 0 )); then
+        release_temp_dir "$workdir"
+        return "$prep_rc"
+    fi
+
+    local is_local="1" host_ip="" node_name="" region="" profile_kind=""
+    IFS=$'\x1f' read -r is_local host_ip node_name region profile_kind < <(
+        python3 -B - "$workdir/meta.json" <<'PY'
+import json, sys
+m = json.load(open(sys.argv[1], encoding="utf-8"))
+print("\x1f".join([
+    "1" if m.get("isLocal") else "0",
+    str(m.get("address", "")),
+    str(m.get("nodeName", "")),
+    str(m.get("region", "")),
+    str(m.get("profileKind", "")),
+]))
+PY
+    )
+
+    local eff_ssh_key="${ssh_key:-${GOWAVE_SSH_KEY:-}}"
+    local eff_known_hosts="${known_hosts:-${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}}"
+    local node_dir="${GOWAVE_NODE_INSTALL_DIR:-/opt/gowave-node}"
+    local check_preset="off"
+    if [[ -n "$region" ]]; then
+        check_preset="$region"
+    fi
+
+    # 1. Verify candidate profile with pinned rw-core run -test on target node before touching Panel
+    local verify_ok=1
+    if [[ "$is_local" == "1" ]]; then
+        if ! verify_local_node_candidate_config "$workdir/candidate.json" "$check_preset" "$node_dir" 0; then
+            verify_ok=0
+        fi
+    else
+        if ! SSH_KNOWN_HOSTS="$eff_known_hosts" GOWAVE_SSH_KEY="$eff_ssh_key" \
+            "$SCRIPT_DIR/gowave-node-auto.sh" remote_verify_candidate \
+            "$host_ip" "$ssh_port" "$ssh_user" "$check_preset" 0 < "$workdir/candidate.json"; then
+            verify_ok=0
+        fi
+    fi
+
+    if (( verify_ok == 0 )); then
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_dns_cli \
+            abort-prepared "$JOURNAL_FILE" || true
+        release_temp_dir "$workdir"
+        echo "Error: candidate DNS profile failed rw-core validation on node '$node_name'; nothing was changed." >&2
+        return 1
+    fi
+
+    # 2. Apply to Panel API
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_dns_cli \
+        set-journal-state "$JOURNAL_FILE" "SERVER_DNS_APPLYING" || true
+
+    local previous_core=""
+    if [[ "$is_local" == "1" ]]; then
+        previous_core=$(read_local_core_identity) || previous_core=""
+    else
+        previous_core=$(SSH_KNOWN_HOSTS="$eff_known_hosts" GOWAVE_SSH_KEY="$eff_ssh_key" \
+            "$SCRIPT_DIR/gowave-node-auto.sh" remote_core_identity \
+            "$host_ip" "$ssh_port" "$ssh_user" 2>/dev/null) || previous_core=""
+    fi
+
+    local apply_ok=1
+    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_dns_cli \
+        patch-profile "$workdir/meta.json" "$workdir/candidate.json" "$STATE_FILE"; then
+        apply_ok=0
+    fi
+
+    # 3. Verify live node config readback AND live DoH group resolution
+    if (( apply_ok == 1 )); then
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_dns_cli \
+            set-journal-state "$JOURNAL_FILE" "SERVER_DNS_VERIFYING" || true
+
+        local rb_timeout="${GOWAVE_DNS_READBACK_TIMEOUT:-120}"
+        if [[ "$is_local" == "1" ]]; then
+            if ! verify_local_node_runtime_readback "$workdir/candidate.json" "$rb_timeout" "/run/gowave-node" "$previous_core"; then
+                apply_ok=0
+            fi
+        else
+            if ! GOWAVE_REMOTE_PREVIOUS_CORE="$previous_core" \
+                SSH_KNOWN_HOSTS="$eff_known_hosts" GOWAVE_SSH_KEY="$eff_ssh_key" \
+                "$SCRIPT_DIR/gowave-node-auto.sh" remote_readback_config \
+                "$host_ip" "$ssh_port" "$ssh_user" "$rb_timeout" < "$workdir/candidate.json"; then
+                apply_ok=0
+            fi
+        fi
+    fi
+
+    if (( apply_ok == 1 )) && [[ "$profile_kind" != "system" ]]; then
+        local probe_out=""
+        if [[ "$is_local" == "1" ]]; then
+            probe_out=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_routing_runtime \
+                probe-doh --timeout 5 < "$workdir/probe_payload.json") || probe_out=""
+        else
+            probe_out=$(SSH_KNOWN_HOSTS="$eff_known_hosts" GOWAVE_SSH_KEY="$eff_ssh_key" \
+                "$SCRIPT_DIR/gowave-node-auto.sh" remote_probe_doh \
+                "$host_ip" "$ssh_port" "$ssh_user" 5 < "$workdir/probe_payload.json") || probe_out=""
+        fi
+        [[ -n "$probe_out" ]] || probe_out='{}'
+        if ! python3 -B -c 'import json, sys; d = json.loads(sys.argv[1]); sys.exit(0 if d.get("ok") else 1)' "$probe_out" 2>/dev/null; then
+            echo "Error: live DoH group probe failed on node '$node_name': ${probe_out:-no output}" >&2
+            apply_ok=0
+        fi
+    fi
+
+    if (( apply_ok == 0 )); then
+        echo "Node DNS activation failed on '$node_name'; restoring previous profile and verifying live state..." >&2
+        local rb_rc=0
+        if [[ "$is_local" == "1" ]]; then
+            PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_dns_cli \
+                rollback "$JOURNAL_FILE" "$STATE_FILE" || rb_rc=$?
+        else
+            PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_dns_cli \
+                rollback "$JOURNAL_FILE" "$STATE_FILE" "$SCRIPT_DIR/gowave-node-auto.sh" \
+                "$host_ip" "$ssh_port" "$ssh_user" "$eff_known_hosts" "$eff_ssh_key" || rb_rc=$?
+        fi
+        release_temp_dir "$workdir"
+        if (( rb_rc == 0 )); then
+            echo "Previous DNS profile and groups were restored and verified live on node '$node_name'." >&2
+        else
+            echo "CRITICAL: rollback of node DNS on '$node_name' is INCOMPLETE; inspect recovery journal before further changes." >&2
+        fi
+        return 1
+    fi
+
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B -m modules.server_dns_cli \
+        commit "$STATE_FILE" "$JOURNAL_FILE" "$workdir/meta.json" "$workdir/next_entry.json"
+    local commit_rc=$?
+    release_temp_dir "$workdir"
+    if (( commit_rc != 0 )); then
+        return "$commit_rc"
+    fi
+    echo "Node DNS updated on '$node_name' (mode=$dns_mode, profile=$profile_kind${region:+, region=$region})."
+    if [[ "$dns_mode" == "system" ]]; then
+        echo "Warning: system mode uses OS DNS without Xray DoH group separation (OS DoT settings were not changed)."
+    fi
+    return 0
+}
+
+_menu_dns_run_with_ssh_bootstrap() {
+    local host="$1" port="$2"
+    shift 2
+    local -a dns_args=("$@")
+    local scanned="" expected="" password_file="" rc=0
+    local cleanup_temp=""
+
+    cleanup_temp() {
+        ssh_bootstrap_stop_agent
+        if [[ -n "${GOWAVE_SSH_TEMP_ROOT:-}" ]] && declare -F release_temp_dir >/dev/null 2>&1; then
+            release_temp_dir "$GOWAVE_SSH_TEMP_ROOT"
+            GOWAVE_SSH_TEMP_ROOT=""
+            GOWAVE_SSH_KEY=""
+            GOWAVE_SSH_KNOWN_HOSTS=""
+            GOWAVE_SSH_MARKER=""
+            GOWAVE_SSH_TIMER_ID=""
+        fi
+    }
+
+    ssh_bootstrap_prepare_key || {
+        printf '%s\n' "$(tf wizard.ssh.failed "$host")" >&2
+        return 1
+    }
+    if ! scanned=$(ssh_bootstrap_scan "$host" "$port"); then
+        printf '%s\n' "$(tf wizard.ssh.scan_failed "$host")" >&2
+        cleanup_temp
+        return 1
+    fi
+    expected=$(printf '%s\n' "$scanned" | ssh_bootstrap_fingerprint)
+    if [[ -z "$expected" ]]; then
+        printf '%s\n' "$(tf wizard.ssh.scan_failed "$host")" >&2
+        cleanup_temp
+        return 1
+    fi
+    if ! ssh_bootstrap_confirm_fingerprint "$host" "$expected"; then
+        cleanup_temp
+        return 1
+    fi
+    ssh_bootstrap_pin_host_key "$scanned" "$host" "$port"
+    if ! password_file=$(ssh_bootstrap_prepare_password "$host"); then
+        cleanup_temp
+        return 1
+    fi
+    if ! ssh_bootstrap_authorise "$host" "$port" "$password_file"; then
+        cleanup_temp
+        return 1
+    fi
+    if ! ssh_bootstrap_start_agent; then
+        ssh_bootstrap_revoke "$host" "$port" "$password_file" || true
+        cleanup_temp
+        return 1
+    fi
+
+    SSH_KNOWN_HOSTS="$GOWAVE_SSH_KNOWN_HOSTS" \
+        cmd_dns "${dns_args[@]}" --ssh-user root --ssh-port "$port" --ssh-key "$GOWAVE_SSH_KEY" --known-hosts "$GOWAVE_SSH_KNOWN_HOSTS" || rc=$?
+
+    if ! ssh_bootstrap_revoke "$host" "$port" "$password_file"; then
+        rc=1
+    fi
+    cleanup_temp
+    return "$rc"
+}
+
+menu_dns_action() {
+    cmd_dns status || true
+    echo ""
+    local d_node="" d_action=""
+    read -r -p "$(t menu.dns.node_prompt)" d_node
+    if [[ -z "$d_node" ]]; then
+        echo "Error: node selector is required." >&2
+        return 2
+    fi
+
+    local resolved_is_local="1" resolved_addr=""
+    IFS=$'\t' read -r resolved_is_local resolved_addr < <(
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -B - "$STATE_FILE" "$d_node" <<'PY' || true
+import json, sys
+from modules.server_routing_cli import resolve_node_in_state
+try:
+    st = json.load(open(sys.argv[1], encoding="utf-8"))
+    n = resolve_node_in_state(st, sys.argv[2])
+    print(f"{'1' if n.get('isLocal') else '0'}\t{n.get('address', '')}")
+except Exception:
+    pass
+PY
+    )
+
+    read -r -p "$(t menu.dns.action_prompt)" d_action
+    local -a cmd_args=()
+    case "${d_action,,}" in
+        1|check)
+            cmd_args=(check "$d_node")
+            ;;
+        2|auto)
+            if ! wizard_read_yes_no "$(t menu.dns.confirm)" no; then
+                printf '%s\n' "$(t menu.dns.cancelled)"
+                return 0
+            fi
+            cmd_args=(set "$d_node" auto --yes)
+            ;;
+        3|regional)
+            local d_reg=""
+            read -r -p "$(t menu.dns.region_prompt)" d_reg
+            if ! wizard_read_yes_no "$(t menu.dns.confirm)" no; then
+                printf '%s\n' "$(t menu.dns.cancelled)"
+                return 0
+            fi
+            cmd_args=(set "$d_node" regional "$d_reg" --yes)
+            ;;
+        4|international)
+            if ! wizard_read_yes_no "$(t menu.dns.confirm)" no; then
+                printf '%s\n' "$(t menu.dns.cancelled)"
+                return 0
+            fi
+            cmd_args=(set "$d_node" international --yes)
+            ;;
+        5|custom)
+            local d_general="" d_local="" d_reg=""
+            read -r -p "$(t menu.dns.custom_general_prompt)" d_general
+            if wizard_read_yes_no "$(t menu.dns.custom_split_prompt)" no; then
+                read -r -p "$(t menu.dns.region_prompt)" d_reg
+                read -r -p "$(t menu.dns.custom_local_prompt)" d_local
+            fi
+            if ! wizard_read_yes_no "$(t menu.dns.confirm)" no; then
+                printf '%s\n' "$(t menu.dns.cancelled)"
+                return 0
+            fi
+            cmd_args=(set "$d_node" custom --servers "$d_general" --yes)
+            if [[ -n "$d_reg" ]]; then
+                cmd_args+=(--region "$d_reg" --local-servers "$d_local")
+            fi
+            ;;
+        6|system)
+            printf '%s\n' "$(t menu.dns.system_warn)"
+            if ! wizard_read_yes_no "$(t menu.dns.confirm)" no; then
+                printf '%s\n' "$(t menu.dns.cancelled)"
+                return 0
+            fi
+            cmd_args=(set "$d_node" system --yes)
+            ;;
+        *)
+            echo "Invalid DNS action: $d_action" >&2
+            return 2
+            ;;
+    esac
+
+    if [[ "$resolved_is_local" == "0" && -n "$resolved_addr" ]]; then
+        if wizard_read_yes_no "$(t menu.routing.ssh_mode_prompt)" yes; then
+            local d_port=""
+            read -r -p "$(t menu.routing.ssh_port_prompt)" d_port
+            d_port="${d_port:-22}"
+            _menu_dns_run_with_ssh_bootstrap "$resolved_addr" "$d_port" "${cmd_args[@]}"
+            return $?
+        fi
+        local d_user="" d_port="" d_key=""
+        read -r -p "$(t menu.routing.ssh_user_prompt)" d_user
+        read -r -p "$(t menu.routing.ssh_port_prompt)" d_port
+        read -r -p "$(t menu.routing.ssh_key_prompt)" d_key
+        d_user="${d_user:-root}"
+        d_port="${d_port:-22}"
+        cmd_args+=(--ssh-user "$d_user" --ssh-port "$d_port")
+        if [[ -n "$d_key" ]]; then
+            cmd_args+=(--ssh-key "$d_key")
+        fi
+        cmd_dns "${cmd_args[@]}"
+        return $?
+    fi
+
+    cmd_dns "${cmd_args[@]}"
+}
+
 cmd_domain_change() {
     require_root "gowave-auto.sh domain-change" || return 1
     acquire_lock
@@ -4883,6 +5552,7 @@ main_menu() {
     printf ' i) %s\n' "$(t menu.option.login_info)"
     printf '    %s\n' "$(t menu.option.login_info_warn)"
     printf ' r) %s\n' "$(t menu.option.server_routing)"
+    printf ' d) %s\n' "$(t menu.option.server_dns)"
     printf ' c) %s\n' "$(t menu.option.cascade)"
     printf ' 0) %s\n' "$(t menu.option.exit)"
     echo ""
@@ -4918,6 +5588,7 @@ main_menu() {
         9) menu_action cmd_uninstall ;;
         i|I) menu_action --no-pause menu_panel_login_info ;;
         r|R) menu_action menu_routing_action ;;
+        d|D) menu_action menu_dns_action ;;
         c|C) menu_action menu_cascade_action ;;
         0) exit 0 ;;
         *) echo "Invalid option." ;;
@@ -4930,7 +5601,7 @@ cmd_interactive() {
     local configured="${GOWAVE_WIZARD_LANG:-}"
     if [[ -z "$configured" || ! $(wizard_language_for "$configured" >/dev/null 2>&1; echo $?) -eq 0 ]]; then
         if [[ ! -t 0 ]]; then
-            printf 'Usage: gowave-auto.sh {status|health|install|node|routing|cascade|channel|domain-change|backup|restore|uninstall|user links <id>|recover}\n' >&2
+            printf 'Usage: gowave-auto.sh {status|health|install|node|routing|dns|cascade|channel|domain-change|backup|restore|uninstall|user links <id>|recover}\n' >&2
             return 2
         fi
     fi
@@ -4965,6 +5636,12 @@ else
             routing_rc=0
             cmd_routing "$@" || routing_rc=$?
             exit "$routing_rc"
+            ;;
+        dns)
+            shift
+            dns_rc=0
+            cmd_dns "$@" || dns_rc=$?
+            exit "$dns_rc"
             ;;
         cascade)
             shift
@@ -5009,7 +5686,7 @@ else
             esac
             ;;
         *)
-            echo "Usage: gowave-auto.sh {status|health|install|node|routing|cascade|channel|domain-change|backup|restore|uninstall|user links <id>|recover}"
+            echo "Usage: gowave-auto.sh {status|health|install|node|routing|dns|cascade|channel|domain-change|backup|restore|uninstall|user links <id>|recover}"
             exit 1
             ;;
     esac

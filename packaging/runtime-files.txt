@@ -66,6 +66,8 @@ modules/recovery.sh
 modules/resume_reconcile.py
 modules/security.sh
 modules/security_report.py
+modules/server_dns.py
+modules/server_dns_cli.py
 modules/server_routing_cli.py
 modules/server_routing_runtime.py
 modules/ssh_bootstrap.sh
