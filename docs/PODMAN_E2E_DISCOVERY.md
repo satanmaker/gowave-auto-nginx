@@ -105,10 +105,10 @@ has to be able to check rather than assume:
 
 | Distribution | Pinned base | Product acceptance | QEMU cold boot | Distribution NGINX (`listen` branch) | Revision covering checked backports | CVE-2026-132779 (distribution) | Approved official NGINX pin (`listen` branch) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `ubuntu-24.04` | `docker.io/library/ubuntu:24.04` | required CI matrix cell | `qemu-cold-boot` matrix | legacy, `1.24.0 < 1.25.1` | `1.24.0-2ubuntu7.21` | Needs evaluation | `1.30.8-1~noble` (modern) |
-| `ubuntu-26.04` | `docker.io/library/ubuntu:26.04` | required CI matrix cell | `qemu-cold-boot` matrix | modern, `1.28.3 >= 1.25.1` | `1.28.3-2ubuntu1.14` | Needs evaluation | `1.30.8-1~resolute` (modern) |
-| `debian-12` | `docker.io/library/debian:12` | required CI matrix cell | `qemu-cold-boot` matrix | legacy, `1.22.1 < 1.25.1` | `1.22.1-9+deb12u11` | Open | `1.30.8-1~bookworm` (modern) |
-| `debian-13` | `docker.io/library/debian:13` | required CI matrix cell | `qemu-cold-boot` matrix | modern, `1.26.3 >= 1.25.1` | `1.26.3-3+deb13u11` | Open | `1.30.8-1~trixie` (modern) |
+| `ubuntu-24.04` | `docker.io/library/ubuntu:24.04` | required CI matrix cell | `qemu-cold-boot` matrix | legacy, `1.24.0 < 1.25.1` | `1.24.0-2ubuntu7.21` | Needs evaluation | `1.30.9-1~noble` (modern) |
+| `ubuntu-26.04` | `docker.io/library/ubuntu:26.04` | required CI matrix cell | `qemu-cold-boot` matrix | modern, `1.28.3 >= 1.25.1` | `1.28.3-2ubuntu1.14` | Needs evaluation | `1.30.9-1~resolute` (modern) |
+| `debian-12` | `docker.io/library/debian:12` | required CI matrix cell | `qemu-cold-boot` matrix | legacy, `1.22.1 < 1.25.1` | `1.22.1-9+deb12u11` | Open | `1.30.9-1~bookworm` (modern) |
+| `debian-13` | `docker.io/library/debian:13` | required CI matrix cell | `qemu-cold-boot` matrix | modern, `1.26.3 >= 1.25.1` | `1.26.3-3+deb13u11` | Open | `1.30.9-1~trixie` (modern) |
 
 Security snapshot, 2026-11-27: the listed distribution revisions cover the
 checked Stream SNI, HTTP/2 and resolver backports. The full revision matters;
@@ -375,11 +375,11 @@ the manifest does not pin — fails the nonroot suite.
 
 | Representation | Path | Header the probe sends | Consuming engine | Case | What consumption proves |
 | --- | --- | --- | --- | --- | --- |
-| `base64` | `/api/sub/{shortUuid}` | `v2rayNG/1.8.5` | `xray` 26.11.9 | `SUB-B64` | The body is decoded as a share-link list, every link becomes the outbound a client would build from it, and the result is validated with `xray run -test`. The same importer is then offered the `/v2ray-json` body and decodes nothing, so the two representations cannot be substituted for each other. |
-| `xray-json` | `/api/sub/{shortUuid}/v2ray-json` | `Xray/26.11.9` | `xray` 26.11.9 | `SUB-SERVED` | Every served profile is already a complete config and is validated as one with `xray run -test`; a profile that needed the runtime wrapper would be a bare outbound, which the Panel does not serve. |
-| `mihomo` | `/api/sub/{shortUuid}/mihomo` | `mihomo/1.19.34` | `mihomo` 1.19.34 | `SUB-SERVED` | The YAML is loaded by `mihomo -t -f`, and the proxies it declares are counted against the inbounds this cluster serves. |
-| `clash` | `/api/sub/{shortUuid}/clash` | `clash.meta/1.19.34` | `mihomo` 1.19.34 | `SUB-SERVED` | The same engine loads it; the count is the trojan subset the shipped Clash generator keeps, which is why one node serves one Clash proxy rather than one per inbound. A protocol pack without Trojan gRPC (packs 1 and 2) leaves that subset empty: Mihomo refuses the empty select group, so the representation is checked structurally at zero proxies while the Mihomo YAML itself is always loaded. |
-| `singbox` | `/api/sub/{shortUuid}/singbox` | `sing-box/1.14.6` | `sing-box` 1.14.6 | `SUB-SERVED` | The served body is written to disk and checked with the pinned binary's own `sing-box check`, which records the version it ran: 1.10.0 rejects the legiz template's `dns.servers[0].type` object, so the version is a consumer rather than a label. The body is a whole configuration for every profile, not a subscription a client imports, so no data-plane case launches it. |
+| `base64` | `/api/sub/{shortUuid}` | `v2rayNG/1.8.5` | `xray` 26.12.22 | `SUB-B64` | The body is decoded as a share-link list, every link becomes the outbound a client would build from it, and the result is validated with `xray run -test`. The same importer is then offered the `/v2ray-json` body and decodes nothing, so the two representations cannot be substituted for each other. |
+| `xray-json` | `/api/sub/{shortUuid}/v2ray-json` | `Xray/26.12.22` | `xray` 26.12.22 | `SUB-SERVED` | Every served profile is already a complete config and is validated as one with `xray run -test`; a profile that needed the runtime wrapper would be a bare outbound, which the Panel does not serve. |
+| `mihomo` | `/api/sub/{shortUuid}/mihomo` | `mihomo/1.19.36` | `mihomo` 1.19.36 | `SUB-SERVED` | The YAML is loaded by `mihomo -t -f`, and the proxies it declares are counted against the inbounds this cluster serves. |
+| `clash` | `/api/sub/{shortUuid}/clash` | `clash.meta/1.19.36` | `mihomo` 1.19.36 | `SUB-SERVED` | The same engine loads it; the count is the trojan subset the shipped Clash generator keeps, which is why one node serves one Clash proxy rather than one per inbound. A protocol pack without Trojan gRPC (packs 1 and 2) leaves that subset empty: Mihomo refuses the empty select group, so the representation is checked structurally at zero proxies while the Mihomo YAML itself is always loaded. |
+| `singbox` | `/api/sub/{shortUuid}/singbox` | `sing-box/1.14.11` | `sing-box` 1.14.11 | `SUB-SERVED` | The served body is written to disk and checked with the pinned binary's own `sing-box check`, which records the version it ran: 1.10.0 rejects the legiz template's `dns.servers[0].type` object, so the version is a consumer rather than a label. The body is a whole configuration for every profile, not a subscription a client imports, so no data-plane case launches it. |
 
 Two rows share an engine because one binary really is the client: Mihomo loads
 both the `mihomo` YAML and the `clash` YAML, and the Clash representation is
@@ -561,7 +561,7 @@ nothing: the case, not the product, was measuring the Panel's own writes.
 builds.** Both suites validate with the real Xray and Mihomo, and neither
 substitutes a parser for the engine: `mihomo -t` and `xray run -test` are what
 accept a representation, and the Python readers only count what the engines
-accepted. The container matrix pins `xray` 26.11.9 and `mihomo` 1.19.34 with the
+accepted. The container matrix pins `xray` 26.12.22 and `mihomo` 1.19.36 with the
 artifact digest and sha256 of each (`product.xray_client_version`,
 `product.mihomo_client_version`), because a container image has to be
 reproducible from the tree; the live runner takes `XRAY_CLIENT_VERSION` and
@@ -587,15 +587,15 @@ components interrogated through one binary, which is the sentence that a Node
 version is not evidence of the core it supervises. A client core is read the
 same way, through its own engine container's version argument. The rule that
 turns an output into a version token is `tools/live_vps/versions.py`, imported
-by both contours rather than restated: `26.11.90` does not satisfy a `26.11.9`
-pin and `v1.19.34-linux` does satisfy a `1.19.34` one.
+by both contours rather than restated: `26.12.220` does not satisfy a `26.12.22`
+pin and `v1.19.36-linux` does satisfy a `1.19.36` one.
 
 | Live scenario | Container case | Where the two differ |
 | --- | --- | --- |
 | `VER-01` a version mismatch detected after installation fails the install | `AIO-INSTALL`, `MN-INSTALL` | The live sentence pins `GOWAVE_PANEL_VERSION=1.2.3` and fails on the Panel's mismatch. The container pins the Panel and the Node in `product.panel_version` and `product.node_version` and compares them against the installed binaries, so a cell installs a named release instead of whatever upstream published overnight; a mismatch is made by moving a matrix pin, never by floating a channel. |
 | `VER-02` a floating installer branch or an installer digest mismatch is rejected before installation | `AIO-NEG-PIN` | The live runner validates the pin in `tools/live_vps/config.py` before it opens an SSH session. The container asks the product's own `validate_node_installer_pin`, `pinned_node_installer_url` and `verify_node_installer_digest`, then calls `install_local_node` with a scratch `SCRIPT_DIR` so the pinned branch — not the bundled installer this workstation bind-mounts into `/repo` — is the branch refused, and requires the node binary and its unit to be byte-identical afterwards. |
 | `VER-03` server and client Xray versions are independently pinned | the REALITY/xray tuple of each contour — the same tuple `DP-02` is observed through | The live runner records both versions in preflight and again after installation. The container compares them where they meet — the client engine's own version against the core the node reports it deployed — on every matrix tuple, and the install case carries the other half: the core is read through `rw-core` rather than through the node binary. |
-| `DP-03` the clients are the cores Panel and Node deploy | the same REALITY/xray tuple of each contour | One engine container per run, read through its own version argument and required to carry the configured pin before it carries a payload; the deployed core is the Xray core the node supervises, so the equality is asserted on the Xray tuple only. Both sides of that equality are reduced by `tools/live_vps/versions.version_token`: a Node reports its core as a whole sentence (`Xray 26.11.9 (Xray, Penetrates Everything.) 676eaf6 …`) while the install reads the Panel server's as the token alone, and comparing the two strings refused every Node tuple until the shapes were normalised. |
+| `DP-03` the clients are the cores Panel and Node deploy | the same REALITY/xray tuple of each contour | One engine container per run, read through its own version argument and required to carry the configured pin before it carries a payload; the deployed core is the Xray core the node supervises, so the equality is asserted on the Xray tuple only. Both sides of that equality are reduced by `tools/live_vps/versions.version_token`: a Node reports its core as a whole sentence (`Xray 26.12.22 (Xray, Penetrates Everything.) ...`) while the install reads the Panel server's as the token alone, and comparing the two strings refused every Node tuple until the shapes were normalised. |
 
 ### The data plane: the request budget and the Mihomo config
 
@@ -913,7 +913,7 @@ wrongly" about a resolver that was swapped underneath it:
 | `ubuntu-24.04`, `ubuntu-26.04`, `debian-12`, `debian-13` | the operator's VPS | role `base`: one manifest digest per row in `tests/cases/images.lock.yaml`, resolved to `repository@sha256:…` before Podman runs | every case; `AIO-INSTALL` records the digest and the `assert_clean` fact set |
 | `acme-pebble` (`ghcr.io/letsencrypt/pebble:2.10.3`) and `tests/fixtures/acme/pebble-config.json` | the Let's Encrypt directory | role `acme-fixture`: digest in the lock, config template copied into the run's own directory at mode `0600`, fixture CA mounted read-only | `ACME-01`, `ACME-02`, and the first certificate the install obtains |
 | `fixture-echo` (`docker.io/library/python:3.12-slim`) running `tests/fixtures/echo_server.py` | an upstream site and an egress peer | role `egress-fixture`: digest in the lock plus a per-run source allowlist, so only the vantage under test is answered | the egress and cover cases |
-| `client-base` (`docker.io/library/python:3.12-slim`) built from `tests/Containerfile.client` through `tests/install_client_artifact.py` | the client devices | role `client-base`: digest for the base, SHA-256 for each release artifact, and the version the binary prints for itself (`Xray 26.11.9`, `v1.19.34`) | `SUB-SERVED`, `SUB-B64`, `SUB-JSON-SHAPES` and the data-plane cases that dial from the client |
+| `client-base` (`docker.io/library/python:3.12-slim`) built from `tests/Containerfile.client` through `tests/install_client_artifact.py` | the client devices | role `client-base`: digest for the base, SHA-256 for each release artifact, and the version the binary prints for itself (`Xray 26.12.22`, `v1.19.36`) | `SUB-SERVED`, `SUB-B64`, `SUB-JSON-SHAPES` and the data-plane cases that dial from the client |
 | `tests/fixtures/dns_server.py` | authoritative DNS for `testbed.internal` | its own container from the `fixture-echo` alias at the run's `dns_ip`, with the zone in a writable volume; the script never forwards and never reads `/etc/resolv.conf` | `DNS-01` and every case that resolves a hostname |
 
 **What the suite does not reimplement.** The target image
@@ -1012,7 +1012,7 @@ that contract, and no static audit parses this comparison.
 
 **The engine pinning names the same builds on both sides.** Both suites validate
 with the real Xray and Mihomo and neither substitutes a parser, and both name
-`26.11.9`/`1.19.34`: the container matrix in
+`26.12.22`/`1.19.36`: the container matrix in
 `product.xray_client_version`/`product.mihomo_client_version` and the live
 runner in `tools/live_vps_config.env.example`. The shared contract is still
 "accepted by the real engine", and a pinned build is named wherever a run has to

@@ -696,8 +696,149 @@ def cascade_host_projection(
     return projected
 
 
+_FLAT_VLESS_KEYS = ("address", "port", "id", "encryption", "flow", "level", "testpre", "testseed")
+
+
+def extract_vless_outbound_endpoint(outbound: dict) -> dict:
+    """Read a VLESS outbound endpoint from flat `settings` or legacy `settings.vnext[0]`.
+
+    Refuses ambiguous multi-element `vnext`/`users` lists and mixed flat+legacy schemas.
+    """
+    if not isinstance(outbound, dict) or outbound.get("protocol") != "vless":
+        raise CascadeGraphError("Expected a VLESS outbound object")
+    tag = str(outbound.get("tag") or "<unnamed>")
+    settings = outbound.get("settings")
+    if not isinstance(settings, dict):
+        raise CascadeGraphError(f"VLESS outbound {tag!r} has missing or non-object settings")
+    has_vnext = "vnext" in settings
+    has_flat = any(key in settings for key in _FLAT_VLESS_KEYS)
+    if has_vnext and has_flat:
+        raise CascadeGraphError(
+            f"VLESS outbound {tag!r} mixes legacy 'vnext' and flat settings fields"
+        )
+    if has_vnext:
+        vnext = settings.get("vnext")
+        if not isinstance(vnext, list) or len(vnext) != 1 or not isinstance(vnext[0], dict):
+            raise CascadeGraphError(
+                f"VLESS outbound {tag!r} must contain exactly one vnext entry for safe conversion"
+            )
+        entry = vnext[0]
+        users = entry.get("users")
+        if not isinstance(users, list) or len(users) != 1 or not isinstance(users[0], dict):
+            raise CascadeGraphError(
+                f"VLESS outbound {tag!r} must contain exactly one vnext[0].users entry for safe conversion"
+            )
+        return {
+            "legacy": True,
+            "address": entry.get("address"),
+            "port": entry.get("port"),
+            "user": copy.deepcopy(users[0]),
+            "extra_vnext": {k: copy.deepcopy(v) for k, v in entry.items() if k not in ("address", "port", "users")},
+        }
+    return {
+        "legacy": False,
+        "address": settings.get("address"),
+        "port": settings.get("port"),
+        "user": {k: copy.deepcopy(settings[k]) for k in ("id", "encryption", "flow", "level", "testpre", "testseed") if k in settings},
+        "extra_vnext": {},
+    }
+
+
+def flatten_vless_outbound(outbound: dict) -> tuple[dict, bool]:
+    """Convert a single-entry legacy `vnext` VLESS outbound to flat `settings`.
+
+    Returns `(outbound_copy, changed)`. Unknown fields are preserved; conflicting
+    or multi-entry layouts raise `CascadeGraphError` without losing data.
+    """
+    tag = str((outbound or {}).get("tag") or "<unnamed>")
+    if not isinstance(outbound, dict) or outbound.get("protocol") != "vless":
+        return copy.deepcopy(outbound), False
+    settings = outbound.get("settings")
+    if not isinstance(settings, dict) or "vnext" not in settings:
+        return copy.deepcopy(outbound), False
+
+    endpoint = extract_vless_outbound_endpoint(outbound)
+    updated = copy.deepcopy(outbound)
+    old_settings = updated["settings"]
+    extra_settings = {k: v for k, v in old_settings.items() if k != "vnext"}
+    flat_settings: dict = {}
+    if endpoint["extra_vnext"]:
+        raise CascadeGraphError(
+            f"VLESS outbound {tag!r} carries unsupported vnext fields: {sorted(endpoint['extra_vnext'])}"
+        )
+    if endpoint.get("address") is not None:
+        flat_settings["address"] = endpoint["address"]
+    if endpoint.get("port") is not None:
+        flat_settings["port"] = endpoint["port"]
+    for key, val in endpoint["user"].items():
+        if key in flat_settings and flat_settings[key] != val:
+            raise CascadeGraphError(
+                f"VLESS outbound {tag!r} has conflicting field {key!r} during flattening"
+            )
+        flat_settings[key] = val
+    for key, val in extra_settings.items():
+        if key in flat_settings and flat_settings[key] != val:
+            raise CascadeGraphError(
+                f"VLESS outbound {tag!r} has conflicting setting {key!r} during flattening"
+            )
+        flat_settings[key] = val
+    updated["settings"] = flat_settings
+    return updated, True
+
+
+def migrate_entry_profile_outbounds(
+    document: dict,
+    *,
+    cascade_tags: set[str] | None = None,
+    allow_foreign_legacy: bool = False,
+) -> tuple[dict, list[str]]:
+    """Flatten managed `cascade-trunk-*` VLESS outbounds and audit the whole profile.
+
+    Foreign outbounds are never rewritten. If a foreign outbound remains legacy
+    `vnext`/`servers` (unless `allow_foreign_legacy=True`), raises `CascadeGraphError`
+    naming its tag without revealing credentials.
+    """
+    if not isinstance(document, dict):
+        raise CascadeGraphError("Profile configuration must be a JSON object")
+    outbounds = document.get("outbounds")
+    if outbounds is None:
+        return copy.deepcopy(document), []
+    if not isinstance(outbounds, list):
+        raise CascadeGraphError("Profile outbounds must be a list")
+
+    updated = copy.deepcopy(document)
+    migrated: list[str] = []
+    for idx, ob in enumerate(updated["outbounds"]):
+        if not isinstance(ob, dict):
+            continue
+        tag = str(ob.get("tag") or f"index:{idx}")
+        protocol = str(ob.get("protocol") or "")
+        settings = ob.get("settings") if isinstance(ob.get("settings"), dict) else {}
+        is_managed = (
+            tag in cascade_tags if cascade_tags is not None else tag.startswith("cascade-trunk-")
+        )
+        if is_managed and protocol == "vless":
+            if "vnext" in settings:
+                new_ob, changed = flatten_vless_outbound(ob)
+                if changed:
+                    updated["outbounds"][idx] = new_ob
+                    migrated.append(tag)
+            else:
+                extract_vless_outbound_endpoint(ob)
+        elif not allow_foreign_legacy:
+            if protocol == "vless" and "vnext" in settings:
+                raise CascadeGraphError(
+                    f"Foreign VLESS outbound {tag!r} still uses legacy 'vnext' incompatible with Xray 26.12.22"
+                )
+            if protocol == "trojan" and "servers" in settings:
+                raise CascadeGraphError(
+                    f"Foreign Trojan outbound {tag!r} still uses legacy 'servers' incompatible with Xray 26.12.22"
+                )
+    return updated, migrated
+
+
 def build_trunk_outbound(cascade_id: str, trunk_info: dict, vless_uuid: str) -> dict:
-    """Construct the Entry-side `VLESS + REALITY + xtls-rprx-vision-udp443` Trunk outbound."""
+    """Construct the Entry-side flat `VLESS + REALITY + xtls-rprx-vision-udp443` Trunk outbound."""
     dial_addr = str(trunk_info.get("exit_dial_address") or "").strip()
     if is_loopback_address(dial_addr):
         raise CascadeGraphError(f"Trunk exit_dial_address cannot be loopback: {dial_addr!r}")
@@ -710,19 +851,11 @@ def build_trunk_outbound(cascade_id: str, trunk_info: dict, vless_uuid: str) -> 
         "tag": f"cascade-trunk-{cascade_id}",
         "protocol": "vless",
         "settings": {
-            "vnext": [
-                {
-                    "address": dial_addr,
-                    "port": 443,
-                    "users": [
-                        {
-                            "id": vless_uuid.strip(),
-                            "encryption": "none",
-                            "flow": "xtls-rprx-vision-udp443",
-                        }
-                    ],
-                }
-            ]
+            "address": dial_addr,
+            "port": 443,
+            "id": vless_uuid.strip(),
+            "encryption": "none",
+            "flow": "xtls-rprx-vision-udp443",
         },
         "streamSettings": {
             "network": "tcp",

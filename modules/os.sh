@@ -6,7 +6,9 @@ set -Eeuo pipefail
 # here so `install_prerequisites` never has to re-source it (a re-source would
 # replace a caller's stub and make the step untestable).
 # shellcheck source=modules/nginx_package.sh
-source "$(dirname "${BASH_SOURCE[0]}")/nginx_package.sh"
+if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+    source "$(dirname "${BASH_SOURCE[0]}")/nginx_package.sh"
+fi
 
 # detect_arch - print the architecture the pinned artifacts are keyed by, or
 # refuse an architecture this product ships nothing for.

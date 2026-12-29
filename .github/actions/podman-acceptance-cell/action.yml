@@ -12,6 +12,10 @@ inputs:
   topology:
     description: Acceptance topology (aio, multi-node, or panel-only)
     required: true
+  aio-part:
+    description: AIO partition (access or lifecycle); empty for other topologies
+    required: false
+    default: ""
   require-group:
     description: Optional case group to require in the run (e.g. recovery)
     required: false
@@ -83,22 +87,20 @@ runs:
         test "${#archives[@]}" -eq 1
         printf 'GOWAVE_RUNTIME_ARCHIVE=%s\n' "${archives[0]}" >> "$GITHUB_ENV"
 
-    - name: Execute acceptance suite with required group
-      if: inputs.require-group != ''
-      shell: bash
-      env:
-        GOWAVE_DISTRIBUTION: ${{ inputs.distribution }}
-        GOWAVE_TOPOLOGY: ${{ inputs.topology }}
-        GOWAVE_REQUIRE_GROUP: ${{ inputs.require-group }}
-      run: sudo env GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GOWAVE_E2E_CAMPAIGN_ID="$GOWAVE_E2E_CAMPAIGN_ID" python3 -m tools.run_podman_e2e --distribution "$GOWAVE_DISTRIBUTION" --topology "$GOWAVE_TOPOLOGY" --require-group "$GOWAVE_REQUIRE_GROUP" --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE"
-
     - name: Execute acceptance suite
-      if: inputs.require-group == ''
       shell: bash
       env:
         GOWAVE_DISTRIBUTION: ${{ inputs.distribution }}
         GOWAVE_TOPOLOGY: ${{ inputs.topology }}
-      run: sudo env GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GOWAVE_E2E_CAMPAIGN_ID="$GOWAVE_E2E_CAMPAIGN_ID" python3 -m tools.run_podman_e2e --distribution "$GOWAVE_DISTRIBUTION" --topology "$GOWAVE_TOPOLOGY" --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE"
+        GOWAVE_AIO_PART: ${{ inputs.aio-part }}
+        GOWAVE_REQUIRE_GROUP: ${{ inputs.require-group }}
+      run: >-
+        sudo env GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT"
+        GOWAVE_E2E_CAMPAIGN_ID="$GOWAVE_E2E_CAMPAIGN_ID" python3 -m tools.run_podman_e2e
+        --distribution "$GOWAVE_DISTRIBUTION" --topology "$GOWAVE_TOPOLOGY"
+        ${GOWAVE_AIO_PART:+--aio-part "$GOWAVE_AIO_PART"}
+        ${GOWAVE_REQUIRE_GROUP:+--require-group "$GOWAVE_REQUIRE_GROUP"}
+        --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE"
 
     # `overall: PASS` is an aggregate: it would stay PASS if a data-plane case
     # stopped being declared, because the shorter suite is still all-green.
@@ -107,7 +109,13 @@ runs:
     - name: Verify the positive-case counts the matrix owes
       if: success()
       shell: bash
-      run: sudo env GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GOWAVE_E2E_CAMPAIGN_ID="$GOWAVE_E2E_CAMPAIGN_ID" python3 -m tools.podman_e2e.trace --verify-run artifacts/podman-e2e --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE"
+      env:
+        GOWAVE_AIO_PART: ${{ inputs.aio-part }}
+      run: >-
+        sudo env GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT"
+        GOWAVE_E2E_CAMPAIGN_ID="$GOWAVE_E2E_CAMPAIGN_ID" python3 -m tools.podman_e2e.trace
+        --verify-run artifacts/podman-e2e ${GOWAVE_AIO_PART:+--aio-part "$GOWAVE_AIO_PART"}
+        --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE"
 
     # result.json, junit.xml and the evidence files are the debugging surface
     # of a failed case, so they are kept even when the step above exited 1.
@@ -117,6 +125,6 @@ runs:
       with:
         name: ${{ inputs.artifact-prefix }}${{ inputs.distribution }}-${{ github.run_id }}
         path: artifacts/podman-e2e/
-        if-no-files-found: warn
+        if-no-files-found: error
         overwrite: true
         retention-days: 14

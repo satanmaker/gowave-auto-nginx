@@ -75,10 +75,10 @@ MIN_SCANNED_SECRET_LENGTH = 8
 # representation. The Panel's pinned policy only requires a non-empty header, but
 # a case that sent an anonymous or invented header would not describe a client.
 MOBILE_USER_AGENT = "v2rayNG/1.8.5"
-XRAY_USER_AGENT = "Xray/26.11.9"
-MIHOMO_USER_AGENT = "mihomo/1.19.34"
-CLASH_USER_AGENT = "clash.meta/1.19.34"
-SINGBOX_USER_AGENT = "sing-box/1.14.6"
+XRAY_USER_AGENT = "Xray/26.12.22"
+MIHOMO_USER_AGENT = "mihomo/1.19.36"
+CLASH_USER_AGENT = "clash.meta/1.19.36"
+SINGBOX_USER_AGENT = "sing-box/1.14.11"
 
 # A header that names no client family at all. The Panel's rule is "non-empty
 # header", not "a header naming this format", so this is what proves the suite
@@ -1646,12 +1646,18 @@ def subscription_credentials(body: bytes) -> str:
             settings = outbound.get("settings") if isinstance(outbound, dict) else None
             if not isinstance(settings, dict):
                 continue
-            for vnext in settings.get("vnext") or []:
-                for user in (vnext or {}).get("users") or []:
-                    credentials.append(str((user or {}).get("id") or ""))
-                    credentials.append(str((user or {}).get("password") or ""))
-            for server in settings.get("servers") or []:
-                credentials.append(str((server or {}).get("password") or ""))
+            if "vnext" in settings:
+                for vnext in settings.get("vnext") or []:
+                    for user in (vnext or {}).get("users") or []:
+                        credentials.append(str((user or {}).get("id") or ""))
+                        credentials.append(str((user or {}).get("password") or ""))
+            elif "id" in settings:
+                credentials.append(str(settings.get("id") or ""))
+            if "servers" in settings:
+                for server in settings.get("servers") or []:
+                    credentials.append(str((server or {}).get("password") or ""))
+            elif "password" in settings:
+                credentials.append(str(settings.get("password") or ""))
     return digest(credentials)
 
 

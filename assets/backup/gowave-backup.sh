@@ -1002,9 +1002,15 @@ try:
     cascade_res = preflight_panel_cascade_restore(db_path, archived_state_obj, live_state_obj)
 except CascadeBackupPreflightError as exc:
     fail(str(exc))
-if cascade_res.get("checked") and cascade_res.get("state_modified") and state_source == "archived":
-    effective_state = cascade_res["merged_state"]
-    atomic_write_state(effective_state, archived_state_path)
+if cascade_res.get("checked"):
+    tags_map = cascade_res.get("cascade_tags_by_profile") or {}
+    if tags_map:
+        (staging_dir / "cascade-tags-by-profile.json").write_text(
+            json.dumps(tags_map), encoding="utf-8"
+        )
+    if cascade_res.get("state_modified") and state_source == "archived":
+        effective_state = cascade_res["merged_state"]
+        atomic_write_state(effective_state, archived_state_path)
 
 # Scope boundary: validate local .dat only for local AIO node with geodata dependencies.
 local_aio_profile_uuid = ""
@@ -1256,6 +1262,22 @@ PY
         die "$reason"
     }
 
+    # Refuse to overwrite an incomplete journal owned by another operation.
+    if [[ -e "$JOURNAL_FILE" || -L "$JOURNAL_FILE" ]]; then
+        if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$JOURNAL_FILE" <<'PY'
+import sys
+from modules.recovery import is_journal_incomplete
+
+incomplete, _data, reason = is_journal_incomplete(sys.argv[1])
+if incomplete:
+    print(f"Refusing restore: {reason}", file=sys.stderr)
+    sys.exit(1)
+PY
+        then
+            die "Existing recovery journal at $JOURNAL_FILE is incomplete; reconcile it before running restore."
+        fi
+    fi
+
     # Step 1: Initialize PREPARED journal state.
     update_restore_journal "PREPARED"
 
@@ -1481,16 +1503,28 @@ PY
         die "Restore failed: $reason. Previous state restored."
     }
 
+    _restore_in_rollback=0
     _restore_signal_seen=0
     restore_signal_handler() {
-        if [[ "${_restore_signal_seen:-0}" -eq 1 ]]; then
+        if [[ "${_restore_signal_seen:-0}" -eq 1 || "${_restore_in_rollback:-0}" -eq 1 ]]; then
             return 0
         fi
         _restore_signal_seen=1
-        trap - INT TERM HUP
+        trap - INT TERM HUP ERR
+        _restore_in_rollback=1
         rollback_restore "Interrupted by signal before restore completed"
     }
+    restore_err_handler() {
+        local failed_rc=$?
+        if [[ "${_restore_in_rollback:-0}" -eq 1 ]]; then
+            return 0
+        fi
+        _restore_in_rollback=1
+        trap - INT TERM HUP ERR
+        rollback_restore "Restore command failed (exit $failed_rc)"
+    }
     trap 'restore_signal_handler' INT TERM HUP
+    trap 'restore_err_handler' ERR
 
     # Step 3: Transition to APPLYING
     update_restore_journal "APPLYING"
@@ -1502,9 +1536,31 @@ PY
             mkdir -p "$DEFAULT_GOWAVE_DIR"
             local restoring_db
             restoring_db=$(mktemp "$DEFAULT_GOWAVE_DIR/gowave.db.restoring.XXXXXX") || rollback_restore "Could not stage restored database"
-            if ! cp -- "$staging_dir/files/opt/gowave/gowave.db" "$restoring_db" ||
-               ! chmod 0600 "$restoring_db" ||
-               { [[ "$(id -u)" -eq 0 ]] && ! chown gowave:gowave "$restoring_db"; } ||
+            if ! cp -- "$staging_dir/files/opt/gowave/gowave.db" "$restoring_db"; then
+                rm -f -- "$restoring_db" || true
+                rollback_restore "Could not stage restored database"
+            fi
+            if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$restoring_db" "$staging_dir/cascade-tags-by-profile.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+from modules.cascade_backup import migrate_restored_cascade_profiles
+
+db_path = Path(sys.argv[1])
+tags_path = Path(sys.argv[2])
+tags_by_profile = None
+if tags_path.is_file():
+    raw = json.loads(tags_path.read_text(encoding="utf-8"))
+    if isinstance(raw, dict):
+        tags_by_profile = {str(k): {str(t) for t in (v or [])} for k, v in raw.items()}
+migrate_restored_cascade_profiles(db_path, cascade_tags_by_profile=tags_by_profile)
+PY
+            then
+                rm -f -- "$restoring_db" || true
+                rollback_restore "Could not migrate restored Cascade outbounds to flat VLESS"
+            fi
+            if ! chmod 0640 "$restoring_db" ||
+               { [[ "$(id -u)" -eq 0 ]] && id -u gowave >/dev/null 2>&1 && ! chown gowave:gowave "$restoring_db"; } ||
                ! sync "$restoring_db" ||
                ! rm -f -- "$DEFAULT_GOWAVE_DIR/gowave.db-wal" "$DEFAULT_GOWAVE_DIR/gowave.db-shm" ||
                ! mv -fT -- "$restoring_db" "$DEFAULT_GOWAVE_DIR/gowave.db"; then
@@ -1516,30 +1572,30 @@ PY
 
         # Restore .env
         if [[ -f "$staging_dir/files/opt/gowave/.env" ]]; then
-            mkdir -p "$DEFAULT_GOWAVE_DIR"
-            cp "$staging_dir/files/opt/gowave/.env" "$DEFAULT_GOWAVE_DIR/.env.restoring"
+            mkdir -p "$DEFAULT_GOWAVE_DIR" || rollback_restore "Could not prepare Panel directory for .env"
+            cp "$staging_dir/files/opt/gowave/.env" "$DEFAULT_GOWAVE_DIR/.env.restoring" || rollback_restore "Could not stage restored Panel .env"
             sync -d "$DEFAULT_GOWAVE_DIR/.env.restoring" 2>/dev/null || sync "$DEFAULT_GOWAVE_DIR/.env.restoring" 2>/dev/null || true
-            mv -f "$DEFAULT_GOWAVE_DIR/.env.restoring" "$DEFAULT_GOWAVE_DIR/.env"
-            chmod 0640 "$DEFAULT_GOWAVE_DIR/.env"
+            mv -f "$DEFAULT_GOWAVE_DIR/.env.restoring" "$DEFAULT_GOWAVE_DIR/.env" || rollback_restore "Could not publish restored Panel .env"
+            chmod 0640 "$DEFAULT_GOWAVE_DIR/.env" || rollback_restore "Could not set permissions on restored Panel .env"
             if [[ "$(id -u)" -eq 0 ]] && id -u gowave >/dev/null 2>&1; then
-                chown root:gowave "$DEFAULT_GOWAVE_DIR/.env"
+                chown root:gowave "$DEFAULT_GOWAVE_DIR/.env" || rollback_restore "Could not set ownership on restored Panel .env"
             fi
             sync "$DEFAULT_GOWAVE_DIR" 2>/dev/null || true
         fi
 
         # Restore state.json
         if [[ -f "$staging_dir/files/var/lib/gowave-auto-nginx/state.json" ]]; then
-            mkdir -p "$(dirname "$STATE_FILE")"
-            cp "$staging_dir/files/var/lib/gowave-auto-nginx/state.json" "$STATE_FILE.restoring"
-            mv -f "$STATE_FILE.restoring" "$STATE_FILE"
-            chmod 0600 "$STATE_FILE"
+            mkdir -p "$(dirname "$STATE_FILE")" || rollback_restore "Could not prepare state.json directory"
+            cp "$staging_dir/files/var/lib/gowave-auto-nginx/state.json" "$STATE_FILE.restoring" || rollback_restore "Could not stage restored state.json"
+            mv -f "$STATE_FILE.restoring" "$STATE_FILE" || rollback_restore "Could not publish restored state.json"
+            chmod 0600 "$STATE_FILE" || rollback_restore "Could not set permissions on restored state.json"
         fi
 
         # Restore Let's Encrypt certificates if present
         if [[ -d "$staging_dir/files/etc/letsencrypt" ]] && [[ "$(id -u)" -eq 0 ]]; then
             echo "Restoring Let's Encrypt certificates..."
-            mkdir -p /etc/letsencrypt
-            cp -a "$staging_dir"/files/etc/letsencrypt/. /etc/letsencrypt/
+            mkdir -p /etc/letsencrypt || rollback_restore "Could not prepare /etc/letsencrypt"
+            cp -a "$staging_dir"/files/etc/letsencrypt/. /etc/letsencrypt/ || rollback_restore "Could not restore Let's Encrypt certificates"
         fi
 
         # Restore NGINX configurations if present
@@ -1639,8 +1695,8 @@ PY
     fi
 
     # Step 5: Transition to COMMITTED
+    trap - INT TERM HUP ERR
     update_restore_journal "COMMITTED"
-    trap - INT TERM HUP
     echo "Restore completed and verified successfully."
     if [[ "$expected_type" == "panel" ]]; then
         report_panel_access "$restore_snap" "${healthy:-false}"

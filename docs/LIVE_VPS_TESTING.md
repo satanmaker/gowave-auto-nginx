@@ -5,9 +5,9 @@ The live two-VPS acceptance run is launched from the operator's Linux workstatio
 ## Prerequisites
 
 - Linux control machine and a clean checkout of the tested repository commit.
-- Python 3 and a virtual environment.
+- Python 3.10+ and a virtual environment.
 - OpenSSH client tools (ssh, ssh-keygen), curl, dig, openssl, and timeout.
-- Xray and Mihomo client binaries on the Control Machine. The example config pins `XRAY_CLIENT_VERSION=26.11.9` and `MIHOMO_CLIENT_VERSION=1.19.34`, so preflight requires exactly those builds; set a different tag (or `latest`) there to accept another one.
+- Xray and Mihomo client binaries on the Control Machine. The example config pins `XRAY_CLIENT_VERSION=26.12.22` and `MIHOMO_CLIENT_VERSION=1.19.36`, so preflight requires exactly those builds; set a different tag (or `latest`) there to accept another one.
 - Both freshly provisioned disposable VPS instances must be reachable over SSH and have tcpdump and coreutils timeout installed and executable by root. The controller does not install these target-side tools; preflight rejects a target that lacks either one instead of failing later in the traffic phase.
 - DNS records for the four required domains must resolve to the corresponding target IPv4 addresses. Optional Panel server and Node Vision domains are independent.
 
@@ -38,7 +38,7 @@ Run a non-deploying eligibility check first with `python3 tools/run_live_vps.py 
 
 ## Component versions and REALITY fingerprint
 
-Panel and Node are pinned like the core: an unset `GOWAVE_PANEL_VERSION` installs 1.5.0 and an unset `GOWAVE_NODE_VERSION` installs 1.1.7, the releases this tree is written against, and `latest` is the explicit opt-out on both. The Xray core does not float either: an unset `XRAY_SERVER_VERSION` installs the pinned 26.11.9 from a digest-verified release before the upstream installer runs, and `latest` is the explicit opt-out that lets the installer fetch its own core. The client binaries are pinned in the example config (`XRAY_CLIENT_VERSION=26.11.9`, `MIHOMO_CLIENT_VERSION=1.19.34`), so preflight requires exactly those builds on the control machine; set an explicit tag to reproduce another release. With a pinned channel the deployment step compares the component against the configured version and records what it reported; a host whose operator moves a pin by hand is outside what this tree was written for, and no case claims to have measured it. Keep `tools/live_vps_config.env` in sync with `tools/live_vps_config.env.example` so the run does not start from a stale pin.
+Panel and Node are pinned like the core: an unset `GOWAVE_PANEL_VERSION` installs 1.5.1 and an unset `GOWAVE_NODE_VERSION` installs 1.1.7, the releases this tree is written against, and `latest` is the explicit opt-out on both. The Xray core does not float either: an unset `XRAY_SERVER_VERSION` installs the pinned 26.12.22 from a digest-verified release before the upstream installer runs, and `latest` is the explicit opt-out that lets the installer fetch its own core. The client binaries are pinned in the example config (`XRAY_CLIENT_VERSION=26.12.22`, `MIHOMO_CLIENT_VERSION=1.19.36`), so preflight requires exactly those builds on the control machine; set an explicit tag to reproduce another release. With a pinned channel the deployment step compares the component against the configured version and records what it reported; a host whose operator moves a pin by hand is outside what this tree was written for, and no case claims to have measured it. Keep `tools/live_vps_config.env` in sync with `tools/live_vps_config.env.example` so the run does not start from a stale pin.
 
 | Key | Default | Purpose |
 |---|---|---|
@@ -46,6 +46,20 @@ Panel and Node are pinned like the core: an unset `GOWAVE_PANEL_VERSION` install
 | `PANEL_PROTOCOL_PACK`, `NODE_PROTOCOL_PACK`, `EXIT_PROTOCOL_PACK` | pack 3 | Protocol pack installed on each traffic server: 1 is the basic set (REALITY, XHTTP, Hysteria2; 6, 7 or 8 outbounds on a pair), 2 adds Vision, 3 adds WebSocket and Trojan gRPC (10, 11 or 12 outbounds), 4 adds both. Unset selects the full matrix (pack 4 with a Vision domain, pack 3 without); the expected outbound count is derived from the selected packs, and a pack whose Vision requirement disagrees with its domain is refused |
 
 `firefox` is the default: `metacubex/utls` maps `HelloFirefox_Auto` to Firefox 148, whose ClientHello carries the X25519MLKEM768 key share required by Xray REALITY servers. Xray and mihomo both authenticate against REALITY hosts with this preset, and Vision/XHTTP/WS/Trojan-gRPC hosts use `firefox` as well. `REALITY_FINGERPRINT` remains overridable for client fleets that need a different uTLS preset; when it is overridden, the Mihomo subscription validator rejects any REALITY proxy whose `client-fingerprint` does not match the configured preset.
+
+### Observed client compatibility on the pinned pair
+
+On 2026-12-29, the pinned clients were checked against subscriptions issued by the Panel on two live VPS. The hosts had two ordinary users, direct Panel and Node routes, one shared Cascade and the new pinned geodata pair. To measure each Mihomo exit separately, the probe copied each proxy unchanged from the issued YAML into a local configuration with a single `MATCH` rule. This measured the proxy's egress, not the routing rules of the full YAML.
+
+| Client | Issued input | Observed result |
+| --- | --- | --- |
+| Xray `26.12.22` | `/v2ray-json`, standard template | 34/34 egress choices matched their assigned role across two users (direct Panel, direct Node, Cascade) |
+| Xray `26.11.9` | `/v2ray-json`, standard template | 34/34 egress choices matched across two users |
+| Xray `26.12.22` | base64 share-link subscription | 17/17 imported links delivered traffic to the assigned role |
+| Mihomo `1.19.36` | `/mihomo` YAML | 17/17 proxies delivered traffic to the assigned role |
+| sing-box `1.14.11` | `/singbox` JSON, standard and RU-split templates | `sing-box check` exited 0 on both unchanged payloads |
+
+These are point-in-time measurements of the pinned clients; comparison with older client releases is tracked separately in the compatibility backlog (RC-3).
 
 ## Test safety and traffic evidence
 

@@ -41,6 +41,7 @@ modules/cascade.py
 modules/cascade_backup.py
 modules/cascade_cli.py
 modules/cascade_live_probe.py
+modules/component_update.sh
 modules/deployment_state.py
 modules/draft.sh
 modules/egress.py

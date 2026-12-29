@@ -166,6 +166,29 @@ class _VisionFlags:
 class _GateHost:
     """One throwaway container, the address it was given and a root SSH client."""
 
+    @contextlib.contextmanager
+    def key_agent(self, case_id: str) -> Iterator[str]:
+        with tempfile.TemporaryDirectory(prefix="gowave-agent-") as directory:
+            socket = str(Path(directory) / "agent.sock")
+            with subprocess.Popen(["ssh-agent", "-D", "-a", socket], stdout=subprocess.DEVNULL) as agent:
+                try:
+                    ready = wait_until(lambda: agent.poll() is not None or Path(socket).is_socket(),
+                                       10, "SSH agent socket", interval_seconds=0.05)
+                    require(case_id, ready and agent.poll() is None, "SSH agent did not start")
+                    added = subprocess.run(
+                        ["ssh-add", self.ssh.key_path], capture_output=True, text=True, timeout=30,
+                        env={"SSH_AUTH_SOCK": socket},
+                    )
+                    require(case_id, added.returncode == 0, "Could not add the test Node key")
+                    yield socket
+                finally:
+                    agent.terminate()
+                    try:
+                        agent.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        agent.kill()
+                        agent.wait()
+
     def __init__(
         self, name: str, address: str, ssh: SSHClient, podman: Any, distribution: str,
     ) -> None:

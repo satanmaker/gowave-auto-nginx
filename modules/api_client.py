@@ -39,11 +39,11 @@ GEOIP_LITE_URL = (
 GEOIP_LITE_SHA256 = "4e6688f260ff41606b85921c243ed579d0e5cc9c6194b0ff876fc0c9e2ae80ec"
 GEOIP_SHA256 = "1020cc2400c0091965a77df19440779a5a24210177addab8018ff9d2138529e7"
 GEOSITE_SOURCE = "Loyalsoldier/v2ray-rules-dat"
-GEOSITE_RELEASE = "202612202206"
+GEOSITE_RELEASE = "202612290344"
 GEOSITE_URL = (
-    "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612202206/geosite.dat"
+    "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612290344/geosite.dat"
 )
-GEOSITE_SHA256 = "31d02d843e26c8d2cd99ddd914211b1c78bf70ebfac88ff77d27134ac8685602"
+GEOSITE_SHA256 = "ec84273c9e8512618f0d0afd3b582034b35748b64d903990ba48eb7e9af694dd"
 #: Legacy aliases kept for state/diagnostics readers; both providers carry their own pin.
 PINNED_GEOSITE_SHA256 = GEOSITE_SHA256
 PINNED_GEOIP_SHA256 = GEOIP_SHA256
@@ -495,7 +495,7 @@ def _is_api_rule(rule):
 def extract_managed_inbound_tags(config, *, trunk_inbound_tags=()):
     """Read real inbound tags from a config document, excluding internal API listeners."""
     trunk_set = {
-        str(tag) for tag in trunk_inbound_tags
+        str(tag) for tag in (trunk_inbound_tags or ())
         if isinstance(tag, str) and tag and tag not in _API_INBOUND_TAGS
     }
     client_tags = []
@@ -1185,19 +1185,33 @@ def profile_geodata_assets(raw_config):
 
 def profile_has_complete_geodata_assets(raw_config):
     """Return True iff `geodata.assets` names exactly the pinned pair."""
-    assets = profile_geodata_assets(raw_config)
-    expected_files = {item["file"]: item["url"] for item in GEODATA_ASSETS}
-    if len(assets) != len(expected_files):
+    assets = profile_geodata(raw_config).get("assets")
+    return isinstance(assets, list) and len(assets) == len(GEODATA_ASSETS) and all(
+        item in assets for item in GEODATA_ASSETS
+    )
+
+
+def profile_has_legacy_geodata_assets(raw_config):
+    """Recognize only complete pairs shipped by the previous two installers."""
+    assets = profile_geodata(raw_config).get("assets")
+    if not isinstance(assets, list) or len(assets) != 2:
         return False
-    for item in assets:
-        if expected_files.get(item.get("file")) != item.get("url"):
-            return False
-    return True
+    previous_site = {
+        "file": "geosite.dat",
+        "url": "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612202206/geosite.dat",
+    }
+    return previous_site in assets and any(
+        {"file": "geoip.dat", "url": f"https://github.com/XTLS/Xray-rules-dat/releases/download/{release}/geoip-lite.dat.gz"} in assets
+        for release in ("20261219210220", "20261227220010")
+    )
 
 
 def profile_has_external_geodata_assets(raw_config):
-    """Return True iff `geodata.assets` is configured and differs from the pinned pair."""
-    return bool(profile_geodata_assets(raw_config)) and not profile_has_complete_geodata_assets(raw_config)
+    """Refuse operator-defined assets while permitting known managed upgrades."""
+    assets = profile_geodata(raw_config).get("assets")
+    return assets not in (None, []) and not (
+        profile_has_complete_geodata_assets(raw_config) or profile_has_legacy_geodata_assets(raw_config)
+    )
 
 
 def profile_protocol_composition(raw_config):
@@ -2753,6 +2767,35 @@ class GoWaveClient:
         ):
             raise GoWaveAPIError('The Panel returned an unreadable node inventory')
         return nodes
+
+    def wait_for_user_resync_window(self, node_uuids, *, timeout=120):
+        """Wait for fresh Panel metrics outside the post-start user resync window."""
+        targets = set(node_uuids)
+        deadline = time.monotonic() + timeout
+        previous = {}
+        settled = set()
+        while time.monotonic() < deadline:
+            nodes = {node['uuid']: node for node in self.list_nodes()}
+            for uuid in targets:
+                node = nodes.get(uuid)
+                if not node or node.get('isDisabled'):
+                    raise GoWaveAPIError('Cannot verify traffic: target node missing or disabled')
+                uptime = node.get('xrayUptime') if node.get('isConnected') else None
+                # Panel 1.5.1 polls health and stats independently. The last
+                # user batch can race the first stats sample at or above 35s.
+                if type(uptime) is not int or uptime <= 0:
+                    previous.pop(uuid, None)
+                    settled.discard(uuid)
+                    continue
+                if uptime < 35 or uptime < previous.get(uuid, uptime):
+                    settled.discard(uuid)
+                elif 35 <= previous.get(uuid, 0) < uptime:
+                    settled.add(uuid)
+                previous[uuid] = uptime
+            if settled == targets:
+                return
+            time.sleep(min(2.0, max(0.0, deadline - time.monotonic())))
+        raise GoWaveAPIError('Timed out waiting for fresh Xray uptime outside the user resync window')
 
     def verify_node_associations(self, node_uuid, profile_uuid, host_uuids, cascade_host_uuids=None):
         if not node_uuid or not isinstance(profile_uuid, str) or not profile_uuid:
@@ -4414,10 +4457,25 @@ def rename_profile_domains(client, identity, previous_reality, new_reality,
                     if reality.get("serverName") != new_reality:
                         reality["serverName"] = new_reality
                         trunk_changed += 1
-            vnext = ((outbound.get("settings") or {}).get("vnext") or [])
-            if isinstance(vnext, list) and vnext and isinstance(vnext[0], dict):
-                if _domain_key(vnext[0].get("address")) == old_name and vnext[0].get("address") != new_reality:
-                    vnext[0]["address"] = new_reality
+            ob_settings = outbound.get("settings")
+            if isinstance(ob_settings, dict):
+                has_vnext = "vnext" in ob_settings
+                has_flat_addr = "address" in ob_settings and ob_settings.get("address") is not None
+                if has_vnext and has_flat_addr:
+                    raise GoWaveAPIError(
+                        f"Dependent Entry profile {uuid} outbound {tag!r} mixes legacy 'vnext' and flat 'address'"
+                    )
+                if has_vnext:
+                    vnext = ob_settings.get("vnext") or []
+                    if not isinstance(vnext, list) or len(vnext) != 1 or not isinstance(vnext[0], dict):
+                        raise GoWaveAPIError(
+                            f"Dependent Entry profile {uuid} outbound {tag!r} has ambiguous vnext entries"
+                        )
+                    if _domain_key(vnext[0].get("address")) == old_name and vnext[0].get("address") != new_reality:
+                        vnext[0]["address"] = new_reality
+                        trunk_changed += 1
+                elif _domain_key(ob_settings.get("address")) == old_name and ob_settings.get("address") != new_reality:
+                    ob_settings["address"] = new_reality
                     trunk_changed += 1
         if not trunk_changed:
             continue
@@ -4429,6 +4487,67 @@ def rename_profile_domains(client, identity, previous_reality, new_reality,
         )
         changed.append(uuid)
     return changed
+
+
+def check_host_mux_compatibility(host: dict) -> tuple[bool, str]:
+    """Refuse silent migration when a Host carries manual `mux` settings.
+
+    On Xray 26.12.22 top-level `mux` on flat VLESS/Trojan outbounds is ignored,
+    so JSON parsing alone cannot prove multiplexing behavior is preserved.
+    """
+    if not isinstance(host, dict):
+        return True, ""
+    remark = str(host.get("remark") or host.get("uuid") or "<unnamed-host>")
+    candidates = [host.get("mux"), host.get("muxParams"), host.get("xrayMux")]
+    extra_raw = host.get("extra")
+    extra = {}
+    if isinstance(extra_raw, dict):
+        extra = extra_raw
+    elif isinstance(extra_raw, str) and extra_raw.strip():
+        try:
+            parsed_extra = json.loads(extra_raw)
+        except ValueError:
+            return (
+                False,
+                f"Host {remark!r} has unparseable 'extra' metadata; cannot verify manual mux compatibility",
+            )
+        if not isinstance(parsed_extra, dict):
+            return (
+                False,
+                f"Host {remark!r} has non-object 'extra' metadata; cannot verify manual mux compatibility",
+            )
+        extra = parsed_extra
+    elif extra_raw is not None and extra_raw != "":
+        return (
+            False,
+            f"Host {remark!r} has unsupported 'extra' metadata type; cannot verify manual mux compatibility",
+        )
+    if extra:
+        candidates.extend([extra.get("mux"), extra.get("muxParams"), extra.get("xrayMux")])
+    disabled_tokens = {"off", "false", "0", "none", "disabled", "null"}
+    for raw in candidates:
+        if isinstance(raw, str):
+            stripped = raw.strip()
+            if not stripped or stripped.lower() in disabled_tokens:
+                continue
+            try:
+                raw = json.loads(stripped)
+            except ValueError:
+                return (
+                    False,
+                    f"Host {remark!r} enables manual mux, whose behavior is not verified across Xray 26.11.9 and 26.12.22",
+                )
+        if raw is None or raw is False or raw == "" or raw == {}:
+            continue
+        if isinstance(raw, dict):
+            enabled = raw.get("enabled")
+            if enabled is False:
+                continue
+        return (
+            False,
+            f"Host {remark!r} enables manual mux, whose behavior is not verified across Xray 26.11.9 and 26.12.22",
+        )
+    return True, ""
 
 
 def verify_domain_change(client, identity, state_data, new_panel, new_reality,
@@ -4557,6 +4676,27 @@ def verify_domain_change(client, identity, state_data, new_panel, new_reality,
                 raise GoWaveAPIError(
                     f"Dependent Entry profile {ep_uuid} trunk {ttag} compiles SNI {sni!r}, not {new_reality}"
                 )
+            ob_settings = ob.get("settings")
+            if isinstance(ob_settings, dict):
+                has_vnext = "vnext" in ob_settings
+                has_flat_addr = "address" in ob_settings and ob_settings.get("address") is not None
+                if has_vnext and has_flat_addr:
+                    raise GoWaveAPIError(
+                        f"Dependent Entry profile {ep_uuid} trunk {ttag} mixes legacy 'vnext' and flat 'address'"
+                    )
+                if has_vnext:
+                    vnext = ob_settings.get("vnext")
+                    if not isinstance(vnext, list) or len(vnext) != 1 or not isinstance(vnext[0], dict):
+                        raise GoWaveAPIError(
+                            f"Dependent Entry profile {ep_uuid} trunk {ttag} has ambiguous vnext entries"
+                        )
+                    trunk_addr = _domain_key(vnext[0].get("address"))
+                else:
+                    trunk_addr = _domain_key(ob_settings.get("address"))
+                if stale_previous_domains and trunk_addr and trunk_addr in stale_previous_domains:
+                    raise GoWaveAPIError(
+                        f"Dependent Entry profile {ep_uuid} trunk {ttag} still dials stale domain {trunk_addr!r}"
+                    )
     if dep_cascades and isinstance(state.get("cascades"), dict):
         for cid in dep_cascades:
             live_c = state["cascades"].get(cid)

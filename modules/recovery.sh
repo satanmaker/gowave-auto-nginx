@@ -472,9 +472,30 @@ recover_boot_files() {
         return 1
     fi
 
-    local state snap_dir
+    local state snap_dir op
+    op=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -c "from modules.recovery import load_journal_file; print(load_journal_file('$JOURNAL_FILE').get('op', ''))")
     state=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -c "from modules.recovery import load_journal_file; print(load_journal_file('$JOURNAL_FILE').get('state', ''))")
     snap_dir=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -c "from modules.recovery import load_journal_file; print(load_journal_file('$JOURNAL_FILE').get('snapshot_dir', ''))")
+
+    if [[ "$op" == "component_update" ]]; then
+        if [[ "$state" == "COMPONENT_UPDATE_COMMITTED" || "$state" == "COMPONENT_UPDATE_ROLLED_BACK" ]]; then
+            return 0
+        fi
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$JOURNAL_FILE" >&2 <<'PY'
+import sys
+from modules.recovery import load_journal_file
+j = load_journal_file(sys.argv[1])
+print(
+    f"CRITICAL: unresolved component_update transaction in state {j.get('state')}: "
+    f"component={j.get('component')} target={j.get('target')} "
+    f"{j.get('from_version')} -> {j.get('to_version')} "
+    f"snapshot_dir={j.get('snapshot_dir') or '<none>'} "
+    f"error={j.get('error') or '<none>'}. "
+    "Reconcile this component manually before resuming mutations."
+)
+PY
+        return 1
+    fi
 
     if [[ "$state" == "APPLYING" || "$state" == "VERIFYING" || "$state" == "ROLLBACK_REQUIRED" ]]; then
         echo "Detected interrupted update/restore in state $state. Performing file rollback..."

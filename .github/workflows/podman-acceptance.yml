@@ -77,18 +77,19 @@ jobs:
         if: steps.base-images.outputs.cache-hit != 'true'
         run: sudo python3 -m tools.podman_e2e.image_cache --save /tmp/gowave-base-images
 
-  # Traffic-plane matrices run once per distribution with `--require-group recovery`
-  # enabled. The separate Lifecycle and Recovery checks below audit the four
-  # uploaded distribution artifacts from this single wave instead of re-running
-  # the full container matrices a second time.
+  # Both parts run in parallel on separate hosts. Only lifecycle owes recovery;
+  # the audit below checks all eight reports without running the suites again.
   aio-podman-acceptance:
     needs: base-images
-    name: All-in-One Podman Acceptance (${{ matrix.distribution }})
+    name: All-in-One Podman Acceptance (${{ matrix.distribution }}, ${{ matrix.part.name }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         distribution: [debian-12, debian-13, ubuntu-24.04, ubuntu-26.04]
+        part:
+          - {name: access, group: ''}
+          - {name: lifecycle, group: recovery}
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v6
@@ -97,8 +98,9 @@ jobs:
         with:
           distribution: ${{ matrix.distribution }}
           topology: aio
-          require-group: recovery
-          artifact-prefix: podman-aio-
+          aio-part: ${{ matrix.part.name }}
+          require-group: ${{ matrix.part.group }}
+          artifact-prefix: podman-aio-${{ matrix.part.name }}-
 
   multi-node-podman-acceptance:
     needs: base-images
@@ -216,7 +218,7 @@ jobs:
       - name: Verify All-in-One recovery group across all four distributions
         run: |
           runtime_archive="$(ls "$RUNNER_TEMP"/installer-runtime/gowave-auto-nginx-runtime-*.tar.gz)"
-          python3 -m tools.podman_e2e.gate --verify-group recovery --topology aio --artifacts downloaded-artifacts --runtime-archive "$runtime_archive"
+          python3 -m tools.podman_e2e.gate --verify-group recovery --topology aio --split-aio --artifacts downloaded-artifacts --runtime-archive "$runtime_archive"
 
   multi-node-recovery-required:
     name: Multi-Node Lifecycle and Recovery Acceptance

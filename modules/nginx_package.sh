@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+GOWAVE_PINNED_NGINX_VERSION="1.30.9"
+
 install_pinned_nginx() (
     # The Node payload runs with umask 077; APT verifies Signed-By as _apt, so
     # the public key, the source list and the index must be world-readable.
@@ -19,7 +21,7 @@ install_pinned_nginx() (
         amd64|arm64) ;;
         *) echo "Error: No approved NGINX package for $codename/$arch." >&2; return 1 ;;
     esac
-    version="1.30.8-1~${codename}"
+    version="${GOWAVE_PINNED_NGINX_VERSION}-1~${codename}"
     installed=$(dpkg-query -W -f='${Version}' nginx 2>/dev/null) || installed=""
     if [[ -n "$installed" ]] && dpkg --compare-versions "$installed" gt "$version"; then
         echo "Error: Refusing to downgrade installed NGINX $installed to $version." >&2
@@ -83,7 +85,19 @@ install_pinned_nginx() (
     fi
 
     if [[ "$installed" != "$version" ]] ||
-        ! (dpkg-deb --fsys-tarfile "${packages[0]}" | tar -xOf - ./usr/sbin/nginx | cmp -s - /usr/sbin/nginx); then
+        ! (dpkg-deb --fsys-tarfile "${packages[0]}" | tar -xOf - ./usr/sbin/nginx | cmp -s - "$nginx_bin"); then
+        if [[ -f /etc/nginx/nginx.conf && -x "$nginx_bin" ]]; then
+            "$nginx_bin" -t -c /etc/nginx/nginx.conf </dev/null >/dev/null || {
+                echo "Error: Current NGINX configuration failed 'nginx -t' with the running binary; refusing package change." >&2
+                return 1
+            }
+            dpkg-deb --fsys-tarfile "${packages[0]}" | tar -xOf - ./usr/sbin/nginx > "$scratch/candidate-nginx" || return 1
+            chmod 0755 "$scratch/candidate-nginx" || return 1
+            "$scratch/candidate-nginx" -t -c /etc/nginx/nginx.conf </dev/null >/dev/null || {
+                echo "Error: Current NGINX configuration failed 'nginx -t' with candidate NGINX $version; refusing package change." >&2
+                return 1
+            }
+        fi
         # `--no-remove` cannot be used here: the official `nginx` Conflicts with
         # and Replaces `nginx-common`/`nginx-core`, so removing the distribution
         # packages is the install, not an unwanted side effect.
@@ -91,7 +105,7 @@ install_pinned_nginx() (
             -o Dpkg::Options::=--force-confold install --reinstall "${packages[0]}" </dev/null || return 1
     fi
     if [[ "$(dpkg-query -W -f='${Status} ${Version}' nginx 2>/dev/null)" != "install ok installed $version" ]] ||
-        ! dpkg-deb --fsys-tarfile "${packages[0]}" | tar -xOf - ./usr/sbin/nginx | cmp -s - /usr/sbin/nginx; then
+        ! dpkg-deb --fsys-tarfile "${packages[0]}" | tar -xOf - ./usr/sbin/nginx | cmp -s - "$nginx_bin"; then
         echo "Error: Installed NGINX does not match the authenticated package $version." >&2
         return 1
     fi
@@ -102,3 +116,137 @@ install_pinned_nginx() (
     fi
     printf 'Verified official NGINX %s (%s, Stream SNI).\n' "$version" "$arch"
 )
+
+verify_nginx_running_binary() {
+    local expected_bin="${1:-${NGINX_BINARY:-/usr/sbin/nginx}}"
+    local timeout_s="${2:-30}"
+    python3 - "$expected_bin" "$timeout_s" <<'PY'
+import http.client
+import os
+from pathlib import Path
+import re
+import socket
+import ssl
+import sys
+import time
+
+
+def verify_https():
+    root = Path('/etc/nginx/conf.d')
+    config = root / 'gowave-panel.conf'
+    if not config.is_file():
+        config = root / 'gowave-node-https.conf'
+    text = config.read_text(encoding='utf-8')
+    name = re.search(r'^\s*server_name\s+([^;\s]+);', text, re.M)
+    cert = re.search(r'^\s*ssl_certificate\s+([^;\s]+);', text, re.M)
+    if not name or not cert:
+        raise ValueError(f'No managed TLS virtual host in {config}')
+    domain = name.group(1)
+    path = '/api/system/health' if config.name == 'gowave-panel.conf' else '/'
+    context = ssl.create_default_context(cafile=cert.group(1))
+    context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    with socket.create_connection(('127.0.0.1', 443), timeout=3) as raw:
+        with context.wrap_socket(raw, server_hostname=domain) as tls:
+            tls.sendall(f'GET {path} HTTP/1.1\r\nHost: {domain}\r\nConnection: close\r\n\r\n'.encode('ascii'))
+            with http.client.HTTPResponse(tls) as response:
+                response.begin()
+                if response.status != 200:
+                    raise ValueError(f'{domain}{path} returned HTTP {response.status}')
+                if path == '/api/system/health' and response.headers.get_content_type() != 'application/json':
+                    raise ValueError('Panel health endpoint did not return JSON')
+
+
+expected = os.path.realpath(sys.argv[1])
+timeout_s = max(1, int(sys.argv[2]))
+deadline = time.monotonic() + timeout_s
+
+
+def scan_nginx_pids():
+    found = []
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        pid = int(name)
+        try:
+            with open(f"/proc/{pid}/comm", "r", encoding="utf-8", errors="ignore") as handle:
+                comm = handle.read().strip()
+            if comm != "nginx":
+                continue
+            exe = os.readlink(f"/proc/{pid}/exe")
+        except OSError:
+            continue
+        found.append((pid, exe))
+    return found
+
+
+while True:
+    rows = scan_nginx_pids()
+    mismatched = [(pid, exe) for pid, exe in rows if exe != expected]
+    detail = ", ".join(f"pid={pid} exe={exe}" for pid, exe in mismatched) or "no running nginx process"
+    if rows and not mismatched:
+        try:
+            verify_https()
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            detail = f"HTTPS/SNI: {exc}"
+        else:
+            print(f"Verified {len(rows)} running nginx process(es) executing {expected} and HTTPS/SNI.")
+            sys.exit(0)
+    if time.monotonic() >= deadline:
+        print(
+            f"Error: NGINX binary switch incomplete after {timeout_s}s; remaining mismatched process(es): {detail}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    time.sleep(1.0)
+PY
+}
+
+graceful_upgrade_nginx_process() {
+    local expected_bin="${1:-${NGINX_BINARY:-/usr/sbin/nginx}}"
+    local wait_s="${2:-15}"
+    local pid_file="${NGINX_PID_FILE:-/run/nginx.pid}"
+    local oldbin_pid_file="${pid_file}.oldbin"
+    local old_pid="" new_pid="" expected_real="" new_exe="" deadline=0
+
+    if [[ -f "$pid_file" ]]; then
+        old_pid=$(cat "$pid_file" 2>/dev/null || true)
+    fi
+    if [[ -z "$old_pid" || ! "$old_pid" =~ ^[0-9]+$ ]] && command -v systemctl >/dev/null 2>&1; then
+        old_pid=$(systemctl show -p MainPID --value nginx 2>/dev/null || true)
+    fi
+    if [[ -z "$old_pid" || ! "$old_pid" =~ ^[0-9]+$ ]] || (( old_pid <= 0 )); then
+        echo "Error: Could not determine running NGINX main PID for graceful binary upgrade." >&2
+        return 1
+    fi
+    if ! kill -0 "$old_pid" 2>/dev/null; then
+        echo "Error: NGINX main PID $old_pid is not running." >&2
+        return 1
+    fi
+
+    if ! kill -USR2 "$old_pid"; then
+        echo "Error: Failed to send USR2 to NGINX main PID $old_pid; keeping live process." >&2
+        return 1
+    fi
+
+    expected_real=$(realpath -m "$expected_bin" 2>/dev/null || printf '%s' "$expected_bin")
+    deadline=$((SECONDS + wait_s))
+    while (( SECONDS < deadline )); do
+        if [[ -s "$oldbin_pid_file" && -s "$pid_file" ]]; then
+            new_pid=$(cat "$pid_file" 2>/dev/null || true)
+            if [[ "$new_pid" =~ ^[0-9]+$ ]] && (( new_pid > 0 && new_pid != old_pid )) && kill -0 "$new_pid" 2>/dev/null; then
+                new_exe=$(readlink -f "/proc/${new_pid}/exe" 2>/dev/null || true)
+                if [[ "$new_exe" == "$expected_real" ]]; then
+                    if ! kill -QUIT "$old_pid"; then
+                        echo "Error: Failed to send QUIT to old NGINX main PID $old_pid after new main process $new_pid started." >&2
+                        return 1
+                    fi
+                    return 0
+                fi
+            fi
+        fi
+        sleep 0.5
+    done
+
+    echo "Error: New NGINX main process running $expected_real did not start within ${wait_s}s; keeping old PID $old_pid alive." >&2
+    return 1
+}

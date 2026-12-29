@@ -39,8 +39,9 @@ QUICK_START = '''(
   bash "$installer"
 )'''
 OWNER_FILES = (
-    "gowave-auto.sh", "modules/os.sh", "modules/xray_core.sh",
-    "modules/panel.sh", "modules/node.sh", "tests/cases/matrix.yaml",
+    "gowave-auto.sh", "gowave-node-auto.sh", "modules/os.sh", "modules/xray_core.sh",
+    "modules/panel.sh", "modules/node.sh", "modules/server_routing_runtime.py",
+    "modules/api_client.py", "tests/cases/matrix.yaml",
     "assets/xray/vless-reality.json",
 )
 
@@ -100,6 +101,12 @@ def assignment(root: Path, module: str, variable: str) -> str:
     return match[1]
 
 
+def py_assignment(root: Path, module: str, variable: str) -> str:
+    match = re.search(rf'^{re.escape(variable)}\s*=\s*"([^"]+)"', read(root, module), re.M)
+    require(match is not None, f"{module}: missing default {variable}")
+    return match[1]
+
+
 def result_section(text: str, heading: str) -> str:
     require(heading in text, f"missing result section: {heading}")
     start = text.index(heading)
@@ -126,6 +133,51 @@ def audit(root: Path) -> None:
     )
     require(bool(os_versions), "no supported platform versions found")
     core = assignment(root, "modules/xray_core.sh", "GOWAVE_PINNED_XRAY_VERSION")
+    for key in (
+        "GOWAVE_PINNED_XRAY_VERSION",
+        "GOWAVE_PINNED_XRAY_AMD64_URL",
+        "GOWAVE_PINNED_XRAY_AMD64_SHA256",
+        "GOWAVE_PINNED_XRAY_ARM64_URL",
+        "GOWAVE_PINNED_XRAY_ARM64_SHA256",
+        "GOWAVE_PINNED_GEOIP_RELEASE",
+        "GOWAVE_PINNED_GEOIP_URL",
+        "GOWAVE_PINNED_GEOIP_ARCHIVE_SHA256",
+        "GOWAVE_PINNED_GEOIP_SHA256",
+        "GOWAVE_PINNED_GEOSITE_RELEASE",
+        "GOWAVE_PINNED_GEOSITE_URL",
+        "GOWAVE_PINNED_GEOSITE_SHA256",
+    ):
+        require(
+            assignment(root, "modules/xray_core.sh", key) == assignment(root, "gowave-node-auto.sh", key),
+            f"{key} differs between modules/xray_core.sh and gowave-node-auto.sh",
+        )
+    require(
+        py_assignment(root, "modules/server_routing_runtime.py", "PINNED_XRAY_CORE_VERSION") == core,
+        "PINNED_XRAY_CORE_VERSION disagrees with modules/xray_core.sh",
+    )
+    require(str(matrix["xray_version"]) == core, "matrix xray_version disagrees with modules/xray_core.sh")
+    matrix_doc = yaml.safe_load(read(root, "tests/cases/matrix.yaml"))
+    xray_client = next((c for c in matrix_doc.get("clients") or [] if c.get("id") == "xray"), {})
+    require(
+        (xray_client.get("artifact") or {}).get("url") == assignment(root, "modules/xray_core.sh", "GOWAVE_PINNED_XRAY_AMD64_URL")
+        and (xray_client.get("artifact") or {}).get("sha256") == assignment(root, "modules/xray_core.sh", "GOWAVE_PINNED_XRAY_AMD64_SHA256"),
+        "matrix xray client artifact disagrees with modules/xray_core.sh amd64 pin",
+    )
+    geodata_doc = matrix_doc.get("geodata") or {}
+    require(
+        (geodata_doc.get("geoip") or {}).get("release") == assignment(root, "modules/xray_core.sh", "GOWAVE_PINNED_GEOIP_RELEASE")
+        and (geodata_doc.get("geoip") or {}).get("sha256") == assignment(root, "modules/xray_core.sh", "GOWAVE_PINNED_GEOIP_SHA256")
+        and (geodata_doc.get("geosite") or {}).get("release") == assignment(root, "modules/xray_core.sh", "GOWAVE_PINNED_GEOSITE_RELEASE")
+        and (geodata_doc.get("geosite") or {}).get("sha256") == assignment(root, "modules/xray_core.sh", "GOWAVE_PINNED_GEOSITE_SHA256"),
+        "matrix geodata pins disagree with modules/xray_core.sh",
+    )
+    require(
+        py_assignment(root, "modules/api_client.py", "GEOSITE_RELEASE") == assignment(root, "modules/xray_core.sh", "GOWAVE_PINNED_GEOSITE_RELEASE")
+        and py_assignment(root, "modules/api_client.py", "GEOSITE_SHA256") == assignment(root, "modules/xray_core.sh", "GOWAVE_PINNED_GEOSITE_SHA256")
+        and py_assignment(root, "modules/api_client.py", "GEOIP_RELEASE") == assignment(root, "modules/xray_core.sh", "GOWAVE_PINNED_GEOIP_RELEASE")
+        and py_assignment(root, "modules/api_client.py", "GEOIP_SHA256") == assignment(root, "modules/xray_core.sh", "GOWAVE_PINNED_GEOIP_SHA256"),
+        "modules/api_client.py geodata pins disagree with modules/xray_core.sh",
+    )
     pins = []
     for component, module, default, variable in (
         ("panel", "modules/panel.sh", "GOWAVE_DEFAULT_VERSION", "GOWAVE_PANEL_VERSION"),

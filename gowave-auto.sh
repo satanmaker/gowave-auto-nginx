@@ -43,6 +43,7 @@ source "$SCRIPT_DIR/modules/ssh_bootstrap.sh"
 source "$SCRIPT_DIR/modules/security.sh"
 source "$SCRIPT_DIR/modules/firewall.sh"
 source "$SCRIPT_DIR/modules/panel.sh"
+source "$SCRIPT_DIR/modules/component_update.sh"
 source "$SCRIPT_DIR/modules/node.sh"
 source "$SCRIPT_DIR/modules/nginx.sh"
 source "$SCRIPT_DIR/modules/migration.sh"
@@ -2843,6 +2844,23 @@ PY
             if [[ "$node_ipv6_enabled" == "1" ]]; then
                 node_dns_query_strategy="UseIP"
             fi
+            local node_machine_binding=""
+            local _mb_ssh_opts=(-T -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known_hosts" -o ConnectTimeout=15 -p "$ssh_port")
+            if [[ -n "${GOWAVE_SSH_KEY:-}" && -r "${GOWAVE_SSH_KEY:-}" ]]; then
+                _mb_ssh_opts+=(-i "$GOWAVE_SSH_KEY")
+            fi
+            local _raw_mid=""
+            if _raw_mid=$(ssh "${_mb_ssh_opts[@]}" -- "${ssh_user}@${ip}" \
+                'cat /etc/machine-id 2>/dev/null || cat /var/lib/dbus/machine-id 2>/dev/null || true' </dev/null 2>/dev/null); then
+                _raw_mid="${_raw_mid//[[:space:]]/}"
+                if [[ "$_raw_mid" =~ ^[0-9a-f]{32}$ ]]; then
+                    local _mb_digest=""
+                    _mb_digest=$(printf 'gowave-node-binding-v1\n%s' "$_raw_mid" | sha256sum | awk '{print $1}')
+                    if [[ "$_mb_digest" =~ ^[0-9a-f]{64}$ ]]; then
+                        node_machine_binding="$_mb_digest"
+                    fi
+                fi
+            fi
 
             # 2. Register the node using argv for data and FD 3 for the password.
             # User-controlled values are never interpolated into Python source.
@@ -2862,6 +2880,10 @@ PY
                 GOWAVE_NODE_INCLUDE_HYSTERIA2="$include_hysteria2" \
                 GOWAVE_IPV6_ENABLED="$node_ipv6_enabled" \
                 GOWAVE_DNS_QUERY_STRATEGY="$node_dns_query_strategy" \
+                GOWAVE_NODE_SSH_PORT="$ssh_port" \
+                GOWAVE_NODE_SSH_USER="$ssh_user" \
+                GOWAVE_NODE_KNOWN_HOSTS="$known_hosts" \
+                GOWAVE_NODE_MACHINE_BINDING="$node_machine_binding" \
                 python3 - \
                 "$SCRIPT_DIR" "$name" "$ip" "$node_domain" "$reality_domain" \
                 "$node_port" "$JOURNAL_FILE" "$STATE_FILE" "$vision_domain" <<'PY' || register_rc=$?
@@ -3158,6 +3180,18 @@ if node_country:
     node_entry["country"] = node_country
 if host_uuids:
     node_entry["hostUuids"] = list(host_uuids)
+_ssh_port_env = (os.environ.get("GOWAVE_NODE_SSH_PORT") or "").strip()
+if _ssh_port_env.isdigit():
+    node_entry["sshPort"] = int(_ssh_port_env)
+_ssh_user_env = (os.environ.get("GOWAVE_NODE_SSH_USER") or "").strip()
+if _ssh_user_env:
+    node_entry["sshUser"] = _ssh_user_env
+_known_hosts_env = (os.environ.get("GOWAVE_NODE_KNOWN_HOSTS") or "").strip()
+if _known_hosts_env:
+    node_entry["knownHosts"] = _known_hosts_env
+_binding_env = (os.environ.get("GOWAVE_NODE_MACHINE_BINDING") or "").strip().lower()
+if len(_binding_env) == 64 and all(c in "0123456789abcdef" for c in _binding_env):
+    node_entry["machineBinding"] = {"version": 1, "digest": _binding_env}
 record_node_in_state(state_data, node_entry, existing_index)
 atomic_write_state(state_data, state_path)
 
@@ -5554,6 +5588,8 @@ main_menu() {
     printf ' r) %s\n' "$(t menu.option.server_routing)"
     printf ' d) %s\n' "$(t menu.option.server_dns)"
     printf ' c) %s\n' "$(t menu.option.cascade)"
+    printf ' n) %s\n' "$(t menu.option.nginx_update)"
+    printf ' x) %s\n' "$(t menu.option.xray_update)"
     printf ' 0) %s\n' "$(t menu.option.exit)"
     echo ""
     local choice
@@ -5590,6 +5626,8 @@ main_menu() {
         r|R) menu_action menu_routing_action ;;
         d|D) menu_action menu_dns_action ;;
         c|C) menu_action menu_cascade_action ;;
+        n|N) menu_action menu_nginx_update_action ;;
+        x|X) menu_action menu_xray_update_action ;;
         0) exit 0 ;;
         *) echo "Invalid option." ;;
     esac
@@ -5601,7 +5639,7 @@ cmd_interactive() {
     local configured="${GOWAVE_WIZARD_LANG:-}"
     if [[ -z "$configured" || ! $(wizard_language_for "$configured" >/dev/null 2>&1; echo $?) -eq 0 ]]; then
         if [[ ! -t 0 ]]; then
-            printf 'Usage: gowave-auto.sh {status|health|install|node|routing|dns|cascade|channel|domain-change|backup|restore|uninstall|user links <id>|recover}\n' >&2
+            printf 'Usage: gowave-auto.sh {status|health|install|node|routing|dns|cascade|nginx|xray|channel|domain-change|backup|restore|uninstall|user links <id>|recover}\n' >&2
             return 2
         fi
     fi
@@ -5649,6 +5687,18 @@ else
             cmd_cascade "$@" || cascade_rc=$?
             exit "$cascade_rc"
             ;;
+        nginx)
+            shift
+            nginx_rc=0
+            cmd_nginx_update "$@" || nginx_rc=$?
+            exit "$nginx_rc"
+            ;;
+        xray)
+            shift
+            xray_rc=0
+            cmd_xray_update "$@" || xray_rc=$?
+            exit "$xray_rc"
+            ;;
         channel) shift; switch_channel "$@" ;;
         domain-change) shift; cmd_domain_change "$@" ;;
         backup) shift; "$SCRIPT_DIR/assets/backup/gowave-backup.sh" backup "$@" ;;
@@ -5686,7 +5736,7 @@ else
             esac
             ;;
         *)
-            echo "Usage: gowave-auto.sh {status|health|install|node|routing|dns|cascade|channel|domain-change|backup|restore|uninstall|user links <id>|recover}"
+            echo "Usage: gowave-auto.sh {status|health|install|node|routing|dns|cascade|nginx|xray|channel|domain-change|backup|restore|uninstall|user links <id>|recover}"
             exit 1
             ;;
     esac

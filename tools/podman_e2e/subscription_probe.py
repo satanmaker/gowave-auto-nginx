@@ -203,15 +203,11 @@ def outbound_from_link(link: Dict[str, str], tag: str) -> Dict[str, Any]:
 
     if protocol == "vless":
         settings: Dict[str, Any] = {
-            "vnext": [{
-                "address": link["host"],
-                "port": port,
-                "users": [{
-                    "id": link["credential"],
-                    "encryption": "none",
-                    "flow": link["flow"] or "",
-                }],
-            }],
+            "address": link["host"],
+            "port": port,
+            "id": link["credential"],
+            "encryption": "none",
+            "flow": link["flow"] or "",
         }
         xray_protocol = "vless"
     elif protocol == "hysteria2":
@@ -222,11 +218,11 @@ def outbound_from_link(link: Dict[str, str], tag: str) -> Dict[str, Any]:
         }
         xray_protocol = "hysteria"
     else:
-        settings = {"servers": [{
+        settings = {
             "address": link["host"],
             "port": port,
             "password": link["credential"],
-        }]}
+        }
         xray_protocol = protocol
 
     stream: Dict[str, Any] = {"network": network}
@@ -291,18 +287,26 @@ def outbound_identity(outbound: Dict[str, Any]) -> Optional[Tuple[str, ...]]:
     settings = outbound.get("settings") or {}
     stream = outbound.get("streamSettings") or {}
     if protocol == "vless":
-        servers = settings.get("vnext") or [{}]
-        host = str(servers[0].get("address") or "")
-        port = str(servers[0].get("port") or "")
+        if "vnext" in settings:
+            servers = settings.get("vnext") or [{}]
+            host = str(servers[0].get("address") or "")
+            port = str(servers[0].get("port") or "")
+        else:
+            host = str(settings.get("address") or "")
+            port = str(settings.get("port") or "")
         normalized_protocol = "vless"
     elif protocol == "hysteria":
         host = str(settings.get("address") or "")
         port = str(settings.get("port") or "")
         normalized_protocol = "hysteria2"
     else:
-        servers = settings.get("servers") or [{}]
-        host = str(servers[0].get("address") or "")
-        port = str(servers[0].get("port") or "")
+        if "servers" in settings:
+            servers = settings.get("servers") or [{}]
+            host = str(servers[0].get("address") or "")
+            port = str(servers[0].get("port") or "")
+        else:
+            host = str(settings.get("address") or "")
+            port = str(settings.get("port") or "")
         normalized_protocol = protocol
     tls_settings = stream.get("tlsSettings") or {}
     reality_settings = stream.get("realitySettings") or {}

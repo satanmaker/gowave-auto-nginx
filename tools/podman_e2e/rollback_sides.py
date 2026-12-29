@@ -303,23 +303,8 @@ def case_node_and_api_rollback_are_both_required(
             require(CASE_ID, prepared.returncode == 0,
                     f"the Node host could not install python3: "
                     f"{(prepared.stderr or prepared.stdout or '')[-400:]}")
-            agent = subprocess.run(["ssh-agent", "-s"], capture_output=True, text=True, timeout=30)
-            require(CASE_ID, agent.returncode == 0,
-                    f"ssh-agent could not start: {(agent.stderr or agent.stdout or '')[-300:]}")
-            agent_sock = ""
-            for token in (agent.stdout or "").split(";"):
-                if token.strip().startswith("SSH_AUTH_SOCK="):
-                    agent_sock = token.strip().split("=", 1)[1]
-            require(CASE_ID, bool(agent_sock), "ssh-agent printed no socket path")
-            added = subprocess.run(
-                ["ssh-add", gate.ssh.key_path], capture_output=True, text=True, timeout=30,
-                env={**os.environ, "SSH_AUTH_SOCK": agent_sock},
-            )
-            require(CASE_ID, added.returncode == 0,
-                    f"the Node key could not be added to ssh-agent: "
-                    f"{(added.stderr or added.stdout or '')[-300:]}")
-            extra_env = {"SSH_AUTH_SOCK": agent_sock}
-            try:
+            with gate.key_agent(CASE_ID) as agent_sock:
+                extra_env = {"SSH_AUTH_SOCK": agent_sock}
                 for name, _state, _node_exit in SCENARIOS:
                     tx_dir = f"/var/lib/gowave-auto-nginx/recovery/node_install_{name}"
                     prepare = (
@@ -382,11 +367,6 @@ def case_node_and_api_rollback_are_both_required(
                 for name in facts:
                     facts[name]["tx_dir_removed"] = tx_removed[name]
                 evidence = _evidence(facts)
-            finally:
-                subprocess.run(
-                    ["ssh-agent", "-k"], capture_output=True, text=True, timeout=30,
-                    env={**os.environ, "SSH_AUTH_SOCK": agent_sock},
-                )
         for name, item in facts.items():
             require(CASE_ID, item["exit"] in ("0", "1"),
                     f"the {name} run did not report an exit status")

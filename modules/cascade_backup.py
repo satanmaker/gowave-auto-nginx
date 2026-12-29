@@ -7,12 +7,17 @@ from pathlib import Path
 import sqlite3
 
 from modules.api_client import (
+    GEODATA_ASSETS,
     GoWaveAPIError,
+    check_host_mux_compatibility,
+    profile_has_legacy_geodata_assets,
     get_cascade_retired_routes_map,
     get_cascades_map,
     validate_cascades_state,
     validate_compiled_protected_routing,
 )
+from modules.cascade import CascadeGraphError, migrate_entry_profile_outbounds
+from modules.server_routing_runtime import is_managed_standard_profile
 
 
 class CascadeBackupPreflightError(ValueError):
@@ -236,15 +241,54 @@ def preflight_panel_cascade_restore(
             if not same_active:
                 all_retired.setdefault(ent_u, set()).add(rid)
 
+        # Always check host manual-mux compatibility and legacy vnext/servers outbounds
+        # during preflight (even for non-cascade restores) so failures happen before
+        # gowave.service is stopped and before APPLYING begins.
+        if "hosts" in tables:
+            h_cols = {row[1] for row in conn.execute("PRAGMA table_info(hosts);").fetchall()}
+            host_extra_cols = [c for c in ("mux", "mux_params", "xray_mux", "extra") if c in h_cols]
+            if host_extra_cols and "uuid" in h_cols:
+                select_expr = ", ".join(["uuid", *host_extra_cols])
+                for row in conn.execute(f"SELECT {select_expr} FROM hosts;").fetchall():
+                    h_doc = {"uuid": str(row[0])}
+                    for idx, col in enumerate(host_extra_cols, start=1):
+                        key = {"mux_params": "muxParams", "xray_mux": "xrayMux"}.get(col, col)
+                        h_doc[key] = row[idx]
+                    mux_ok, mux_reason = check_host_mux_compatibility(h_doc)
+                    if not mux_ok:
+                        raise CascadeBackupPreflightError(mux_reason)
+
         if effective_state is None:
             if has_db_artifacts:
                 raise CascadeBackupPreflightError(
                     "Archived DB contains Cascade trunk outbounds or Host route markers, "
                     "but neither archived nor live state.json is present"
                 )
+            if "config_profiles" in tables:
+                cp_cols = {row[1] for row in conn.execute("PRAGMA table_info(config_profiles);").fetchall()}
+                if {"uuid", "config"} <= cp_cols:
+                    for prof_uuid, raw_cfg in conn.execute("SELECT uuid, config FROM config_profiles;").fetchall():
+                        cfg = _parse_config_json(raw_cfg)
+                        try:
+                            migrate_entry_profile_outbounds(cfg, cascade_tags=set(), allow_foreign_legacy=False)
+                        except CascadeGraphError as exc:
+                            raise CascadeBackupPreflightError(
+                                f"Archived profile {prof_uuid!r} failed flat-VLESS preflight: {exc}"
+                            ) from exc
             return {"checked": False, "merged_state": None, "state_modified": False}
 
         if not active_cascades and not all_retired and not has_db_artifacts:
+            if "config_profiles" in tables:
+                cp_cols = {row[1] for row in conn.execute("PRAGMA table_info(config_profiles);").fetchall()}
+                if {"uuid", "config"} <= cp_cols:
+                    for prof_uuid, raw_cfg in conn.execute("SELECT uuid, config FROM config_profiles;").fetchall():
+                        cfg = _parse_config_json(raw_cfg)
+                        try:
+                            migrate_entry_profile_outbounds(cfg, cascade_tags=set(), allow_foreign_legacy=False)
+                        except CascadeGraphError as exc:
+                            raise CascadeBackupPreflightError(
+                                f"Archived profile {prof_uuid!r} failed flat-VLESS preflight: {exc}"
+                            ) from exc
             return {"checked": False, "merged_state": effective_state, "state_modified": False}
 
         cols = _require_cascade_schema(conn, tables)
@@ -321,6 +365,29 @@ def preflight_panel_cascade_restore(
                 db_hosts[str(h_u)]["nodes"].add(str(n_u))
     finally:
         conn.close()
+
+    # Precompute managed trunk tags per Entry profile across ALL active cascades so
+    # two cascades sharing one legacy vnext profile do not reject each other.
+    cascade_tags_by_profile: dict[str, set[str]] = {}
+    for cid, cdata in active_cascades.items():
+        ent_uuid = cdata["entry_node"]["uuid"]
+        ent_row = db_nodes.get(ent_uuid)
+        if ent_row and ent_row["active_profile_uuid"]:
+            cascade_tags_by_profile.setdefault(ent_row["active_profile_uuid"], set()).add(
+                f"cascade-trunk-{cid}"
+            )
+
+    for profile_uuid, profile in db_profiles.items():
+        try:
+            migrate_entry_profile_outbounds(
+                profile["config"],
+                cascade_tags=cascade_tags_by_profile.get(profile_uuid, set()),
+                allow_foreign_legacy=False,
+            )
+        except CascadeGraphError as exc:
+            raise CascadeBackupPreflightError(
+                f"Archived profile {profile_uuid!r} cannot be safely migrated to flat VLESS: {exc}"
+            ) from exc
 
     # Verify active cascades against archived SQLite entities.
     for cid, cdata in active_cascades.items():
@@ -411,6 +478,7 @@ def preflight_panel_cascade_restore(
 
         ent_cfg = db_profiles[ent_profile_uuid]["config"]
         shared = cdata.get("access_mode") == "shared"
+
         try:
             if "routing_sha256" in cdata:
                 from modules.api_client import cascade_routing_digest
@@ -510,4 +578,59 @@ def preflight_panel_cascade_restore(
         "checked": True,
         "merged_state": merged_state,
         "state_modified": state_modified,
+        "cascade_tags_by_profile": {
+            prof_uuid: sorted(tags) for prof_uuid, tags in cascade_tags_by_profile.items()
+        },
     }
+
+
+def migrate_restored_cascade_profiles(
+    db_path: Path | str,
+    cascade_tags_by_profile: dict[str, set[str]] | None = None,
+) -> dict:
+    """Flatten managed `cascade-trunk-*` VLESS outbounds in a *copied* restored SQLite DB.
+
+    Validates every affected profile before committing one SQLite transaction.
+    Never modifies the original backup archive.
+    """
+    target = Path(db_path)
+    conn = sqlite3.connect(str(target))
+    try:
+        has_profiles = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='config_profiles';"
+        ).fetchone()
+        if has_profiles is None:
+            return {"updatedProfiles": [], "migratedTags": {}}
+        rows = conn.execute("SELECT uuid, config FROM config_profiles;").fetchall()
+        planned: list[tuple[str, str, list[str]]] = []
+        for prof_uuid, raw_cfg in rows:
+            cfg = _parse_config_json(raw_cfg)
+            tags = (cascade_tags_by_profile or {}).get(str(prof_uuid), set())
+            try:
+                migrated_cfg, migrated_tags = migrate_entry_profile_outbounds(
+                    cfg,
+                    cascade_tags=tags,
+                    allow_foreign_legacy=False,
+                )
+            except CascadeGraphError as exc:
+                raise CascadeBackupPreflightError(
+                    f"Restored profile {prof_uuid!r} failed flat-VLESS migration: {exc}"
+                ) from exc
+            refresh_assets = profile_has_legacy_geodata_assets(migrated_cfg) and is_managed_standard_profile(migrated_cfg)
+            if refresh_assets:
+                migrated_cfg["geodata"]["assets"] = [dict(item) for item in GEODATA_ASSETS]
+            if migrated_tags or refresh_assets:
+                planned.append((json.dumps(migrated_cfg, indent=2), str(prof_uuid), migrated_tags))
+        if planned:
+            with conn:
+                for new_json, prof_uuid, _tags in planned:
+                    conn.execute(
+                        "UPDATE config_profiles SET config = ? WHERE uuid = ?;",
+                        (new_json, prof_uuid),
+                    )
+        return {
+            "updatedProfiles": [p for _j, p, _t in planned],
+            "migratedTags": {p: t for _j, p, t in planned},
+        }
+    finally:
+        conn.close()

@@ -299,7 +299,7 @@ try:
             argv = ["bash", "/repo/gowave-auto.sh", "install"]
         steps = [("lang", r"(?:Select language|Выберите язык)[^:]+: ", lang)]
         if entry_mode == "menu":
-            menu_pat = r"Выберите пункт \[0-9/i/r/c\]: " if lang == "ru" else r"Select option \[0-9/i/r/c\]: "
+            menu_pat = r"Выберите пункт \[0-9/i/r/d/c/n/x\]: " if lang == "ru" else r"Select option \[0-9/i/r/d/c/n/x\]: "
             steps.append(("menu-2", menu_pat, "2"))
         # The installed mode is never re-planned: a Panel-only host stays
         # Panel-only (2), an All-in-One host stays All-in-One (1) and gains a
@@ -347,7 +347,7 @@ try:
             steps.append(("skip-retry", retry_pat, "2"))
         if entry_mode == "menu":
             ret_pat = r"(?:Нажмите Enter, чтобы вернуться в меню|Press Enter to return to the menu): "
-            menu_pat = r"Выберите пункт \[0-9/i/r/c\]: " if lang == "ru" else r"Select option \[0-9/i/r/c\]: "
+            menu_pat = r"Выберите пункт \[0-9/i/r/d/c/n/x\]: " if lang == "ru" else r"Select option \[0-9/i/r/d/c/n/x\]: "
             steps.append(("menu-pause", ret_pat, ""))
             steps.append(("menu-exit", menu_pat, "0"))
         rc, out = run_pty(argv, steps, env=install_env_base, timeout=480.0)
@@ -402,7 +402,7 @@ try:
     # 4. Real menu in PTY: pre-selection warning, full URL, single-input return (Enter and 0)
     # without second pause, next command handled directly (status, r/R, c/C, 0-9 dispatch).
     for lang, ret_key in (("ru", ""), ("en", "0")):
-        menu_pat = r"Выберите пункт \[0-9/i/r/c\]: " if lang == "ru" else r"Select option \[0-9/i/r/c\]: "
+        menu_pat = r"Выберите пункт \[0-9/i/r/d/c/n/x\]: " if lang == "ru" else r"Select option \[0-9/i/r/d/c/n/x\]: "
         choice_pat = r"Выбор \[0\]: " if lang == "ru" else r"Choice \[0\]: "
         pause_pat = r"(?:Нажмите Enter, чтобы вернуться в меню|Press Enter to return to the menu): "
         rc, out = run_pty(
@@ -454,16 +454,16 @@ try:
     ):
         steps = [
             ("lang", r"(?:Select language|Выберите язык)[^:]+: ", "en"),
-            ("menu-i", r"Select option \[0-9/i/r/c\]: ", "I"),
+            ("menu-i", r"Select option \[0-9/i/r/d/c/n/x\]: ", "I"),
             ("return-i", r"Choice \[0\]: ", ""),
-            ("menu-letter", r"Select option \[0-9/i/r/c\]: ", key),
+            ("menu-letter", r"Select option \[0-9/i/r/d/c/n/x\]: ", key),
             ("sub-action", next_pat, next_ans),
         ]
         if key.lower() == "r":
             steps.append(("r-node", r"Node UUID or unique name: ", ""))
         steps.extend([
             ("pause-after", r"Press Enter to return to the menu: ", ""),
-            ("menu-exit", r"Select option \[0-9/i/r/c\]: ", "0"),
+            ("menu-exit", r"Select option \[0-9/i/r/d/c/n/x\]: ", "0"),
         ])
         rc, out = run_pty(["bash", "/repo/gowave-auto.sh"], steps, timeout=60.0)
         assert rc == 0, f"menu {key} after i failed rc={rc}"
@@ -501,13 +501,13 @@ try:
         ["bash", "/repo/gowave-auto.sh"],
         [
             ("lang", r"(?:Select language|Выберите язык)[^:]+: ", "ru"),
-            ("menu-i", r"Выберите пункт \[0-9/i/r/c\]: ", "i"),
+            ("menu-i", r"Выберите пункт \[0-9/i/r/d/c/n/x\]: ", "i"),
             ("choose-del", r"Выбор \[0\]: ", "1"),
             ("confirm-del", r"\[д/Н\]: ", "д"),
             ("after-del-ret", r"0\) Вернуться в главное меню \(или Enter\): ", ""),
-            ("reopen-i", r"Выберите пункт \[0-9/i/r/c\]: ", "i"),
+            ("reopen-i", r"Выберите пункт \[0-9/i/r/d/c/n/x\]: ", "i"),
             ("absent-ret", r"0\) Вернуться в главное меню \(или Enter\): ", "0"),
-            ("menu-exit", r"Выберите пункт \[0-9/i/r/c\]: ", "0"),
+            ("menu-exit", r"Выберите пункт \[0-9/i/r/d/c/n/x\]: ", "0"),
         ],
         timeout=90.0,
     )
@@ -812,7 +812,7 @@ try:
         before_stat = NOTE.lstat()
         before_sha = hashlib.sha256(NOTE.read_bytes()).hexdigest()
         for mlang in ("ru", "en"):
-            menu_pat = r"Выберите пункт \[0-9/i/r/c\]: " if mlang == "ru" else r"Select option \[0-9/i/r/c\]: "
+            menu_pat = r"Выберите пункт \[0-9/i/r/d/c/n/x\]: " if mlang == "ru" else r"Select option \[0-9/i/r/d/c/n/x\]: "
             choice_pat = r"Выбор \[0\]: " if mlang == "ru" else r"Choice \[0\]: "
             rc, out = run_pty(
                 ["bash", "/repo/gowave-auto.sh"],
@@ -845,9 +845,9 @@ try:
         ["strace", "-f", "-e", "trace=openat,newfstatat,statx", "-o", str(trace_nonroot),
          "bash", "/repo/gowave-auto.sh"],
         [
-            ("menu-i", r"Выберите пункт \[0-9/i/r/c\]: ", "i"),
+            ("menu-i", r"Выберите пункт \[0-9/i/r/d/c/n/x\]: ", "i"),
             ("ret", r"0\) Вернуться в главное меню \(или Enter\): ", ""),
-            ("exit", r"Выберите пункт \[0-9/i/r/c\]: ", "0"),
+            ("exit", r"Выберите пункт \[0-9/i/r/d/c/n/x\]: ", "0"),
         ],
         env={"GOWAVE_WIZARD_LANG": "ru"},
         user="nobody",
@@ -890,7 +890,7 @@ try:
         elif stream_name == "stdout":
             rc, out = run_pty(
                 ["bash", "-c", shell_cmd],
-                [("send-i", r"Выберите пункт \[0-9/i/r/c\]: ", "i"), ("send-0", r"интерактивном сеансе root", "0")],
+                [("send-i", r"Выберите пункт \[0-9/i/r/d/c/n/x\]: ", "i"), ("send-0", r"интерактивном сеансе root", "0")],
                 env={"GOWAVE_WIZARD_LANG": "ru", "WORK": str(work)},
             )
             captured = (work / "o_out").read_text(encoding="utf-8")
@@ -923,9 +923,9 @@ try:
          "bash", "-c",
          'exec 7>"$WORK/bash.xtrace"; export BASH_XTRACEFD=7; set -x; bash /repo/gowave-auto.sh'],
         [
-            ("menu-i", r"Select option \[0-9/i/r/c\]: ", "i"),
+            ("menu-i", r"Select option \[0-9/i/r/d/c/n/x\]: ", "i"),
             ("ret", r"Choice \[0\]: ", ""),
-            ("exit", r"Select option \[0-9/i/r/c\]: ", "0"),
+            ("exit", r"Select option \[0-9/i/r/d/c/n/x\]: ", "0"),
         ],
         env={"GOWAVE_WIZARD_LANG": "en", "WORK": str(work)},
     )
@@ -967,9 +967,9 @@ try:
         rc, out = run_pty(
             ["bash", "/repo/gowave-auto.sh"],
             [
-                ("menu-i", r"Выберите пункт \[0-9/i/r/c\]: ", "i"),
+                ("menu-i", r"Выберите пункт \[0-9/i/r/d/c/n/x\]: ", "i"),
                 ("ret", r"0\) Вернуться в главное меню \(или Enter\): ", ""),
-                ("exit", r"Выберите пункт \[0-9/i/r/c\]: ", "0"),
+                ("exit", r"Выберите пункт \[0-9/i/r/d/c/n/x\]: ", "0"),
             ],
             env={"GOWAVE_WIZARD_LANG": "ru"},
         )
@@ -1141,7 +1141,7 @@ try:
         ("cross-lang-d-in-en", "en", "д"),
         ("eof-before-confirm", "ru", "__EOF__"),
     ):
-        menu_pat = r"Выберите пункт \[0-9/i/r/c\]: " if lang == "ru" else r"Select option \[0-9/i/r/c\]: "
+        menu_pat = r"Выберите пункт \[0-9/i/r/d/c/n/x\]: " if lang == "ru" else r"Select option \[0-9/i/r/d/c/n/x\]: "
         choice_pat = r"Выбор \[0\]: " if lang == "ru" else r"Choice \[0\]: "
         conf_pat = r"\[д/Н\]: " if lang == "ru" else r"\[y/N\]: "
         steps = [
@@ -1168,11 +1168,11 @@ try:
         rc, out = run_pty(
             ["bash", "/repo/gowave-auto.sh"],
             [
-                ("menu-i", r"Выберите пункт \[0-9/i/r/c\]: ", "i"),
+                ("menu-i", r"Выберите пункт \[0-9/i/r/d/c/n/x\]: ", "i"),
                 ("choose-del", r"Выбор \[0\]: ", "1"),
                 ("confirm", r"\[д/Н\]: ", "д"),
                 ("ret", r"0\) Вернуться в главное меню \(или Enter\): ", ""),
-                ("exit", r"Выберите пункт \[0-9/i/r/c\]: ", "0"),
+                ("exit", r"Выберите пункт \[0-9/i/r/d/c/n/x\]: ", "0"),
             ],
             env={"GOWAVE_WIZARD_LANG": "ru"},
         )
@@ -1189,11 +1189,11 @@ try:
     rc, out = run_pty(
         ["bash", "/repo/gowave-auto.sh"],
         [
-            ("menu-i", r"Выберите пункт \[0-9/i/r/c\]: ", "i"),
+            ("menu-i", r"Выберите пункт \[0-9/i/r/d/c/n/x\]: ", "i"),
             ("choose-del", r"Выбор \[0\]: ", "1"),
             ("confirm", r"\[д/Н\]: ", "д"),
             ("ret", r"0\) Вернуться в главное меню \(или Enter\): ", ""),
-            ("exit", r"Выберите пункт \[0-9/i/r/c\]: ", "0"),
+            ("exit", r"Выберите пункт \[0-9/i/r/d/c/n/x\]: ", "0"),
         ],
         env={"GOWAVE_WIZARD_LANG": "ru"},
         before_step=replace_note_on_confirm,
@@ -1208,11 +1208,11 @@ try:
     rc, out = run_pty(
         ["bash", "/repo/gowave-auto.sh"],
         [
-            ("menu-i", r"Выберите пункт \[0-9/i/r/c\]: ", "i"),
+            ("menu-i", r"Выберите пункт \[0-9/i/r/d/c/n/x\]: ", "i"),
             ("choose-del", r"Выбор \[0\]: ", "1"),
             ("confirm", r"\[д/Н\]: ", "д"),
             ("ret", r"0\) Вернуться в главное меню \(или Enter\): ", ""),
-            ("exit", r"Выберите пункт \[0-9/i/r/c\]: ", "0"),
+            ("exit", r"Выберите пункт \[0-9/i/r/d/c/n/x\]: ", "0"),
         ],
         env={"GOWAVE_WIZARD_LANG": "ru"},
     )

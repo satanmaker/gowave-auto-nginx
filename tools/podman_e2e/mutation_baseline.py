@@ -415,26 +415,8 @@ def _run_real_installer_accident(product: Any, case_id: str) -> Dict[str, Any]:
             "the accident host could not be prepared: "
             f"{(planted.stderr or planted.stdout or '').strip()[-500:]}",
         )
-        agent = subprocess.run(
-            ["ssh-agent", "-s"], capture_output=True, text=True, timeout=30,
-        )
-        require(case_id, agent.returncode == 0,
-                f"ssh-agent could not start: {(agent.stderr or agent.stdout or '')[-300:]}")
-        agent_sock = ""
-        for token in (agent.stdout or "").split(";"):
-            if token.strip().startswith("SSH_AUTH_SOCK="):
-                agent_sock = token.strip().split("=", 1)[1]
-        require(case_id, bool(agent_sock), "ssh-agent printed no socket path")
-        added = subprocess.run(
-            ["ssh-add", gate.ssh.key_path], capture_output=True, text=True, timeout=30,
-            env={**os.environ, "SSH_AUTH_SOCK": agent_sock},
-        )
-        require(case_id, added.returncode == 0,
-                f"the accident key could not be added to ssh-agent: "
-                f"{(added.stderr or added.stdout or '')[-300:]}")
         env = os.environ.copy()
         env.update({
-                "SSH_AUTH_SOCK": agent_sock,
                 "SSH_KNOWN_HOSTS": gate.ssh.known_hosts,
                 "PANEL_IP": panel_ip,
                 "PANEL_IPV6": "",
@@ -449,7 +431,8 @@ def _run_real_installer_accident(product: Any, case_id: str) -> Dict[str, Any]:
                 "GOWAVE_NODE_INTERACTIVE_DEPLOYMENT": "0",
                 "GOWAVE_PODMAN_TEST_MODE": "0",
             })
-        try:
+        with gate.key_agent(case_id) as agent_sock:
+            env["SSH_AUTH_SOCK"] = agent_sock
             completed = subprocess.run(
                 [
                     "bash", str(REPO_ROOT / "gowave-node-auto.sh"), "remote_payload",
@@ -457,11 +440,6 @@ def _run_real_installer_accident(product: Any, case_id: str) -> Dict[str, Any]:
                     env["NODE_DOMAIN"], env["REALITY_DOMAIN"], "root",
                 ],
                 cwd=str(REPO_ROOT), env=env, capture_output=True, text=True, timeout=1800,
-            )
-        finally:
-            subprocess.run(
-                ["ssh-agent", "-k"], capture_output=True, text=True, timeout=30,
-                env={**os.environ, "SSH_AUTH_SOCK": agent_sock},
             )
         output = (completed.stdout or "") + "\n" + (completed.stderr or "")
         readback = gate.ssh.run("bash -s", input_data=_read_real_accident_script(), timeout=120)

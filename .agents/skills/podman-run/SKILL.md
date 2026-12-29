@@ -34,6 +34,8 @@ may share the pool; two four-cell matrices may not.
 
 ## Procedure
 
+Перед запуском выполни исходные замеры из [раздела об очистке](#cleanup). Если запуск фоновый, сразу назначь контроль завершения и уборки.
+
 1. **One privileged launch for all cells.** `sudo -n` is unavailable on this
    host, so the password reaches `sudo` on stdin of the very call that uses it
    and never through a GUI agent (`pkexec` opens a dialog and times out).
@@ -117,19 +119,38 @@ may share the pool; two four-cell matrices may not.
    A FAIL whose message is `… did not finish within Ns` is the harness's own
    budget, not the product. One cause, one repair attempt.
 
-8. **Clean up only what the run owns.** Stop a stale run by explicit PID from a
-   clean `ps` listing, then remove its labelled leftovers:
+8. **После каждого прогона проверь очистку** по разделу ниже. Не запускай следующую матрицу только потому, что завершилась оболочка предыдущей.
 
-   ```bash
-   podman ps -a --filter label=gowave.e2e.run --format '{{.Names}}'
-   podman volume ls --format '{{.Name}}' | grep '^backups-'
-   podman network ls --format '{{.Name}}' | grep '^e2e-'
-   ```
+## Cleanup
 
-   Never `pgrep -f`/`pkill -f` a pattern that also appears in the command line
-   running the kill: the loop matches its own wrapper and kills the caller.
-   Never `chmod`/`chown` `/run/lock/gowave-podman-e2e-networks.lock`; isolate it
-   in a fixture instead.
+До старта сними исходные показатели. Запиши номер фонового задания, PID и время старта исполнителя, каталог временных файлов и полный `run_id` каждой ячейки, включая вложенные стенды. Проверь также раздел хранилища Podman:
+
+```bash
+store=$(gsudo podman info --format '{{.Store.GraphRoot}}')
+gsudo df -h /tmp "$PWD" "$store"
+free -h
+swapon --show
+ps -eo pid,ppid,stat,etime,comm
+```
+
+Повторяй замеры при контроле долгого прогона и после уборки. Если растёт число зомби `conmon` или не хватает места для следующей топологии, останови автозапуск очереди. Зомби освобождает родитель через `wait` или при выходе; сигнал самому зомби не поможет.
+
+**При успехе, ошибке, таймауте и отмене:**
+
+1. Сохрани `result.json`, `summary.json` и обезличенную диагностику вне временного каталога. При отмене сначала отключи зависимые запуски, затем останови своё задание. Дай исполнителю выполнить штатную очистку. Проверь PID, время старта и оставшихся потомков: отмена оболочки не гарантирует остановку запущенных через `sudo` процессов.
+2. Для каждой завершённой ячейки проверь ресурсы от имени владельца хранилища. Используй точную метку, не префикс имени и не идентификатор всей матрицы:
+
+```bash
+label="gowave.e2e.run=${run_id:?нужен полный run_id ячейки}"
+gsudo podman ps -a --filter "label=$label" --format '{{.ID}} {{.Names}}'
+gsudo podman volume ls --filter "label=$label" --format '{{.Name}}'
+gsudo podman network ls --filter "label=$label" --format '{{.Name}}'
+```
+
+3. Если остались ресурсы, сверь метки и подключения через `inspect`. Удали по точным идентификаторам только остатки своей завершённой ячейки: сначала контейнеры, затем неиспользуемые тома и сети. Убери свои временные ключи и SSH-агенты, не затрагивая пользовательский агент. Перед удалением временного каталога проверь реальный путь, отсутствие точек монтирования, открытых файлов и несохранённых изменений.
+4. Повтори три запроса: ожидается пустой вывод при успешном выполнении каждого. Проверь отсутствие своих процессов и временных каталогов. Запиши оставшиеся ресурсы и причину. Для согласованного `--keep` укажи `run_id`, ответственного и условие удаления; после диагностики выполни ту же уборку.
+
+Не используй глобальный `prune`, массовый `pkill`, очистку всего `/tmp`, сброс системного кэша или отключение подкачки. Не меняй права `/run/lock/gowave-podman-e2e-networks.lock`.
 
 ## Commands
 

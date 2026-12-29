@@ -603,6 +603,8 @@ def rollback_server_dns(
             else:
                 raise DnsCliRuntimeError("Remote node rollback readback verifier unavailable")
 
+            # A restored DNS block can be live while the Panel is still replacing users.
+            client.wait_for_user_resync_window((node_uuid,))
             if is_managed_dns_active(before_dns):
                 probe_domains, ca_file = _probe_domains_for_entry(before_dns, cat)
                 if is_local:

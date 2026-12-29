@@ -9,18 +9,20 @@
 # checked against.
 set -Eeuo pipefail
 
-_GOWAVE_XRAY_CORE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Sourced so this module can be exercised on its own; every module tolerates a
-# second sourcing.
-source "$_GOWAVE_XRAY_CORE_DIR/os.sh"
-source "$_GOWAVE_XRAY_CORE_DIR/tempdir.sh"
-source "$_GOWAVE_XRAY_CORE_DIR/artifact.sh"
+if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+    _GOWAVE_XRAY_CORE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    # Sourced so this module can be exercised on its own; every module tolerates a
+    # second sourcing.
+    source "$_GOWAVE_XRAY_CORE_DIR/os.sh"
+    source "$_GOWAVE_XRAY_CORE_DIR/tempdir.sh"
+    source "$_GOWAVE_XRAY_CORE_DIR/artifact.sh"
+fi
 
-GOWAVE_PINNED_XRAY_VERSION="26.11.9"
-GOWAVE_PINNED_XRAY_AMD64_URL="https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip"
-GOWAVE_PINNED_XRAY_AMD64_SHA256="b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82"
-GOWAVE_PINNED_XRAY_ARM64_URL="https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-arm64-v8a.zip"
-GOWAVE_PINNED_XRAY_ARM64_SHA256="64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be"
+GOWAVE_PINNED_XRAY_VERSION="26.12.22"
+GOWAVE_PINNED_XRAY_AMD64_URL="https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-linux-64.zip"
+GOWAVE_PINNED_XRAY_AMD64_SHA256="70d9c5eaee8950b117c1a00ee118ae1e65d3bfd4217c7447a4b37b0cb9d7d34e"
+GOWAVE_PINNED_XRAY_ARM64_URL="https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-linux-arm64-v8a.zip"
+GOWAVE_PINNED_XRAY_ARM64_SHA256="8285bb6947cd549abdee391ec022860bdf1230a410b4fc57bd2ecbedbe9c4bd6"
 
 GOWAVE_PINNED_GEOIP_SOURCE="XTLS/Xray-rules-dat"
 GOWAVE_PINNED_GEOIP_RELEASE="20261227220010"
@@ -28,9 +30,9 @@ GOWAVE_PINNED_GEOIP_URL="https://github.com/XTLS/Xray-rules-dat/releases/downloa
 GOWAVE_PINNED_GEOIP_ARCHIVE_SHA256="4e6688f260ff41606b85921c243ed579d0e5cc9c6194b0ff876fc0c9e2ae80ec"
 GOWAVE_PINNED_GEOIP_SHA256="1020cc2400c0091965a77df19440779a5a24210177addab8018ff9d2138529e7"
 GOWAVE_PINNED_GEOSITE_SOURCE="Loyalsoldier/v2ray-rules-dat"
-GOWAVE_PINNED_GEOSITE_RELEASE="202612202206"
-GOWAVE_PINNED_GEOSITE_URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612202206/geosite.dat"
-GOWAVE_PINNED_GEOSITE_SHA256="31d02d843e26c8d2cd99ddd914211b1c78bf70ebfac88ff77d27134ac8685602"
+GOWAVE_PINNED_GEOSITE_RELEASE="202612290344"
+GOWAVE_PINNED_GEOSITE_URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612290344/geosite.dat"
+GOWAVE_PINNED_GEOSITE_SHA256="ec84273c9e8512618f0d0afd3b582034b35748b64d903990ba48eb7e9af694dd"
 
 # pinned_xray_artifact VERSION ARCH - print "<url> <sha256>" for a row of the
 # table. The rows are plain variables read here rather than from the

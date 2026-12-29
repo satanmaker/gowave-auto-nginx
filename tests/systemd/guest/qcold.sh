@@ -18,9 +18,9 @@ case "$phase" in
         export GOWAVE_PODMAN_TEST_MODE=1
         export GOWAVE_PODMAN_PANEL_ADDRESS=10.0.2.15
         export GOWAVE_PODMAN_NETWORK_CIDR=10.0.2.0/24
-        export GOWAVE_PANEL_VERSION="${GOWAVE_PANEL_VERSION:-1.5.0}"
+        export GOWAVE_PANEL_VERSION="${GOWAVE_PANEL_VERSION:-1.5.1}"
         export GOWAVE_NODE_VERSION="${GOWAVE_NODE_VERSION:-1.1.7}"
-        export XRAY_SERVER_VERSION="${XRAY_SERVER_VERSION:-26.11.9}"
+        export XRAY_SERVER_VERSION="${XRAY_SERVER_VERSION:-26.12.22}"
         export GOWAVE_COVER_DOMAIN="cover.qemu.testbed.internal"
         export GOWAVE_COVER_WWW=yes
         export GOWAVE_REACHABILITY=never

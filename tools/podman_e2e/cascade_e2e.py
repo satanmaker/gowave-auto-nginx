@@ -1356,7 +1356,7 @@ def _auto_menu_prompts(entry_selector: str, exit_selector: str) -> List[terminal
     p = terminal_driver.Prompt
     return [
         p("language", r"Select language / Выберите язык \[en/ru\]: ", "en"),
-        p("menu", r"Select option \[0-9/i/r/c\]: ", "c"),
+        p("menu", r"Select option \[0-9/i/r/d/c/n/x\]: ", "c"),
         p("cascade-action", r"Action \(status\|add\|remove\|reapply\): ", "add"),
         p("cascade-entry", r"Entry node UUID or unique name: ", entry_selector),
         p("cascade-exit", r"Exit node UUID or unique name: ", exit_selector),
@@ -1365,7 +1365,7 @@ def _auto_menu_prompts(entry_selector: str, exit_selector: str) -> List[terminal
         p("cascade-access", r"Enable shared access\? \[y/N\]: ", "n"),
         p("recipient", r"Grant this Cascade access to default-user\? \[Y/n\]: ", ""),
         p("menu-return", r"Press Enter to return to the menu: ", "", timeout_seconds=900),
-        p("menu-exit", r"Select option \[0-9/i/r/c\]: ", "0"),
+        p("menu-exit", r"Select option \[0-9/i/r/d/c/n/x\]: ", "0"),
     ]
 
 
@@ -1379,7 +1379,7 @@ def _auto_menu_squad_prompts(
     p = terminal_driver.Prompt
     return [
         p("language", r"Select language / Выберите язык \[en/ru\]: ", "en"),
-        p("menu", r"Select option \[0-9/i/r/c\]: ", "c"),
+        p("menu", r"Select option \[0-9/i/r/d/c/n/x\]: ", "c"),
         p("cascade-action", r"Action \(status\|add\|remove\|reapply\): ", "add"),
         p("cascade-entry", r"Entry node UUID or unique name: ", entry_selector),
         p("cascade-exit", r"Exit node UUID or unique name: ", exit_selector),
@@ -1389,7 +1389,7 @@ def _auto_menu_squad_prompts(
         p("recipient", r"Grant this Cascade access to default-user\? \[Y/n\]: ", "n"),
         p("menu-squad", rf"Select a client internal squad \[1-{squad_count}\] \(0 to cancel\): ", str(squad_choice)),
         p("menu-return", r"Press Enter to return to the menu: ", "", timeout_seconds=900),
-        p("menu-exit", r"Select option \[0-9/i/r/c\]: ", "0"),
+        p("menu-exit", r"Select option \[0-9/i/r/d/c/n/x\]: ", "0"),
     ]
 
 
@@ -1401,7 +1401,7 @@ def _auto_menu_failure_prompts(
     p = terminal_driver.Prompt
     return [
         p("language", r"Select language / Выберите язык \[en/ru\]: ", "en"),
-        p("menu", r"Select option \[0-9/i/r/c\]: ", "c"),
+        p("menu", r"Select option \[0-9/i/r/d/c/n/x\]: ", "c"),
         p("cascade-action", r"Action \(status\|add\|remove\|reapply\): ", "add"),
         p("cascade-entry", r"Entry node UUID or unique name: ", entry_selector),
         p("cascade-exit", r"Exit node UUID or unique name: ", exit_selector),
@@ -1409,7 +1409,7 @@ def _auto_menu_failure_prompts(
         p("cascade-composition", r"Cascade subscription composition for [^\n]*\[1\]: ", ""),
         p("cascade-access", r"Enable shared access\? \[y/N\]: ", "n"),
         p("menu-pause", r"Press Enter to return to the menu: ", ""),
-        p("menu-exit", r"Select option \[0-9/i/r/c\]: ", "0"),
+        p("menu-exit", r"Select option \[0-9/i/r/d/c/n/x\]: ", "0"),
     ]
 
 

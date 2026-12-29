@@ -1874,11 +1874,10 @@ def _run_routing_blocks_runtime(sink_ip: str) -> Dict[str, Any]:
                 "tag": "proxy",
                 "protocol": "vless",
                 "settings": {
-                    "vnext": [{
-                        "address": "127.0.0.1",
-                        "port": int(server_port),
-                        "users": [{"id": probe_uuid, "encryption": "none"}],
-                    }]
+                    "address": "127.0.0.1",
+                    "port": int(server_port),
+                    "id": probe_uuid,
+                    "encryption": "none",
                 },
                 "streamSettings": {"network": "tcp", "security": "none"},
             }],
@@ -2284,7 +2283,7 @@ def _run_routing_blocks_runtime(sink_ip: str) -> Dict[str, Any]:
                 finalrule_targets = sorted({
                     match.group(1)
                     for match in re.finditer(
-                        r"target blocked by a finalrule: tcp:\[?([0-9A-Fa-f:.]+)\]?:\d+", log_text
+                        r"target blocked by a (?:finalrule|firewall rule): tcp:\[?([0-9A-Fa-f:.]+)\]?:\d+", log_text
                     )
                 })
                 opened_targets = sorted({
@@ -2858,11 +2857,10 @@ def _run_route_only_runtime(sink_ip: str, repo_root: str) -> Dict[str, Any]:
                     "tag": "proxy",
                     "protocol": "vless",
                     "settings": {
-                        "vnext": [{
-                            "address": "127.0.0.1",
-                            "port": vless_port,
-                            "users": [{"id": route_one_uuid, "encryption": "none"}],
-                        }]
+                        "address": "127.0.0.1",
+                        "port": vless_port,
+                        "id": route_one_uuid,
+                        "encryption": "none",
                     },
                     "streamSettings": {"network": "tcp", "security": "none"},
                 }],
@@ -3148,10 +3146,12 @@ def _run_route_only_runtime(sink_ip: str, repo_root: str) -> Dict[str, Any]:
                                       "protocol": "socks", "settings": {"auth": "noauth"}}],
                         "outbounds": [{
                             "tag": "ws", "protocol": "vless",
-                            "settings": {"vnext": [{
-                                "address": "127.0.0.1", "port": ws_port,
-                                "users": [{"id": probe_uuid, "encryption": "none"}],
-                            }]},
+                            "settings": {
+                                "address": "127.0.0.1",
+                                "port": ws_port,
+                                "id": probe_uuid,
+                                "encryption": "none",
+                            },
                             "streamSettings": {"network": "ws", "wsSettings": ws_settings},
                         }],
                     }
@@ -3999,7 +3999,7 @@ def _run_geodata_pin_runtime(repo_root: str, pins: Dict[str, Any]) -> Dict[str, 
             "expected_geosite_sha256": updated_hashes["geosite"],
         }
 
-    # Controlled Xray 26.11.9 cron updater probe: real HTTP/2 TLS fixtures.
+    # Controlled Xray 26.12.22 cron updater probe: real HTTP/2 TLS fixtures.
     def h2_frame(frame_type: int, flags: int, stream_id: int, payload: bytes = b"") -> bytes:
         return (len(payload).to_bytes(3, "big") + bytes([frame_type, flags])
                 + struct.pack("!I", stream_id) + payload)

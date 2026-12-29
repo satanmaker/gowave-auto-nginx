@@ -293,7 +293,7 @@ REPRESENTATION_MEDIA_TYPES = {
 }
 # Every representation is loaded by the real engine that consumes it: the
 # share-link list and the Xray JSON by `xray run -test`, the Mihomo and Clash
-# YAML by `mihomo -t`, and `/singbox` by `sing-box check` with the pinned 1.14.6.
+# YAML by `mihomo -t`, and `/singbox` by `sing-box check` with the pinned 1.14.11.
 ENGINE_LOADED: Sequence[str] = ("base64", "xray-json", "mihomo", "clash", "singbox")
 
 # The product emits this uTLS fingerprint on REALITY and TLS transports, and the
@@ -4748,6 +4748,7 @@ def case_idempotent(
     # waits out. Measuring it here read as a product verdict (GitHub run
     # 46114497205), so the case waits under a bounded, reportable readiness window
     # before running the independent final transfer assertions.
+    server_dns.wait_local_user_resync_window(host, "AIO-IDEMPOTENT")
     readiness = product.wait_tunnel_ready_bounded(
         "AIO-IDEMPOTENT", clock=readiness_clock, sleep=readiness_sleep,
     )
@@ -5676,6 +5677,7 @@ def case_public_latency(product: AioProduct) -> Dict[str, Any]:
     """
     host = product.require_installed()
     case = LATENCY_FAULT_CASE_ID
+    server_dns.wait_local_user_resync_window(host, case)
     before = channel_state(product, case)
     require(
         case, before.get("unit", {}).get("ActiveState") == "active",
@@ -7878,8 +7880,8 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
     # not notice that 1.10.0 rejects the legiz template's `dns.servers[0].type`.
     require("SUB-SERVED", singbox.get("check_exit") == 0,
             f"the pinned sing-box binary refused the served body: {singbox.get('check_exit')!r}")
-    require("SUB-SERVED", "sing-box version 1.14.6" in str(singbox.get("version") or ""),
-            f"the /singbox body was checked by {singbox.get('version')!r}, not the pinned 1.14.6")
+    require("SUB-SERVED", "sing-box version 1.14.11" in str(singbox.get("version") or ""),
+            f"the /singbox body was checked by {singbox.get('version')!r}, not the pinned 1.14.11")
 
     # The private half of REALITY never leaves the Panel: a client is issued
     # `publicKey` and has no reader for the other one, so a document that carries
@@ -8836,7 +8838,7 @@ PY"""
     require(case_id, limit.get("trojan_block_present") is True
             and limit.get("trojan_body_zero") is True
             and limit.get("trojan_grpc_pass_10003") is True
-            and "nginx/1.30.8" in str(limit.get("nginx_version") or ""),
+            and "nginx/1.30.9" in str(limit.get("nginx_version") or ""),
             f"NGINX /trojan-grpc handler or pinned build mismatch: {limit}")
 
     results = []
@@ -11243,7 +11245,7 @@ default_user = {
 subscription = {"status": "", "entries": 0, "remarks": [], "unique_remarks": 0}
 if default_user["short_uuid"]:
     request = urllib.request.Request(PANEL + "/api/sub/" + default_user["short_uuid"] + "/v2ray-json")
-    request.add_header("User-Agent", "Xray/26.11.9")
+    request.add_header("User-Agent", "Xray/26.12.22")
     try:
         with urllib.request.urlopen(request, timeout=15) as response:
             raw = response.read()
@@ -13074,7 +13076,10 @@ def cases(
         # each recovery reloads NGINX onto a fresh lineage.
         Case(ACME_OUTAGE_CASE_ID, "aio", lambda context: case_acme_outage(product),
              timeout_seconds=ACME_OUTAGE_TIMEOUT_SECONDS),
-        Case("AIO-AUTH", "aio", lambda context: case_panel_auth(product), timeout_seconds=300),
+        # Only lifecycle credits AIO-INSTALL. The access part needs its own
+        # Panel: neither independent wizard installation leaves a host behind.
+        Case("AIO-AUTH", "aio", lambda context: case_panel_auth(product), timeout_seconds=300,
+             prepare=product.install if product.context.selection_mode == "access" else None),
         Case("AIO-SERVICE-ACCESS", "aio", lambda context: case_service_access(product), timeout_seconds=120),
         Case(login_guide.CASE_ID, "aio", lambda context: login_guide.case_login_guide(product),
              timeout_seconds=login_guide.TIMEOUT_SECONDS),

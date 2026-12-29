@@ -836,22 +836,27 @@ sudo podman images --filter label=gowave.e2e.run
 ## CI
 
 `.github/workflows/podman-acceptance.yml` runs three single-wave four-distribution
-matrices (12 cells total, via `.github/actions/podman-acceptance-cell`) and
+matrices (12 logical cells, 16 jobs via `.github/actions/podman-acceptance-cell`) and
 publishes the five required status checks of repository ruleset `28304491`:
 
 | Job | Command |
 | --- | --- |
-| All-in-One Podman Acceptance | `sudo python3 -m tools.run_podman_e2e --topology aio --require-group recovery` |
+| All-in-One Podman Acceptance | `sudo python3 -m tools.run_podman_e2e --topology aio --distribution "$os" --runtime-archive "$archive"` with `--aio-part access` and separately `--aio-part lifecycle --require-group recovery` |
 | Multi-Node Podman Acceptance | `sudo python3 -m tools.run_podman_e2e --topology multi-node --require-group recovery` |
 | Panel-only Podman Acceptance | `sudo python3 -m tools.run_podman_e2e --topology panel-only` |
-| All-in-One Lifecycle and Recovery Acceptance | `python3 -m tools.podman_e2e.gate --verify-group recovery --topology aio --artifacts downloaded-artifacts` |
+| All-in-One Lifecycle and Recovery Acceptance | `python3 -m tools.podman_e2e.gate --verify-group recovery --topology aio --split-aio --artifacts downloaded-artifacts --runtime-archive "$archive"` |
 | Multi-Node Lifecycle and Recovery Acceptance | `python3 -m tools.podman_e2e.gate --verify-group recovery --topology multi-node --artifacts downloaded-artifacts` |
 
-The two traffic-plane matrices enforce `--require-group recovery` directly on
-their single four-distribution run, and the two Lifecycle and Recovery audit
-jobs run on `pull_request` and `workflow_dispatch` to download all four
-distribution `result.json` artifacts and verify every distribution passed at one
-commit and declared and passed every recovery case ID. Panel-only has no
+For each distribution, AIO runs `--aio-part access` and `--aio-part lifecycle`
+in parallel with the same runtime archive. The first runs the wizard and access
+checks on its own installation. The second runs the remaining cases, including
+all recovery cases. Each part keeps the 3600-second budget. Omitting `--aio-part`
+still runs the full local suite. A part alone cannot prove full acceptance.
+
+The recovery audits download eight AIO reports and four Multi-Node reports.
+The AIO audit requires both parts per OS, matching options, one CI attempt,
+campaign and candidate. It rebuilds both case lists from the catalog. Only the
+lifecycle part and Multi-Node run `--require-group recovery`. Panel-only has no
 recovery group: it provisions no traffic plane whose restart or revocation could
 be recovered, so a check requiring that group would pass by having nothing to
 run. The QEMU cold-boot matrix stays in

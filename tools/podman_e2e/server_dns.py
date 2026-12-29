@@ -54,6 +54,26 @@ def _core_identity(host: Any, container: str) -> str:
     return (proc.stdout or "").strip() if proc.returncode == 0 else ""
 
 
+def wait_local_user_resync_window(host: Any, case_id: str, node_uuids: Any = None) -> None:
+    selector = (
+        "    local_uuid = json.load(stream)['localNodeUuid']\n"
+        "    targets = [local_uuid]\n"
+        if node_uuids is None
+        else f"    targets = {list(node_uuids)!r}\n"
+    )
+    script = (
+        f"PYTHONPATH={topology.REPO_IN_CONTAINER} python3 -B - {GOWAVE_STATE_FILE} <<'PY'\n"
+        "import json, sys\n"
+        "from modules.api_client import GoWaveClient\n"
+        "with open(sys.argv[1]) as stream:\n"
+        f"{selector}"
+        "GoWaveClient.management(sys.argv[1]).wait_for_user_resync_window(targets)\n"
+        "PY"
+    )
+    proc = host.podman.exec_bash(host.target_name, script, check=False, timeout=150)
+    require(case_id, proc.returncode == 0, f"node user sync did not settle: {proc.stderr[-400:]}")
+
+
 def _wait_live_node_dns(
     host: Any,
     container: str,
@@ -294,15 +314,44 @@ prepared.pop("routing", None)
 prepared.pop("dns", None)
 
 if force_route is not None:
-    # Override UUID bytes 6..7 to test unauthorized vlessRoute mark
+    # Override UUID bytes 6..7 to test unauthorized vlessRoute mark (flat or legacy vnext)
+    target_bytes = int(force_route).to_bytes(2, "big")
+    rewritten_count = 0
     for ob in prepared.get("outbounds") or []:
         if isinstance(ob, dict) and ob.get("protocol") == "vless":
-            for vn in (ob.get("settings") or {}).get("vnext") or []:
-                for usr in vn.get("users") or []:
-                    u_obj = uuid.UUID(str(usr["id"]))
-                    raw_b = bytearray(u_obj.bytes)
-                    raw_b[6:8] = int(force_route).to_bytes(2, "big")
-                    usr["id"] = str(uuid.UUID(bytes=bytes(raw_b)))
+            ob_settings = ob.get("settings") if isinstance(ob.get("settings"), dict) else {}
+            if "vnext" in ob_settings and "id" in ob_settings:
+                print(json.dumps({"ok": False, "error": "outbound mixes legacy vnext and flat id for force_route"}))
+                sys.exit(0)
+            if "vnext" in ob_settings:
+                vnext = ob_settings.get("vnext") or []
+                if len(vnext) != 1 or not isinstance(vnext[0], dict):
+                    print(json.dumps({"ok": False, "error": "ambiguous vnext entries for force_route"}))
+                    sys.exit(0)
+                users = vnext[0].get("users") or []
+                if len(users) != 1 or not isinstance(users[0], dict) or not users[0].get("id"):
+                    print(json.dumps({"ok": False, "error": "missing or ambiguous vnext user id for force_route"}))
+                    sys.exit(0)
+                holder = users[0]
+            elif ob_settings.get("id"):
+                holder = ob_settings
+            else:
+                continue
+            orig_bytes = uuid.UUID(str(holder["id"])).bytes
+            raw_b = bytearray(orig_bytes)
+            raw_b[6:8] = target_bytes
+            new_bytes = bytes(raw_b)
+            if new_bytes[6:8] != target_bytes or new_bytes[6:8] == orig_bytes[6:8]:
+                print(json.dumps({"ok": False, "error": "force_route did not change UUID bytes 6..7"}))
+                sys.exit(0)
+            if new_bytes[:6] != orig_bytes[:6] or new_bytes[8:] != orig_bytes[8:]:
+                print(json.dumps({"ok": False, "error": "force_route modified unexpected UUID bytes"}))
+                sys.exit(0)
+            holder["id"] = str(uuid.UUID(bytes=new_bytes))
+            rewritten_count += 1
+    if rewritten_count == 0:
+        print(json.dumps({"ok": False, "error": "no VLESS outbound UUID found to rewrite for force_route"}))
+        sys.exit(0)
 
 def socks5_connect(sock, host_str, port_int, is_ip=False):
     sock.sendall(b"\x05\x01\x00")
@@ -450,6 +499,7 @@ with tempfile.TemporaryDirectory(prefix="sdns-cli-") as td:
             print(json.dumps({
                 "ok": False,
                 "remark": chosen_remark,
+                "stage": "delivery",
                 "error": f"{type(exc).__name__}: {exc}",
             }))
 """
@@ -1136,6 +1186,7 @@ def case_aio_server_dns(product: Any) -> Dict[str, Any]:
         require(AIO_CASE_ID, set_cn.returncode == 0, f"dns set regional CN failed: {set_cn.stderr}")
         cn_dom = "baidu.com"
         _set_doh_zone(host, ttl=300, records={cn_dom: {"A": [str(host.plan.data_echo_ip)]}, ru_xn: {"A": [str(host.plan.data_echo_ip)]}})
+        wait_local_user_resync_window(host, AIO_CASE_ID)
         t_cn = time.time() - 0.1
         rcn = _probe_via_subscription(host, sub_json, mode="tcp", dest_host=cn_dom, dest_port=topology.ECHO_HTTP_PORT)
         rru_on_cn = _probe_via_subscription(host, sub_json, mode="tcp", dest_host=ru_xn, dest_port=topology.ECHO_HTTP_PORT)
@@ -1166,11 +1217,13 @@ def case_aio_server_dns(product: Any) -> Dict[str, Any]:
             ir_bnd: {"A": [str(host.plan.data_echo_ip)], "ttl": 300},
             cache_dom: {"A": [str(host.plan.data_echo_ip)], "ttl": 300},
         })
+        wait_local_user_resync_window(host, AIO_CASE_ID)
         t_ir = time.time() - 0.1
-        rir1 = _probe_via_subscription(host, sub_json, mode="tcp", dest_host=ir_dom, dest_port=topology.ECHO_HTTP_PORT)
-        rir2 = _probe_via_subscription(host, sub_json, mode="tcp", dest_host=ir_bnd, dest_port=topology.ECHO_HTTP_PORT)
-        rcache1 = _probe_via_subscription(host, sub_json, mode="tcp", dest_host=cache_dom, dest_port=topology.ECHO_HTTP_PORT)
-        require(AIO_CASE_ID, rir1.get("ok") and rir2.get("ok") and rcache1.get("ok"), "custom IR split traffic failed")
+        for domain in (ir_dom, ir_bnd, cache_dom):
+            result = _probe_via_subscription(
+                host, sub_json, mode="tcp", dest_host=domain, dest_port=topology.ECHO_HTTP_PORT,
+            )
+            require(AIO_CASE_ID, result.get("ok"), f"custom IR split traffic failed for {domain}: {result.get('error')}")
         evs_ir = host.read_doh_queries(since_ts=t_ir)
         require(AIO_CASE_ID, _doh_groups_for_domain(evs_ir, ir_dom) == {"custom-a"}, f"domain:ir did not hit custom-a: {evs_ir}")
         require(AIO_CASE_ID, _doh_groups_for_domain(evs_ir, ir_bnd) == {"custom-b"}, f".ir.test did not hit custom-b: {evs_ir}")
@@ -1186,6 +1239,8 @@ def case_aio_server_dns(product: Any) -> Dict[str, Any]:
             catalog_path=cat_path,
         )
         require(AIO_CASE_ID, set_cust_single.returncode == 0, f"custom single failed: {set_cust_single.stderr}")
+        wait_local_user_resync_window(host, AIO_CASE_ID)
+        require(AIO_CASE_ID, time.time() - t_ir < 300, "profile switch exceeded the cache TTL before the probe")
         t_flush = time.time() - 0.1
         rcache2 = _probe_via_subscription(host, sub_json, mode="tcp", dest_host=cache_dom, dest_port=topology.ECHO_HTTP_PORT)
         require(AIO_CASE_ID, rcache2.get("ok"), f"post-switch probe failed: {rcache2}")
@@ -1203,6 +1258,8 @@ def case_aio_server_dns(product: Any) -> Dict[str, Any]:
         st_rest = _read_panel_state(host)
         rest_dns = (st_rest.get("serverDns") or {}).get(local_uuid) or {}
         require(AIO_CASE_ID, rest_dns.get("profileKind") == "custom-split" and rest_dns.get("region") == "IR", f"restored serverDns mismatch: {rest_dns}")
+        wait_local_user_resync_window(host, AIO_CASE_ID)
+        require(AIO_CASE_ID, time.time() - t_flush < 300, "restore exceeded the cache TTL before the probe")
         t_rflush = time.time() - 0.1
         rcache3 = _probe_via_subscription(host, sub_json, mode="tcp", dest_host=cache_dom, dest_port=topology.ECHO_HTTP_PORT)
         require(AIO_CASE_ID, rcache3.get("ok"), f"post-restore probe failed: {rcache3}")
@@ -1230,6 +1287,7 @@ def case_aio_server_dns(product: Any) -> Dict[str, Any]:
             auto_ru_dom: {"A": [str(host.plan.data_echo_ip)], "ttl": 300},
             ru_xn: {"A": [str(host.plan.data_echo_ip)], "ttl": 300},
         })
+        wait_local_user_resync_window(host, AIO_CASE_ID)
         t_auto = time.time() - 0.1
         r_auto = _probe_via_subscription(host, sub_json, mode="tcp", dest_host=auto_ru_dom, dest_port=topology.ECHO_HTTP_PORT)
         require(AIO_CASE_ID, r_auto.get("ok"), f"auto RU probe failed: {r_auto}")
@@ -1241,6 +1299,7 @@ def case_aio_server_dns(product: Any) -> Dict[str, Any]:
         # 4f. International & System modes + unchanged OS DoT & subscriptions (3.3)
         set_intl = _run_dns_cli(host, ["set", local_uuid, "international", "--yes"], catalog_path=cat_path)
         require(AIO_CASE_ID, set_intl.returncode == 0, f"dns set international failed: {set_intl.stderr}")
+        wait_local_user_resync_window(host, AIO_CASE_ID)
         t_in = time.time() - 0.1
         rin = _probe_via_subscription(host, sub_json, mode="tcp", dest_host=ru_xn, dest_port=topology.ECHO_HTTP_PORT)
         require(AIO_CASE_ID, rin.get("ok"), f"international mode probe failed: {rin}")
@@ -1381,6 +1440,7 @@ def case_aio_server_dns_neg(product: Any) -> Dict[str, Any]:
         })
         sub_json = _fetch_default_user_v2ray_json(host)
 
+        wait_local_user_resync_window(host, AIO_NEG_CASE_ID)
         # 2a. RU primary down -> TCP & UDP failover to ru-secondary; RU total down -> TCP & UDP fail closed (0 intl, 0 port-53)
         p_ru1, p_ru2 = doh["ports"]["ru-primary"], doh["ports"]["ru-secondary"]
         p_in1, p_in2 = doh["ports"]["intl-primary"], doh["ports"]["intl-secondary"]
@@ -1647,6 +1707,7 @@ def case_mn_server_dns(product: Any) -> Dict[str, Any]:
             _run_dns_cli(host, ["set", node1_uuid, "international", "--yes", "--ssh-key", SSH_KEY_IN_TARGET], catalog_path=cat_path).returncode == 0,
             "failed to set Node1 international DNS",
         )
+        wait_local_user_resync_window(host, MN_CASE_ID, (panel_uuid, node1_uuid))
 
         # Check IPv4-only vs dual-stack A/AAAA queries (2.3)
         ds_dom = f"ds-{tag}.example.test"
@@ -1715,6 +1776,7 @@ def case_mn_server_dns(product: Any) -> Dict[str, Any]:
             d_cn_intl: {"A": [cn_echo_data_ip]},
         })
         sub_cas = _fetch_default_user_v2ray_json(host)
+        wait_local_user_resync_window(host, MN_CASE_ID, (panel_uuid, node1_uuid))
         t_42_start = time.time() - 0.1
         r_dir = _probe_via_subscription(host, sub_cas, mode="tcp", dest_host=d_ru, dest_port=topology.ECHO_HTTP_PORT, remark_tokens=("local-node", "VLESS-REALITY"), exclude_tokens=("→",))
         r_exc = _probe_via_subscription(host, sub_cas, mode="tcp", dest_host=exc_dom, dest_port=topology.ECHO_HTTP_PORT, remark_tokens=("→", topology.NODE_NODE_NAME, "VLESS-REALITY"))
@@ -1820,6 +1882,7 @@ def case_mn_server_dns_neg(product: Any) -> Dict[str, Any]:
     try:
         require(MN_NEG_CASE_ID, _run_dns_cli(host, ["set", panel_uuid, "regional", "RU", "--yes"], catalog_path=cat_path).returncode == 0, "set Panel RU failed")
         require(MN_NEG_CASE_ID, _run_dns_cli(host, ["set", node1_uuid, "international", "--yes", "--ssh-key", SSH_KEY_IN_TARGET], catalog_path=cat_path).returncode == 0, "set Node1 intl failed")
+        wait_local_user_resync_window(host, MN_NEG_CASE_ID, (panel_uuid, node1_uuid))
 
         default_user_id = str(orig_state.get("defaultUserId") or "")
         require(MN_NEG_CASE_ID, default_user_id.isdigit(), f"missing defaultUserId in state: {orig_state}")
@@ -1834,6 +1897,7 @@ def case_mn_server_dns_neg(product: Any) -> Dict[str, Any]:
         cas_added = True
 
         sub_cas = _fetch_default_user_v2ray_json(host)
+        wait_local_user_resync_window(host, MN_NEG_CASE_ID, (panel_uuid, node1_uuid))
 
         # 1. Unauthorized vlessRoute mark (e.g. 5555) -> 0 DoH queries on Entry or Exit, 0 delivery (4.2)
         unauth_dom = f"unauth-{tag}.example.test"
@@ -1847,7 +1911,8 @@ def case_mn_server_dns_neg(product: Any) -> Dict[str, Any]:
             host, sub_cas, mode="tcp", dest_host=unauth_dom, dest_port=topology.ECHO_HTTP_PORT,
             remark_tokens=("→", topology.NODE_NODE_NAME, "VLESS-REALITY"), force_vless_route_id=5555, timeout_s=8.0,
         )
-        require(MN_NEG_CASE_ID, not r_u.get("ok"), f"unauthorized vlessRoute unexpectedly passed: {r_u}")
+        require(MN_NEG_CASE_ID, r_u.get("stage") == "delivery" and r_u.get("ok") is False,
+                "unauthorized vlessRoute was not rejected during delivery")
         require(MN_NEG_CASE_ID, len(_doh_queries_for_domain(host.read_doh_queries(since_ts=t_u), unauth_dom)) == 0, "unauthorized vlessRoute triggered DoH query")
         evidence["unauthorized_route_no_doh"] = True
 

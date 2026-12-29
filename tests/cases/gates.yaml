@@ -36,10 +36,10 @@ ruleset:
 
 # One entry per required check. `mode` distinguishes the three full four-distro
 # container matrices (`matrix`) from the two fast artifact-backed recovery audits
-# (`recovery-audit`). Traffic-plane matrices (`aio`, `multi-node`) run once with
-# `--require-group recovery` enabled, and the corresponding `recovery-audit`
-# checks download all four distribution artifacts and verify recovery completeness
-# via `python3 -m tools.podman_e2e.gate --verify-group recovery`.
+# (`recovery-audit`). AIO runs access and lifecycle in parallel per distribution;
+# only lifecycle and Multi-Node run `--require-group recovery`. The corresponding
+# checks verify all eight AIO reports or four Multi-Node reports via
+# `python3 -m tools.podman_e2e.gate --verify-group recovery`.
 #
 # `events` is what the job's `if:` must allow: the three full matrices run on the
 # two events that are a merge — the push that lands a feature branch on `develop`
@@ -61,6 +61,7 @@ checks:
   - name: All-in-One Podman Acceptance
     mode: matrix
     topology: aio
+    parts: [access, lifecycle]
     group:
     events: [push, pull_request, workflow_dispatch]
     timeout_minutes: 75

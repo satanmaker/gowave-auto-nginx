@@ -67,6 +67,19 @@ The file passed to `--rules-file` must be a regular UTF-8 JSON file at most **1 
 - **Remote DNS resolution limitation**: When a domain request is forwarded over a VLESS Trunk without local resolution, DNS resolution happens on the Exit Node. A `blockIps` rule configured only on an entry Node cannot block the IP resolved remotely at Exit; enforce IP blocks on the Exit Node as well.
 - **Independent Server DNS (`serverDns`)**: Built-in Xray DoH resolution for user traffic (`gowave-auto.sh dns`, menu option `d`) reuses the exact domain lists from `SERVER_ROUTING_PRESETS` (`domains` only, never `ips`) while remaining completely independent of whether the server-routing geo whitelist is enabled or which preset it uses. Managed DoH sets `DIRECT.streamSettings.sockopt.domainStrategy = "ForceIP"` so Freedom resolves strictly through Xray's isolated DoH groups without falling back to OS DNS, while VLESS Trunks keep `targetStrategy: "AsIs"` and resolve their own `exit_dial_address` independently. When a client already resolved a domain locally and sent a literal IP address, server DNS cannot replace that earlier client-side DNS lookup.
 
+### Checking where a request was resolved
+
+Compare the DNS receiver's source and the destination's observed egress for the **same fresh name**. A cached answer can otherwise make a successful transfer look like a missing DNS request.
+
+| Request | Expected observation |
+| --- | --- |
+| Standalone Node or an allowed local exception on the Entry | Only that Node resolves the destination and connects to it. |
+| Allowed Cascade path, including a shared Entry | Only the selected Exit resolves the destination. A lookup of the Exit's own address by the Entry is not a lookup of the user's destination. |
+| Unknown or retired route mark on a protected Entry | No request reaches the destination or either resolver for that name. Check a permitted route separately to rule out an outage. |
+| Domain on a block list | No resolution or delivery. For a blocked IP returned by DNS, resolution may succeed but delivery must not. Removing custom entries does not remove built-in protections. |
+
+In `system` mode, the managed DNS block and `ForceIP` are absent; do not expect an isolated DoH group. Regional DNS can use the secondary server in its own group but must not fall through to another group or plaintext DNS. An empty required group is a configuration error, not a request for system DNS. A failed Trunk must not turn a remote route into a local connection.
+
 ## 4. `state.json.serverRouting` Schema & Examples
 
 Node policies are stored additively in `/var/lib/gowave-auto-nginx/state.json` under the top-level `serverRouting` object keyed by **Node UUID** (including `localNodeUuid` for All-in-One deployments). Secrets, private keys, and SSH credentials are never stored in `serverRouting`.
@@ -83,7 +96,7 @@ Node policies are stored additively in `/var/lib/gowave-auto-nginx/state.json` u
 | `blockIps` | `string[]` | Canonical custom CIDR `BLOCK` rules (also enforced in `DIRECT.settings.finalRules`). |
 | `profileUuid` | `string` | Active Config Profile UUID bound to this Node. |
 | `geodataSource` | `string` | Aggregate record of active geodata sources (for example `"XTLS/Xray-rules-dat + Loyalsoldier/v2ray-rules-dat"`); live status derives per-provider details from the v2 manifest. |
-| `geodataRelease` | `string` | Recorded provider releases (for example `"20261227220010/202612202206"` or `unknown` parts). |
+| `geodataRelease` | `string` | Recorded provider releases (for example `"20261227220010/202612290344"` or `unknown` parts). |
 | `geodataPublishedAt` | `string` | Legacy release timestamp when recorded, or `""`. |
 | `geositeSha256` | `string` | 64-char lowercase hex SHA-256 of active `geosite.dat`, or `""`. |
 | `geoipSha256` | `string` | 64-char lowercase hex SHA-256 of active `geoip.dat`, or `""`. |
@@ -144,9 +157,9 @@ Full `geosite.dat` and `geoip.dat` are supplied from two named pinned releases w
 | File | Source | Pinned release | Download artifact |
 | --- | --- | --- | --- |
 | `geoip.dat` | `XTLS/Xray-rules-dat` (GeoIP Lite) | `20261227220010` | `geoip-lite.dat.gz` (gzip; archive and unpacked SHA-256 both verified) |
-| `geosite.dat` | `Loyalsoldier/v2ray-rules-dat` | `202612202206` | `geosite.dat` |
+| `geosite.dat` | `Loyalsoldier/v2ray-rules-dat` | `202612290344` | `geosite.dat` |
 
-- **Manifest v2**: `{"schemaVersion": 2, "geoip": {"source": "XTLS/Xray-rules-dat", "release": "20261227220010", "sha256": "<geoip.dat>"}, "geosite": {"source": "Loyalsoldier/v2ray-rules-dat", "release": "202612202206", "sha256": "<geosite.dat>"}}`. Legacy v1 manifests (`version: 1`, single source/release and `geoipSha256`/`geositeSha256`) remain readable during migration; mixed or unknown schemas are rejected.
+- **Manifest v2**: `{"schemaVersion": 2, "geoip": {"source": "XTLS/Xray-rules-dat", "release": "20261227220010", "sha256": "<geoip.dat>"}, "geosite": {"source": "Loyalsoldier/v2ray-rules-dat", "release": "202612290344", "sha256": "<geosite.dat>"}}`. Legacy v1 manifests (`version: 1`, single source/release and `geoipSha256`/`geositeSha256`) remain readable during migration; mixed or unknown schemas are rejected.
 - **Lite vs geolocation**: the pinned `XTLS/Xray-rules-dat` GeoIP **Lite** build carries named service sets alongside `private` (35 subnets including NAT64); `ru`, `cn`, and `ir` are address sets equivalent to Xray's `in-ru`, `in-cn`, and `in-ir` (hosted/anycast networks included), not strict country geolocation. The pinned Loyalsoldier GeoSite supplies the domain categories (`category-ads-all`, `category-ru`, `cn`, `category-ir`). Neither dataset is a geolocation oracle: matching a preset name never proves the physical country of a destination or client.
 - **Updated pair with Xray prefix**: Xray's own downloader prepends the 3-byte `12 01 00` guard when it replaces a `.dat` file. The installer and backup validator accept such a pair without comparing it to the initial pinned hashes (`release: null` when the release is unknown), and a repeat install never downgrades it back to the pinned pair. A fresh pinned download verifies both archives and unpacked hashes in scratch before either `.dat` is published; a missing, corrupt or mismatching second file leaves the previous pair untouched.
 - **Standard advertising block**: Managed Config Profiles include `geosite:category-ads-all` (`BLOCK`) ahead of user `DIRECT` or Trunk rules, including when `preset` is `"off"` or after `routing disable`. Existing managed Nodes adopt the updated standard explicitly via `gowave-auto.sh node reapply <node>`; upgrading the Panel does not perform a hidden fleet-wide restart.
@@ -166,7 +179,7 @@ Full `geosite.dat` and `geoip.dat` are supplied from two named pinned releases w
   - Remote Nodes require non-interactive trusted SSH (`BatchMode=yes`, `StrictHostKeyChecking=yes`, pre-pinned `known_hosts` host key, optional `--ssh-user`, `--ssh-port`, `--ssh-key`). Leading `-` values on host, user, key path, or release tag are rejected before any SSH call, and no persistent temporary SSH key is written or left on the Node after onboarding/reapply finishes.
   - `panel-only` hosts require neither `rw-core`/`.dat` assets nor `gowave-geodata-refresh.timer`.
 - **Core version compatibility**:
-  - Geographic presets (`RU`, `CN`, `IR`) strictly require the pinned Xray core (`v26.11.9`) on the target Node and refuse unpinned/`latest`/foreign binaries before `PATCH`.
+  - Geographic presets (`RU`, `CN`, `IR`) strictly require the pinned Xray core (`v26.12.22`) on the target Node and refuse unpinned/`latest`/foreign binaries before `PATCH`.
   - With `preset: "off"`, explicit `XRAY_SERVER_VERSION=latest` remains supported as long as the actual installed `rw-core` validates the standard profile (including `geosite:category-ads-all`) via `rw-core run -test`.
 - **Explicit migration and lifecycle preservation**:
   - `gowave-auto.sh node reapply <node>` migrates a legacy managed profile to the current standard (`geosite:category-ads-all`, `geoip:private`, daily `CRON_TZ=UTC` `geodata.cron`, `geodata.assets`, `geodata.outbound`, `log.loglevel: "info"`, `sniffing.routeOnly: true`, `DIRECT.finalRules` only for custom `blockIps`) while preserving all existing inbound tags/keys/certificates, client permissions, cascade rules, and `state.json.serverRouting` policy. Profiles shared with multiple Nodes, custom unmanaged profiles, or managed inbounds with non-standard server FakeDNS are refused before `PATCH`.

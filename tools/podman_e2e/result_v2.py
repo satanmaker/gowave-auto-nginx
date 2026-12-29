@@ -133,12 +133,20 @@ def _direct_driver(entry: Mapping[str, Any], topology: str) -> bool:
     return executable == entry.get("id")
 
 
+AIO_PARTS = ('access', 'lifecycle')
+AIO_ACCESS_IDS = frozenset({
+    'PANEL-ACCESS-LIFECYCLE', 'AIO-INSTALL-WIZARD', 'AIO-AUTH', 'AIO-AUTH-NEG',
+    'AIO-SERVICE-ACCESS', 'PANEL-LOGIN-GUIDE', 'PANEL-LOGIN-GUIDE-NEG',
+})
+
+
 def catalog_journeys(
     topology: str,
     options: Mapping[str, Any],
     catalog_data: Optional[Mapping[str, Any]] = None,
     matrix_data: Optional[Mapping[str, Any]] = None,
     journey_ids: Optional[Sequence[str]] = None,
+    *, selection_mode: str = 'full',
 ) -> List[Dict[str, Any]]:
     """The journeys, steps and tuples the selected topology/options owe.
 
@@ -167,6 +175,15 @@ def catalog_journeys(
         ]
     else:
         selected = [str(item) for item in journey_ids]
+
+    if selection_mode != 'full':
+        if topology != 'aio' or selection_mode not in AIO_PARTS or journey_ids is not None:
+            raise ValueError('AIO parts require an unfiltered AIO catalog')
+        missing = AIO_ACCESS_IDS.difference(selected)
+        if missing:
+            raise ValueError(f'AIO access cases absent from catalog: {sorted(missing)}')
+        selected = [item for item in selected
+                    if (item in AIO_ACCESS_IDS) == (selection_mode == 'access')]
 
     journeys: List[Dict[str, Any]] = []
     seen: set[str] = set()
@@ -620,7 +637,7 @@ def _validate_tools(problems: List[str], label: str, tools: Any) -> None:
             problems.append(f"{label}.receiver.digest must be a non-empty string")
 
 
-def _validate_expected(problems: List[str], expected: Mapping[str, Any]) -> None:
+def _validate_expected(problems: List[str], expected: Mapping[str, Any], selection_mode: str) -> None:
     if expected.get("schema") != EXPECTED_SCHEMA:
         problems.append(
             f"expected schema is {expected.get('schema')!r}, required {EXPECTED_SCHEMA!r}"
@@ -671,8 +688,8 @@ def _validate_expected(problems: List[str], expected: Mapping[str, Any]) -> None
             problems.append("expected.plan.distribution must be a non-empty string")
         if not isinstance(plan.get("options"), Mapping):
             problems.append("expected.plan.options must be an object")
-        if plan.get("selection_mode") != "full":
-            problems.append("expected.plan.selection_mode must be 'full'")
+        if plan.get("selection_mode") != selection_mode:
+            problems.append(f"expected.plan.selection_mode must be {selection_mode!r}")
         if plan.get("filters") != []:
             problems.append("expected.plan.filters must be an empty list")
         if plan.get("reused") is not False:
@@ -742,6 +759,7 @@ def _validate_expected(problems: List[str], expected: Mapping[str, Any]) -> None
 def validate_result_v2(
     result: Mapping[str, Any],
     expected: Mapping[str, Any],
+    *, selection_mode: str = 'full',
 ) -> List[str]:
     """Validate one v2 cell document against its independently expected plan."""
     problems: List[str] = []
@@ -749,7 +767,9 @@ def validate_result_v2(
         return ["result is not a JSON object"]
     if not isinstance(expected, Mapping):
         return ["expected-execution is not a JSON object"]
-    _validate_expected(problems, expected)
+    if selection_mode != 'full' and selection_mode not in AIO_PARTS:
+        return [f'unsupported acceptance mode {selection_mode!r}']
+    _validate_expected(problems, expected, selection_mode)
     if result.get("schema") != RESULT_SCHEMA:
         problems.append(
             f"result schema is {result.get('schema')!r}, required {RESULT_SCHEMA!r}"
@@ -860,8 +880,8 @@ def validate_result_v2(
             problems.append("result.plan.options must be an object")
         elif dict(plan["options"]) != dict(expected_plan.get("options") or {}):
             problems.append("result.plan.options do not match expected")
-        if plan.get("selection_mode") != "full":
-            problems.append(f"result.plan.selection_mode is {plan.get('selection_mode')!r}, required 'full'")
+        if plan.get("selection_mode") != selection_mode:
+            problems.append(f"result.plan.selection_mode is {plan.get('selection_mode')!r}, required {selection_mode!r}")
         if plan.get("filters") != []:
             problems.append("result.plan.filters must be an empty list")
         if plan.get("reused") is not False:
@@ -1062,6 +1082,7 @@ def context_problems(
             built_journeys = catalog_journeys(
                 topology, options, _load_catalog(Path(catalog_path)),
                 matrix_module.load(),
+                selection_mode=plan.get('selection_mode', 'full'),
             )
         except (ValueError, KeyError) as error:
             problems.append(f"expected plan cannot be rebuilt from the catalog: {error}")

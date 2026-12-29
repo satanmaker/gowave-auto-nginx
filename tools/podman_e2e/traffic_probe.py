@@ -312,22 +312,42 @@ class Engine:
             self.pid_path.unlink(missing_ok=True)
 
 
-def http_proxy_port(config: Dict[str, Any]) -> int:
-    """The local HTTP proxy inbound the served profile declares.
+def xray_proxy(config: Dict[str, Any]) -> Tuple[str, int]:
+    for protocol in ("http", "socks", "mixed"):
+        for inbound in config.get("inbounds") or []:
+            if isinstance(inbound, dict) and inbound.get("protocol") == protocol and inbound.get("port"):
+                return protocol, int(inbound["port"])
+    raise SystemExit("the Panel-issued Xray profile has no HTTP or SOCKS inbound")
 
-    A SOCKS listener would need a SOCKS client, and this probe deliberately uses
-    only the standard library; the served template declares both, so the HTTP one
-    is used as issued rather than added.
-    """
-    for inbound in config.get("inbounds") or []:
-        if not isinstance(inbound, dict):
-            continue
-        if str(inbound.get("protocol")) == "http" and inbound.get("port"):
-            return int(inbound["port"])
-    raise SystemExit(
-        "the Panel-issued Xray profile has no HTTP inbound, so a payload cannot be sent through it "
-        "without rewriting the config"
-    )
+
+def http_proxy_port(config: Dict[str, Any]) -> int:
+    protocol, port = xray_proxy(config)
+    if protocol != "http":
+        raise SystemExit("the Panel-issued Xray profile has no HTTP inbound")
+    return port
+
+
+def connect_socks(sock: socket.socket, host: str, port: int) -> None:
+    def receive(size: int) -> bytes:
+        data = sock.recv(size, socket.MSG_WAITALL)
+        if len(data) != size:
+            raise SystemExit("incomplete SOCKS5 handshake from the local client")
+        return data
+
+    sock.sendall(b"\x05\x01\x00")
+    if receive(2) != b"\x05\x00":
+        raise SystemExit("the served SOCKS5 listener requires authentication")
+    try:
+        address = b"\x01" + socket.inet_pton(socket.AF_INET, host)
+    except OSError:
+        domain = host.encode("idna")
+        address = b"\x03" + bytes([len(domain)]) + domain
+    sock.sendall(b"\x05\x01\x00" + address + port.to_bytes(2, "big"))
+    version, status, reserved, kind = receive(4)
+    if version != 5 or reserved or status or kind not in (1, 3, 4):
+        raise SystemExit(f"local SOCKS5 CONNECT failed (status={status}, type={kind})")
+    length = receive(1)[0] if kind == 3 else 4 if kind == 1 else 16
+    receive(length + 2)
 
 
 def proxy_outbound(config: Dict[str, Any]) -> Dict[str, Any]:
@@ -436,6 +456,7 @@ def transfer(
     expect_refusal: bool = False,
     timeout: int = REQUEST_TIMEOUT_SECONDS,
     body_bytes: int = 0,
+    use_socks: bool = False,
 ) -> Dict[str, Any]:
     """POST one unique body through a local proxy, or directly when none is given.
 
@@ -475,11 +496,18 @@ def transfer(
         # The handshake is part of what a refusal is observed on: an endpoint
         # that refuses the connection is a result here, not a crash.
         connection = dial(dial_host, dial_port, timeout)
+        if use_socks:
+            try:
+                connect_socks(connection.sock, host, int(port or ECHO_HTTP_PORT))
+            except OSError as exc:
+                raise SystemExit(f"local SOCKS5 handshake failed: {type(exc).__name__}") from exc
+            target = TRANSFER_PATH
         connection.request(
             "POST",
             target,
             body=body,
             headers={
+                "Host": destination,
                 "X-Request-Id": request_id,
                 "X-Expect-SHA256": digest,
                 "Content-Type": "text/plain",
@@ -705,6 +733,7 @@ def xray_transfers(
                 f"the served Xray {shape} profile {index} is not a complete config: it needed a "
                 "runtime wrapper before Xray would accept it"
             )
+        protocol, proxy_port = xray_proxy(prepared)
         path = workdir / f"traffic-xray-{index}.json"
         write_private(path, json.dumps(prepared))
         try:
@@ -712,14 +741,14 @@ def xray_transfers(
                 [XRAY_BINARY, "run", "-c", str(path)],
                 workdir / f"traffic-xray-{index}.log",
                 workdir / f"traffic-xray-{index}.pid",
-                http_proxy_port(prepared),
+                proxy_port,
                 f"xray profile {index}",
             ):
                 transfers.append(transfer(
-                    http_proxy_port(prepared), destination, label, "xray",
+                    proxy_port, destination, label, "xray",
                     workdir / f"traffic-xray-{index}.log",
                     expect_refusal=expect_refusal, timeout=timeout,
-                    body_bytes=body_bytes,
+                    body_bytes=body_bytes, use_socks=protocol != "http",
                 ))
         finally:
             path.unlink(missing_ok=True)

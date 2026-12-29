@@ -105,6 +105,15 @@ A green exit status is not evidence that a change landed. `"exited 0"` and `"liv
 4. **Name what was not run**, and never present an unrun check as a pass.
 5. **One cause, one repair attempt**: when a check fails for the same reason a second time, stop and report the cause rather than trying another variant. This one stays a rule and not a mechanism, because the number of attempts is not something a test can observe.
 
+### Очистка после каждого прогона
+
+Агент, запустивший проверку или эксперимент, отвечает за уборку и после успеха, и после ошибки, таймаута или отмены. Это относится к Podman, QEMU, сборкам и ручным замерам, в том числе в фоне.
+
+1. **До старта** зафиксируй доступную память, подкачку и место на разделах с временными файлами, образами и результатами. Запиши идентификаторы заданий, процессы и пути, которые создаёшь. Для крупных сборок и дисков ВМ выбирай отдельный каталог на диске с запасом места: `/tmp` на `tmpfs` расходует ОЗУ и подкачку.
+2. **Во время работы** контролируй эти показатели и число дочерних процессов. При нехватке места или накоплении зомби приостанови очередь новых запусков и выясни причину. Не дублируй живой прогон.
+3. **После выхода** сохрани обезличенные отчёты и диагностику, дождись завершения потомков, освободи только свои стенды, временные ключи, SSH-агенты, сокеты, образы ВМ, распакованные сборки и временные рабочие копии. Для Podman следуй [порядку очистки](.agents/skills/podman-run/SKILL.md#cleanup). Не удаляй чужие ресурсы, общие кэши, каталоги с несохранёнными правками или файлы с неясным владельцем.
+4. **До следующего запуска** повтори замеры и проверь остатки по записанным идентификаторам. При передаче фоновой работы передай и обязанность уборки. В итоговом отчёте укажи, что освобождено, что осталось и почему. Успешный код выхода сам по себе уборку не подтверждает.
+
 ### Integration-Only Verification
 
 1. **No new unit tests in any language or form**: not as a test file, a `test_*`/`check_*` helper, a self-check scenario, an embedded heredoc, a CI step, or an isolated call inside an integration scenario. Libraries and substitutes (`unittest.mock`, `pytest`, monkeypatching, `Fake`/`Mock` classes, shadowed system binaries, fabricated measurement results) are prohibited.

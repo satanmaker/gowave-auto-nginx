@@ -146,6 +146,7 @@ class Case:
     timeout_seconds: int = 300
     incomplete_on_timeout: bool = False
     depends_on: List[str] = field(default_factory=list)
+    prepare: Optional[Callable[[], Any]] = None
 
 
 def _enable_subreaper() -> None:
@@ -157,6 +158,22 @@ def _enable_subreaper() -> None:
         library.prctl(36, 1, 0, 0, 0)  # PR_SET_CHILD_SUBREAPER
     except (OSError, AttributeError):
         pass
+
+
+def _reap_conmon() -> None:
+    # The subreaper adopts Podman's detached monitors. Never consume a Popen child's status.
+    for children in Path('/proc/self/task').glob('*/children'):
+        try:
+            pids = children.read_text().split()
+        except OSError:
+            continue
+        for pid in pids:
+            try:
+                fields = Path(f'/proc/{pid}/stat').read_text().split()
+                if fields[1:4] == ['(conmon)', 'Z', str(os.getpid())]:
+                    os.waitpid(int(pid), os.WNOHANG)
+            except OSError:
+                continue
 
 
 def _descendant_pids(root_pid: Optional[int] = None) -> List[int]:
@@ -501,7 +518,9 @@ class Runner:
         if self.context.expected_execution is None:
             options = dict(getattr(self.context, "options", {}) or {})
             if getattr(self.context, "expected_from_catalog", False):
-                journeys = result_v2.catalog_journeys(self.context.topology, options)
+                journeys = result_v2.catalog_journeys(
+                    self.context.topology, options, selection_mode=self.context.selection_mode,
+                )
             else:
                 journeys = result_v2.catalog_journeys(
                     self.context.topology,
@@ -587,9 +606,22 @@ class Runner:
                 self.executed.append(case.id)
                 started = time.monotonic()
                 evidence_before = len(self.context.evidence_files)
-                timeout, capped_by_budget = self._case_timeout(case)
-                case_deadline = (started + case.timeout_seconds) if case.timeout_seconds > 0 else None
                 try:
+                    # Stand preparation spends the cell budget, not the probe's
+                    # own timeout, and creates no separate case or verdict.
+                    if case.prepare is not None:
+                        timeout, capped_by_budget = self.context.remaining(), True
+                        if timeout <= 0:
+                            raise BudgetExhausted("runtime budget exhausted before preparation")
+                        self._arm_timeout(timeout)
+                        try:
+                            case.prepare()
+                        finally:
+                            self._disarm_timeout()
+                    timeout, capped_by_budget = self._case_timeout(case)
+                    if timeout <= 0:
+                        raise BudgetExhausted("runtime budget exhausted before case execution")
+                    case_deadline = time.monotonic() + case.timeout_seconds if case.timeout_seconds > 0 else None
                     self.context.set_case_deadline(case_deadline)
                     self._arm_timeout(timeout)
                     try:
@@ -674,6 +706,7 @@ class Runner:
         if self._should_diagnose(result.status):
             self._diagnosed = True
             self._collect_failure_diagnostics(result)
+        _reap_conmon()
         return self._finish(result, started, evidence_before)
 
     def _should_diagnose(self, status: str) -> bool:

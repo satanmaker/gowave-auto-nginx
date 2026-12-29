@@ -55,6 +55,7 @@ from modules.cascade import (
     resolve_exit_reality_inbound,
     revoke_squad_from_user,
     is_trunk_service_squad_name,
+    migrate_entry_profile_outbounds,
     trunk_service_squad_name,
     trunk_service_username,
 )
@@ -851,7 +852,16 @@ def _check_cascade_ownership(client, state, cascades, node_ids, users, hosts):
                 {cid: lookup_trunk_service_vless_uuid(client, c["trunk"]["service_user_name"]) for cid, c in links.items()},
                 entry_inbounds=client.list_profile_inbounds(profile),
             )
-            if managed["outbounds"] != baseline["outbounds"]:
+            trunk_tags = {f"cascade-trunk-{cid}" for cid in links}
+            try:
+                normalized_managed, _ = migrate_entry_profile_outbounds(
+                    managed, cascade_tags=trunk_tags, allow_foreign_legacy=False
+                )
+            except CascadeGraphError as exc:
+                raise CascadeCliRuntimeError(
+                    f"Managed outbound cannot be safely migrated to flat VLESS: {exc}"
+                ) from exc
+            if normalized_managed["outbounds"] != baseline["outbounds"]:
                 raise CascadeCliRuntimeError("Outbound changed outside the installer; refusing to overwrite operator settings")
             fingerprints = {c.get("routing_sha256") for c in links.values()}
             if fingerprints and fingerprints != {None}:

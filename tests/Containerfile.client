@@ -39,7 +39,7 @@ RUN python3 /usr/local/lib/install_client_artifact.py \
 # archive kind and the member are both named rather than guessed.
 RUN python3 /usr/local/lib/install_client_artifact.py \
         --file /tmp/client-artifacts/singbox.artifact --sha256 "${SINGBOX_SHA256}" --archive tar.gz \
-        --member "sing-box-1.14.6-linux-amd64/sing-box" --dest /usr/local/bin/sing-box \
+        --member "sing-box-1.14.11-linux-amd64/sing-box" --dest /usr/local/bin/sing-box \
         --version-arg version --expect "${SINGBOX_EXPECT}"
 
 ENV PYTHONDONTWRITEBYTECODE=1

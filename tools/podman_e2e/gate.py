@@ -12,11 +12,11 @@ review, and a required check nothing publishes blocks everybody but the bypass
 actor. `--check` judges the checked-in half offline, `--live` reads the ruleset
 back and refuses a difference, `--artifacts` judges an aggregate of topologies
 at one commit, and `--verify-group` verifies a required case group across all
-four distribution artifacts of one single-wave topology matrix.
+distributions of one single-wave topology matrix.
 
-Traffic-plane matrices (`aio`, `multi-node`) run once per distribution with
-`--require-group recovery`, and their separate Lifecycle and Recovery checks
-audit all four uploaded distribution artifacts from that single wave. Both
+AIO lifecycle and Multi-Node run once per distribution with `--require-group
+recovery`. AIO access runs in parallel, with a separate report. The recovery
+checks audit eight AIO reports and four Multi-Node reports. Both
 inline workflow steps and local composite actions under `.github/actions/` are
 expanded and audited identically so factoring shared runner setup cannot weaken
 any contract check.
@@ -104,13 +104,13 @@ def triggers(document: Dict[str, Any]) -> Dict[str, Any]:
     return dict(block or {})
 
 
-def _substitute_inputs(value: Any, inputs: Dict[str, str]) -> Any:
+def _substitute_inputs(value: Any, inputs: Dict[str, str], pattern=_INPUT_EXPR_RE) -> Any:
     if isinstance(value, str):
-        return _INPUT_EXPR_RE.sub(lambda m: inputs.get(m.group(1), ""), value)
+        return pattern.sub(lambda m: inputs.get(m.group(1), ""), value)
     if isinstance(value, dict):
-        return {k: _substitute_inputs(v, inputs) for k, v in value.items()}
+        return {k: _substitute_inputs(v, inputs, pattern) for k, v in value.items()}
     if isinstance(value, list):
-        return [_substitute_inputs(item, inputs) for item in value]
+        return [_substitute_inputs(item, inputs, pattern) for item in value]
     return value
 
 
@@ -213,6 +213,9 @@ def _expand_env_in_run(step: Dict[str, Any]) -> str:
         return text
     for key, val in env.items():
         sval = "" if val is None else str(val)
+        # Only the single optional, quoted argument form used by the cell.
+        optional = re.compile(r'\$\{' + re.escape(str(key)) + r':\+(--[a-z-]+ "\$' + re.escape(str(key)) + r'")\}')
+        text = optional.sub(r'\1' if sval else '', text)
         quoted = f"'{sval}'"
         text = text.replace(f'"${key}"', quoted)
         text = text.replace(f'"${{{key}}}"', quoted)
@@ -288,6 +291,10 @@ def _topologies_of(text: str) -> Set[str]:
 
 def _check_mode(check: Dict[str, Any]) -> str:
     return str(check.get("mode") or "matrix")
+
+
+def _aio_axis(part: str) -> Dict[str, str]:
+    return {"name": part, "group": groups.RECOVERY if part == "lifecycle" else ""}
 
 
 def contract_problems(
@@ -367,7 +374,15 @@ def contract_problems(
         strategy = cell.get("strategy") or {}
         distribution = "${{ matrix.distribution }}"
         axes = strategy.get("matrix") or {}
-        if (set(axes) != {"distribution"}
+        expected_axes = {"distribution"}
+        if check.get("topology") == "aio":
+            expected_axes.add("part")
+            if (check.get("parts") != list(result_v2.AIO_PARTS)
+                    or axes.get("part") != [_aio_axis(part) for part in result_v2.AIO_PARTS]):
+                problems.append(f"{name!r} must run access and lifecycle once each, recovery on lifecycle only")
+            if cell.get("needs") != "base-images" or cell.get("concurrency"):
+                problems.append(f"{name!r} must run parallel cells after the shared installer build")
+        if (set(axes) != expected_axes
                 or sorted(axes.get("distribution") or []) != sorted(target_image.DISTRIBUTIONS)
                 or strategy.get("fail-fast") is not False or strategy.get("max-parallel") is not None
                 or cell.get("continue-on-error")):
@@ -388,6 +403,9 @@ def contract_problems(
             problems.append(
                 f"{name!r} must select and identify each distribution in rerun-stable artifacts"
             )
+        if (upload_with.get('path') != 'artifacts/podman-e2e/'
+                or upload_with.get('if-no-files-found') != 'error'):
+            problems.append(f"{name!r} must upload the verified reports and fail if absent")
         if upload_with.get("overwrite") is not True:
             problems.append(
                 f"{name!r} must overwrite its artifact so a rerun replaces the same run artifact"
@@ -432,7 +450,15 @@ def contract_problems(
         if job is None:
             continue
         implied_groups = audited_groups_by_source.get(name, set())
-        problems.extend(_matrix_check_problems(check, job, document, implied_groups, root=root))
+        if check.get("topology") == "aio":
+            for part in result_v2.AIO_PARTS:
+                cell = _substitute_inputs(job, _aio_axis(part), re.compile(r"\$\{\{\s*matrix\.part\.(name|group)\s*\}\}"))
+                problems.extend(_matrix_check_problems(
+                    check, cell, document, implied_groups if part == "lifecycle" else set(),
+                    root=root, part=part,
+                ))
+        else:
+            problems.extend(_matrix_check_problems(check, job, document, implied_groups, root=root))
 
     for check in audit_checks:
         problems.extend(
@@ -494,6 +520,8 @@ def _budget_problems(contract: Dict[str, Any]) -> List[str]:
     )
     full = {str(check.get("topology")) for check in checks if not check.get("group")}
     recovery_checks = [check for check in checks if check.get("group")]
+    # The matrix audit forbids throttling or serialising AIO parts. Each gets
+    # the full cell budget; wall time is the maximum, not their sum.
     full_wave = max((budgets.get(topology, 0) for topology in full), default=0)
     recovery_costs = [
         budgets.get(str(check.get("topology")), 0)
@@ -534,16 +562,37 @@ def _tier_problem(manifest: Dict[str, Any], tier: str, spent: int, what: str) ->
     return []
 
 
+def _candidate_problems(name: str, steps: List[Dict[str, Any]], document: Dict[str, Any]) -> List[str]:
+    """The checkout, campaign and runtime must identify the same revision in cells and audits."""
+    problems = []
+    if (document.get('env') or {}).get('GOWAVE_E2E_CAMPAIGN_ID') != '${{ github.run_id }}-${{ github.run_attempt }}':
+        problems.append(f"{name!r} must use a campaign bound to the workflow run and attempt")
+    required = {
+        'actions/checkout': {},
+        'actions/download-artifact': {
+            'name': 'installer-runtime-${{ github.run_id }}',
+            'path': '${{ runner.temp }}/installer-runtime',
+        },
+    }
+    for action, inputs in required.items():
+        if not any(str(step.get('uses', '')).startswith(action + '@') and (step.get('with') or {}) == inputs
+                   and not step.get('continue-on-error') and _is_unconditional_step_if(step.get('if'))
+                   for step in steps):
+            problems.append(f"{name!r} must use {action} for the current workflow revision and installer")
+    return problems
+
+
 def _matrix_check_problems(
     check: Dict[str, Any],
     job: Dict[str, Any],
     document: Dict[str, Any],
     implied_groups: Set[str],
     root: Path = REPO_ROOT,
+    part: str = "",
 ) -> List[str]:
     """One required matrix check against the job that publishes it."""
     problems: List[str] = []
-    name = check["name"]
+    name = check["name"] + (f" ({part})" if part else "")
     text = run_text(job, root=root)
     named = _topologies_of(text)
     topology = check.get("topology")
@@ -562,9 +611,15 @@ def _matrix_check_problems(
         )
     if not expected_groups and observed_groups:
         problems.append(f"{name!r} requires a case group, so its verdict is not the full suite")
-    if SUITE_MODULE not in text:
-        problems.append(f"{name!r} does not run {SUITE_MODULE}")
-    for step in resolved_steps(job, root=root):
+    steps = resolved_steps(job, root=root)
+    if text.count(SUITE_MODULE) != 1 or text.count('tools.podman_e2e.trace') != 1:
+        problems.append(f"{name!r} must run {SUITE_MODULE} and trace exactly once")
+    if part:
+        problems.extend(_candidate_problems(name, steps, document))
+        expected_name = 'podman-aio-' + part + '-${{ matrix.distribution }}-${{ github.run_id }}'
+        if upload_name(job, root=root) != expected_name:
+            problems.append(f"{name!r} must upload {expected_name}")
+    for step in steps:
         step_run = _expand_env_in_run(step)
         step_uses = str(step.get("uses") or "")
         is_suite = SUITE_MODULE in step_run
@@ -573,6 +628,19 @@ def _matrix_check_problems(
         if not (is_suite or is_trace or is_upload):
             continue
         label = step.get("name") or step_uses or "run"
+        if is_suite or is_trace:
+            if (_flag_values(step_run, '--aio-part') != ({part} if part else set())
+                    or step_run.count('--aio-part') != int(bool(part))):
+                problems.append(f"{name!r} has incorrect --aio-part on {label!r}")
+            if (_flag_values(step_run, '--runtime-archive') != {'$GOWAVE_RUNTIME_ARCHIVE'}
+                    or any(f'{var}="${var}"' not in step_run for var in
+                           ('GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'GOWAVE_E2E_CAMPAIGN_ID'))):
+                problems.append(f"{name!r} must pass the runtime archive and campaign identity to {label!r}")
+        if is_trace and _flag_values(step_run, '--verify-run') != {'artifacts/podman-e2e'}:
+            problems.append(f"{name!r} must read back the cell report with --verify-run")
+        if is_suite and (_flag_values(step_run, '--require-group') != expected_groups
+                         or step_run.count('--require-group') != len(expected_groups)):
+            problems.append(f"{name!r} must run exactly the required groups {sorted(expected_groups)}")
         if step.get("continue-on-error"):
             problems.append(
                 f"{name!r} masks failures with continue-on-error on step {label!r}"
@@ -726,11 +794,13 @@ def _recovery_audit_check_problems(
                 f"{name!r} must scope downloaded artifacts to run_id alone so a partial rerun reuses them"
             )
         if prefix and pattern:
+            parts = [part + '-' for part in result_v2.AIO_PARTS] if topology == 'aio' else ['']
             unmatched_distros = [
-                distro
+                part + distro
+                for part in parts
                 for distro in sorted(target_image.DISTRIBUTIONS)
                 if not fnmatch.fnmatchcase(
-                    f"{prefix}{distro}-${{{{ github.run_id }}}}",
+                    f"{prefix}{part}{distro}-${{{{ github.run_id }}}}",
                     pattern,
                 )
             ]
@@ -747,9 +817,17 @@ def _recovery_audit_check_problems(
     if GATE_MODULE not in text:
         problems.append(f"{name!r} does not run {GATE_MODULE} --verify-group")
     else:
+        problems.extend(_candidate_problems(name, steps, document))
+        if text.count(GATE_MODULE) != 1:
+            problems.append(f"{name!r} must verify the matrix exactly once")
         for step in steps:
-            if GATE_MODULE not in _expand_env_in_run(step):
+            command = _expand_env_in_run(step)
+            if GATE_MODULE not in command:
                 continue
+            if command.split().count('--split-aio') != int(topology == 'aio'):
+                problems.append(f"{name!r} must use --split-aio for AIO only")
+            if _flag_values(command, '--runtime-archive') != {'$runtime_archive'}:
+                problems.append(f"{name!r} must verify the exact runtime archive")
             if step.get("continue-on-error"):
                 problems.append(
                     f"{name!r} must not mask {GATE_MODULE} failures with continue-on-error"
@@ -975,7 +1053,7 @@ def _context_or_problems(
 
 
 def _validate_cell(
-    run: Path,
+    run: Path, *, split_aio: bool = False,
 ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]], List[str]]:
     data, error = _read_result(run)
     if data is None:
@@ -987,9 +1065,15 @@ def _validate_cell(
         return data, None, [
             f"{run}: expected-execution.json cannot be read back ({error})"
         ]
+    mode = 'full'
+    if split_aio:
+        plan = data.get('plan')
+        if not isinstance(plan, Mapping) or plan.get('selection_mode') not in result_v2.AIO_PARTS:
+            return data, None, [f'{run}: expected an access or lifecycle AIO report']
+        mode = plan['selection_mode']
     problems = [
         f"{run}: {problem}"
-        for problem in result_v2.validate_result_v2(data, expected)
+        for problem in result_v2.validate_result_v2(data, expected, selection_mode=mode)
     ]
     return data, expected, problems
 
@@ -1083,8 +1167,11 @@ def verify_group_problems(
     topology: str,
     *,
     runtime_archive: Optional[Path] = None,
+    split_aio: bool = False,
 ) -> List[str]:
     """Verify every required distribution passed ``group`` for ``topology`` at one commit."""
+    if split_aio and (topology != 'aio' or group != 'recovery' or not runtime_archive):
+        return ['--split-aio requires the AIO recovery group and its runtime archive']
     try:
         required = groups.required_ids(group, topology)
     except ValueError as error:
@@ -1105,7 +1192,7 @@ def verify_group_problems(
     by_distribution: Dict[str, List[Tuple[Path, Dict[str, Any], Dict[str, Any]]]] = {}
 
     for run in runs:
-        data, expected, cell_problems = _validate_cell(run)
+        data, expected, cell_problems = _validate_cell(run, split_aio=split_aio)
         if cell_problems:
             problems.extend(cell_problems)
         if expected is not None:
@@ -1134,6 +1221,13 @@ def verify_group_problems(
             problems.append(
                 f"{root}: missing distribution {distribution!r} for {topology} {group} audit"
             )
+        elif split_aio:
+            parts = sorted(data['plan']['selection_mode'] for _, data, _ in entries)
+            if parts != sorted(result_v2.AIO_PARTS):
+                problems.append(f'{distribution}: need exactly one access and one lifecycle report, got {parts}')
+            options = entries[0][1]['plan']['options']
+            if any(data['plan']['options'] != options for _, data, _ in entries):
+                problems.append(f'{distribution}: AIO parts used different options')
         elif len(entries) > 1:
             names = [entry[0].name for entry in entries]
             problems.append(
@@ -1143,9 +1237,12 @@ def verify_group_problems(
     cell_ids: List[str] = []
     campaigns: Set[str] = set()
     candidates: Set[Tuple[str, str]] = set()
+    attempts: Set[Tuple[str, str]] = set()
     for distribution in sorted(by_distribution):
         for run, data, expected in by_distribution[distribution]:
-            campaign, cell_id, _attempt, candidate = _cell_identity(data)
+            campaign, cell_id, attempt, candidate = _cell_identity(data)
+            if split_aio:
+                attempts.add((str(data['execution'].get('ci_run_id') or ''), attempt))
             if campaign:
                 campaigns.add(campaign)
             if cell_id:
@@ -1154,6 +1251,8 @@ def verify_group_problems(
                 cell_ids.append(cell_id)
             if any(candidate):
                 candidates.add(candidate)
+            if split_aio and data['plan']['selection_mode'] == 'access':
+                continue
             expected_journeys = {
                 str(entry.get("id"))
                 for entry in expected.get("journeys") or []
@@ -1173,6 +1272,8 @@ def verify_group_problems(
                 passing="PASS",
             ):
                 problems.append(f"{distribution} ({run.name}): {group} case {item}")
+    if len(attempts) > 1:
+        problems.append('AIO parts belong to different CI runs or attempts')
     if len(campaigns) > 1:
         problems.append(f"the distribution runs belong to different campaigns: {sorted(campaigns)}")
     if len(candidates) > 1:
@@ -1191,6 +1292,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help="also read the ruleset back through the GitHub API")
     parser.add_argument("--artifacts", metavar="DIRECTORY",
                         help="judge a root of finished runs as one aggregate or with --verify-group")
+    parser.add_argument('--split-aio', action='store_true',
+                        help='require both AIO parts per distribution in the recovery audit')
     parser.add_argument("--verify-group", metavar="GROUP",
                         help="verify a required case group across all four distribution artifacts")
     parser.add_argument("--topology", metavar="TOPOLOGY",
@@ -1199,12 +1302,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help="verified runtime archive for the expected candidate identity")
     arguments = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
 
+    if arguments.split_aio and not arguments.verify_group:
+        parser.error('--split-aio requires --verify-group recovery')
     if arguments.verify_group:
         if not arguments.topology or not arguments.artifacts:
             parser.error("--verify-group requires both --topology and --artifacts")
         problems = verify_group_problems(
             Path(arguments.artifacts), arguments.verify_group, arguments.topology,
-            runtime_archive=arguments.runtime_archive,
+            runtime_archive=arguments.runtime_archive, split_aio=arguments.split_aio,
         )
         if problems:
             print(

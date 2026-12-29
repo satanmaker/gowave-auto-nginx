@@ -1604,6 +1604,7 @@ def _run_case_list_problems(
 def verify_run_problems(
     target: Path,
     *,
+    selection_mode: str = "full",
     runtime_archive: Optional[Path] = None,
     repository_commit: Optional[str] = None,
     ci_run_id: Optional[str] = None,
@@ -1641,7 +1642,7 @@ def verify_run_problems(
             continue
         problems.extend(
             f"{run}: {problem}"
-            for problem in result_v2.validate_result_v2(result, expected)
+            for problem in result_v2.validate_result_v2(result, expected, selection_mode=selection_mode)
         )
         problems.extend(
             f"{run}: {problem}"
@@ -1749,8 +1750,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         repository = None
         if runtime_archive is not None or os.environ.get("GITHUB_ACTIONS") == "true":
             repository = result_v2.repository_commit() or None
+        mode = 'full'
+        if '--aio-part' in arguments:
+            position = arguments.index('--aio-part') + 1
+            if position >= len(arguments) or arguments[position] not in result_v2.AIO_PARTS:
+                print('traceability: --aio-part needs access or lifecycle', file=sys.stderr)
+                return 2
+            mode = arguments[position]
         problems = verify_run_problems(
             target,
+            selection_mode=mode,
             runtime_archive=runtime_archive,
             repository_commit=repository,
             ci_run_id=os.environ.get("GITHUB_RUN_ID") or None,

@@ -42,7 +42,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from tools.podman_e2e import (  # noqa: E402
     aio, cascade_e2e, catalog, cleanup_run_label, diagnostics, fresh_install, groups, matrix,
-    multi_node, panel_only, preparation, run_setup, target_image,
+    multi_node, panel_only, preparation, result_v2, run_setup, target_image,
 )
 from tools.podman_e2e import topology as topology_module  # noqa: E402
 from tools.podman_e2e.podman import Podman, PodmanUnavailable, podman_binary  # noqa: E402
@@ -658,6 +658,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "--topology", choices=TOPOLOGIES, default=None,
         help="Topology to install or adopt (default: aio, or the kept run's own for --reuse)",
     )
+    parser.add_argument(
+        "--aio-part", choices=("access", "lifecycle"),
+        help=(
+            "Run one independent AIO part on one distribution from --runtime-archive; "
+            "lifecycle requires --require-group recovery and access takes no group"
+        ),
+    )
     distributions = parser.add_mutually_exclusive_group()
     distributions.add_argument(
         "--distribution",
@@ -770,6 +777,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ),
     )
     args = parser.parse_args(argv)
+    if args.aio_part:
+        if args.topology not in (None, "aio") or args.all_distributions:
+            parser.error("--aio-part requires topology aio on a single distribution")
+        if args.only is not None or args.reuse is not None:
+            parser.error("--aio-part cannot be combined with --only or --reuse")
+        if args.runtime_archive is None:
+            parser.error("--aio-part requires --runtime-archive")
+        if args.aio_part == "lifecycle" and args.require_group != "recovery":
+            parser.error("--aio-part lifecycle requires --require-group recovery")
+        if args.aio_part == "access" and args.require_group is not None:
+            parser.error("--aio-part access cannot be combined with --require-group")
     if args.panel_version is not None:
         args.panel_version = args.panel_version.strip()
         if not args.panel_version:
@@ -883,6 +901,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         artifact_root=args.artifact_root,
         budget_seconds=budget,
         distribution=args.distribution,
+        selection_mode=args.aio_part or (
+            "selected" if only is not None or adoption is not None else "full"
+        ),
         reused_from=adoption.run_id if adoption is not None else None,
         # ``--keep`` and an adopted run both leave their resources for a later
         # invocation: the first so it can be adopted, the second because the cell
@@ -986,7 +1007,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # before a single case runs: a mistyped id costs an argument error, never an
     # install, and the cases that do run keep the order their dependencies assume.
     try:
-        selected = select_cases(suite, only)
+        if args.aio_part:
+            ids = {case.id for case in suite}
+            if len(ids) != len(suite) or not result_v2.AIO_ACCESS_IDS < ids:
+                raise CaseSelectionError("--aio-part requires unique ids and both complete AIO parts")
+            selected = [
+                case for case in suite
+                if (case.id in result_v2.AIO_ACCESS_IDS) == (args.aio_part == "access")
+            ]
+        else:
+            selected = select_cases(suite, only)
     except CaseSelectionError as exc:
         # The context opened this run's artifact directory before the suite
         # existed. An argument error leaves no run behind, so the empty directory
@@ -1018,13 +1048,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "them cannot run again: " + ", ".join(named)
             )
         selected = [case for case in selected if case.id not in setup_ids]
-    context.selection_mode = (
-        "selected" if only is not None or adoption is not None else "full"
-    )
-    context.filters = (
-        [case.id for case in selected] if context.selection_mode != "full" else []
-    )
-    context.expected_from_catalog = context.selection_mode == "full"
+    if context.selection_mode == "selected":
+        context.filters = [case.id for case in selected]
+    else:
+        context.expected_from_catalog = True
     if selected:
         try:
             preparation.prepare_cell(context, podman)

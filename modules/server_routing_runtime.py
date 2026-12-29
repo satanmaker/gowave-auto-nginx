@@ -52,7 +52,7 @@ from modules.server_dns import (
     probe_server_dns_groups,
 )
 
-PINNED_XRAY_CORE_VERSION = "26.11.9"
+PINNED_XRAY_CORE_VERSION = "26.12.22"
 _XRAY_VER_RE = re.compile(r"\bXray\s+v?([0-9]+(?:\.[0-9]+)+)\b")
 _SEMVER_RE = re.compile(r"\bv?([0-9]+(?:\.[0-9]+){1,})\b")
 _RUNTIME_ERROR_MARKERS = (
@@ -292,7 +292,7 @@ def configs_match_runtime(expected_config: dict, actual_config: dict) -> tuple[b
             diffs.append(
                 f"inbound {tag!r} sniffing mismatch: expected {exp_sniff}, got {act_sniff}"
             )
-    if exp["geodataCron"] and exp["geodataCron"] != act["geodataCron"]:
+    if exp["geodataCron"] != act["geodataCron"]:
         diffs.append(
             f"geodata.cron mismatch: expected {exp['geodataCron']!r}, got {act['geodataCron']!r}"
         )
@@ -789,6 +789,16 @@ def migrate_managed_profile_to_standard(
         for ob in outbounds
     )
     if is_cascade_protected:
+        from modules.cascade import CascadeGraphError, migrate_entry_profile_outbounds
+        try:
+            doc, _migrated_trunks = migrate_entry_profile_outbounds(
+                doc, allow_foreign_legacy=True
+            )
+            outbounds = doc.get("outbounds") or []
+        except CascadeGraphError as exc:
+            raise ServerRoutingRuntimeError(
+                f"Entry profile Cascade outbound failed flat-VLESS check: {exc}"
+            ) from exc
         for inbound in doc.get("inbounds") or []:
             if isinstance(inbound, dict) and not _is_api_inbound(inbound) and inbound.get("tag") in managed_tag_set:
                 inbound["sniffing"] = copy.deepcopy(STANDARD_SNIFFING)
@@ -928,6 +938,7 @@ def main(argv: list[str] | None = None) -> int:
                 geodata_cron=args.cron,
                 node_uuid=args.node_uuid or payload.get("nodeUuid"),
                 dns_entry=payload.get("serverDns"),
+                trunk_inbound_tags=payload.get("trunkInboundTags") or (),
             )
     except (ServerRoutingRuntimeError, GeodataRefreshError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)

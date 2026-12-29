@@ -26,9 +26,9 @@ browser.stdio[4].setEncoding('utf8').on('data', data => {
         pending.delete(response.id);
     }
 });
-function call(method, params = {}) {
+function call(method, params = {}, timeout = 12000) {
     return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(Error(method)), 12000);
+        const timer = setTimeout(() => reject(Error(method)), timeout);
         pending.set(++id, response => {
             clearTimeout(timer);
             if (response.error) reject(Error(method)); else resolve(response.result);
@@ -63,9 +63,18 @@ async function fill(name, selector, text) {
 const el = selector => `document.querySelector('${selector}')`;
 const byText = (selector, text) => `[...document.querySelectorAll('${selector}')].find(e=>e.innerText.trim()===${JSON.stringify(text)})`;
 try {
-    const {targetId} = await call('Target.createTarget', {url:'about:blank'});
+    stage = 'devtools-ready';
+    await call('Browser.getVersion', {}, 30000);
+    stage = 'list-pages';
+    const {targetInfos} = await call('Target.getTargets');
+    const blank = targetInfos.find(t => t.type === 'page' && t.url === 'about:blank');
+    stage = 'create-page';
+    const {targetId} = blank ?? await call('Target.createTarget', {url:'about:blank'});
+    stage = 'attach';
     ({sessionId} = await call('Target.attachToTarget', {targetId, flatten:true}));
-    await call('Page.navigate', {url});
+    stage = 'navigate';
+    const navigation = await call('Page.navigate', {url});
+    if (navigation.errorText) throw Error('navigation failed');
     const form = el('form input[name=password]');
     const usersMenu = byText('a,button','Users');
     for (let attempt = 0; attempt < 2; ++attempt) {

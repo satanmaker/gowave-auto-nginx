@@ -12499,13 +12499,13 @@ cases:
   requirement: Independent Multi-Node acceptance topology
   live_scenario: null
   assertion: 'Both roles carry the approved NGINX installation and not the distribution build: `dpkg-query
-    -W nginx` on the Panel and on the Node reports exactly the suite-suffixed revision `1.30.8-1~<bookworm|trixie|noble|resolute>`,
+    -W nginx` on the Panel and on the Node reports exactly the suite-suffixed revision `1.30.9-1~<bookworm|trixie|noble|resolute>`,
     `nginx -V` shows both a static `--with-stream` and `--with-stream_ssl_preread_module` so the Stream
-    SNI plane is really built in, and the host''s APT history holds the download of `nginx_1.30.8-1~<suite>_<arch>.deb`,
+    SNI plane is really built in, and the host''s APT history holds the download of `nginx_1.30.9-1~<suite>_<arch>.deb`,
     which the distribution archive cannot produce at that revision. A host left on its archive version,
     a build without the Stream SNI module, or an install with no record of the approved package fails
     the case instead of passing as configured.'
-  assertion_sha256: 7faa78c50dca340e335bcf752c9f1df1e568a29884d1576108e2458bf90047e2
+  assertion_sha256: c6edeffeb2335388014e3a68f31a55945a83314053d144e4b9ce0e2162eea84a
   runs_in:
   - podman
   state: incubating
@@ -12666,14 +12666,14 @@ cases:
     to 8443 or 9443 without PROXY protocol fails. A real WS probe shows Xray trusts only `X-Forwarded-For`
     (forged XFF is used as the route source, forged `X-Real-IP` is ignored), XHTTP/Trojan-gRPC NGINX handlers
     overwrite client address headers with `$remote_addr`, and the installed template hashes remain unchanged.
-    A controlled HTTP/2 HTTPS fixture drives the real Xray 26.11.9 geodata cron updater: the success cycle
-    downloads gzip assets, prepends `12 01 00`, keeps the PID and leaves no temp files, while a 404 second
-    asset, malformed second registry and interrupted connection keep the old pair untouched; matrix pins,
-    all eight categories, the live real profile `rw-core run -test`, wrong/corrupt archive refusal, gzip
-    install and repeat no-downgrade are verified against `tests/cases/matrix.yaml`. `gowave-auto.sh routing
-    set RU`, change to `CN`, and `disable` preserve live REALITY transfers and WebUI user creation without
-    recompiling profiles, with the live node carrying the matching RU/CN/off domain and IP rules and retaining
-    the standard ads block. `gowave-auto.sh node reapply` migrates standard `geosite:category-ads-all`
+    A controlled HTTP/2 HTTPS fixture drives the real Xray 26.12.22 geodata cron updater: the success
+    cycle downloads gzip assets, prepends `12 01 00`, keeps the PID and leaves no temp files, while a
+    404 second asset, malformed second registry and interrupted connection keep the old pair untouched;
+    matrix pins, all eight categories, the live real profile `rw-core run -test`, wrong/corrupt archive
+    refusal, gzip install and repeat no-downgrade are verified against `tests/cases/matrix.yaml`. `gowave-auto.sh
+    routing set RU`, change to `CN`, and `disable` preserve live REALITY transfers and WebUI user creation
+    without recompiling profiles, with the live node carrying the matching RU/CN/off domain and IP rules
+    and retaining the standard ads block. `gowave-auto.sh node reapply` migrates standard `geosite:category-ads-all`
     enforcement onto a legacy profile while keeping inbound tags and materializing the daily `CRON_TZ=UTC`
     schedule derived from the node UUID. The live node carries `sniffing.routeOnly=true` on every managed
     inbound and blocks `geoip:private` ahead of ads. The removed `routing refresh-data --release` command
@@ -12681,7 +12681,7 @@ cases:
     carries no Hysteria2 inbound keeps that composition across `node reapply` while retaining standard
     routeOnly, both ads-block views and REALITY traffic, and the original profile is restored afterwards.
     A mutation expecting `RU` routing under `preset=off` fails non-zero.'
-  assertion_sha256: 2211663b2a25e3b14a05af3f260640a268ef2f1ae6f9985e33a2e1c5c1f75935
+  assertion_sha256: 40b49407cca4d38ce5be1d92008ade6c78ab56d36e6ae364fa749446300e20c8
   runs_in:
   - podman
   state: incubating
@@ -13860,9 +13860,9 @@ cases:
     tls security layer — sends a unique payload through it, and the controlled endpoint echoes the request
     id and body digest while recording the installed host, not the client, as the source, under the TROJAN-GRPC
     inbound's own SNI. For the xray client on the TROJAN-GRPC tuple, one stream also carries 512 KiB,
-    2 MiB and 16 MiB in each direction through NGINX 1.30.8 with matching sender and receiver SHA-256,
+    2 MiB and 16 MiB in each direction through NGINX 1.30.9 with matching sender and receiver SHA-256,
     a recorded effective limit of client_max_body_size 0 and no truncation.
-  assertion_sha256: 127710627b7d5b49c15813424ea04db163f7de23a4394c6d8004acfcc15ad6b8
+  assertion_sha256: ca92807232413933ba4290834964b40b579b56ee4e226847a4c137ef111dfc2e
   runs_in:
   - podman
   state: incubating

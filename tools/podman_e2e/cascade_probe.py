@@ -2,7 +2,7 @@
 """Container-side Cascade subscription & real-engine probe (Xray + Mihomo TCP/HTTP & HY2 UDP/443).
 
 Runs inside the clean ``engines`` container (or testbed client) using the pinned
-``xray`` (26.11.9) and ``mihomo`` (1.19.34) binaries. Sends real HTTP traffic and
+``xray`` (26.12.22) and ``mihomo`` (1.19.36) binaries. Sends real HTTP traffic and
 SOCKS5 UDP ASSOCIATE datagrams to the isolated echo fixture and prints structured JSON facts.
 """
 from __future__ import annotations
@@ -301,11 +301,34 @@ def probe_xray(
     proxy_obs = [o for o in outbounds if o.get("protocol") not in ("freedom", "blackhole", "dns")]
     selected_ob = proxy_obs[0] if proxy_obs else outbounds[0]
     if tamper_route_id is not None:
-        vnext = (selected_ob.get("settings") or {}).get("vnext") or []
-        users = (vnext[0].get("users") or []) if vnext and isinstance(vnext[0], dict) else []
-        if not users or not isinstance(users[0], dict) or not users[0].get("id"):
-            raise RuntimeError(f"Selected outbound {selected_ob.get('tag')!r} has no VLESS user id to tamper")
-        users[0]["id"] = _rewrite_vless_route_id(str(users[0]["id"]), tamper_route_id)
+        if selected_ob.get("protocol") != "vless":
+            raise RuntimeError(f"Selected outbound {selected_ob.get('tag')!r} is not VLESS (got {selected_ob.get('protocol')!r})")
+        ob_settings = selected_ob.get("settings")
+        if not isinstance(ob_settings, dict):
+            raise RuntimeError(f"Selected outbound {selected_ob.get('tag')!r} has missing settings to tamper")
+        if "vnext" in ob_settings and "id" in ob_settings:
+            raise RuntimeError(f"Selected outbound {selected_ob.get('tag')!r} mixes legacy 'vnext' and flat 'id'")
+        if "vnext" in ob_settings:
+            vnext = ob_settings.get("vnext") or []
+            if len(vnext) != 1 or not isinstance(vnext[0], dict):
+                raise RuntimeError(f"Selected outbound {selected_ob.get('tag')!r} has ambiguous vnext entries")
+            users = vnext[0].get("users") or []
+            if len(users) != 1 or not isinstance(users[0], dict) or not users[0].get("id"):
+                raise RuntimeError(f"Selected outbound {selected_ob.get('tag')!r} has no unambiguous VLESS user id to tamper")
+            holder = users[0]
+        else:
+            if not ob_settings.get("id"):
+                raise RuntimeError(f"Selected outbound {selected_ob.get('tag')!r} has no flat VLESS user id to tamper")
+            holder = ob_settings
+        orig_bytes = uuid.UUID(str(holder["id"])).bytes
+        rewritten = _rewrite_vless_route_id(str(holder["id"]), tamper_route_id)
+        new_bytes = uuid.UUID(rewritten).bytes
+        expected_bytes = int(tamper_route_id).to_bytes(2, "big")
+        if new_bytes[6:8] != expected_bytes or new_bytes[6:8] == orig_bytes[6:8]:
+            raise RuntimeError("Negative route-label rewrite did not change UUID bytes 6..7")
+        if new_bytes[:6] != orig_bytes[:6] or new_bytes[8:] != orig_bytes[8:]:
+            raise RuntimeError("Negative route-label rewrite modified unexpected UUID bytes")
+        holder["id"] = rewritten
     selected["outbounds"] = [selected_ob, {"tag": "DIRECT", "protocol": "freedom"}]
     selected["routing"] = {
         "domainStrategy": "AsIs",

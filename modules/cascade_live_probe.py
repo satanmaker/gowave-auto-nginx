@@ -30,29 +30,29 @@ except ImportError:  # pragma: no cover - direct script execution
 
 egress = _egress
 
-PINNED_XRAY_VERSION = "26.11.9"
-PINNED_MIHOMO_VERSION = "1.19.34"
+PINNED_XRAY_VERSION = "26.12.22"
+PINNED_MIHOMO_VERSION = "1.19.36"
 PINNED_CLIENT_SHA256 = {
     "x86_64": {
-        "xray": "e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d",
-        "mihomo": "0a68807c7c93963bb66d07717fe0f3ac3945b422b525f8a1e19438d278d7ae11",
+        "xray": "1c5640ac2686869b34620ced0677c46482279bd371fb290dc4bade4a5fec7fcd",
+        "mihomo": "63e07c9ba9de49c6f5433bfeb4690a4b79e7542f1c8f50f14d708b3399fbeff9",
     },
     "aarch64": {
-        "xray": "c2d1e66a130556d32089adcf38202fcb6f9027e41fb456cc2cda9a5fabdc093a",
-        "mihomo": "022da41e03ce70641a2f50c485b4f69ade8f1c7aeeece2cf1ec45c614a029441",
+        "xray": "8c93d7893cbd54510232fa30c3e0a53282b1b531bc949f077976f86ee473bd42",
+        "mihomo": "12cbf5bb870769a50ca876c75220569ccb415e2aac1c2a0c23c289a1a5c778f5",
     },
 }
 PINNED_XRAY_ARCHIVE = {
     "x86_64": (
         "Xray-linux-64.zip",
-        "b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82",
+        "70d9c5eaee8950b117c1a00ee118ae1e65d3bfd4217c7447a4b37b0cb9d7d34e",
     ),
     "aarch64": (
         "Xray-linux-arm64-v8a.zip",
-        "64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be",
+        "8285bb6947cd549abdee391ec022860bdf1230a410b4fc57bd2ecbedbe9c4bd6",
     ),
 }
-XRAY_RELEASE_BASE_URL = "https://github.com/XTLS/Xray-core/releases/download/v26.11.9"
+XRAY_RELEASE_BASE_URL = "https://github.com/XTLS/Xray-core/releases/download/v26.12.22"
 LOCAL_XRAY_CORE_CANDIDATES = (
     "/usr/local/bin/rw-core",
     "/opt/gowave-node/rw-core",
@@ -735,10 +735,17 @@ def _entry_proxy_outbound(entry: dict) -> tuple[dict | None, str, str, int | Non
     protocol = str(proxy.get("protocol") or "")
     settings = proxy.get("settings") if isinstance(proxy.get("settings"), dict) else {}
     if protocol == "vless":
-        vnext = settings.get("vnext") or []
-        if not vnext or not isinstance(vnext[0], dict):
+        if "vnext" in settings:
+            vnext = settings.get("vnext") or []
+            if len(vnext) != 1 or not isinstance(vnext[0], dict):
+                return proxy, protocol, "", None
+            return proxy, protocol, str(vnext[0].get("address") or ""), vnext[0].get("port")
+        return proxy, protocol, str(settings.get("address") or ""), settings.get("port")
+    if protocol == "trojan" and "servers" in settings:
+        servers = settings.get("servers") or []
+        if len(servers) != 1 or not isinstance(servers[0], dict):
             return proxy, protocol, "", None
-        return proxy, protocol, str(vnext[0].get("address") or ""), vnext[0].get("port")
+        return proxy, protocol, str(servers[0].get("address") or ""), servers[0].get("port")
     return proxy, protocol, str(settings.get("address") or ""), settings.get("port")
 
 
@@ -764,9 +771,15 @@ def _select_subscription_entry(entries: list[dict], host: dict, route_id: int) -
     if address != str(host.get("address") or "") or str(port) != str(host.get("port") or ""):
         raise ProbeRouteFailure(f"Cascade record {remark!r} does not target its published Host address/port")
     if protocol == "vless":
-        vnext = ((proxy.get("settings") or {}).get("vnext") or [{}])[0]
-        users = (vnext.get("users") or []) if isinstance(vnext, dict) else []
-        raw_id = users[0].get("id") if users and isinstance(users[0], dict) else ""
+        p_settings = proxy.get("settings") if isinstance(proxy.get("settings"), dict) else {}
+        if "vnext" in p_settings:
+            vnext_list = p_settings.get("vnext") or []
+            if len(vnext_list) != 1 or not isinstance(vnext_list[0], dict):
+                raise ProbeRouteFailure(f"Cascade record {remark!r} has ambiguous vnext entries")
+            users = vnext_list[0].get("users") or []
+            raw_id = users[0].get("id") if len(users) == 1 and isinstance(users[0], dict) else ""
+        else:
+            raw_id = p_settings.get("id") or ""
         if _uuid_route_id(str(raw_id)) != int(route_id):
             raise ProbeRouteFailure(
                 f"Cascade record {remark!r} does not carry the Cascade vlessRoute label {route_id}"
@@ -1081,7 +1094,8 @@ def _auto_stun_check(
     if deadline is not None:
         effective_deadline = min(effective_deadline, deadline)
     budget_exhausted = False
-    for endpoint in endpoints or []:
+    endpoints_list = list(endpoints or [])
+    for idx, endpoint in enumerate(endpoints_list):
         ip = str(endpoint.get("ip") or "")
         port = int(endpoint.get("port") or 443)
         if not ip:
@@ -1090,8 +1104,12 @@ def _auto_stun_check(
         if remaining <= 0:
             budget_exhausted = True
             break
+        # Split the remaining budget so one slow STUN endpoint cannot starve
+        # subsequent endpoints or the direct reachability probe.
+        slot = remaining / (len(endpoints_list) - idx)
+        direct_reserve = min(2.0, slot / 4)
         try:
-            mapped = _stun_via_socks(socks_port, ip, port, min(timeout, remaining))
+            mapped = _stun_via_socks(socks_port, ip, port, slot - direct_reserve)
         except OSError as exc:
             mapped = None
             last_error = str(exc)
@@ -1109,7 +1127,7 @@ def _auto_stun_check(
         if direct_remaining <= 0:
             budget_exhausted = True
             break
-        if _stun_direct_reachable(ip, port, min(timeout, 2.0, direct_remaining)):
+        if _stun_direct_reachable(ip, port, min(direct_reserve, direct_remaining)):
             any_infrastructure = True
     if not any_infrastructure:
         if budget_exhausted or effective_deadline <= time.monotonic():
@@ -1193,12 +1211,13 @@ def _auto_probe_attempt(
             "source_ip": observed,
         }
     if udp_marker is not None:
+        udp_remaining = max(0.5, deadline - time.monotonic())
         udp_result = _auto_stun_check(
             socks_port,
             list(config.get("udp_endpoints") or []),
             expected_egress,
             side,
-            min(remaining, timeout),
+            min(udp_remaining, max(timeout, 12.0)),
             deadline=deadline,
         )
         if not udp_result.get("ok"):
@@ -1334,18 +1353,37 @@ def _run_xray_probe(
 
 def _tamper_vless_route(selected: dict, route_id: int) -> dict:
     tampered = copy.deepcopy(selected)
+    target_bytes = int(route_id).to_bytes(2, "big")
     for outbound in tampered.get("outbounds") or []:
         if not isinstance(outbound, dict) or outbound.get("protocol") != "vless":
             continue
-        vnext = (outbound.get("settings") or {}).get("vnext") or []
-        if not vnext or not isinstance(vnext[0], dict):
+        settings = outbound.get("settings")
+        if not isinstance(settings, dict):
             continue
-        users = vnext[0].get("users") or []
-        if not users or not isinstance(users[0], dict) or not users[0].get("id"):
+        holder = None
+        if "vnext" in settings and "id" in settings:
+            raise ProbeRouteFailure("Cascade record mixes legacy 'vnext' and flat 'id' for negative label check")
+        if "vnext" in settings:
+            vnext = settings.get("vnext") or []
+            if len(vnext) != 1 or not isinstance(vnext[0], dict):
+                raise ProbeRouteFailure("Cascade record has ambiguous VLESS vnext entries for negative label check")
+            users = vnext[0].get("users") or []
+            if len(users) != 1 or not isinstance(users[0], dict) or not users[0].get("id"):
+                raise ProbeRouteFailure("Cascade record has missing or ambiguous VLESS user id for negative label check")
+            holder = users[0]
+        elif settings.get("id"):
+            holder = settings
+        if holder is None:
             continue
-        raw = bytearray(uuid.UUID(str(users[0]["id"])).bytes)
-        raw[6:8] = int(route_id).to_bytes(2, "big")
-        users[0]["id"] = str(uuid.UUID(bytes=bytes(raw)))
+        orig_bytes = uuid.UUID(str(holder["id"])).bytes
+        raw = bytearray(orig_bytes)
+        raw[6:8] = target_bytes
+        new_bytes = bytes(raw)
+        if new_bytes[6:8] != target_bytes or new_bytes[6:8] == orig_bytes[6:8]:
+            raise ProbeRouteFailure("Negative route-label rewrite did not change UUID bytes 6..7")
+        if new_bytes[:6] != orig_bytes[:6] or new_bytes[8:] != orig_bytes[8:]:
+            raise ProbeRouteFailure("Negative route-label rewrite modified unexpected UUID bytes")
+        holder["id"] = str(uuid.UUID(bytes=new_bytes))
         return tampered
     raise ProbeRouteFailure("Cascade record has no VLESS UUID to build the negative label check")
 
@@ -1470,6 +1508,7 @@ def run_probe(client, state: dict, entry: dict, config: dict, *, env=None) -> di
     """Run positive, negative and direct checks with trunk-counter attribution."""
     environ = _env(env)
     deadline = time.monotonic() + DEFAULT_OVERALL_BUDGET
+    client.wait_for_user_resync_window((entry["entry_node"]["uuid"], entry["exit_node"]["uuid"]))
     readiness_deadline = min(deadline, time.monotonic() + DEFAULT_READY_WAIT)
     username = str(config.get("probe_username") or "default-user")
     target_user = client.get_user_by_username(username)

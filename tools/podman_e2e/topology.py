@@ -147,6 +147,8 @@ COVER_DOMAIN = "testbed.internal"
 # vhost the operator asked for.
 PROBE_UNMAPPED_SNI = "probe.testbed.internal"
 ECHO_HOST = "echo.testbed.internal"
+# The RU template routes bare IPs directly. Match its substring rule inside the private test zone.
+RU_PROXY_ECHO_HOST = "10minutemail.com.echo.testbed.internal"
 CLIENT_HOST = "client.testbed.internal"
 # The Node owns its names as well: the operator is asked for a Node domain
 # and a REALITY domain per node, and the matrix identifies a Multi-Node tuple by
@@ -422,6 +424,7 @@ def zone(plan: NetworkPlan) -> Dict[str, Any]:
             PROBE_UNMAPPED_SNI: {"A": [plan.target_ip]},
             acme_fixture.FIXTURE_HOST: {"A": [plan.pebble_ip]},
             ECHO_HOST: {"A": [plan.echo_ip]},
+            RU_PROXY_ECHO_HOST: {"A": [plan.data_echo_ip]},
             CLIENT_HOST: {"A": [plan.client_ip]},
         },
         "behavior": {"mode": "answer", "delay_ms": 0},
@@ -1536,6 +1539,9 @@ class AioTopology:
         which is how a case observes a node that was deliberately taken down.
         """
         self.engine_client()
+        target = self.plan.data_echo_ip
+        if engine == "xray" and os.environ.get("GOWAVE_E2E_ROUTING_PRESET") == "split-ru":
+            target = RU_PROXY_ECHO_HOST
         return self.podman.exec(
             self.engine_client_name,
             [
@@ -1543,7 +1549,7 @@ class AioTopology:
                 "--scope", "transfer",
                 "--payload-dir", SECRETS_MOUNT,
                 "--ca", f"{CA_MOUNT}/{ISSUED_ROOT_NAME}",
-                "--destination", f"{self.plan.data_echo_ip}:{ECHO_HTTP_PORT}",
+                "--destination", f"{target}:{ECHO_HTTP_PORT}",
                 "--engine", engine,
                 "--network", network,
                 "--security", security,

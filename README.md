@@ -118,8 +118,8 @@ exists, and never requires a separate proxy.
 
 The four subscription families are base64 share links, Xray JSON, Mihomo YAML and compact Clash YAML.
 Use the family your application actually imports; a JSON configuration array is not a v2rayNG
-subscription. The [acceptance matrix](tests/cases/matrix.yaml) pins **Xray 26.11.9** and
-**Mihomo 1.19.34**, with artifact digests. These are the maintained test-engine builds, not a promise
+subscription. The [acceptance matrix](tests/cases/matrix.yaml) pins **Xray 26.12.22** and
+**Mihomo 1.19.36**, with artifact digests. These are the maintained test-engine builds, not a promise
 that every application embedding them is compatible. The current REALITY server requires modern
 hybrid-key-share support; an old embedded core can fail even when the subscription parses. Prefer an
 up-to-date client with the required transports and check its actual core version.
@@ -498,6 +498,10 @@ as a secret. Do not put real subscription URLs in shell arguments or public diag
 | `/api/sub/<shortUuid>/mihomo` | Mihomo/Meta YAML: applications such as Clash Verge Rev or FlClash with compatible cores |
 | `/api/sub/<shortUuid>/clash` | Compact Clash YAML: compatible Clash/Clash Meta clients; supported transports still depend on the core |
 
+Use `/v2ray-json` to import JSON into Xray 26.11.9 or 26.12.22. Without a format override, Panel 1.5.1 serves the same profiles at `/json`. Reserve `/json-old` for legacy clients: Xray 26.12.22 rejects nested VLESS `vnext` and Trojan `servers`. A Panel upgrade does not require a new personal link.
+
+The Panel applies Host Mapper rules before flattening the fields. If `xray run -test` rejects a profile, match its name to the Host and check the rule's path and value type. For example, `settings.vnext.0.port` must set a number. Editing the downloaded JSON only hides the problem until the next subscription refresh.
+
 In the application, add the appropriate subscription URL privately, update it, select one node/profile
 and enable its proxy/VPN routing. **GoWave requires a non-empty `User-Agent` header.** Use a real client
 or a diagnostic client with an explicit appropriate User-Agent; an empty header can cause refusal
@@ -717,7 +721,7 @@ Stage hardening on node-1 exceeded its budget: 720 seconds elapsed (budget: 10 m
 
 ### Pinned Xray core
 
-Local and remote node installations stage the digest-verified **Xray 26.11.9** core at
+Local and remote node installations stage the digest-verified **Xray 26.12.22** core at
 `<install_dir>/rw-core` **before** running the upstream installer. With the default pin, that installer
 need not query `api.github.com` to discover/download a missing core. This is a narrow node-install
 property, not a promise that every Panel download, update or lifecycle command avoids GitHub's API.
@@ -748,6 +752,16 @@ sudo ./gowave-auto.sh routing status
 sudo ./gowave-auto.sh dns status
 sudo ./gowave-auto.sh cascade status
 ```
+
+Targeted component updates (without redeploying the Panel or other nodes):
+
+```bash
+sudo ./gowave-auto.sh nginx update panel [--yes]
+sudo ./gowave-auto.sh nginx update <node-uuid> [--yes]
+sudo ./gowave-auto.sh xray update <node-uuid> [--yes]
+```
+
+Interactive maintenance menu also exposes **Update NGINX** (`n`) and **Update Xray** (`x`). Without a terminal, `--yes` is required (otherwise exit code `2`). Existing unresolved recovery journals block further mutations until reconciled; NGINX switch failures preserve the serving instance and restore compatible configuration without automatic package downgrade.
 
 `status` prints services, selected listeners and certificate expiry. In Panel-only mode an absent local
 Node is expected. `health` checks the local Panel HTTP listener (with a root-page fallback) and reports
@@ -834,7 +848,7 @@ probe needs no manually supplied binaries, receiver, or `GOWAVE_PROBE_*` variabl
   prints the final recipient. Both the menu and the installation summary remind operators to run
   `gowave-auto.sh cascade reapply` after manual Panel edits only for protected Entry nodes. For
   shared access they explain that no rebuild is needed and hiding a record does not revoke access.
-- The pinned `Xray 26.11.9` client is staged automatically into
+- The pinned `Xray 26.12.22` client is staged automatically into
   `/opt/gowave-auto-nginx-probe/xray`. If the binary is absent or its SHA-256 differs, the probe
   copies `/usr/local/bin/rw-core` or `/opt/gowave-node/rw-core` when the checksum matches, or
   downloads the pinned release archive from GitHub or from the base URL in
@@ -1092,7 +1106,7 @@ replacement for `node add`.
 | `GOWAVE_SSH_PORT` | `[ssh-port]` | `22` |
 | `GOWAVE_VISION_DOMAIN` | `--vision-domain <domain>` | None; legacy `VISION_DOMAIN` is a fallback |
 | `GOWAVE_NODE_PROTOCOL_PACK` | `--protocol-pack 1\|2\|3\|4` | `auto`: pack 2 with `--vision-domain`, otherwise pack 1; `--panel-only` accepts no pack |
-| `XRAY_SERVER_VERSION` | No positional | `26.11.9` when unset; `latest` explicitly opts out of the pin |
+| `XRAY_SERVER_VERSION` | No positional | `26.12.22` when unset; `latest` explicitly opts out of the pin |
 
 A non-empty positional input (or Vision flag) wins over its environment variable. An empty variable
 counts as unset. Both paths use the same field validation. No Node secret is accepted through this
@@ -1113,7 +1127,7 @@ Use explicit `sudo NAME=value ...` assignments for the non-secret overrides you 
 | Identifier | Meaning/default and caution |
 | --- | --- |
 | `GOWAVE_WIZARD_LANG` | `en` or `ru`; otherwise terminal language selection |
-| `GOWAVE_PANEL_VERSION` | Panel release selector at install; default `1.5.0`, with checksum verification. `latest` is the explicit opt-out |
+| `GOWAVE_PANEL_VERSION` | Panel release selector at install; default `1.5.1`, with checksum verification. `latest` is the explicit opt-out |
 | `GOWAVE_NODE_VERSION` | Node release selector during deployment; default `1.1.7`, separate from the pinned installer/core. `latest` is the explicit opt-out |
 | `VISION_DOMAIN` | Legacy local-install optional Vision fallback; explicit fourth domain wins |
 | `GOWAVE_SSH_FINGERPRINT` | Independently verified Node fingerprint for temporary-access bootstrap |
@@ -1132,7 +1146,7 @@ in argv, issue attachments or diagnostic logs. Redact values, not just variable 
 
 #### Pinned Panel and Node releases
 
-This release is written against GoWave Panel `1.5.0` and GoWave Node `1.1.7`, and the installers
+This release is written against GoWave Panel `1.5.1` and GoWave Node `1.1.7`, and the installers
 configure exactly those two releases when `GOWAVE_PANEL_VERSION` and `GOWAVE_NODE_VERSION` are unset.
 The pin moves with a script release: a newer Panel or Node arrives when a GoWave Auto NGINX release
 names it, together with the acceptance cases written against it. Pointing either variable at another
@@ -1216,7 +1230,7 @@ undone. Keep independent backups and provider recovery access.
 
 Panel release assets are verified against release `SHA256SUMS`; Node installer content is pinned by
 commit/digest, and the default Xray archive by version/digest. Panel and Node **release versions** are
-pinned by default (`1.5.0` and `1.1.7`); `latest` is the explicit opt-out. Checksums establish
+pinned by default (`1.5.1` and `1.1.7`); `latest` is the explicit opt-out. Checksums establish
 correspondence with the selected source, not an independent security audit. This repository neither
 vendors nor modifies the upstream binaries.
 

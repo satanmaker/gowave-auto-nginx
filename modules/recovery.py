@@ -26,6 +26,7 @@ VALID_OPS = {
     "cascade_add",
     "cascade_remove",
     "cascade_reapply",
+    "component_update",
 }
 CASCADE_OPS = ("cascade_add", "cascade_remove", "cascade_reapply")
 OP_ALLOWED_STATES = {
@@ -57,6 +58,10 @@ OP_ALLOWED_STATES = {
         "CASCADE_REAPPLY_PREPARED", "CASCADE_REAPPLY_APPLYING", "CASCADE_REAPPLY_VERIFYING",
         "CASCADE_REAPPLY_COMMITTED", "CASCADE_REAPPLY_ROLLBACK_REQUIRED", "CASCADE_REAPPLY_ROLLED_BACK",
     },
+    "component_update": {
+        "COMPONENT_UPDATE_PREPARED", "COMPONENT_UPDATE_APPLYING", "COMPONENT_UPDATE_VERIFYING",
+        "COMPONENT_UPDATE_COMMITTED", "COMPONENT_UPDATE_ROLLBACK_REQUIRED", "COMPONENT_UPDATE_ROLLED_BACK",
+    },
     "update": {"PREPARED", "APPLYING", "VERIFYING", "COMMITTED", "ROLLBACK_REQUIRED", "ROLLED_BACK"},
     "restore": {"PREPARED", "APPLYING", "VERIFYING", "COMMITTED", "ROLLBACK_REQUIRED", "ROLLED_BACK"},
     "channel_switch": {"PREPARED", "APPLYING", "VERIFYING", "COMMITTED", "ROLLBACK_REQUIRED", "ROLLED_BACK"},
@@ -70,6 +75,7 @@ TERMINAL_STATES = {
     "CASCADE_ADD_COMMITTED", "CASCADE_ADD_ROLLED_BACK",
     "CASCADE_REMOVE_COMMITTED", "CASCADE_REMOVE_ROLLED_BACK",
     "CASCADE_REAPPLY_COMMITTED", "CASCADE_REAPPLY_ROLLED_BACK",
+    "COMPONENT_UPDATE_COMMITTED", "COMPONENT_UPDATE_ROLLED_BACK",
     "COMMITTED", "ROLLED_BACK",
 }
 
@@ -224,6 +230,23 @@ def validate_journal(journal_data):
             for side_key in ("api", "state", "node"):
                 if side_key in sides and sides[side_key] not in {"ROLLED_BACK", "PENDING", "INCOMPLETE"}:
                     raise JournalValidationError(f"Invalid rollback_sides[{side_key}] status: {sides[side_key]!r}")
+
+    if op == "component_update":
+        if state in {
+            "COMPONENT_UPDATE_PREPARED",
+            "COMPONENT_UPDATE_APPLYING",
+            "COMPONENT_UPDATE_VERIFYING",
+            "COMPONENT_UPDATE_ROLLBACK_REQUIRED",
+        }:
+            snapshot_dir = journal_data.get("snapshot_dir")
+            if snapshot_dir is not None and snapshot_dir != "":
+                if not isinstance(snapshot_dir, str) or not snapshot_dir.startswith("/"):
+                    raise JournalValidationError(f"Invalid recovery snapshot path for state {state}")
+        for field in ("component", "target", "from_version", "to_version"):
+            if field in journal_data:
+                val = journal_data[field]
+                if not isinstance(val, str) or not val.strip():
+                    raise JournalValidationError(f"Invalid {field} in component_update journal")
 
     if "transaction_id" in journal_data:
         tid = journal_data["transaction_id"]
@@ -384,6 +407,7 @@ def prune_snapshots(recovery_dir, max_snapshots=3, max_bytes=5 * 1024 * 1024 * 1
             or item.name.startswith("server-routing-")
             or item.name.startswith("server-dns-")
             or item.name.startswith("cascade-")
+            or item.name.startswith("component-update-")
         ):
             if active_snap is not None and item.resolve() == active_snap:
                 continue

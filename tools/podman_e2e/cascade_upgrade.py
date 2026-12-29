@@ -110,7 +110,10 @@ state = json.loads((SERVICE.parent / 'state.json').read_text())
 link = state['cascades']['pair-cas']
 assert link.get('access_mode', 'protected') == 'protected'
 profile_id = link['entry_node']['profile_uuid']
-rules = manager.get_config_profile(profile_id)['config']['routing']['rules']
+profile_cfg = manager.get_config_profile(profile_id)['config']
+trunks = [o for o in (profile_cfg.get('outbounds') or []) if isinstance(o, dict) and o.get('tag') == 'cascade-trunk-pair-cas']
+assert len(trunks) == 1 and 'vnext' not in (trunks[0].get('settings') or {}), f'expected one flat trunk without vnext (count={len(trunks)})'
+rules = profile_cfg['routing']['rules']
 allowed = [r for r in rules if r.get('outboundTag') == 'cascade-trunk-pair-cas']
 assert allowed and all(r['vlessRoute'] == str(link['vless_route_id']) and
                        r.get('user') == link['compiled_member_ids'] for r in allowed)
@@ -168,6 +171,7 @@ def _cached_attempt(product: Any, raw: str, selector: str, expected: str | None)
     result = json.loads(proc.stdout)
     if expected is None:
         require(CASE_ID, proc.returncode == 1 and result.get('ok') is False
+                and result.get('stage') == 'delivery'
                 and result.get('error') in ('RuntimeError', 'ConnectionResetError', 'TimeoutError', 'RemoteDisconnected')
                 and cascade._receiver_ids(product) == before, f'saved {selector} was not rejected cleanly')
         return result['error']
@@ -258,13 +262,24 @@ def case_po_cascade_upgrade(product: Any) -> dict[str, Any]:
             access(_LEGACY, 'simulate previous-release profile without geodata.assets')
             old_reapply()
             saved, independent = subscription(subject), subscription(control)
-            before = [positive(saved, '→,' + name, host.plan.data_node_ip) for name in cascade.CASCADE_TRANSPORTS]
+            # Baseline d9b23dea emits legacy vnext trunk outbounds which Xray 26.12.22 refuses,
+            # so pre-upgrade delivery cannot succeed on 26.12.22; verify the legacy vnext
+            # schema is present and prove flat-VLESS delivery after upgrade and restore.
+            before = access(r"""
+values, _ = read_service(origin)
+manager = verify_pair(values)
+state = json.loads((SERVICE.parent / 'state.json').read_text())
+profile_id = state['cascades']['pair-cas']['entry_node']['profile_uuid']
+cfg = manager.get_config_profile(profile_id)['config']
+trunks = [o for o in (cfg.get('outbounds') or []) if isinstance(o, dict) and o.get('tag') == 'cascade-trunk-pair-cas']
+assert len(trunks) == 1 and 'vnext' in (trunks[0].get('settings') or {}), f'expected one legacy vnext trunk (count={len(trunks)})'
+print('legacy_vnext_verified')
+""", 'verify legacy vnext trunk before upgrade')
             cascade._set_user_squads(product, str(subject['id']), [original['squadUuid']])
             old_reapply()
             legacy = cascade._panel_state(product)['cascades']['pair-cas']
             require(CASE_ID, 'access_mode' not in legacy and str(subject['id']) not in legacy['compiled_member_ids']
                     and str(control['id']) in legacy['compiled_member_ids'], 'previous installer did not revoke the route')
-            positive(independent, '→,VLESS-REALITY', host.plan.data_node_ip)
             _cached_attempt(product, saved, '→,VLESS-REALITY', None)
             access(_CHANGE, 'change administrator password and delete login note')
             backup('backup', 'protected', previous=True)

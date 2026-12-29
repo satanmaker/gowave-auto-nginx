@@ -1817,7 +1817,7 @@ class MultiNodeProduct:
         it. The Panel's core is read by the install, but the Node's is not, so
         it is read here from the same cached self-report the state case uses.
 
-        The self-report is a whole sentence — ``Xray 26.11.9 (Xray, Penetrates
+        The self-report is a whole sentence — ``Xray 26.12.22 (Xray, Penetrates
         Everything.) 676eaf6 (go1.27.3 linux/amd64)`` — while the install reads
         the Panel's core as the version token alone. Both sides are reduced by
         the rule in ``tools/live_vps/versions.py``, so the tuple compares the
@@ -8787,7 +8787,7 @@ def verify_node_security_readback_via_ssh(
 # hosts themselves: the package revision, the Stream SNI build flags, and the
 # evidence that the package came from the downloaded pin rather than the
 # distribution archive. The distribution revisions differ from the vendor's
-# (`1.26.3-3+deb13u11` against `1.30.8-1~trixie`), so a suite-suffixed revision
+# (`1.26.3-3+deb13u11` against `1.30.9-1~trixie`), so a suite-suffixed revision
 # cannot be produced by the archive at all.
 # How long a readback waits for a report the product has written since the case
 # began, and how often it re-reads while waiting. A re-apply next door rewrites
@@ -8797,7 +8797,7 @@ NODE_REPORT_FRESH_SECONDS = 180
 NODE_REPORT_POLL_SECONDS = 10
 
 NGINX_PIN_CASE_ID = "NGX-PIN"
-NGINX_PIN_VERSION = "1.30.8"
+NGINX_PIN_VERSION = "1.30.9"
 NGINX_PIN_TIMEOUT_SECONDS = 420
 NGINX_PIN_SUITE = {
     "debian-12": "bookworm",
