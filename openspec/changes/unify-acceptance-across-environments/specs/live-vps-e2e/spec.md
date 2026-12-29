@@ -419,11 +419,13 @@ Teardown is reported separately from test outcome; overall `PASS` requires the s
   `PASS`; `PRESERVE` itself does not uninstall, restore, reimage, or destroy any VPS, so product mutations made by
   the test run remain in place and the next run requires operator re-image or verified snapshot restoration
 
+Парные заголовки требований и сценариев (`both restored resources`, `remote lock pair`, `Pair-Wide Run Locking` и другие) сохранены как исторические идентификаторы `MODIFIED`. Они не ограничивают восстановление и блокировки двумя целями: применяется весь состав плана. Только схема 1 предназначена исключительно для пары.
+
 #### Scenario: Snapshot restore hook configuration and protocol are validated
 
 - **GIVEN** `TEST_TEARDOWN_POLICY=RESTORE_SNAPSHOT`
 - **WHEN** configuration preflight validates the teardown policy
-- **THEN** explicit consent, snapshot IDs for every target (`PANEL_SNAPSHOT_ID` and `NODE_SNAPSHOT_ID` for the pair), an absolute `SNAPSHOT_RESTORE_HOOK` path,
+- **THEN** explicit consent, snapshot IDs for every target (`PANEL_SNAPSHOT_ID` for Panel, `NODE_SNAPSHOT_ID` for the first remote node, `NODE_2_SNAPSHOT_ID` for the second and `NODE_3_SNAPSHOT_ID` for the temporary third when planned), an absolute `SNAPSHOT_RESTORE_HOOK` path,
   and `SNAPSHOT_RESTORE_HOOK_SHA256` MUST be supplied; the hook MUST be an absolute path to a non-symlink regular executable owned by the
   runner user or root, not group/world-writable, and its digest MUST match before the run and immediately before execution. Missing or invalid values fail
   preflight before remote modification.
@@ -436,7 +438,12 @@ Teardown is reported separately from test outcome; overall `PASS` requires the s
   `panel`/`node` objects containing `address` and `snapshot_id`; the hook exits zero and returns valid
   JSON with `schema_version: 1`, `status: "RESTORED"`, and matching `snapshot_id` plus `restored: true`
   for both hosts. Hook execution is bounded by `RESTORE_TIMEOUT`.
-- **AND** для расширенного состава до изменений согласована поддержка схемы 2: те же вызов, поля действия, идентификатор прогона, ограничения и статус, вместо пары — `targets` по уникальным ролям с адресом и ID снимка каждой цели; ответ той же версии с точным составом, совпадающими адресами и ID и `restored: true` для каждой. Частичный ответ означает `TEARDOWN_FAILED`, схема 1 не применяется к расширенному составу.
+
+#### Scenario: Восстановление трёх или четырёх целей
+
+- **WHEN** выбран `RESTORE_SNAPSHOT` для расширенного состава
+- **THEN** до удалённых изменений подтверждены поддержка схемы 2 и ровно один непустой ID снимка для каждой роли и адреса плана; отсутствие снимка даже временной цели исключает запуск
+- **AND** при восстановлении действуют те же вызов, поля действия, идентификатор прогона, ограничения и статус, но `schema_version: 2` и вместо пары — `targets` по уникальным ролям с `address` и `snapshot_id` каждой цели из проверенной конфигурации. Ответ той же версии содержит точный состав, совпадающие адреса и ID и `restored: true` для каждой цели. Частичный ответ или схема 1 означают `TEARDOWN_FAILED`.
 
 #### Scenario: Snapshot restore reacquires the remote lock pair before baseline verification
 
@@ -682,7 +689,7 @@ The controller MUST attempt immediate removal of temporary SSH access on every t
 
 #### Scenario: Controller access lifecycle is exercised against real sshd
 - **WHEN** интеграционный сценарий проходит успешный запуск, ошибку и прерывание контроллера на одноразовых целях
-- **THEN** настоящие sshd и systemd подтверждают в `LOCAL-03` отказ при неверном отпечатке последней цели до запроса и передачи любого пароля даже первой цели, а в успешном проходе —, ограниченный срок доступа, непосредственный отзыв ключа и таймера и отсутствие тестовых секретов в экспортируемых результатах
+- **THEN** настоящие sshd и systemd подтверждают в `LOCAL-03` отказ при неверном отпечатке последней цели до запроса и передачи любого пароля даже первой цели, а в успешном проходе — ограниченный срок доступа, непосредственный отзыв ключа и таймера и отсутствие тестовых секретов в экспортируемых результатах
 - **AND** невозможность подтвердить отзыв не превращается в PASS; ни один адрес назначения не выходит за разрешённую изолированную топологию.
 
 ### Requirement: Startup advisory for a run that cannot measure everything

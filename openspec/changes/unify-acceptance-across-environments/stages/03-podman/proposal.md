@@ -16,7 +16,7 @@
 
 ### Modified Capabilities
 
-- `podman-e2e`: этап C уточняет `Independent topology CI gates` после `upgrade-runtime-components-for-release`. Это единственный источник условий частей AIO до переключения; этап 15 применяет их без изменения.
+- `podman-e2e`: этап C уточняет `Independent topology CI gates` после `upgrade-runtime-components-for-release`. Это единственный источник условий частей AIO и сверки их отчётов с исходным архивом до переключения; этап 15 применяет их без изменения.
 
 ## Impact
 

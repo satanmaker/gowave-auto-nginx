@@ -37,7 +37,9 @@
 
 #### Scenario: Сохранение обязательной приёмки
 - **WHEN** подключён новый процесс и обновлены действия GitHub
-- **THEN** `gate --check`, `ci_audit --self-check` и реальные задания подтверждают сохранение событий, прав, обязательных статусов и условий допуска; ПСИ не публикует выпуск
+- **THEN** `gate --check` и реальные задания подтверждают ровно пять обязательных статусов исходного `tests/cases/gates.yaml` до изменений: `All-in-One Podman Acceptance`, `Multi-Node Podman Acceptance`, `Panel-only Podman Acceptance`, `All-in-One Lifecycle and Recovery Acceptance`, `Multi-Node Lifecycle and Recovery Acceptance`
+- **AND** даже согласованное переименование в текущем контракте и процессе относительно исходного эталона отклоняется; условия допуска сохранены, новый процесс не выдаёт эти статусы
+- **AND** `ci_audit --self-check` и реальные задания подтверждают сохранение событий и прав действующих процессов; `acceptance-release.yml` допускает только `workflow_dispatch` и `contents: read`, не публикует выпуск
 
 ### Requirement: Совместимость с частями AIO
 

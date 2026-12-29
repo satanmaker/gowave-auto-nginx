@@ -19,7 +19,7 @@
 
 ### Modified Capabilities
 
-Нет.
+- [`podman-e2e`, Independent topology CI gates](../../specs/podman-e2e/spec.md): сверять части AIO и разбирать восстановление с исходным архивом без повторного развёртывания.
 
 ## Impact
 
