@@ -10,7 +10,7 @@ Open work only. IDs are stable local references, not GitHub issue numbers. When 
 
 ### #7a Panel service after updates (includes #27)
 
-[GoWave's service installer](https://github.com/aaaSaZaN/gowave/blob/v1.5.0/backend/internal/serviceunit/install.sh) adds a writable path also declared by [our unit](../modules/panel.sh). Capture effective systemd properties after an in-panel update and resume. If duplicate entries cause a false rejection, accept only an equivalent set of approved paths. Reject extra write access and preserve operator settings. Check both Panel roles after update, restore and rollback; report effective isolation separately from service health. Verify why `CAP_NET_BIND_SERVICE` is needed before changing either policy.
+Tracked in [preserve-panel-service-hardening](../openspec/changes/preserve-panel-service-hardening/tasks.md). The plan covers both Panel roles, including effective systemd isolation after updates, restore and rollback. Implementation and acceptance are pending.
 
 ### #1 Reapply only what changed
 
