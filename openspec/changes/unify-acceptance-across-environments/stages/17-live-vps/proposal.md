@@ -20,4 +20,4 @@
 
 ## Impact
 
-Затронуты `tools/run_live_vps.py`, `tools/test_live_vps.py`, `tools/live_vps/` (включая `operator.py`, `config.py`, `deployment.py`), `tools/live_vps_config.env.example`, `tools/podman_e2e/controller_lifecycle.py` (`LOCAL-03`), `tools/podman_e2e/local_ci.py` (`LOCAL-01`), `tests/cases/catalog.yaml` (`LOCAL-01`, `LOCAL-03`), `tests/cases/check-inventory.yaml` и `docs/LIVE_VPS_TESTING.md`. В PR разобрать различимость источников при VPN/NAT и границы выводов при недоступном наблюдении.
+Затронуты `tools/run_live_vps.py`, `tools/test_live_vps.py`, `tools/live_vps/` (включая `operator.py`, `config.py`, `deployment.py`, `teardown.py`), `tools/live_vps_config.env.example`, `tools/podman_e2e/controller_lifecycle.py` (`LOCAL-03`), `tools/podman_e2e/local_ci.py` (`LOCAL-01`), `tests/cases/catalog.yaml` (`LOCAL-01`, `LOCAL-03`), `tests/cases/check-inventory.yaml` и `docs/LIVE_VPS_TESTING.md`. В PR разобрать различимость источников при VPN/NAT и границы выводов при недоступном наблюдении.

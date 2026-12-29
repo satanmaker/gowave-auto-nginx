@@ -425,10 +425,12 @@ Teardown is reported separately from test outcome; overall `PASS` requires the s
 
 - **GIVEN** `TEST_TEARDOWN_POLICY=RESTORE_SNAPSHOT`
 - **WHEN** configuration preflight validates the teardown policy
-- **THEN** explicit consent, snapshot IDs for every target (`PANEL_SNAPSHOT_ID` for Panel, `NODE_SNAPSHOT_ID` for the first remote node, `NODE_2_SNAPSHOT_ID` for the second and `NODE_3_SNAPSHOT_ID` for the temporary third when planned), an absolute `SNAPSHOT_RESTORE_HOOK` path,
+- **THEN** explicit consent, snapshot IDs for every planned VPS (`panel`: `PANEL_IP` → `PANEL_SNAPSHOT_ID`, `node`: `NODE_IP` → `NODE_SNAPSHOT_ID`, `exit`: `EXIT_IP` → `EXIT_SNAPSHOT_ID` whenever `EXIT_IP` is set, `extra`: `EXTRA_IP` → `EXTRA_SNAPSHOT_ID` for the temporary fourth VPS), an absolute `SNAPSHOT_RESTORE_HOOK` path,
   and `SNAPSHOT_RESTORE_HOOK_SHA256` MUST be supplied; the hook MUST be an absolute path to a non-symlink regular executable owned by the
   runner user or root, not group/world-writable, and its digest MUST match before the run and immediately before execution. Missing or invalid values fail
   preflight before remote modification.
+
+- **AND** для любого состава до удалённых изменений отклоняются повторные ключи, псевдонимы `NODE_2_*`/`NODE_3_*`, лишние цели, пустые, повторные или не привязанные к адресу плана ID. Перед вызовом `restore` для каждой роли обязательны проверенный клиент SSH и сохранённый исходный манифест; при их отсутствии или изменении согласованного соответствия ролей, адресов и снимков программа не вызывается, итог — `TEARDOWN_FAILED`.
 
 #### Scenario: Restore hook receives a versioned request and returns both restored resources
 
@@ -442,7 +444,8 @@ Teardown is reported separately from test outcome; overall `PASS` requires the s
 #### Scenario: Восстановление трёх или четырёх целей
 
 - **WHEN** выбран `RESTORE_SNAPSHOT` для расширенного состава
-- **THEN** до удалённых изменений подтверждены поддержка схемы 2 и ровно один непустой ID снимка для каждой роли и адреса плана; отсутствие снимка даже временной цели исключает запуск
+- **THEN** до установки таймера, ключа или любых иных изменений исполнитель сверяет весь состав с планом: `panel`, `node`, `exit` и только для четырёх целей `extra`. Это постоянные роли серверов, не направления трафика. Для каждой нужны уникальный адрес и ровно один непустой ID собственного снимка. Неполная запись или `EXTRA_IP` без `EXIT_IP` исключают запуск.
+- **AND** до этих изменений проверенная по SHA256 программа без восстановления сверяет принадлежность и доступность снимков у поставщика: запрос схемы 2 на stdin с `action: "validate"`, `test_run_id` и `targets` требует в пределах `RESTORE_TIMEOUT` нулевого кода, JSON схемы 2 со статусом `VALIDATED`, тем же `test_run_id` и точным повтором проверенных `targets`. Любое отклонение останавливает запуск на всех целях; переход к схеме 1 запрещён. Для пары такой вызов не нужен.
 - **AND** при восстановлении действуют те же вызов, поля действия, идентификатор прогона, ограничения и статус, но `schema_version: 2` и вместо пары — `targets` по уникальным ролям с `address` и `snapshot_id` каждой цели из проверенной конфигурации. Ответ той же версии содержит точный состав, совпадающие адреса и ID и `restored: true` для каждой цели. Частичный ответ или схема 1 означают `TEARDOWN_FAILED`.
 
 #### Scenario: Snapshot restore reacquires the remote lock pair before baseline verification
@@ -461,7 +464,7 @@ Teardown is reported separately from test outcome; overall `PASS` requires the s
 
 - **GIVEN** the restore hook returns valid `RESTORED` JSON with matching IDs and the runner has reacquired all remote locks
 - **WHEN** the runner recollects the Phase 0 baseline manifest while holding all locks
-- **THEN** the required clean-baseline invariants match the pre-install manifest; only then may teardown be `PASS`
+- **THEN** каждая цель снова проходит проверку одноразовой среды; для её роли, адреса и закреплённой идентичности SSH сверены все обязательные поля исходного состояния, включая каждый изменяемый путь и владельца, с собственным манифестом до установки. Недоступность хотя бы одной цели в отведённый срок, неполные данные или расхождение означают `TEARDOWN_FAILED`. Ответ `RESTORED` без этой проверки не даёт `PASS`.
 
 #### Scenario: Snapshot restore hook does not restore both hosts
 

@@ -36,19 +36,11 @@
 - **THEN** исполняющий процесс получает `GITHUB_ACTIONS=true`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` и `GOWAVE_E2E_CAMPAIGN_ID=<run_id>-<run_attempt>`; утрата или несовпадение с подготовкой исключает запуск
 
 #### Scenario: Сохранение обязательной приёмки
-- **WHEN** подключён новый процесс и обновлены действия GitHub
-- **THEN** `gate --check` и реальные задания подтверждают ровно пять обязательных статусов исходного `tests/cases/gates.yaml` до изменений: `All-in-One Podman Acceptance`, `Multi-Node Podman Acceptance`, `Panel-only Podman Acceptance`, `All-in-One Lifecycle and Recovery Acceptance`, `Multi-Node Lifecycle and Recovery Acceptance`
-- **AND** даже согласованное переименование в текущем контракте и процессе относительно исходного эталона отклоняется; условия допуска сохранены, новый процесс не выдаёт эти статусы
-- **AND** `ci_audit --self-check` и реальные задания подтверждают сохранение событий и прав действующих процессов; `acceptance-release.yml` допускает только `workflow_dispatch` и `contents: read`, не публикует выпуск
+- **WHEN** до и после обновления действий GitHub проверяются реальные файлы относительно одной доверенной ревизии до правок: `github.event.pull_request.base.sha` для PR, `github.event.before` для `push` в `develop`, закреплённый базовый SHA из доверенной подготовки для ручного запуска
+- **THEN** `python3 -m tools.podman_e2e.gate --check` сопоставляет текущий контракт и задания с `tests/cases/gates.yaml` и процессами `.github/workflows/` этой ревизии; условия допуска и ровно пять имён из `ruleset.required_status_checks` сохранены: `All-in-One Podman Acceptance`, `Multi-Node Podman Acceptance`, `Panel-only Podman Acceptance`, `All-in-One Lifecycle and Recovery Acceptance`, `Multi-Node Lifecycle and Recovery Acceptance`
+- **AND** `python3 -m tools.ci_audit` сравнивает события с фильтрами и права процессов и заданий с теми же исходными файлами; новый `acceptance-release.yml` допускает только `workflow_dispatch` и `contents: read`, не выдаёт обязательных статусов и не публикует выпуск
+- **AND** реальные задания подтверждают сохранение [Independent topology CI gates](../podman-e2e/spec.md), включая частичный повтор и обе матрицы восстановления; правила именования QEMU на Podman не распространяются
 
-### Requirement: Совместимость с частями AIO
-
-Приёмка Podman MUST сохранить имена выгрузок по `run_id` и частичный повтор с `overwrite: true`. Для AIO действует требование `Independent topology CI gates` в `podman-e2e`, без переноса правил именования QEMU.
-
-#### Scenario: Восстановление по действующей матрице
-- **WHEN** получатель разбирает фактические выгрузки Podman с исходным архивом
-- **THEN** запуск и `trace --verify-run` соответствуют назначенной части; проверены все материалы и условия восстановления по `Independent topology CI gates` без зачёта частей за единый `full`
-
-#### Scenario: Ошибочный состав после повтора
-- **WHEN** в комплекте пропущена или продублирована часть, изменены режим, параметры, попытка или поставка
-- **THEN** сверка завершается ненулевым кодом с указанием несовпадения, даже если имена выгрузок соответствуют запуску
+#### Scenario: Недоступный эталон или согласованная подмена
+- **WHEN** доверенный SHA или исходные файлы недоступны, статус переименован одновременно в контракте и задании, изменены условия допуска, удалён процесс, изменены события, фильтры или права
+- **THEN** соответствующая команда завершается ненулевым кодом с указанием причины; замена эталона файлами `HEAD` или результатом самопроверки недопустима
