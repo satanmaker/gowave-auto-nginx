@@ -53,12 +53,37 @@ class Services(Pair):
                     literal = re.search(r'''Error: [^$"'`\\]+''', line)
                     if literal and len(literal[0]) >= 15 and literal[0] in str(error):
                         locations.append(f'{source.name}:{number}')
+            vocabulary = set('''error unable cannot could failed failure missing unsupported required
+                invalid illegal instruction cpu x86 amd64 architecture version minimum does not support
+                python python3 traceback import importerror module modulenotfounderror attributeerror typeerror
+                runtimeerror valueerror file fileexistsError keyerror syntaxerror directory exists found path
+                permission denied access operation permitted command exit status package packages apt dpkg
+                repository signed key signature verification verified download official nginx org index
+                signing authenticated authentication certificate authority ssl tls connection timeout
+                timed out refused temporary resolving resolve resolution dns systemd resolved network
+                domain panel node public address record expected match mismatch default route interface
+                curl gpg gnupg error lock held process update install installed dependency dependencies
+                insufficient space disk free available memory swap swapfile create write read only device
+                ubuntu resolute server service start config configuration port bind socket library
+                certbot acme request response validation code invalid format unexpected argument option
+                open load shared object resource limit quota unable allocate executable binary system
+                xray fetch release database aptcache cache cachefile shell bash line exception
+                restricted restrictedexecution broken pipe target link symlink failed capabilitY'''.lower().split())
+            self.terminal_failure['categories'] = [word for word in re.findall('[a-z0-9]+', str(error).lower())
+                                                   if word in vocabulary]
             probe = self.operator.run("df -B1 --output=avail / | tail -1; "
                                       "awk '/^SwapTotal:/ {print $2}' /proc/meminfo; "
                                       "awk '/^oom_kill / {print $2}' /proc/vmstat")
             if probe.returncode == 0:
                 free, swap, oom = map(int, probe.stdout.split())
                 self.terminal_failure.update(free_bytes=free, swap_kib=swap, oom_kills=oom)
+            for name, check in (
+                    ('nginx_installed', 'nginx -v'), ('nginx_dns', 'getent ahostsv4 nginx.org'),
+                    ('key_download', 'curl -fsS --max-time 10 https://nginx.org/keys/nginx_signing.key'),
+                    ('gpg', 'gpg --version'), ('certbot', 'certbot --version'),
+                    ('panel_dns', f'getent ahostsv4 {self.panel_domain}'),
+                    ('invalid_opcode', 'journalctl -k -b --grep="invalid opcode" -q | grep -q .')):
+                self.terminal_failure[name] = self.operator.run(check).returncode
             raise RuntimeError(type(error).__name__) from None
 
     def _start_target(self):
