@@ -504,7 +504,7 @@ entries:
   path: tests/systemd/cold_boot.sh
   location: file
   kind: file
-  fingerprint: 2fb39d478f10d184db4d86cbecea17ffa68fefdd37a056bc7e7bff1f7e715d25
+  fingerprint: 683c21900a6585661bfcae6b9b59380101a21edb25a07c3bbb6c393f490caac9
   category: journey
   behavior: Исполняемый компонент/скрипт стенда tests/systemd/cold_boot.sh.
   decision: keep

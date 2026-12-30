@@ -74,18 +74,18 @@ cleanup() {
 }
 
 hosts_write() {
-    python3 - "$1" <<'PY'
+    python3 - "$1" "$hosts_marker" <<'PY'
 import os
 import sys
 import tempfile
 
 path = "/etc/hosts"
-try:
-    lines = open(path, encoding="utf-8").read().splitlines()
-except OSError:
-    lines = []
-lines = [line for line in lines if "gowave-qemu-cold-" not in line]
-marker = sys.argv[1]
+lines = open(path, encoding="utf-8").read().splitlines()
+marker, owner = sys.argv[1:]
+retained = [line for line in lines if not line.endswith(" " + owner)]
+if not marker and retained == lines:
+    sys.exit(0)
+lines = retained
 if marker:
     lines.append(
         "127.0.0.1 panel.qemu.testbed.internal reality.qemu.testbed.internal "
@@ -101,6 +101,11 @@ try:
         os.fsync(handle.fileno())
     os.chmod(temporary, 0o644)
     os.replace(temporary, path)
+    descriptor = os.open(directory, os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
 except Exception:
     try:
         os.unlink(temporary)
@@ -293,7 +298,7 @@ start_guest() {
     local log="$2"
     rm -f "$work/qmp"
     QEMU_ARGS=(
-        -display none -monitor none -no-reboot
+        -display none -monitor none -no-shutdown
         -m "$MEMORY_MB" -smp "$VCPUS"
         -serial "file:$log"
         -qmp "unix:$work/qmp,server=on,wait=off"
@@ -564,17 +569,17 @@ run_install_boot() {
     prepare_guest_runtime "$fixture" "$issued" "$bundle"
     if ! ssh_run "bash /usr/local/sbin/qcold.sh" >"$install_log" 2>&1; then
         echo "install script failed" >&2
-        tail -80 "$install_log" >&2
+        printf 'install: log_bytes=%s\n' "$(stat -c %s "$install_log")" >&2
         exit 1
     fi
     grep -q 'Installation Complete' "$install_log" || {
         echo "install boot did not report the product's success line" >&2
-        tail -80 "$install_log" >&2
+        printf 'install: log_bytes=%s\n' "$(stat -c %s "$install_log")" >&2
         exit 1
     }
     grep -q 'QCOLD_INSTALL_OK' "$install_log" || {
         echo "install script did not report completion" >&2
-        tail -80 "$install_log" >&2
+        printf 'install: log_bytes=%s\n' "$(stat -c %s "$install_log")" >&2
         exit 1
     }
     INSTALL_BOOT_ID="$(ssh_run "cat /var/lib/qemu/install.boot" | tr -d '\r\n')"
@@ -613,22 +618,27 @@ start_verify_boot() {
 }
 
 finish_boot() {
-    local pid="$1"
-    ssh_run "systemctl poweroff -f" >/dev/null 2>&1 || true
-    local deadline=$((SECONDS + 120))
-    while kill -0 "$pid" 2>/dev/null && (( SECONDS < deadline )); do
-        sleep 1
-    done
-    if kill -0 "$pid" 2>/dev/null; then
-        echo "guest did not power off; forced termination is not a cold boot" >&2
-        kill "$pid" 2>/dev/null || true
-        wait "$pid" 2>/dev/null || true
+    local pid="$1" state=unknown status=0
+    local -a qmp=(python3 -m tools.acceptance.environments.qemu --qmp-dir "$WORK_DIR_CUR" --qmp-method)
+    ssh_run 'systemctl --no-block poweroff' >/dev/null 2>&1 || status=$?
+    if [[ "$status" != 0 && "$status" != 255 ]]; then
+        printf 'poweroff: pid=%s ssh_exit=%s\n' "$pid" "$status" >&2
         return 1
     fi
-    local status=0
+    local deadline=$((SECONDS + 120))
+    while kill -0 "$pid" 2>/dev/null && (( SECONDS < deadline )); do
+        state="$(PYTHONPATH="$REPO_ROOT" "${qmp[@]}" query-status | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])')" || break
+        [[ "$state" == shutdown ]] && break
+        sleep 1
+    done
+    printf 'poweroff: pid=%s ssh_exit=%s qmp=%s\n' "$pid" "$status" "$state" >&2
+    [[ "$state" == shutdown ]] || return 1
+    PYTHONPATH="$REPO_ROOT" "${qmp[@]}" quit >/dev/null
+    status=0
     wait "$pid" || status=$?
     QEMU_LAST_EXIT="$status"
-    return 0
+    printf 'poweroff: pid=%s qemu_exit=%s\n' "$pid" "$status" >&2
+    [[ "$status" == 0 ]]
 }
 
 host_subscriptions() {
@@ -687,10 +697,8 @@ run_one() {
         echo "WORK_DIR must resolve under /tmp/gowave-qemu-cold-* (got: $work)" >&2
         exit 2
     fi
+    mkdir -m 0700 -- "$work"
     WORK_DIR_CUR="$work"
-    rm -rf -- "$work"
-    mkdir -p "$work"
-    chmod 0700 "$work"
     if [[ ! "$MEMORY_MB" =~ ^[1-9][0-9]*$ || ! "$VCPUS" =~ ^[1-9][0-9]*$ || ! "$DISK_GB" =~ ^[1-9][0-9]*$ ]]; then
         echo "GOWAVE_QEMU_MEMORY_MB, GOWAVE_QEMU_VCPUS and GOWAVE_QEMU_DISK_GB must be positive integers" >&2
         exit 2
@@ -734,7 +742,9 @@ run_one() {
         echo "cold boot kept the install boot ID or changed the kernel" >&2
         exit 1
     }
-    [[ "$(stat -c %i "$disk")" == "$disk_inode" ]] || {
+    local cold_inode
+    cold_inode="$(stat -c %i "$disk")"
+    [[ "$cold_inode" == "$disk_inode" ]] || {
         echo "cold boot did not use the same change disk" >&2
         exit 1
     }
@@ -748,12 +758,12 @@ run_one() {
 
     if ! ssh_run "bash /usr/local/sbin/qrestore.sh" > "$work/restore.log" 2>&1; then
         echo "restore command failed" >&2
-        tail -80 "$work/restore.log" >&2
+        printf 'restore: log_bytes=%s\n' "$(stat -c %s "$work/restore.log")" >&2
         exit 1
     fi
     grep -q 'QRESTORE_OK' "$work/restore.log" || {
         echo "restore did not report completion" >&2
-        tail -80 "$work/restore.log" >&2
+        printf 'restore: log_bytes=%s\n' "$(stat -c %s "$work/restore.log")" >&2
         exit 1
     }
     finish_boot "$qemu_pid2"
@@ -770,7 +780,9 @@ run_one() {
         echo "restored cold boot kept an earlier boot ID" >&2
         exit 1
     }
-    [[ "$restored_kernel" == "$install_kernel" && "$(stat -c %i "$disk")" == "$disk_inode" ]] || {
+    local restored_inode
+    restored_inode="$(stat -c %i "$disk")"
+    [[ "$restored_kernel" == "$install_kernel" && "$restored_inode" == "$disk_inode" ]] || {
         echo "restored cold boot changed the kernel or the change disk" >&2
         exit 1
     }
@@ -794,7 +806,7 @@ run_one() {
         "$install_cpus" "$cold_cpus" "$restored_cpus" \
         "$install_memory_kib" "$cold_memory_kib" "$restored_memory_kib" \
         "$qemu_pid1" "$qemu_pid2" "$qemu_pid3" \
-        "$install_exit" "$cold_exit" "$restored_exit" "$disk_inode" "$disk_inode" "$disk_inode" \
+        "$install_exit" "$cold_exit" "$restored_exit" "$disk_inode" "$cold_inode" "$restored_inode" \
         "$ACCEL" <<'PY'
 import json
 import sys
@@ -846,7 +858,7 @@ if not (
     and traffic3.get("profile_count", 0) > 0
     and len({item["pid"] for item in result["boots"]}) == 3
     and len({item["disk_inode"] for item in result["boots"]}) == 1
-    and all(item["kvm"] for item in result["boots"]) == (accel == "kvm")
+    and all(item["exit"] == 0 and item["kvm"] == (accel == "kvm") for item in result["boots"])
     and all(item["kernel"] == kernel1 for item in result["boots"])
 ):
     raise SystemExit(1)
@@ -855,6 +867,14 @@ PY
     echo "QEMU_COLD_BOOT_OK $SLUG $evidence"
 }
 
+if [[ -n "${CI:-}${GITHUB_ACTIONS:-}" && ( "$ACCEL" != kvm || "$KEEP_WORK" != 0 ) ]]; then
+    echo 'CI требует KVM и удаления временных дисков' >&2
+    exit 2
+fi
+if [[ "$DISK_GB" != 5 ]]; then
+    echo 'Для холодной загрузки требуется диск 5 ГиБ' >&2
+    exit 2
+fi
 require_root
 detect_engine
 TUNNEL_PIDS=()
