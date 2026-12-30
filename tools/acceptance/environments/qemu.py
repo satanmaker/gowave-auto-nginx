@@ -48,6 +48,45 @@ def image(distribution, root, facts):
     return base
 
 
+def validate_seed(iso, serial=None, public=None):
+    entries = command('bsdtar', '-tf', iso).decode().splitlines()
+    if sorted(name for name in entries if name != '.') != ['meta-data', 'user-data']:
+        raise ValueError('Неожиданный состав диска cloud-init')
+    metadata = command('bsdtar', '-xOf', iso, 'meta-data')
+    userdata = command('bsdtar', '-xOf', iso, 'user-data')
+    prefix = b'#cloud-config\n'
+    try:
+        meta = json.loads(metadata)
+        if not userdata.startswith(prefix):
+            raise ValueError('Нет заголовка cloud-config')
+        config = json.loads(userdata[len(prefix):])
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError('Некорректные данные cloud-init') from error
+    if (not isinstance(meta, dict) or set(meta) != {'instance-id'}
+            or not isinstance(meta['instance-id'], str) or not meta['instance-id']
+            or (serial is not None and meta['instance-id'] != serial)):
+        raise ValueError('Посторонние или неверные поля meta-data')
+    if not isinstance(config, dict) or set(config) != {'disable_root', 'ssh_pwauth', 'users'}:
+        raise ValueError('В cloud-init разрешены только доступ и сеть')
+    if config['disable_root'] is not False or config['ssh_pwauth'] is not False:
+        raise ValueError('Недопустимые настройки доступа cloud-init')
+    users = config['users']
+    if not isinstance(users, list) or len(users) != 1:
+        raise ValueError('В cloud-init разрешён только root')
+    access = users[0]
+    if (not isinstance(access, dict) or set(access) != {'name', 'ssh_authorized_keys'}
+            or access['name'] != 'root'):
+        raise ValueError('Посторонние поля пользователя cloud-init')
+    keys = access['ssh_authorized_keys']
+    if (not isinstance(keys, list) or len(keys) != 1 or not isinstance(keys[0], str)
+            or not keys[0].startswith('ssh-ed25519 ')
+            or (public is not None and keys[0] != public)):
+        raise ValueError('Неверный ключ доступа cloud-init')
+    if public is not None and (metadata != json.dumps({'instance-id': serial}).encode()
+                               or userdata != prefix + json.dumps(config).encode() + b'\n'):
+        raise ValueError('Содержимое cloud-init не соответствует разрешённому доступу')
+
+
 def seed(directory, serial):
     key = directory / 'identity'
     command('ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', serial, '-f', key)
@@ -61,16 +100,7 @@ def seed(directory, serial):
     iso = directory / 'seed.iso'
     command('bsdtar', '-cf', iso, '--format', 'iso9660', '--options', 'iso9660:volume-id=cidata',
             '-C', directory, *allowed)
-    entries = command('bsdtar', '-tf', iso).decode().splitlines()
-    if sorted(name for name in entries if name != '.') != sorted(allowed):
-        raise ValueError('Неожиданный состав диска cloud-init')
-    metadata = command('bsdtar', '-xOf', iso, 'meta-data')
-    userdata = command('bsdtar', '-xOf', iso, 'user-data')
-    access = {'name': 'root', 'ssh_authorized_keys': [public]}
-    expected = json.dumps({'disable_root': False, 'ssh_pwauth': False, 'users': [access]}).encode()
-    if (metadata != json.dumps({'instance-id': serial}).encode()
-            or userdata != b'#cloud-config\n' + expected + b'\n'):
-        raise ValueError('Содержимое cloud-init не соответствует разрешённому доступу')
+    validate_seed(iso, serial, public)
     iso.chmod(0o400)
     return iso
 
@@ -275,3 +305,18 @@ def preflight(cell, owner, journey=None):
         clean = clean and not any((Path('/sys/class/net') / link['tap']).exists()
                                   for data in facts['guests'].values() for link in data.get('links', []))
     return {'facts': facts, 'missing': missing, 'cleanup': 'PASS' if clean else 'TEARDOWN_FAILED'}
+
+
+if __name__ == '__main__':
+    import argparse
+    import sys
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--verify-seed', type=Path, required=True, metavar='ISO')
+    parser.add_argument('--serial')
+    arguments = parser.parse_args()
+    try:
+        validate_seed(arguments.verify_seed, arguments.serial)
+    except (ValueError, subprocess.SubprocessError) as error:
+        print(f'cloud-init отклонён: {error}', file=sys.stderr)
+        raise SystemExit(1)
+    print(json.dumps({'seed': 'valid'}, sort_keys=True))
