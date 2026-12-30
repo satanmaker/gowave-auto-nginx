@@ -66,7 +66,7 @@ cleanup() {
         fi
     done
     if [[ "$unmount_failed" == "0" && -n "${WORK_DIR_CUR:-}" && "$KEEP_WORK" != "1" ]]; then
-        if [[ "$WORK_DIR_CUR" == /tmp/gowave-qemu-cold-* && "$WORK_DIR_CUR" != "/tmp" ]]; then
+        if [[ "$(realpath -m -- "$WORK_DIR_CUR")" == "$WORK_DIR_CUR" && "${WORK_DIR_CUR%/*}" == "$WORK_PARENT" && "${WORK_DIR_CUR##*/}" == gowave-qemu-cold-* ]]; then
             rm -rf -- "$WORK_DIR_CUR"
         fi
     fi
@@ -696,10 +696,11 @@ run_one() {
         echo "RUNTIME_ARCHIVE must point to the runtime archive under test" >&2
         exit 2
     }
-    local work="${WORK_DIR:-/tmp/gowave-qemu-cold-${SLUG}-$$}"
+    WORK_PARENT="$(realpath -e -- "${TMPDIR:-/tmp}")"
+    local work="${WORK_DIR:-$WORK_PARENT/gowave-qemu-cold-${SLUG}-$$}"
     work="$(realpath -m -- "$work")"
-    if [[ "$work" != /tmp/gowave-qemu-cold-* || "$work" == "/tmp" ]]; then
-        echo "WORK_DIR must resolve under /tmp/gowave-qemu-cold-* (got: $work)" >&2
+    if [[ "${work%/*}" != "$WORK_PARENT" || "${work##*/}" != gowave-qemu-cold-* ]]; then
+        echo 'WORK_DIR must be a direct child of TMPDIR named gowave-qemu-cold-*' >&2
         exit 2
     fi
     mkdir -m 0700 -- "$work"
