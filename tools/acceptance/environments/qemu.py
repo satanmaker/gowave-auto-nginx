@@ -270,6 +270,33 @@ def _load_kept(workspace, ident, distribution=None):
     return directory, state
 
 
+def _shutdown_for_snapshot(guests, operators):
+    for process, directory in guests:
+        if process.poll() is not None:
+            continue
+        operator = operators.get(directory.name)
+        try:
+            if operator is not None:
+                operator.run('sync', timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        try:
+            query(directory, 'system_powerdown')
+        except (ValueError, OSError):
+            pass
+    deadline = time.monotonic() + 120
+    for process, directory in guests:
+        if process.poll() is not None:
+            continue
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            process.wait(timeout=remaining)
+        except subprocess.TimeoutExpired:
+            break
+
+
 def _keep_snapshot(root, facts, cell, workspace):
     import shutil
     kept_base = _kept_root(workspace)
@@ -383,12 +410,15 @@ def _inspect_kept_guest(process, directory, facts, state_guest):
     os.chmod(hosts, 0o600)
     operator = Operator(directory.name, '127.0.0.1', directory / 'identity', hosts, port)
     while time.monotonic() < deadline and process.poll() is None:
-        facts['login'] = operator.login()
+        try:
+            facts['login'] = operator.login()
+        except (OSError, subprocess.SubprocessError):
+            facts['login'] = {'authenticated': False, 'waiting': True}
+            time.sleep(2)
+            continue
         if facts['login']['authenticated']:
             break
         time.sleep(2)
-    else:
-        facts['login'] = facts.get('login') or operator.login()
     if not facts['login']['authenticated']:
         raise ValueError('Вход в восстановленный снимок не подтверждён')
     probe = operator.run('set -eu; cat /proc/sys/kernel/random/boot_id; lsblk -dnro SERIAL /dev/vda; '
@@ -501,42 +531,46 @@ def preflight(cell, owner, journey=None):
             roles = ('panel', 'remote-node-1')
             services = None
             operators = {}
-            if reuse_id is not None:
-                snapshot, saved = _load_kept(workspace, reuse_id, cell['distribution'])
-                facts['reused_from'] = reuse_id
-                facts['reused'] = True
-                facts['kept_created_at'] = saved.get('created_at')
-                facts['kept_expires_at'] = saved.get('expires_at')
-                guests = []
-                for role in roles:
-                    data = facts['guests'].setdefault(role, {})
-                    _copy_kept_guest(snapshot, saved, role, root)
-                    data['kvm_mode'] = accelerator == 'kvm'
-                    guests.append(_launch_kept(stack, root, saved, role, data, resources))
-                for role, guest in zip(roles, guests, strict=True):
-                    data = facts['guests'][role]
-                    operators[role] = _inspect_kept_guest(*guest, data, saved['guests'][role])
-                    if data['kvm'] != (accelerator == 'kvm'):
-                        raise ValueError('Не совпадает ускорение восстановленного гостя')
-            else:
-                base = image(cell['distribution'], root, facts)
-                if network:
-                    from .qemu_network import start
-                    services = start(stack, root, cell, facts)
-                guests = [launch(stack, root, base, accelerator, role, facts['guests'].setdefault(role, {}), resources,
-                                 services) for role in roles]
-                for role, guest in zip(roles, guests, strict=True):
-                    data = facts['guests'][role]
-                    operators[role] = inspect_guest(*guest, data)
-                    if data['distribution'] != cell['distribution'] or data['kvm'] != (accelerator == 'kvm'):
-                        raise ValueError('Не совпадает ОС или ускорение')
-                for key in ('boot_id', 'disk_serial', 'host_fingerprint', 'disk_inode'):
-                    if len({item[key] for item in facts['guests'].values()}) != len(roles):
-                        raise ValueError('Повтор идентичности гостя: ' + key)
-            if services:
-                services.measure(operators, facts)
-            if journey is not None and not missing:
-                journey(services, operators, facts)
+            guests = []
+            try:
+                if reuse_id is not None:
+                    snapshot, saved = _load_kept(workspace, reuse_id, cell['distribution'])
+                    facts['reused_from'] = reuse_id
+                    facts['reused'] = True
+                    facts['kept_created_at'] = saved.get('created_at')
+                    facts['kept_expires_at'] = saved.get('expires_at')
+                    for role in roles:
+                        data = facts['guests'].setdefault(role, {})
+                        _copy_kept_guest(snapshot, saved, role, root)
+                        data['kvm_mode'] = accelerator == 'kvm'
+                        guests.append(_launch_kept(stack, root, saved, role, data, resources))
+                    for role, guest in zip(roles, guests, strict=True):
+                        data = facts['guests'][role]
+                        operators[role] = _inspect_kept_guest(*guest, data, saved['guests'][role])
+                        if data['kvm'] != (accelerator == 'kvm'):
+                            raise ValueError('Не совпадает ускорение восстановленного гостя')
+                else:
+                    base = image(cell['distribution'], root, facts)
+                    if network:
+                        from .qemu_network import start
+                        services = start(stack, root, cell, facts)
+                    guests = [launch(stack, root, base, accelerator, role, facts['guests'].setdefault(role, {}), resources,
+                                     services) for role in roles]
+                    for role, guest in zip(roles, guests, strict=True):
+                        data = facts['guests'][role]
+                        operators[role] = inspect_guest(*guest, data)
+                        if data['distribution'] != cell['distribution'] or data['kvm'] != (accelerator == 'kvm'):
+                            raise ValueError('Не совпадает ОС или ускорение')
+                    for key in ('boot_id', 'disk_serial', 'host_fingerprint', 'disk_inode'):
+                        if len({item[key] for item in facts['guests'].values()}) != len(roles):
+                            raise ValueError('Повтор идентичности гостя: ' + key)
+                if services:
+                    services.measure(operators, facts)
+                if journey is not None and not missing:
+                    journey(services, operators, facts)
+            finally:
+                if keep_hours is not None and keep_hours > 0:
+                    _shutdown_for_snapshot(guests, operators)
     except Exception as error:
         trace = error.__traceback__
         facts['failure_path'] = []
