@@ -110,8 +110,8 @@ def observations(root: Path) -> list[dict]:
     # Один и тот же наблюдатель вызывается на двух разных состояниях диска.
     transfer = 'split'
     conditions = 'Отдельный диск и ядро, systemd, архив кандидата, изолированный ACME; первая загрузка.'
-    add(_COLD, 'build_rootfs() {', 'cold-boot', 'kernel', 'controller', 'Подготовить диск ОС',
-        'Ядро и соответствующий initrd непусты', 'Пути ядра и initrd, код подготовки')
+    add(_COLD, 'build_rootfs() {', 'cold-boot', 'kernel', 'controller', 'Проверить облачный образ и выделить диск изменений',
+        'Образ сверен по SHA-256, основа только для чтения', 'CLOUD_BASE, sha256sum и qemu-img create')
     add(_COLD, 'start_pebble() {', 'cold-boot', 'ca', 'controller', 'Запросить корень выпуска',
         'Доступен корень локального центра сертификации', 'issued-root.crt; не публичное доверие')
     add(_INSTALL, 'gowave-auto.sh install', 'cold-boot', 'install', _LOCAL, 'gowave-auto.sh install',
@@ -119,10 +119,10 @@ def observations(root: Path) -> list[dict]:
     for kind in ('panel', 'node'):
         add(_INSTALL, f'backup --type {kind}', 'cold-boot', f'backup-{kind}', _LOCAL,
             f'backup --type {kind}', f'Создан архив {kind}', f'Код backup и {kind}.tar.gz')
-    add(_COLD, 'run_install_boot() {', 'cold-boot', 'poweroff', _LOCAL, 'Дождаться выключения',
-        'Гость завершил установку и сохранил ID загрузки', 'boot1.log: QCOLD_INSTALL_OK, install_boot_id')
+    add(_COLD, 'run_install_boot() {', 'cold-boot', 'poweroff', _LOCAL, 'Дождаться штатного выключения',
+        'Гость завершил установку, сохранил ID загрузки и штатно выключился', 'install.log: QCOLD_INSTALL_OK, install_boot_id; выход процесса QEMU')
     add(_COLD, 'extract_guest_xray() {', 'cold-boot', 'client', _LOCAL + ' client',
-        'Прочитать диск после выключения', 'Клиент взят из установленной ноды', '/opt/gowave-node/rw-core')
+        'Скопировать клиент из установленной ноды', 'Клиент взят из установленной ноды', '/opt/gowave-node/rw-core')
     add(_COLD, 'start_echo_fixture() {', 'cold-boot', 'receiver', 'controller receiver',
         'Запросить /diagnostics', 'Получатель доступен до передачи', 'Код curl получателя')
     for phase in ('installed', 'restored'):
@@ -143,7 +143,7 @@ def observations(root: Path) -> list[dict]:
                     'Код restore и QRESTORE_OK; записка скопирована отдельно')
         conditions = f'Холодная загрузка того же диска: coldboot-{phase}; внешний клиент, доверие к локальному CA.'
         for anchor, name, fact, proof in (
-            ('start_verify_boot() {', 'ready', 'Гость сообщает ожидаемую фазу', 'QCOLD_READY и boot_id'),
+            ('start_verify_boot() {', 'ready', 'Гость подтверждает новую загрузку, ядро и диск', 'boot_id, uname -r, lsblk SERIAL и QMP query-kvm'),
             ('wait_ssh() {', 'ssh', 'Возможен новый вход по SSH', 'Код ssh_run true'),
             ('wait_services() {', 'units', 'Активны Панель, нода и NGINX', 'systemctl is-active по каждой службе'),
             ('a Panel recovery unit failed', 'recovery', 'Не обнаружен сбой служб восстановления', 'systemctl is-failed для обеих служб'),
