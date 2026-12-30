@@ -11,6 +11,10 @@ DISTRO="${1:-all}"
 RUNTIME_ARCHIVE="${RUNTIME_ARCHIVE:-}"
 EVIDENCE_DIR="${EVIDENCE_DIR:-/tmp/gowave-qemu-evidence}"
 KEEP_WORK="${KEEP_WORK:-0}"
+MEMORY_MB="${GOWAVE_QEMU_MEMORY_MB:-3072}"
+VCPUS="${GOWAVE_QEMU_VCPUS:-2}"
+DISK_GB="${GOWAVE_QEMU_DISK_GB:-5}"
+ACCEL="${GOWAVE_QEMU_ACCEL:-kvm}"
 
 hosts_marker="# gowave-qemu-cold-$$"
 
@@ -141,36 +145,35 @@ distro_params() {
     case "$1" in
         ubuntu-24.04|ubuntu24)
             SLUG="ubuntu-24.04"
-            KERNEL_PACKAGES="linux-image-virtual initramfs-tools"
             ;;
         ubuntu-26.04|ubuntu26)
             SLUG="ubuntu-26.04"
-            KERNEL_PACKAGES="linux-image-virtual initramfs-tools"
             ;;
         debian-12|debian12)
             SLUG="debian-12"
-            KERNEL_PACKAGES="linux-image-amd64 initramfs-tools"
             ;;
         debian-13|debian13)
             SLUG="debian-13"
-            KERNEL_PACKAGES="linux-image-amd64 initramfs-tools"
             ;;
         *)
             echo "usage: $0 [ubuntu24|ubuntu26|debian12|debian13|all]" >&2
             exit 2
             ;;
     esac
-    BASE_IMAGE="$(python3 - "$REPO_ROOT" "$SLUG" <<'PY'
+    mapfile -t CLOUD_PIN < <(python3 - "$REPO_ROOT" "$SLUG" <<'PY'
 import sys
 from pathlib import Path
 import yaml
 
 root = Path(sys.argv[1])
-lock = yaml.safe_load((root / "tests/cases/images.lock.yaml").read_text(encoding="utf-8"))
+lock = yaml.safe_load((root / "tests/cases/qemu-images.lock.yaml").read_text(encoding="utf-8"))
 image = lock["images"][sys.argv[2]]
-print(f"{image['reference']}@{image['digest']}")
+print(image["url"])
+print(image["sha256"])
 PY
-)"
+)
+    IMAGE_URL="${CLOUD_PIN[0]}"
+    IMAGE_SHA256="${CLOUD_PIN[1]}"
 }
 
 prepare_fixture() {
@@ -252,60 +255,110 @@ PY
 
 build_rootfs() {
     local work="$1"
-    local tag="gowave-qemu-cold:$SLUG"
-    "$ENGINE" build -q -t "$tag" \
-        -f "$REPO_ROOT/tests/Containerfile.qemu" \
-        --build-arg "BASE_IMAGE=$BASE_IMAGE" \
-        --build-arg "KERNEL_PACKAGES=$KERNEL_PACKAGES" \
-        "$REPO_ROOT/tests"
-    TRACKED_TAGS+=("$tag")
-    local cid
-    cid="$("$ENGINE" create "$tag")"
-    TRACKED_CONTAINERS+=("$cid")
-    "$ENGINE" export "$cid" -o "$work/rootfs.tar"
-    "$ENGINE" rm "$cid" >/dev/null
-    "$ENGINE" rmi "$tag" >/dev/null 2>&1 || true
-    mkdir -p "$work/rootfs"
-    tar -xf "$work/rootfs.tar" -C "$work/rootfs"
-    rm -f "$work/rootfs.tar"
-    KERNEL="$(find "$work/rootfs/boot" -maxdepth 1 -name 'vmlinuz-*' | sort -V | tail -1)"
-    local version="${KERNEL##*/vmlinuz-}"
-    INITRD="$work/rootfs/boot/initrd.img-$version"
-    [[ -s "$KERNEL" && -s "$INITRD" ]] || {
-        echo "rootfs for $SLUG carries no kernel/initrd" >&2
+    local base="$work/base.qcow2"
+    if [[ -n "${GOWAVE_QEMU_IMAGE:-}" ]]; then
+        base="$(realpath -- "$GOWAVE_QEMU_IMAGE")"
+    else
+        curl -fsSL --proto '=https' --max-time 1800 --output "$base.part" "$IMAGE_URL"
+        mv -- "$base.part" "$base"
+        chmod 0400 "$base"
+    fi
+    local actual
+    actual="$(sha256sum "$base" | awk '{print $1}')"
+    if [[ "$actual" != "$IMAGE_SHA256" ]]; then
+        echo "cloud image SHA-256 mismatch for $SLUG: $actual" >&2
         exit 1
-    }
+    fi
+    CLOUD_BASE="$base"
+    DISK_SERIAL="$(od -An -N9 -tx1 /dev/urandom | tr -d ' \n')"
+    SEED_DIR="$work/seed"
+    SSH_KEY="$work/ssh-key"
+    mkdir -p "$SEED_DIR"
+    chmod 0700 "$SEED_DIR"
+    ssh-keygen -q -t ed25519 -N '' -C "$DISK_SERIAL" -f "$SSH_KEY"
+    local public
+    public="$(cat "$SSH_KEY.pub")"
+    printf '{"instance-id": "%s"}' "$DISK_SERIAL" > "$SEED_DIR/meta-data"
+    printf '#cloud-config\n{"disable_root": false, "ssh_pwauth": false, "users": [{"name": "root", "ssh_authorized_keys": ["%s"]}]}\n' "$public" > "$SEED_DIR/user-data"
+    bsdtar -cf "$SEED_DIR/seed.iso" --format iso9660 --options iso9660:volume-id=cidata -C "$SEED_DIR" meta-data user-data
+    chmod 0400 "$SEED_DIR/seed.iso"
+    PYTHONPATH="$REPO_ROOT" python3 -m tools.acceptance.environments.qemu --verify-seed "$SEED_DIR/seed.iso" --serial "$DISK_SERIAL" >/dev/null
+    SEED_ISO="$SEED_DIR/seed.iso"
+    DISK="$work/disk.qcow2"
+    qemu-img create -f qcow2 -F qcow2 -b "$CLOUD_BASE" "$DISK" "${DISK_GB}G" >/dev/null
 }
 
-prepare_guest_rootfs() {
+start_guest() {
     local work="$1"
-    local fixture="$2"
-    local issued="$3"
-    local bundle="$4"
-    local root="$work/rootfs"
-    local ssh_key="$work/ssh-key"
-    rm -f "$root/etc/machine-id" "$root/etc/resolv.conf" "$root/.dockerenv"
-    mkdir -p "$root/etc/systemd/network" \
-        "$root/etc/systemd/system/multi-user.target.wants" \
-        "$root/etc/gowave-fixture" "$root/opt/gowave-runtime" \
-        "$root/var/lib/qemu" "$root/usr/local/sbin" "$root/root/.ssh"
-    chmod 0700 "$root/root/.ssh"
-    cat > "$root/etc/systemd/network/20-eth.network" <<'NET'
-[Match]
-Name=eth0
-[Network]
-Address=10.0.2.15/24
-Gateway=10.0.2.2
-DNS=10.0.2.3
-NET
-    local networkd=/lib/systemd/system/systemd-networkd.service
-    [[ -e "$root$networkd" ]] || networkd=/usr/lib/systemd/system/systemd-networkd.service
-    ln -sf "$networkd" "$root/etc/systemd/system/multi-user.target.wants/systemd-networkd.service"
-    printf 'nameserver 10.0.2.3\n' > "$root/etc/resolv.conf"
-    printf '%s\n' "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" > "$root/etc/machine-id"
-    chmod 0444 "$root/etc/machine-id"
-    ln -sf /dev/null "$root/etc/systemd/system/systemd-firstboot.service"
-    cat > "$root/etc/hosts" <<'HOSTS'
+    local log="$2"
+    rm -f "$work/qmp"
+    QEMU_ARGS=(
+        -display none -monitor none -no-reboot
+        -m "$MEMORY_MB" -smp "$VCPUS"
+        -serial "file:$log"
+        -qmp "unix:$work/qmp,server=on,wait=off"
+        -drive "file=${DISK},if=none,id=root,format=qcow2"
+        -device "virtio-blk-pci,drive=root,serial=${DISK_SERIAL}"
+        -cdrom "$SEED_ISO"
+        -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:80-:80,hostfwd=tcp:127.0.0.1:443-:443,hostfwd=udp:127.0.0.1:443-:443,hostfwd=tcp:127.0.0.1:2222-:22"
+        -device virtio-net-pci,netdev=n0
+    )
+    case "$ACCEL" in
+        kvm)
+            if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+                echo "KVM is required; set GOWAVE_QEMU_ACCEL=tcg only for local diagnostics" >&2
+                exit 1
+            fi
+            QEMU_ARGS=(-accel kvm -cpu host "${QEMU_ARGS[@]}")
+            ;;
+        tcg)
+            QEMU_ARGS=(-accel tcg -cpu max "${QEMU_ARGS[@]}")
+            ;;
+        *)
+            echo "unknown GOWAVE_QEMU_ACCEL: $ACCEL" >&2
+            exit 2
+            ;;
+    esac
+    qemu-system-x86_64 "${QEMU_ARGS[@]}" >/dev/null 2>&1 &
+    QEMU_LAST_PID=$!
+    QEMU_PIDS+=("$QEMU_LAST_PID")
+}
+
+wait_qmp() {
+    local work="$1"
+    local pid="$2"
+    local deadline=$((SECONDS + 60))
+    while (( SECONDS < deadline )); do
+        if [[ -S "$work/qmp" ]]; then
+            local state
+            state="$(PYTHONPATH="$REPO_ROOT" python3 -m tools.acceptance.environments.qemu --qmp-dir "$work" --qmp-method query-kvm)"
+            if grep -q '"enabled": true' <<<"$state"; then
+                KVM_ENABLED=true
+            else
+                KVM_ENABLED=false
+            fi
+            if [[ "$ACCEL" == "kvm" && "$KVM_ENABLED" != "true" ]]; then
+                echo "QEMU did not enable KVM" >&2
+                exit 1
+            fi
+            return 0
+        fi
+        if ! kill -0 "$pid" 2>/dev/null; then
+            echo "QEMU exited before QMP became reachable" >&2
+            exit 1
+        fi
+        sleep 0.2
+    done
+    echo "QEMU QMP did not become reachable" >&2
+    exit 1
+}
+
+prepare_guest_runtime() {
+    local fixture="$1"
+    local issued="$2"
+    local bundle="$3"
+    ssh_run 'set -eu; cloud-init status --wait >/dev/null; for item in /opt/gowave /opt/gowave-node /usr/local/bin/xray /etc/nginx; do test ! -e "$item"; done; ip -4 -o addr show | grep -q "10.0.2.15/"'
+    ssh_run 'cat > /etc/hosts' <<'HOSTS'
 127.0.0.1 localhost
 10.0.2.2 pebble.testbed.internal
 10.0.2.15 panel.qemu.testbed.internal
@@ -313,41 +366,16 @@ NET
 10.0.2.15 cover.qemu.testbed.internal
 10.0.2.15 qemu.testbed.internal
 HOSTS
-    cp "$fixture/fixture-root.crt" "$root/etc/gowave-fixture/fixture-root.crt"
-    cp "$issued" "$root/etc/gowave-fixture/issued-root.crt"
-    cp "$bundle" "$root/etc/gowave-fixture/ca-bundle.crt"
-    tar -xzf "$RUNTIME_ARCHIVE" -C "$root/opt/gowave-runtime"
-    chmod +x "$root/opt/gowave-runtime/gowave-auto.sh" \
-        "$root/opt/gowave-runtime/gowave-node-auto.sh" \
-        "$root/opt/gowave-runtime/gowave-cleanup.sh" 2>/dev/null || true
-    cp "$GUEST_DIR/qcold.sh" "$root/usr/local/sbin/qcold.sh"
-    cp "$GUEST_DIR/qrestore.sh" "$root/usr/local/sbin/qrestore.sh"
-    chmod 0755 "$root/usr/local/sbin/qcold.sh" "$root/usr/local/sbin/qrestore.sh"
-    local ssh_service=/lib/systemd/system/ssh.service
-    [[ -e "$root$ssh_service" ]] || ssh_service=/usr/lib/systemd/system/ssh.service
-    ln -sf "$ssh_service" "$root/etc/systemd/system/multi-user.target.wants/ssh.service"
-    if [[ ! -e "$root/etc/ssh/ssh_host_ed25519_key" ]]; then
-        ssh-keygen -q -t ed25519 -N '' -f "$root/etc/ssh/ssh_host_ed25519_key"
-    fi
-    ssh-keygen -q -t ed25519 -N '' -f "$ssh_key"
-    cp "$ssh_key.pub" "$root/root/.ssh/authorized_keys"
-    chmod 0600 "$root/root/.ssh/authorized_keys"
-    cat > "$root/etc/systemd/system/qcold.service" <<'UNIT'
-[Unit]
-Description=gowave QEMU cold boot phase
-After=network-online.target
-Wants=network-online.target
-[Service]
-Type=oneshot
-ExecStart=/usr/local/sbin/qcold.sh
-StandardOutput=journal+console
-StandardError=journal+console
-[Install]
-WantedBy=multi-user.target
-UNIT
-    ln -sf ../qcold.service "$root/etc/systemd/system/multi-user.target.wants/qcold.service"
-    printf 'install\n' > "$root/var/lib/qemu/phase"
-    chmod 0700 "$root/var/lib/qemu"
+    ssh_run 'mkdir -p /etc/gowave-fixture /opt/gowave-runtime /var/lib/qemu && chmod 0700 /var/lib/qemu'
+    ssh_run 'cat > /etc/gowave-fixture/fixture-root.crt' < "$fixture/fixture-root.crt"
+    ssh_run 'cat > /etc/gowave-fixture/issued-root.crt' < "$issued"
+    ssh_run 'cat > /etc/gowave-fixture/ca-bundle.crt' < "$bundle"
+    ssh_run 'tar -xzf - -C /opt/gowave-runtime' < "$RUNTIME_ARCHIVE"
+    ssh_run 'chmod +x /opt/gowave-runtime/gowave-auto.sh /opt/gowave-runtime/gowave-node-auto.sh /opt/gowave-runtime/gowave-cleanup.sh'
+    ssh_run 'cat > /usr/local/sbin/qcold.sh && chmod 0755 /usr/local/sbin/qcold.sh' < "$GUEST_DIR/qcold.sh"
+    ssh_run 'cat > /usr/local/sbin/qrestore.sh && chmod 0755 /usr/local/sbin/qrestore.sh' < "$GUEST_DIR/qrestore.sh"
+    ssh_run "printf 'install\\n' > /var/lib/qemu/phase"
+    ssh_run 'getent hosts pebble.testbed.internal >/dev/null'
 }
 
 ssh_run() {
@@ -485,77 +513,77 @@ start_echo_fixture() {
 extract_guest_xray() {
     local disk="$1"
     local work="$2"
-    mkdir -p "$work/mnt" "$work/bin"
-    if mount -o loop,ro "$disk" "$work/mnt" 2>/dev/null; then
-        MOUNTS+=("$work/mnt")
-        if [[ ! -f "$work/mnt/opt/gowave-node/rw-core" ]]; then
-            echo "installed guest has no /opt/gowave-node/rw-core" >&2
-            return 1
-        fi
-        cp "$work/mnt/opt/gowave-node/rw-core" "$work/bin/xray"
-        umount "$work/mnt"
-        MOUNTS=()
-    else
-        debugfs -R "dump /opt/gowave-node/rw-core $work/bin/xray" "$disk" >/dev/null 2>&1
+    mkdir -p "$work/bin"
+    if ! ssh_run "cat /opt/gowave-node/rw-core" > "$work/bin/xray"; then
+        echo "installed guest has no /opt/gowave-node/rw-core" >&2
+        return 1
     fi
-    chmod 0700 "$work/bin/xray" 2>/dev/null || true
-    [[ -f "$work/bin/xray" ]] || {
+    [[ -s "$work/bin/xray" ]] || {
         echo "cannot extract the guest Xray client binary" >&2
         return 1
     }
     chmod 0700 "$work/bin/xray"
 }
 
-qemu_base_args() {
-    local disk="$1"
-    local log="$2"
-    QEMU_ARGS=(
-        -display none -monitor none -no-reboot
-        -m 3072 -smp 2
-        -serial "file:$log"
-        -kernel "$KERNEL"
-        -initrd "$INITRD"
-        -append "root=/dev/vda rw console=ttyS0 net.ifnames=0 systemd.unit=multi-user.target"
-        -drive "file=${disk},format=raw,if=virtio"
-        -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:80-:80,hostfwd=tcp:127.0.0.1:443-:443,hostfwd=udp:127.0.0.1:443-:443,hostfwd=tcp:127.0.0.1:2222-:22"
-        -device virtio-net-pci,netdev=n0
-    )
-    if [[ -e /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
-        QEMU_ARGS=(-enable-kvm -cpu host "${QEMU_ARGS[@]}")
-    else
-        QEMU_ARGS=(-accel tcg -cpu max "${QEMU_ARGS[@]}")
+guest_identity() {
+    GUEST_BOOT_ID="$(ssh_run "cat /proc/sys/kernel/random/boot_id" | tr -d '\r\n')"
+    GUEST_KERNEL="$(ssh_run "uname -r" | tr -d '\r\n')"
+    GUEST_SERIAL="$(ssh_run "lsblk -dnro SERIAL /dev/vda" | tr -d '\r\n')"
+    GUEST_CPUS="$(ssh_run "getconf _NPROCESSORS_ONLN" | tr -d '\r\n')"
+    GUEST_MEMORY_KIB="$(ssh_run "awk '/^MemTotal:/ {print \$2}' /proc/meminfo" | tr -d '\r\n')"
+    GUEST_DISK_BYTES="$(ssh_run "lsblk -bdnro SIZE /dev/vda" | tr -d '\r\n')"
+    if [[ -z "$GUEST_BOOT_ID" || "$GUEST_SERIAL" != "$DISK_SERIAL" ]]; then
+        echo "guest did not confirm boot identity" >&2
+        return 1
+    fi
+    if [[ "$GUEST_CPUS" != "$VCPUS" ]] || (( GUEST_MEMORY_KIB < MEMORY_MB * 1024 - 262144 || GUEST_MEMORY_KIB > MEMORY_MB * 1024 )) \
+        || (( GUEST_DISK_BYTES != DISK_GB * 1073741824 )); then
+        echo "guest resources differ from requested" >&2
+        return 1
     fi
 }
 
 run_install_boot() {
     local work="$1"
     local disk="$2"
+    local fixture="$3"
+    local issued="$4"
+    local bundle="$5"
     local log="$work/boot1.log"
-    qemu_base_args "$disk" "$log"
-    qemu-system-x86_64 "${QEMU_ARGS[@]}" &
-    local pid=$!
-    QEMU_PIDS+=("$pid")
-    local deadline=$((SECONDS + 900))
-    while kill -0 "$pid" 2>/dev/null; do
-        if (( SECONDS >= deadline )); then
-            echo "install boot timed out" >&2
-            kill "$pid" 2>/dev/null || true
-            wait "$pid" 2>/dev/null || true
-            tail -80 "$log" >&2
-            exit 1
-        fi
-        sleep 2
-    done
-    wait "$pid"
-    grep -q 'QCOLD_INSTALL_OK' "$log" || {
-        echo "install boot did not complete" >&2
-        tail -80 "$log" >&2
+    local install_log="$work/install.log"
+    start_guest "$work" "$log"
+    local pid="$QEMU_LAST_PID"
+    wait_qmp "$work" "$pid"
+    INSTALL_KVM="$KVM_ENABLED"
+    wait_ssh
+    guest_identity
+    INSTALL_BOOT_ID="$GUEST_BOOT_ID"
+    INSTALL_KERNEL="$GUEST_KERNEL"
+    INSTALL_MEMORY_KIB="$GUEST_MEMORY_KIB"
+    INSTALL_CPUS="$GUEST_CPUS"
+    prepare_guest_runtime "$fixture" "$issued" "$bundle"
+    if ! ssh_run "bash /usr/local/sbin/qcold.sh" >"$install_log" 2>&1; then
+        echo "install script failed" >&2
+        tail -80 "$install_log" >&2
         exit 1
-    }
-    grep -q 'Installation Complete' "$log" || {
+    fi
+    grep -q 'Installation Complete' "$install_log" || {
         echo "install boot did not report the product's success line" >&2
+        tail -80 "$install_log" >&2
         exit 1
     }
+    grep -q 'QCOLD_INSTALL_OK' "$install_log" || {
+        echo "install script did not report completion" >&2
+        tail -80 "$install_log" >&2
+        exit 1
+    }
+    INSTALL_BOOT_ID="$(ssh_run "cat /var/lib/qemu/install.boot" | tr -d '\r\n')"
+    grep -q "QCOLD_INSTALL_OK install_boot_id=${INSTALL_BOOT_ID}" "$install_log" || {
+        echo "install boot ID does not match the recorded completion" >&2
+        exit 1
+    }
+    extract_guest_xray "$disk" "$work"
+    finish_boot "$pid"
 }
 
 start_verify_boot() {
@@ -563,14 +591,17 @@ start_verify_boot() {
     local disk="$2"
     local log="$3"
     local phase="$4"
-    qemu_base_args "$disk" "$log"
-    qemu-system-x86_64 "${QEMU_ARGS[@]}" >/dev/null 2>&1 &
-    local pid=$!
-    QEMU_PIDS+=("$pid")
-    wait_marker "$log" "QCOLD_READY phase=${phase} boot_id=[0-9a-f-]+"
-    VERIFY_PID="$pid"
-    VERIFY_BOOT_ID="$(grep -oE "QCOLD_READY phase=${phase} boot_id=[0-9a-f-]+" "$log" | tail -1 | awk '{print $NF}' | cut -d= -f2)"
+    start_guest "$work" "$log"
+    local pid="$QEMU_LAST_PID"
+    wait_qmp "$work" "$pid"
+    VERIFY_KVM="$KVM_ENABLED"
     wait_ssh
+    guest_identity
+    VERIFY_PID="$pid"
+    VERIFY_BOOT_ID="$GUEST_BOOT_ID"
+    VERIFY_KERNEL="$GUEST_KERNEL"
+    VERIFY_MEMORY_KIB="$GUEST_MEMORY_KIB"
+    VERIFY_CPUS="$GUEST_CPUS"
     wait_services
     if ssh_run "systemctl is-failed --quiet gowave-recover.service || systemctl is-failed --quiet gowave-recover-provision.service" >/dev/null 2>&1; then
         echo "a Panel recovery unit failed after cold boot" >&2
@@ -589,9 +620,15 @@ finish_boot() {
         sleep 1
     done
     if kill -0 "$pid" 2>/dev/null; then
+        echo "guest did not power off; forced termination is not a cold boot" >&2
         kill "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+        return 1
     fi
-    wait "$pid" 2>/dev/null || true
+    local status=0
+    wait "$pid" || status=$?
+    QEMU_LAST_EXIT="$status"
+    return 0
 }
 
 host_subscriptions() {
@@ -654,10 +691,13 @@ run_one() {
     rm -rf -- "$work"
     mkdir -p "$work"
     chmod 0700 "$work"
+    if [[ ! "$MEMORY_MB" =~ ^[1-9][0-9]*$ || ! "$VCPUS" =~ ^[1-9][0-9]*$ || ! "$DISK_GB" =~ ^[1-9][0-9]*$ ]]; then
+        echo "GOWAVE_QEMU_MEMORY_MB, GOWAVE_QEMU_VCPUS and GOWAVE_QEMU_DISK_GB must be positive integers" >&2
+        exit 2
+    fi
     local fixture="$work/fixture"
     local issued="$work/issued-root.crt"
     local bundle="$work/ca-bundle.crt"
-    local disk="$work/disk.raw"
     local log1="$work/boot1.log"
     local log2="$work/boot2.log"
     local log3="$work/boot3.log"
@@ -666,21 +706,19 @@ run_one() {
     prepare_fixture "$fixture"
     start_pebble "$fixture" "$issued" "$bundle"
     build_rootfs "$work"
-    prepare_guest_rootfs "$work" "$fixture" "$issued" "$bundle"
-    truncate -s 5G "$disk"
-    mke2fs -F -q -t ext4 -d "$work/rootfs" "$disk"
-    cp "$KERNEL" "$work/vmlinuz"
-    cp "$INITRD" "$work/initrd"
-    KERNEL="$work/vmlinuz"
-    INITRD="$work/initrd"
-    rm -rf "$work/rootfs"
+    local disk="$DISK"
+    local disk_inode
+    disk_inode="$(stat -c %i "$disk")"
 
-    run_install_boot "$work" "$disk"
-    local install_boot_id
-    install_boot_id="$(grep -oE 'QCOLD_INSTALL_OK install_boot_id=[0-9a-f-]+' "$log1" | tail -1 | awk '{print $NF}' | cut -d= -f2)"
-    [[ -n "$install_boot_id" ]]
+    run_install_boot "$work" "$disk" "$fixture" "$issued" "$bundle"
+    local install_boot_id="$INSTALL_BOOT_ID"
+    local install_kernel="$INSTALL_KERNEL"
+    local install_kvm="$INSTALL_KVM"
+    local install_cpus="$INSTALL_CPUS"
+    local install_memory_kib="$INSTALL_MEMORY_KIB"
+    local qemu_pid1="$QEMU_LAST_PID"
+    local install_exit="$QEMU_LAST_EXIT"
 
-    extract_guest_xray "$disk" "$work"
     hosts_add "$hosts_marker"
     start_echo_fixture "$work"
     SSH_KEY="$work/ssh-key"
@@ -688,8 +726,16 @@ run_one() {
     start_verify_boot "$work" "$disk" "$log2" "coldboot-installed"
     local qemu_pid2="$VERIFY_PID"
     local cold_boot_id="$VERIFY_BOOT_ID"
-    [[ "$cold_boot_id" != "$install_boot_id" ]] || {
-        echo "cold boot kept the install boot ID" >&2
+    local cold_kernel="$VERIFY_KERNEL"
+    local cold_kvm="$VERIFY_KVM"
+    local cold_cpus="$VERIFY_CPUS"
+    local cold_memory_kib="$VERIFY_MEMORY_KIB"
+    [[ "$cold_boot_id" != "$install_boot_id" && "$cold_kernel" == "$install_kernel" ]] || {
+        echo "cold boot kept the install boot ID or changed the kernel" >&2
+        exit 1
+    }
+    [[ "$(stat -c %i "$disk")" == "$disk_inode" ]] || {
+        echo "cold boot did not use the same change disk" >&2
         exit 1
     }
     start_tunnel "$SSH_KEY" 13002
@@ -711,12 +757,21 @@ run_one() {
         exit 1
     }
     finish_boot "$qemu_pid2"
+    local cold_exit="$QEMU_LAST_EXIT"
 
     start_verify_boot "$work" "$disk" "$log3" "coldboot-restored"
     local qemu_pid3="$VERIFY_PID"
     local restored_boot_id="$VERIFY_BOOT_ID"
+    local restored_kernel="$VERIFY_KERNEL"
+    local restored_kvm="$VERIFY_KVM"
+    local restored_cpus="$VERIFY_CPUS"
+    local restored_memory_kib="$VERIFY_MEMORY_KIB"
     [[ "$restored_boot_id" != "$cold_boot_id" && "$restored_boot_id" != "$install_boot_id" ]] || {
         echo "restored cold boot kept an earlier boot ID" >&2
+        exit 1
+    }
+    [[ "$restored_kernel" == "$install_kernel" && "$(stat -c %i "$disk")" == "$disk_inode" ]] || {
+        echo "restored cold boot changed the kernel or the change disk" >&2
         exit 1
     }
     start_tunnel "$SSH_KEY" 13002
@@ -727,17 +782,28 @@ run_one() {
     host_traffic restored "$work"
     local traffic3="$TRAFFIC_RESULT"
     finish_boot "$qemu_pid3"
+    local restored_exit="$QEMU_LAST_EXIT"
 
     local evidence_dir="${EVIDENCE_DIR:-$work}"
     mkdir -p "$evidence_dir"
     local evidence="$evidence_dir/qemu-cold-boot-${SLUG}.json"
     python3 - "$SLUG" "$install_boot_id" "$cold_boot_id" "$restored_boot_id" \
-        "$subs2" "$subs3" "$traffic2" "$traffic3" "$evidence" <<'PY'
+        "$subs2" "$subs3" "$traffic2" "$traffic3" "$evidence" \
+        "$install_kernel" "$cold_kernel" "$restored_kernel" \
+        "$install_kvm" "$cold_kvm" "$restored_kvm" \
+        "$install_cpus" "$cold_cpus" "$restored_cpus" \
+        "$install_memory_kib" "$cold_memory_kib" "$restored_memory_kib" \
+        "$qemu_pid1" "$qemu_pid2" "$qemu_pid3" \
+        "$install_exit" "$cold_exit" "$restored_exit" "$disk_inode" "$disk_inode" "$disk_inode" \
+        "$ACCEL" <<'PY'
 import json
 import sys
 from pathlib import Path
 
-slug, boot1, boot2, boot3, subs2_path, subs3_path, traffic2_path, traffic3_path, out = sys.argv[1:10]
+(slug, boot1, boot2, boot3, subs2_path, subs3_path, traffic2_path, traffic3_path, out,
+ kernel1, kernel2, kernel3, kvm1, kvm2, kvm3, cpus1, cpus2, cpus3,
+ mem1, mem2, mem3, pid1, pid2, pid3, exit1, exit2, exit3, inode1, inode2, inode3) = sys.argv[1:33]
+accel = sys.argv[33]
 subs2 = json.loads(Path(subs2_path).read_text(encoding="utf-8"))
 subs3 = json.loads(Path(subs3_path).read_text(encoding="utf-8"))
 traffic2 = json.loads(Path(traffic2_path).read_text(encoding="utf-8"))
@@ -758,6 +824,14 @@ result = {
     "restored_subscription_digests": subs3.get("payload_digests"),
     "installed_traffic": traffic2,
     "restored_traffic": traffic3,
+    "boots": [
+        {"phase": "install", "kernel": kernel1, "kvm": kvm1 == "true", "cpus": int(cpus1),
+         "memory_kib": int(mem1), "pid": int(pid1), "exit": int(exit1), "disk_inode": int(inode1)},
+        {"phase": "coldboot-installed", "kernel": kernel2, "kvm": kvm2 == "true", "cpus": int(cpus2),
+         "memory_kib": int(mem2), "pid": int(pid2), "exit": int(exit2), "disk_inode": int(inode2)},
+        {"phase": "coldboot-restored", "kernel": kernel3, "kvm": kvm3 == "true", "cpus": int(cpus3),
+         "memory_kib": int(mem3), "pid": int(pid3), "exit": int(exit3), "disk_inode": int(inode3)},
+    ],
 }
 Path(out).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 if not (
@@ -771,6 +845,10 @@ if not (
     and traffic2.get("delivered_count") == traffic2.get("profile_count")
     and traffic3.get("delivered_count") == traffic3.get("profile_count")
     and traffic3.get("profile_count", 0) > 0
+    and len({item["pid"] for item in result["boots"]}) == 3
+    and len({item["disk_inode"] for item in result["boots"]}) == 1
+    and all(item["kvm"] for item in result["boots"]) == (accel == "kvm")
+    and all(item["kernel"] == kernel1 for item in result["boots"])
 ):
     raise SystemExit(1)
 print(json.dumps(result, sort_keys=True))

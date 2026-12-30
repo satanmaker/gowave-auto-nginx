@@ -311,12 +311,24 @@ if __name__ == '__main__':
     import argparse
     import sys
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--verify-seed', type=Path, required=True, metavar='ISO')
+    parser.add_argument('--verify-seed', type=Path, metavar='ISO')
     parser.add_argument('--serial')
+    parser.add_argument('--qmp-dir', type=Path)
+    parser.add_argument('--qmp-method')
     arguments = parser.parse_args()
-    try:
-        validate_seed(arguments.verify_seed, arguments.serial)
-    except (ValueError, subprocess.SubprocessError) as error:
-        print(f'cloud-init отклонён: {error}', file=sys.stderr)
-        raise SystemExit(1)
-    print(json.dumps({'seed': 'valid'}, sort_keys=True))
+    if arguments.verify_seed:
+        try:
+            validate_seed(arguments.verify_seed, arguments.serial)
+        except (ValueError, subprocess.SubprocessError) as error:
+            print(f'cloud-init отклонён: {error}', file=sys.stderr)
+            raise SystemExit(1)
+        print(json.dumps({'seed': 'valid'}, sort_keys=True))
+    elif arguments.qmp_dir and arguments.qmp_method:
+        try:
+            value = query(arguments.qmp_dir, arguments.qmp_method)
+        except (ValueError, OSError) as error:
+            print(f'QMP недоступен: {error}', file=sys.stderr)
+            raise SystemExit(1)
+        print(json.dumps(value, sort_keys=True))
+    else:
+        parser.error('Укажите --verify-seed или --qmp-dir с --qmp-method')
