@@ -148,9 +148,11 @@ slowest cell finished its case list at 62-70 minutes and the tail was owed as
 
 **The QEMU matrix is a different claim.** The `qemu-cold-boot` job in
 `.github/workflows/systemd-acceptance.yml` runs `tests/systemd/cold_boot.sh` on
-each image: it builds a clean distribution-kernel disk, installs the exact
-runtime candidate, backs up Panel and Node, cold-boots the same disk, restores
-the archives onto the wiped disk, and cold-boots it again. Each cold boot must
+each image: it boots the pinned official cloud image on a read-only base, gives
+the guest a 5 GiB qcow2 change disk and temporary SSH access from `cloud-init`,
+installs the exact runtime candidate over SSH, backs up Panel and Node,
+cold-boots the same disk, restores the archives onto the wiped disk, and
+cold-boots it again. Each cold boot must
 produce a new boot ID, a fresh Panel login, identical subscription bytes for all
 five representations, and a real Xray transfer through the captured subscription
 from a client outside the VM. The VM contour is deliberately not the full
@@ -171,12 +173,16 @@ checks the installed binary at runtime so any approved distribution fallback
 uses the matching syntax. Only completed run artifacts prove the installed
 version and the branch exercised.
 
-**The QEMU disk identifies the base by the lock digest.** `tests/systemd/cold_boot.sh`
-builds its disks from the distribution references and `tests/Containerfile.qemu`,
-while the Podman contours resolve every alias to `repository@sha256:…` from
+**The QEMU disk uses the pinned cloud image.** `tests/systemd/cold_boot.sh`
+reads `url` and `sha256` from `tests/cases/qemu-images.lock.yaml`, verifies the
+official cloud image bytes, keeps the base read-only and creates a qcow2 change
+disk per guest from it. `cloud-init` carries only the temporary SSH key; the
+product bytes come from the passed runtime archive delivered over SSH.
+`tests/Containerfile.qemu` and the distribution references in
+`tests/cases/images.lock.yaml` stay for the legacy comparison, while the Podman
+contours resolve every alias to `repository@sha256:…` from
 `tests/cases/images.lock.yaml` and `tools/podman_e2e/images.py` refuses an
-unpinned reference before it invokes Podman. The VM kernel and rootfs are built
-fresh for each run; the product bytes come from the passed runtime archive.
+unpinned reference before it invokes Podman. `acme-pebble` remains pinned there.
 
 ### Осмотр облачных образов QEMU до установки
 
@@ -206,8 +212,12 @@ PyYAML, `qemu-system-x86_64` с пользовательской сетью, `qe
 данные, журнал, ОС, ключ SSH, ядро, диск и отсутствие установленного продукта.
 В `debian-13/preflight.json` проверьте `facts.guests`, `status` и `cleanup`.
 `READY` означает готовность к установке, а не успешную регистрацию или передачу.
-Этот осмотр не заменяет `cold_boot.sh`: для сравнения сохранены прежняя сборка
-и закрепления Podman и `acme-pebble` в `tests/cases/images.lock.yaml`.
+Закрепления есть для всех четырёх ОС; `cold_boot.sh` использует тот же образ и
+проверяет выключение с новыми PID и boot ID на прежнем диске. Ресурсы ВМ
+параметризуются через `GOWAVE_QEMU_MEMORY_MB`, `GOWAVE_QEMU_VCPUS` и
+`GOWAVE_QEMU_DISK_GB`, ускорение — `GOWAVE_QEMU_ACCEL` (`kvm` по умолчанию,
+`tcg` только для местной диагностики). Закрепления Podman и `acme-pebble` в
+`tests/cases/images.lock.yaml` сохранены для сравнения и контуров Podman.
 
 ## The Panel API the suite is written to
 
@@ -923,7 +933,7 @@ more, what it must not be quoted as proving.
 | Contour | What it proves | What it must not claim |
 | --- | --- | --- |
 | `tests/systemd/cold_boot.sh` | installs the exact runtime candidate on a disk with the distribution kernel, backs up Panel and Node, cold-boots the same disk, wipes and restores both archives, cold-boots again and checks new boot IDs, fresh Panel login, identical five subscription payloads and a real Xray transfer through the subscription from outside the VM | the full traffic matrix or a public network claim: QEMU user networking, the Pebble fixture and the Hysteria2 outbound only; the TCP stream paths remain proved by the container contours |
-| `tests/Containerfile.qemu` | builds the clean bootable rootfs with systemd, sshd and the distribution kernel; the product is installed by `cold_boot.sh`, not baked into the image | an installed product image |
+| `tests/Containerfile.qemu` | legacy clean rootfs build kept for comparison; the current `cold_boot.sh` uses the pinned cloud image and `cloud-init` access | an installed product image or the current QEMU base |
 | `.github/workflows/podman-acceptance.yml` | the product install, the traffic plane, the five representations and the recovery contract, as three jobs — `aio-podman-acceptance`, `multi-node-podman-acceptance` and `panel-only-podman-acceptance` (with `--require-group recovery` on the two traffic-plane matrices and artifact-backed `aio-recovery-required` / `multi-node-recovery-required` audit jobs) | the transport scaffold's claims, and any row other than `ubuntu-24.04` |
 | `.github/workflows/systemd-acceptance.yml` | `qemu-cold-boot` booting all four images with the install/restore cold-boot phase and uploading the JSON evidence | the full Podman acceptance matrix or live VPS claims; the QEMU job uses a fixture ACME directory and user-networking and carries no catalog case id |
 | `.github/workflows/lint-and-nonroot.yml` | fast-fail `static-lint-and-contracts`: standalone static audits, ShellCheck, OpenSpec validation, migration/catalog/trace/gate/test-map checks and harness audit | acceptance: no container is started |
