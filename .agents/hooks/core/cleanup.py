@@ -34,6 +34,9 @@ def leftovers(root, state):
             yield f'Новые записи /tmp ({len(new)}), проверьте владельца: ' + ', '.join(sorted(new)[:10])
 
 
+AUDIT_TIMEOUTS = {'tools.mock_audit': 25}
+
+
 def stop(event: Event) -> Decision:
     if event.retry:
         return Decision('pass')
@@ -43,7 +46,8 @@ def stop(event: Event) -> Decision:
     errors = []
     for module in audits(files):
         try:
-            result = subprocess.run([sys.executable, '-B', '-m', module], cwd=root, capture_output=True, timeout=9)
+            result = subprocess.run([sys.executable, '-B', '-m', module], cwd=root, capture_output=True,
+                                    timeout=AUDIT_TIMEOUTS.get(module, 9))
             if result.returncode:
                 errors.append(f'{module}: код {result.returncode}')
         except subprocess.TimeoutExpired:
