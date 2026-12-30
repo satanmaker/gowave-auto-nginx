@@ -16,12 +16,20 @@ def main():
     parser.add_argument('archive', type=Path)
     parser.add_argument('distribution')
     parser.add_argument('output', type=Path)
-    parser.add_argument('--trusted', type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--trusted', type=Path)
+    mode.add_argument('--prepare-github', action='store_true')
     args = parser.parse_args()
     github = bool(os.getenv('GITHUB_ACTIONS') or os.getenv('CI'))
     plan = {'environment': 'qemu', 'profile': 'diagnostic', 'identity_source': 'github' if github else 'local',
             'cells': [{'distribution': args.distribution, 'steps': ['install', 'coldboot-installed', 'coldboot-restored']}]}
     with verified_delivery(args.archive) as (delivery, snapshot):
+        if args.prepare_github:
+            from ..preparation import preparation_context
+            if not github or delivery['product_commit'] != os.environ.get('GITHUB_SHA'):
+                raise ValueError('Поставка не совпадает с ревизией задания GitHub')
+            write_record(args.output, preparation_context(plan, delivery))
+            return
         context = preparation(plan, delivery, args.trusted)
         (cell, expected), = freeze(plan, context, args.output)
         with tarfile.open(snapshot) as bundle:

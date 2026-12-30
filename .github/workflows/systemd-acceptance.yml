@@ -33,6 +33,9 @@ jobs:
           alias: debian-13
     steps:
     - uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+        persist-credentials: false
     - name: Set up Python
       uses: actions/setup-python@v6
       with:
@@ -41,7 +44,7 @@ jobs:
       run: 'sudo apt-get update
 
         sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils
-        libarchive-tools python3-yaml
+        libarchive-tools python3-yaml cpio gzip e2fsprogs
 
         '
     - name: Build the runtime candidate for install and restore
@@ -56,10 +59,30 @@ jobs:
 
         '
     - name: Install, cold boot and restore on the same disk
-      run: 'sudo RUNTIME_ARCHIVE="$GOWAVE_RUNTIME_ARCHIVE" EVIDENCE_DIR="${RUNNER_TEMP}/qemu-evidence"
-        tests/systemd/cold_boot.sh "${{ matrix.alias }}"
-
-        '
+      env:
+        GOWAVE_E2E_CAMPAIGN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        DISTRO: ${{ matrix.alias }}
+      run: |
+        set -Eeuo pipefail
+        free -h
+        df -h /tmp "$RUNNER_TEMP"
+        sha256sum "$GOWAVE_RUNTIME_ARCHIVE"
+        if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+          git worktree add --detach "$RUNNER_TEMP/legacy" 8d1281f28e22d5511d2ecaaea310b89e157a6a4d
+          sudo RUNTIME_ARCHIVE="$GOWAVE_RUNTIME_ARCHIVE" EVIDENCE_DIR="$RUNNER_TEMP/legacy-evidence" \
+            "$RUNNER_TEMP/legacy/tests/systemd/cold_boot.sh" "$DISTRO"
+          git worktree remove "$RUNNER_TEMP/legacy"
+          free -h
+          df -h /tmp "$RUNNER_TEMP"
+        fi
+        python3 -m tools.acceptance.environments.cold "$GOWAVE_RUNTIME_ARCHIVE" "$DISTRO" "$RUNNER_TEMP/preparation.json" --prepare-github
+        sudo env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
+          GITHUB_ACTIONS=true GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+          GOWAVE_E2E_CAMPAIGN_ID="$GOWAVE_E2E_CAMPAIGN_ID" GOWAVE_PREPARATION="$RUNNER_TEMP/preparation.json" \
+          RUNTIME_ARCHIVE="$GOWAVE_RUNTIME_ARCHIVE" EVIDENCE_DIR="$RUNNER_TEMP/qemu-evidence" \
+          tests/systemd/cold_boot.sh "$DISTRO"
+        free -h
+        df -h /tmp "$RUNNER_TEMP"
     - name: Upload QEMU traffic failure evidence
       if: failure()
       uses: actions/upload-artifact@v4
@@ -72,6 +95,9 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: qemu-cold-boot-${{ matrix.alias }}-${{ github.run_id }}
-        path: ${{ runner.temp }}/qemu-evidence/qemu-cold-boot-${{ matrix.alias }}.json
+        path: |
+          ${{ runner.temp }}/qemu-evidence/qemu-cold-boot-${{ matrix.alias }}.json
+          ${{ runner.temp }}/qemu-evidence/expected-cold-${{ matrix.alias }}.json
+          ${{ runner.temp }}/legacy-evidence/qemu-cold-boot-${{ matrix.alias }}.json
         if-no-files-found: error
         retention-days: 14
