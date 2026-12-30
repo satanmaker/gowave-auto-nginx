@@ -251,6 +251,12 @@ def preflight(cell, owner):
             if services:
                 services.measure(operators, facts)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        trace = error.__traceback__
+        facts['failure_path'] = []
+        while trace:
+            code = trace.tb_frame.f_code
+            facts['failure_path'].append(f'{Path(code.co_filename).name}:{code.co_name}:{trace.tb_lineno}')
+            trace = trace.tb_next
         facts['reason'] = str(error) if isinstance(error, ValueError) else type(error).__name__
         missing = {step['step_id']: facts['reason'] for step in steps}
     finally:

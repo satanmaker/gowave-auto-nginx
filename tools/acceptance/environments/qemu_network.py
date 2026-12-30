@@ -25,8 +25,10 @@ class Services(topology.MultiNodeTopology):
         (self._ca_dir / topology.ISSUED_ROOT_NAME).write_text(self._issued_root)
         (self._ca_dir / topology.ACME_CA_BUNDLE_NAME).write_text(ca.rstrip() + '\n' + self._issued_root.strip() + '\n')
 
-    def _start_node(self):
+    def create(self):
+        topology.AioTopology.create(self)
         self.podman.network_connect(self.client_name, self.data_network, ip=self.plan._address(210, self.plan.data_subnet))
+        return self
 
     def persist_setup(self):
         # Запись усыновления контейнеров не должна описывать гостевые ОС как контейнеры.
