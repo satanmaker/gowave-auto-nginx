@@ -41,6 +41,17 @@ class Services(Pair):
             code = re.search(r'; exit=(-?\d+);', str(error))
             self.terminal_failure = {'reason': type(error).__name__,
                                      'exit': int(code[1]) if code else None}
+            self.terminal_failure['markers'] = [marker for marker in (
+                'No space left', 'Unable to locate', 'Could not resolve', 'Failed to fetch', 'E:',
+                'swapfile', 'nginx', 'apt-get', 'dpkg', 'certificate', 'curl:', 'local-node-name',
+                'Permission denied', 'not found', 'timed out', 'Illegal instruction', 'Killed', 'Error:')
+                if marker in str(error)]
+            probe = self.operator.run("df -B1 --output=avail / | tail -1; "
+                                      "awk '/^SwapTotal:/ {print $2}' /proc/meminfo; "
+                                      "awk '/^oom_kill / {print $2}' /proc/vmstat")
+            if probe.returncode == 0:
+                free, swap, oom = map(int, probe.stdout.split())
+                self.terminal_failure.update(free_bytes=free, swap_kib=swap, oom_kills=oom)
             raise RuntimeError(type(error).__name__) from None
 
     def _start_target(self):
@@ -152,6 +163,12 @@ class Services(Pair):
                 for counter in ('rx_packets', 'tx_packets', 'rx_dropped', 'tx_dropped'):
                     link[counter] = int((stats / counter).read_text())
             if not matched or dns.returncode or dns.stdout.split()[:1] != [plan.target_ip.encode()]:
+                for name, check in (
+                        ('stub', 'grep -Eq "^nameserver +127[.]0[.]0[.]53" /etc/resolv.conf'),
+                        ('nss_resolve', 'grep -Eq "^hosts:.* resolve( |$)" /etc/nsswitch.conf'),
+                        ('resolved_query', f'resolvectl query -4 {self.panel_domain}'),
+                        ('resolved_link', f'resolvectl domain | grep -F -- "~{zone}"')):
+                    guest['resolver'][name] = operator.run(check).returncode
                 raise ValueError('Не подтверждён адрес Панели из гостя')
             guest['dns'] = True
             mirror = 'deb.debian.org' if self.distribution.startswith('debian') else 'archive.ubuntu.com'
