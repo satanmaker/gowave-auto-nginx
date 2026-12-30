@@ -43,6 +43,8 @@ jobs:
           python3 -m tools.terminology_guard --self-check
           python3 -m tools.readme_audit --self-check
           python3 -m tools.ci_audit --self-check
+          python3 -m tools.agent_customizations_audit
+          python3 -m tools.agent_customizations_audit --self-check
           python3 -m tools.mock_audit --self-check
 
       - name: Semantic substitute audit
