@@ -184,6 +184,32 @@ contours resolve every alias to `repository@sha256:…` from
 `tests/cases/images.lock.yaml` and `tools/podman_e2e/images.py` refuses an
 unpinned reference before it invokes Podman. `acme-pebble` remains pinned there.
 
+**Проверка QEMU в GitHub Actions.** Workflow `systemd-acceptance.yml` по
+`workflow_dispatch` на `ubuntu-24.04` запускает четыре задания
+`qemu-cold-boot` — Debian 12, Debian 13, Ubuntu 24.04 и Ubuntu 26.04. В
+прогоне 52810223629 на коммите `0452653c` все четыре задания завершились
+успешно за 4 м 34 с — 5 м 43 с; в каждом подтверждены три отдельные загрузки
+с `kvm=true`, по 2 vCPU и ~3 ГиБ доступной памяти, разные PID и один
+неизменный inode диска, совпадение всех пяти подписок после восстановления
+и передача Hysteria2 1/1. Обезличенные доказательства сохраняются как
+артефакты заданий `gh run download 52810223629`. Воспроизведение:
+`gh workflow run systemd-acceptance.yml --ref <ветка>` на коммите с
+закреплениями `tests/cases/qemu-images.lock.yaml`. Локальный план QEMU
+`release` содержит четыре ячейки по 403 шага, диагностический пилот
+Debian 13 — одну ячейку из трёх шагов; оба используют один план действий
+и один архив поставки. Для GitHub нужны только закреплённые облачные образы и
+KVM раннера, производственные доступы не используются.
+
+**Закрытые снимки для местной диагностики.** `tools.run_acceptance` с
+`--profile diagnostic --environment qemu` принимает `--keep-hours` только при
+`--identity-source local` без признаков CI: гости штатно выключаются через
+QMP, после чего закрытый каталог `artifacts/qemu-kept/<id>` (0700/0600)
+хранит диски и ключи до `--delete-kept <id>` или `--prune-kept` по сроку;
+`--list-kept` показывает только идентификаторы, ОС и сроки. Повтор
+`--reuse <id>` открывает снимок на новых процессах QEMU и отмечает в отчёте
+`state_origin=reused`; такой запуск нельзя зачесть как свежий. В CI снимки
+запрещены и диски с секретами не выгружаются.
+
 ### Осмотр облачных образов QEMU до установки
 
 Из чистой рабочей копии на Linux x86-64 с доступом к `/dev/kvm` выполните:
