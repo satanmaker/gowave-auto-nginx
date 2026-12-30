@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 from .events import Decision, Event
+from . import privacy
 from .resources import heavy, matrix, resource_rule
 from .secrets import here_literal, leaks, prints_literal
 from .state import session
@@ -189,11 +190,19 @@ def git_rule(root, opts, args):
         return Decision('deny', 'Запрещена принудительная или массовая отправка веток')
     if any(t in ('develop', 'main', '') or '*' in t or '$' in t for t in targets):
         return Decision('deny', 'Защищённые ветки develop/main изменяются только через PR')
+    findings = privacy.outgoing(root, paths, privacy.push_sources(refs))
+    if findings:
+        return Decision('deny', privacy_reason('отправляемых коммитах', findings))
     if any(a.partition('=')[0] == '--force-with-lease' for a in args):
         if all(t.startswith('feature/') for t in targets if t != 'HEAD'):
             return Decision('confirm', 'Подтвердите перезапись feature/* с проверкой исходной ревизии')
         return Decision('deny', 'Перезапись разрешена только для feature/* после подтверждения')
     return None
+
+
+def privacy_reason(scope, findings):
+    path, categories = findings[0]
+    return f'Личные данные в {scope} ({path}: {", ".join(categories)}); используйте ~ или плейсхолдер'
 
 
 def policy_rule(root, exe, args, workspace, opts):
@@ -231,6 +240,7 @@ def before(event: Event, policy: dict) -> Decision:
         for words, separator in commands:
             env, sudo_stdin, exe, args = unwrap(words)
             opts = []
+            commit_args = None
             if exe == 'gh':
                 while args and args[0].startswith('-'):
                     option = args.pop(0)
@@ -240,12 +250,20 @@ def before(event: Event, policy: dict) -> Decision:
                 opts, args = git_args(args)
             prefix = words[:len(words) - len(args)]
             if exe == 'git' and args[:1] == ['commit']:
+                commit_args = list(args)
                 args = list(without_text(args, ('-m', '--message')))
             elif exe == 'gh' and args[:2] in (['pr', 'create'], ['pr', 'edit']):
                 args = list(without_text(args, ('--title', '--body', '-t', '-b')))
             if (leaks(prefix) or (exe not in ('rg', 'grep') and leaks(args)) or
                     (sudo_stdin and (piped_literal or here_literal(words)))):
                 return Decision('deny', 'Передайте секрет через защищённый файл или stdin')
+            if commit_args is not None:
+                findings = privacy.staged(directory, opts[0], commit_args)
+                if findings:
+                    return Decision('deny', privacy_reason('индексе коммита', findings))
+                rule = None
+            else:
+                rule = policy_rule(directory, exe, args, event.root, opts)
             piped_literal = separator.startswith('|') and not separator.startswith('||') and prints_literal(exe, args)
             if exe == 'cd' and args and separator.strip() not in ('||', '|', '&'):
                 target = (directory / args[-1]).resolve()

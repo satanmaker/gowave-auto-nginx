@@ -191,7 +191,7 @@ entries:
   path: .github/workflows/lint-and-nonroot.yml
   location: jobs.static-lint-and-contracts:Standalone source contracts
   kind: ci-step
-  fingerprint: e6d42b759165a8a32c8896eedfd20b83ecab66c6fe4df00eba33270873ae9a5b
+  fingerprint: 6d9a712f593902e2c4ce2fe50e3b8d9e3e81e8763951122d8acd5dca41d2434a
   category: ci-step
   behavior: 'Шаг CI jobs.static-lint-and-contracts:Standalone source contracts в .github/workflows/lint-and-nonroot.yml: исполняемая
     команда shell/heredoc.'
@@ -4401,11 +4401,29 @@ entries:
   path: tools/agent_customizations_audit.py
   location: self_check
   kind: function
-  fingerprint: 20d461675880c9d2bce485b89e8e707d522c4a128f6e97429a4c677d7de78c90
+  fingerprint: 525510ba6b2dc7145cd2bad08ef5d4eb32855a1b9c91510fb7f31c627b726c2f
   category: self-check
   behavior: Проверка команд аудита и помощников, сопоставление решений ядра и адаптера на реальных файлах.
   decision: keep
   rationale: Отдельные процессы читают временные копии, отчёты и показатели хоста; проверяются вывод, состояние и код выхода.
+- id: CHK-7ff400105458
+  path: tools/privacy_guard.py
+  location: audit
+  kind: function
+  fingerprint: aba0d3824d92a0e40e358816beda5a9405ba56701714623e5ac4373f98240ff4
+  category: static-audit
+  behavior: Проверка дерева и индекса Git на личные пути, учётные записи и почтовую адресацию без раскрытия значений.
+  decision: keep
+  rationale: Команда читает реальные файлы и индекс Git через ядро правил; подмены поведения не выполняет.
+- id: CHK-3e610e911c1d
+  path: tools/privacy_guard.py
+  location: self_check
+  kind: function
+  fingerprint: d18579c701f7ab4f212f9659c1e07b6b4f9afbdaabe7338fb41e78f0f9fba748
+  category: self-check
+  behavior: Самопроверка экрана личных данных на реальных файлах и индексе Git.
+  decision: keep
+  rationale: Отдельные процессы запускают штатную команду на временных файлах и репозитории, сверяя код выхода и безопасную диагностику.
 baseline_violations: []
 resolved_violations:
 - id: CHK-db907de44d09

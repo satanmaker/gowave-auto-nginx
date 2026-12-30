@@ -93,6 +93,9 @@ Protecting sensitive credentials is a non-negotiable security requirement:
    - Initial administrative credentials are saved to `/root/gowave-credentials.txt` with mode `0600` and immediate directory sync before calling registration APIs.
 5. **Clean Logs**:
    - Never echo or log passwords, session tokens, or private keys to stdout, stderr, or journal logs.
+6. **Personal Data and Paths**:
+   - Never commit home-directory paths with an account name, local account names, or personal e-mail addresses. Use `~`, relative paths, or documented placeholders (`example.com`, RFC 5737 addresses).
+   - Barriers: the project hook denies `git commit`/`git push` with such data in the staged diff, commit message, or outgoing commits; `tools.privacy_guard` checks the tree in `Stop`, CI, and the local `pre-commit` hook. Values are never echoed in diagnostics.
 
 ---
 

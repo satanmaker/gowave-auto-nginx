@@ -337,9 +337,10 @@ def hook_journey(root, memory, tmpdir, hooks=None):
         return reason
 
     def command(line, decision, cause=''):
-        event('PreToolUse', {'allow': 'pass', 'ask': 'confirm', 'deny': 'deny'}[decision], cause,
-              tool_name='run_shell_command', tool_input={'command': line})
+        reason = event('PreToolUse', {'allow': 'pass', 'ask': 'confirm', 'deny': 'deny'}[decision], cause,
+                       tool_name='run_shell_command', tool_input={'command': line})
         require('real_secret' not in state.read_text(), 'PreToolUse: секрет в состоянии')
+        return reason
 
     policy = agents / 'hooks/policy.json'
     quiet = dict.fromkeys(POLICY, 0.000001)
@@ -377,6 +378,33 @@ def hook_journey(root, memory, tmpdir, hooks=None):
     for line in ('git commit -m "block SECRET_KEY= and gh pr merge --merge"',
                  'gh pr create --body "git push --force"', 'rg SECRET_KEY=', 'gh pr merge 1 --squash'):
         command(line, 'allow')
+    privacy_repo = tmpdir / 'privacy-repo'
+    subprocess.run(['git', 'init', '-q', '-b', 'feature/local', privacy_repo], check=True)
+    subprocess.run(['git', '-C', str(privacy_repo), 'config', 'user.name', 'sample'], check=True)
+    subprocess.run(['git', '-C', str(privacy_repo), 'config', 'user.email', 'sample@users.noreply.github.com'],
+                   check=True)
+    marker = '/' + 'home/' + 'outsider/work'
+    (privacy_repo / 'notes.txt').write_text('path ~/.local/bin/xray\n', encoding='utf-8')
+    subprocess.run(['git', '-C', str(privacy_repo), 'add', 'notes.txt'], check=True)
+    subprocess.run(['git', '-C', str(privacy_repo), 'commit', '-q', '-m', 'clean'], check=True)
+    (privacy_repo / 'notes.txt').write_text('clean\n', encoding='utf-8')
+    subprocess.run(['git', '-C', str(privacy_repo), 'add', 'notes.txt'], check=True)
+    command(f'git -C "{privacy_repo}" commit -m "clean"', 'allow')
+    (privacy_repo / 'notes.txt').write_text('path ' + marker + '\n', encoding='utf-8')
+    subprocess.run(['git', '-C', str(privacy_repo), 'add', 'notes.txt'], check=True)
+    leak_reason = command(f'git -C "{privacy_repo}" commit -m "clean"', 'deny', 'домашн')
+    require('outsider' not in leak_reason, 'PreToolUse: значение утечки попало в причину')
+    subprocess.run(['git', '-C', str(privacy_repo), 'reset', '-q', 'HEAD'], check=True)
+    (privacy_repo / 'notes.txt').write_text('clean\n', encoding='utf-8')
+    subprocess.run(['git', '-C', str(privacy_repo), 'add', 'notes.txt'], check=True)
+    command(f'git -C "{privacy_repo}" commit -m "note ' + marker + '"', 'deny', 'сообщени')
+    (privacy_repo / 'notes.txt').write_text('path ' + marker + '\n', encoding='utf-8')
+    subprocess.run(['git', '-C', str(privacy_repo), 'add', 'notes.txt'], check=True)
+    subprocess.run(['git', '-C', str(privacy_repo), 'commit', '-q', '-m', 'leak'], check=True)
+    subprocess.run(['git', 'init', '-q', '--bare', tmpdir / 'privacy-dest.git'], check=True)
+    subprocess.run(['git', '-C', str(privacy_repo), 'remote', 'add', 'origin',
+                    str(tmpdir / 'privacy-dest.git')], check=True)
+    command(f'git -C "{privacy_repo}" push origin feature/local', 'deny', 'отправляем')
     command('cd /var && rm -rf cache', 'ask')
     command(f'cd /var && cd /tmp/missing-{session} || rm -rf cache', 'ask')
     command("printf '%s\\n' '-example' | sudo -S true", 'deny')
@@ -561,7 +589,8 @@ def self_check():
         root = Path(tmp) / 'hook project'
         shutil.copytree(ROOT / '.agents', root / '.agents', ignore=shutil.ignore_patterns('__pycache__'))
         (root / 'tools').mkdir()
-        for name in ('gowave-node-auto.sh', 'gowave-cleanup.sh', 'tools/terminology_guard.py'):
+        for name in ('gowave-node-auto.sh', 'gowave-cleanup.sh', 'tools/terminology_guard.py',
+                     'tools/privacy_guard.py'):
             shutil.copyfile(ROOT / name, root / name)
         command = (root / '.agents/skills' / COPIES, 'require_tree_under', '--root', root, '--expect')
         text = cli(*command, '3', '--require-identical')
@@ -587,7 +616,9 @@ def self_check():
             adapted = hook_journey(root, memory, Path(tmpdir), read_json(root / SETTINGS)['hooks'])
         require(len(direct) == len(adapted), 'число наблюдений ядра и адаптера различается')
         for index, (first, second) in enumerate(zip(direct, adapted)):
-            require(first == second, f'{first[0]} №{index}: решения или диагностика ядра и адаптера различаются')
+            require(first == second,
+                    f'{first[0]} №{index}: решения или диагностика ядра и адаптера различаются: '
+                    f'{first!r} != {second!r}')
         summary_journey(root)
 
 
