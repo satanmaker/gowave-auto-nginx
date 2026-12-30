@@ -105,20 +105,21 @@ def stop(process, facts):
     facts['exit'] = process.returncode
 
 
-def launch(stack, root, base, accelerator, role, facts, resources):
+def launch(stack, root, base, accelerator, role, facts, resources, services):
     directory = root / role
     directory.mkdir(mode=0o700)
     serial = uuid.uuid4().hex[:18]
     iso = seed(directory, serial)
     disk = directory / 'root.qcow2'
     command('qemu-img', 'create', '-f', 'qcow2', '-F', 'qcow2', '-b', base, disk, '5G')
+    devices, fds = services.devices(stack, role, facts) if services else ([], [])
     cpus, gib = resources
     facts.update(requested_vcpus=cpus, requested_memory_bytes=gib * 2**30)
     process = subprocess.Popen(['qemu-system-x86_64', '-accel', accelerator, '-m', str(gib * 1024), '-smp', str(cpus),
         '-display', 'none', '-monitor', 'none', '-serial', 'file:console', '-qmp', 'unix:qmp,server=on,wait=off',
         '-drive', 'file=root.qcow2,if=none,id=root,format=qcow2', '-device', 'virtio-blk-pci,drive=root,serial=' + serial,
         '-cdrom', iso, '-netdev', 'user,id=mgmt,restrict=on,hostfwd=tcp:127.0.0.1:0-:22',
-        '-device', 'virtio-net-pci,netdev=mgmt'], cwd=directory, stdin=subprocess.DEVNULL,
+        '-device', 'virtio-net-pci,netdev=mgmt', *devices], cwd=directory, pass_fds=fds, stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL, stderr=stack.enter_context((directory / 'stderr').open('wb')))
     stack.callback(stop, process, facts)
     facts.update(pid=process.pid, serial=serial, seed_sha256=hashlib.sha256(iso.read_bytes()).hexdigest())
@@ -198,14 +199,20 @@ if grep -Eq '^(gowave|xray|nginx)' /run/gowave-inspect.units; then exit 1; fi
                  disk_bytes=int(size), journal_lines=int(lines))
     if serial != facts['serial'] or int(size) != 5 * 2**30 or not kernel or not int(lines):
         raise ValueError('Гость не подтвердил диск, ядро или журнал подготовки')
+    return operator
 
 
 def preflight(cell, owner):
     facts = {'owner': owner, 'guests': {}}
     capability = {'fresh-target', 'ssh'}
     steps = cell['steps']
+    network = steps[-1]['step_id'] == 'pilot/remote-exit'
+    supported = {'panel', 'local-node', 'remote-node-1'}
+    if network:
+        capability.add('distinct-egress')
+        supported.update(('client', 'receiver'))
     missing = {s['step_id']: 'Возможности ещё не подтверждены' for s in steps
-               if set(s['capabilities']) - capability or set(s['roles']) - {'panel', 'local-node', 'remote-node-1'}}
+               if set(s['capabilities']) - capability or set(s['roles']) - supported}
     accelerator = os.environ.get('GOWAVE_QEMU_ACCEL', 'kvm')
     def interrupted(signum, frame):
         raise InterruptedError(signum)
@@ -226,21 +233,32 @@ def preflight(cell, owner):
             root = Path(tmp)
             base = image(cell['distribution'], root, facts)
             roles = ('panel', 'remote-node-1')
-            guests = [launch(stack, root, base, accelerator, role, facts['guests'].setdefault(role, {}), resources)
-                      for role in roles]
+            services = None
+            operators = {}
+            if network:
+                from .qemu_network import start
+                services = start(stack, root, cell, facts)
+            guests = [launch(stack, root, base, accelerator, role, facts['guests'].setdefault(role, {}), resources,
+                             services) for role in roles]
             for role, guest in zip(roles, guests, strict=True):
                 data = facts['guests'][role]
-                inspect_guest(*guest, data)
+                operators[role] = inspect_guest(*guest, data)
                 if data['distribution'] != cell['distribution'] or data['kvm'] != (accelerator == 'kvm'):
                     raise ValueError('Не совпадает ОС или ускорение')
             for key in ('boot_id', 'disk_serial', 'host_fingerprint', 'disk_inode'):
                 if len({item[key] for item in facts['guests'].values()}) != len(roles):
                     raise ValueError('Повтор идентичности гостя: ' + key)
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+            if services:
+                services.measure(operators, facts)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         facts['reason'] = str(error) if isinstance(error, ValueError) else type(error).__name__
         missing = {step['step_id']: facts['reason'] for step in steps}
     finally:
         for sig, previous in handlers.items():
             signal.signal(sig, previous)
     clean = (not root or not root.exists()) and all('exit' in data for data in facts['guests'].values() if 'pid' in data)
+    if 'network_owner' in facts:
+        clean = clean and 'leftovers' in facts and not any(facts['leftovers'].values())
+        clean = clean and not any((Path('/sys/class/net') / link['tap']).exists()
+                                  for data in facts['guests'].values() for link in data.get('links', []))
     return {'facts': facts, 'missing': missing, 'cleanup': 'PASS' if clean else 'TEARDOWN_FAILED'}

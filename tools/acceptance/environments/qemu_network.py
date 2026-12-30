@@ -1,0 +1,111 @@
+"""Два моста попытки: службы и передача, без общих портов на хосте."""
+import fcntl
+from hashlib import sha256
+import ipaddress
+import json
+from pathlib import Path
+import struct
+from uuid import uuid4
+
+from tools.podman_e2e import topology
+from tools.podman_e2e.podman import Podman, require_rootful
+from tools.podman_e2e.runner import RunContext
+from ..pilot import receipt
+from .podman import _cleanup
+from .qemu import command
+
+
+class Services(topology.MultiNodeTopology):
+    def _start_target(self):
+        self._ca_dir = self.context.secret_dir / 'client-ca'
+        self._ca_dir.mkdir(mode=0o700)
+        self._issued_root = self.acme.issued_root()
+        ca = self.acme.ca_file().read_text()
+        (self._ca_dir / topology.CA_FILE_NAME).write_text(ca)
+        (self._ca_dir / topology.ISSUED_ROOT_NAME).write_text(self._issued_root)
+        (self._ca_dir / topology.ACME_CA_BUNDLE_NAME).write_text(ca.rstrip() + '\n' + self._issued_root.strip() + '\n')
+
+    def _start_node(self):
+        self.podman.network_connect(self.client_name, self.data_network, ip=self.plan._address(210, self.plan.data_subnet))
+
+    def persist_setup(self):
+        # Запись усыновления контейнеров не должна описывать гостевые ОС как контейнеры.
+        return None
+
+    def devices(self, stack, role, facts):
+        args, fds = [], []
+        for index, name in enumerate((self.network, self.data_network)):
+            info, = json.loads(self.podman._run(['network', 'inspect', name]).stdout)
+            if info['labels']['gowave.e2e.run'] != self.context.run_id:
+                raise ValueError('Мост не принадлежит попытке')
+            bridge = info['network_interface']
+            tap = stack.enter_context(open('/dev/net/tun', 'r+b', buffering=0))
+            # Непостоянный IFF_TAP | IFF_NO_PI исчезает при закрытии последнего дескриптора.
+            result = fcntl.ioctl(tap, 0x400454ca, struct.pack('16sH22x', b'gw%d', 0x1002))
+            interface = result[:16].split(b'\0')[0].decode()
+            command('ip', 'link', 'set', 'dev', interface, 'master', bridge, 'up')
+            if not (Path('/sys/class/net') / interface / 'master').samefile(Path('/sys/class/net') / bridge):
+                raise ValueError('Не подтверждено подключение к мосту')
+            mac = '52:54:00:' + ':'.join(f'{byte:02x}' for byte in uuid4().bytes[:3])
+            facts.setdefault('links', []).append({'tap': interface, 'bridge': bridge, 'mac': mac})
+            fds.append(tap.fileno())
+            args.extend(['-netdev', f'tap,id=lan{index},fd={tap.fileno()}', '-device',
+                         f'virtio-net-pci,netdev=lan{index},mac={mac}'])
+        return args, fds
+
+    def measure(self, operators, facts):
+        plan = self.plan
+        gateway = str(ipaddress.ip_network(plan.subnet).network_address + 1)
+        samples = facts['sources'] = {}
+        for role, operator in operators.items():
+            guest = facts['guests'][role]
+            panel = role == 'panel'
+            addresses = (plan.target_ip, plan.data_target_ip) if panel else (plan.node_ip, plan.data_node_ip)
+            for link, address in zip(guest['links'], addresses, strict=True):
+                script = (f"set -eu; dev=$(grep -lFx '{link['mac']}' /sys/class/net/*/address); "
+                          'dev=${dev%/address}; dev=${dev##*/}; ip link set "$dev" up; '
+                          f'ip address replace {address}/24 dev "$dev"; ')
+                if address == addresses[0]:
+                    script += f'ip route replace default via {gateway} dev "$dev"; '
+                operator.run(script).check_returncode()
+            dns = operator.run(f"set -eu; printf 'nameserver {plan.dns_ip}\\n' > /etc/resolv.conf; "
+                               f'getent ahostsv4 {self.panel_domain}')
+            if dns.returncode or dns.stdout.split()[0].decode() != plan.target_ip:
+                raise ValueError('Не подтверждён адрес Панели из гостя')
+            guest['dns'] = True
+            token = uuid4().hex
+            script = ("python3 -c 'import http.client,sys; c=http.client.HTTPConnection(sys.argv[1],int(sys.argv[2]),timeout=5); "
+                      "c.request(\"POST\",\"/measure\",sys.argv[3],{\"X-Request-Id\":sys.argv[3]}); "
+                      "sys.stdout.buffer.write(c.getresponse().read())' "
+                      f'{plan.data_echo_ip} {topology.ECHO_HTTP_PORT} {token}')
+            result = operator.run(script)
+            result.check_returncode()
+            if json.loads(result.stdout)['source_ip'] != addresses[1]:
+                raise ValueError('Неверный источник передачи')
+            receipt((self.echo_dir / 'requests.jsonl').read_bytes().splitlines(), token, addresses[1],
+                    sha256(token.encode()).hexdigest(), len(token), samples.setdefault(role, {}))
+        token = uuid4().hex
+        reply = self.podman.exec(self.client_name, ['python3', '-c',
+            'import http.client,sys; c=http.client.HTTPConnection(sys.argv[1],int(sys.argv[2]),timeout=5); '
+            'c.request("POST","/measure",sys.argv[3],{"X-Request-Id":sys.argv[3]}); print(c.getresponse().status)',
+            plan.data_echo_ip, str(topology.ECHO_HTTP_PORT), token])
+        events = (self.echo_dir / 'requests.jsonl').read_bytes().splitlines()
+        event, = [row for row in map(json.loads, events) if row['request_id'] == token]
+        if reply.stdout.strip() != '403' or not event.get('denied') or event['source_ip'] != plan._address(210, plan.data_subnet):
+            raise ValueError('Не подтверждён запрет прямой передачи')
+        samples['client'] = {'request_id': token, 'status': 403, 'lines': len(events),
+                             'source_sha256': sha256(event['source_ip'].encode()).hexdigest()}
+        if len({item['source_sha256'] for item in samples.values()}) != 3:
+            raise ValueError('Источники неразличимы')
+
+
+def start(stack, root, cell, facts):
+    require_rootful()
+    run = 'qemu-' + uuid4().hex
+    facts['network_owner'] = run
+    context = RunContext('multi-node', root / 'services', 2700, run_id=run, keep=True,
+                         distribution=cell['distribution'], secret_dir=root)
+    engine = Podman(context)
+    stack.callback(_cleanup, engine, facts)
+    return Services(engine, distribution=cell['distribution'], vision_domain=None, node_vision_domain=None,
+                    protocol_pack=1, node_protocol_pack=1).create()
