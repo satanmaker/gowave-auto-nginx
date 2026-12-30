@@ -105,8 +105,12 @@ class Services(Pair):
                 if address == addresses[0]:
                     config += f'Gateway={gateway}\nDNS={plan.dns_ip}\nDomains=~{topology.DNS_ZONE_SUFFIX}\n'
                 operator.run('mkdir -p /etc/systemd/network').check_returncode()
-                operator.upload(f'/etc/systemd/network/05-acceptance-{address}.network',
-                                config.encode()).check_returncode()
+                destination = f'/etc/systemd/network/05-acceptance-{address}.network'
+                operator.upload(destination, config.encode()).check_returncode()
+                reader = f'runuser -u systemd-network -- test -r {destination}'
+                link['readable_before'] = operator.run(reader).returncode == 0
+                operator.run(f'chmod 0644 {destination} && sync {destination} && {reader}').check_returncode()
+                link['readable_after'] = True
             operator.run('systemctl enable systemd-networkd.service').check_returncode()
             records = self.dns_query_log()
             start = records.stat().st_size if records.exists() else 0
