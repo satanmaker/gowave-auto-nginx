@@ -138,6 +138,10 @@ class Services(Pair):
                       f"dev=$(ip -o route get {plan.dns_ip} | awk '{{print $3}}'); "
                       f'resolvectl dns "$dev" {plan.dns_ip}; resolvectl domain "$dev" ~{zone}; '
                       'resolvectl default-route "$dev" no; resolvectl flush-caches; '
+                      'if ! test /etc/resolv.conf -ef /run/systemd/resolve/stub-resolv.conf; then '
+                      'test -s /run/systemd/resolve/stub-resolv.conf; '
+                      'ln -s /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf.acceptance; '
+                      'mv -Tf /etc/resolv.conf.acceptance /etc/resolv.conf; sync /etc; fi; '
                       'printf resolved; else '
                       f"printf 'nameserver %s\\n' {plan.dns_ip} {' '.join(external[:2])} > /etc/resolv.conf; "
                       'printf resolv.conf; fi')
