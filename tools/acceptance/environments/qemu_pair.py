@@ -1,0 +1,84 @@
+"""Пилот в гостях; команды целей идут через SSH, службы остаются вне ВМ."""
+from hashlib import sha256
+from pathlib import Path
+import shlex
+import subprocess
+
+from tools.podman_e2e import multi_node, topology
+from ..pilot import registration
+from ..preparation import write_record
+from .qemu import preflight
+
+
+class Transport:
+    def __init__(self, host):
+        self.engine = host.podman
+        self.targets = {host.target_name: host.operator, host.node_name: host.remote}
+
+    def __getattr__(self, name):
+        return getattr(self.engine, name)
+
+    def exec(self, name, argv, check=True, input_text=None, timeout=120):
+        if name not in self.targets:
+            return self.engine.exec(name, argv, check=check, input_text=input_text, timeout=timeout)
+        result = self.targets[name].run(shlex.join(argv), payload=(input_text or '').encode(), timeout=timeout)
+        if check and result.returncode:
+            raise RuntimeError('Не выполнена команда гостя')
+        return subprocess.CompletedProcess([name], result.returncode, result.stdout.decode(), result.stderr.decode())
+
+    def exec_bash(self, name, script, check=True, input_text=None, timeout=120):
+        return self.exec(name, ['bash', '-lc', script], check, input_text, timeout)
+
+
+def deliver(host, archive):
+    data = archive.read_bytes()
+    digest = sha256(data).hexdigest()
+    for operator in (host.operator, host.remote):
+        operator.run(f'mkdir -p {topology.CA_MOUNT}').check_returncode()
+        for name in (topology.CA_FILE_NAME, topology.ISSUED_ROOT_NAME, topology.ACME_CA_BUNDLE_NAME):
+            operator.upload(Path(topology.CA_MOUNT) / name, (host._ca_dir / name).read_bytes()).check_returncode()
+    host.operator.upload('/root/runtime.tar.gz', data).check_returncode()
+    host.operator.run(f'set -eu; cd /root; printf "%s  runtime.tar.gz\\n" {digest} | sha256sum -c -; '
+                      'mkdir /repo; tar -xzf runtime.tar.gz -C /repo; test -f /repo/gowave-auto.sh').check_returncode()
+    return digest
+
+
+def execute(path, cell, archive):
+    observed = {}
+
+    def journey(host, operators, state):
+        host.operator = operators['panel']
+        host.remote = operators['remote-node-1']
+        host.podman = Transport(host)
+        context = host.context
+        context.artifact_dir = path / 'pair'
+        context.artifact_dir.mkdir(mode=0o700)
+        state['delivery_sha256'] = deliver(host, archive)
+        product = multi_node.MultiNodeProduct(host.podman, cell['distribution'], panel_pack=1, node_pack=1)
+        key = 'aio/install'
+        observed[key] = {'status': 'INCOMPLETE', 'facts': {}}
+        try:
+            install = product.panel.install(host=host)
+            product.topology = host
+            observed[key] = {'status': 'PASS', 'facts': {'exit': install['install_returncode'],
+                             'access': host.logins(), 'panel_version': install['panel_version']}}
+            write_record(path / 'pair-steps.json', observed)
+            key = 'pilot/register'
+            observed[key] = {'status': 'INCOMPLETE', 'facts': {}}
+            product.trust = host.pin_node_trust()
+            evidence = multi_node.case_node_registration(product)
+            nodes = multi_node.case_cluster_nodes(product)
+            hosts = multi_node.case_cluster_hosts(product)
+            squad = multi_node.case_cluster_squad(product)
+            facts = registration(evidence, nodes, hosts, squad, host.logins())
+            observed[key] = {'status': 'PASS', 'facts': facts}
+        except Exception as error:
+            observed[key].update(status='FAIL' if isinstance(error, AssertionError) else 'INCOMPLETE',
+                                 reason=type(error).__name__)
+            raise
+        finally:
+            write_record(path / 'pair-steps.json', observed)
+
+    result = preflight(cell, cell['run_id'], journey)
+    write_record(path / 'pair-state.json', result)
+    return observed, result['cleanup']

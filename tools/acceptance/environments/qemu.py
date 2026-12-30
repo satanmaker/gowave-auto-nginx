@@ -202,11 +202,11 @@ if grep -Eq '^(gowave|xray|nginx)' /run/gowave-inspect.units; then exit 1; fi
     return operator
 
 
-def preflight(cell, owner):
+def preflight(cell, owner, journey=None):
     facts = {'owner': owner, 'guests': {}}
     capability = {'fresh-target', 'ssh'}
     steps = cell['steps']
-    network = steps[-1]['step_id'] == 'pilot/remote-exit'
+    network = journey is not None or steps[-1]['step_id'] == 'pilot/remote-exit'
     supported = {'panel', 'local-node', 'remote-node-1'}
     if network:
         capability.add('distinct-egress')
@@ -250,7 +250,9 @@ def preflight(cell, owner):
                     raise ValueError('Повтор идентичности гостя: ' + key)
             if services:
                 services.measure(operators, facts)
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            if journey is not None and not missing:
+                journey(services, operators, facts)
+    except Exception as error:
         trace = error.__traceback__
         facts['failure_path'] = []
         while trace:

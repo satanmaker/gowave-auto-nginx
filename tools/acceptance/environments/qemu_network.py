@@ -8,14 +8,15 @@ import struct
 from uuid import uuid4
 
 from tools.podman_e2e import topology
-from tools.podman_e2e.podman import Podman, require_rootful
+from tools.podman_e2e.podman import require_rootful
+from .podman_pair import Pair, PairEngine
 from tools.podman_e2e.runner import RunContext
 from ..pilot import receipt
 from .podman import _cleanup
 from .qemu import command
 
 
-class Services(topology.MultiNodeTopology):
+class Services(Pair):
     def _start_target(self):
         self._ca_dir = self.context.secret_dir / 'client-ca'
         self._ca_dir.mkdir(mode=0o700)
@@ -140,7 +141,7 @@ def start(stack, root, cell, facts):
     facts['network_owner'] = run
     context = RunContext('multi-node', root / 'services', 2700, run_id=run, keep=True,
                          distribution=cell['distribution'], secret_dir=root)
-    engine = Podman(context)
+    engine = PairEngine(context)
     stack.callback(_cleanup, engine, facts)
     return Services(engine, distribution=cell['distribution'], vision_domain=None, node_vision_domain=None,
                     protocol_pack=1, node_protocol_pack=1).create()

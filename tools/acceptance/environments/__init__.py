@@ -9,5 +9,6 @@ def actions(environment):
         return preflight, {'aio/install': install, pair: execute, (*pair, 'pilot/remote-exit'): execute}
     if environment == 'qemu':
         from .qemu import preflight
-        return preflight, {}
+        from .qemu_pair import execute
+        return preflight, {('aio/install', 'pilot/register'): execute}
     return None, {}
