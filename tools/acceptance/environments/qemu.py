@@ -1,5 +1,5 @@
 """Осмотр чистых гостей на независимых дисках изменений."""
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
@@ -511,7 +511,80 @@ def _prune_kept(workspace, now=None):
     return {'removed': removed, 'kept': kept}
 
 
+RESOURCE_MODES = {'1/1': (1, 1), '1/2': (1, 2), '2/3': (2, 3)}
+
+
+def resource_mode(profile):
+    mode = os.environ.get('GOWAVE_QEMU_RESOURCES', '1/1')
+    if mode not in RESOURCE_MODES or (mode != '1/1' and profile != 'diagnostic'):
+        raise ValueError('Недопустимый режим ресурсов QEMU для профиля')
+    return mode
+
+
+def _sample_guest(operator, initial):
+    directory = operator.identity.parent
+    block, = [item['inserted'] for item in query(directory, 'query-block') if item['device'] == 'root']
+    disk = directory / block['file']
+    result = operator.run('''set -eu
+export LC_ALL=C
+cat /proc/sys/kernel/random/boot_id
+lsblk -dnro SERIAL /dev/vda
+lsblk -bdnro SIZE /dev/vda
+getconf _NPROCESSORS_ONLN
+getconf PAGESIZE
+date +%s%N
+awk '/^cpu / {printf "%.0f %s\\n", $2+$3+$4+$6+$7+$8, $5}' /proc/stat
+awk '/^(MemTotal|MemAvailable|SwapTotal):/ {print $2}' /proc/meminfo
+awk '/^(pswpin|pswpout|oom_kill) / {print $2}' /proc/vmstat
+df -B1 --output=avail / | tail -1
+''')
+    result.check_returncode()
+    boot, serial, *values = result.stdout.decode().split()
+    keys = ('root_disk_bytes', 'guest_cpus', 'page_bytes', 'guest_time_ns', 'busy_ticks', 'idle_ticks',
+            'guest_memory_kib', 'available_kib', 'swap_kib', 'swap_in_pages', 'swap_out_pages',
+            'oom_kills', 'free_disk_bytes')
+    sample = dict(zip(keys, map(int, values), strict=True))
+    sample.update(boot_id=str(uuid.UUID(boot)), disk_serial=serial, disk_inode=disk.stat().st_ino,
+                  kvm=query(directory, 'query-kvm')['enabled'], vcpus=len(query(directory, 'query-cpus-fast')),
+                  memory_bytes=query(directory, 'query-memory-size-summary')['base-memory'],
+                  overlay_bytes=disk.stat().st_blocks * 512)
+    process = Path('/proc') / str(initial['pid'])
+    sample['host_cpu_ticks'] = sum(map(int, (process / 'stat').read_text().rsplit(')', 1)[1].split()[11:13]))
+    sample['host_peak_rss_kib'] = int(next(line.split()[1] for line in (process / 'status').read_text().splitlines()
+                                          if line.startswith('VmHWM:')))
+    return sample
+
+
+@contextmanager
+def measure_phase(state, operators, phase, step_id):
+    """Замеры на границах фазы; при отказе не заменять первичную ошибку ошибкой SSH."""
+    samples = state['resource_observations']
+    initial = {row['role']: row for row in samples if row['phase'] == 'before-install'}
+
+    def capture(edge):
+        for name, operator in operators.items():
+            role = 'aio' if name == 'panel' else name
+            guest = state['guests'][name]
+            row = {'installation_id': initial[role]['installation_id'], 'role': role,
+                   'phase': phase, 'edge': edge, 'step_id': step_id}
+            samples.append(row)
+            row.update(_sample_guest(operator, guest))
+            if (any(row[key] != initial[role][key] for key in ('vcpus', 'memory_bytes', 'guest_cpus',
+                    'root_disk_bytes', 'disk_serial', 'disk_inode', 'kvm'))
+                    or not row['memory_bytes'] // 1024 - 256 * 1024 <= row['guest_memory_kib'] <= row['memory_bytes'] // 1024):
+                raise ValueError('Изменились ресурсы или диск гостя QEMU')
+
+    capture('start')
+    started = time.monotonic()
+    try:
+        yield
+    finally:
+        state.setdefault('phase_seconds', {})[phase] = round(time.monotonic() - started, 3)
+    capture('end')
+
+
 def preflight(cell, owner, journey=None):
+    started = time.monotonic()
     facts = {'owner': owner, 'guests': {}}
     capability = {'fresh-target', 'ssh'}
     steps = cell['steps']
@@ -545,10 +618,10 @@ def preflight(cell, owner, journey=None):
             raise ValueError('Повторное состояние QEMU не засчитывается как свежий прогон')
         if reuse_id is not None and network:
             raise ValueError('Повтор снимка QEMU допустим без сетевого контура')
-        mode = os.environ.get('GOWAVE_QEMU_RESOURCES', '1/1')
-        resources = {'1/1': (1, 1), '1/2': (1, 2), '2/3': (2, 3)}.get(mode)
-        if not resources or (mode != '1/1' and cell['profile'] != 'diagnostic'):
-            raise ValueError('Недопустимый режим ресурсов QEMU для профиля')
+        mode = resource_mode(cell['profile'])
+        if mode != cell.get('resource_mode', mode):
+            raise ValueError('Ресурсы QEMU расходятся с планом')
+        resources = RESOURCE_MODES[mode]
         facts['resource_mode'] = mode
         workspace = Path('artifacts').resolve()
         workspace.mkdir(mode=0o700, exist_ok=True)
@@ -594,7 +667,22 @@ def preflight(cell, owner, journey=None):
                 if services:
                     services.measure(operators, facts)
                 if journey is not None and not missing:
-                    journey(services, operators, facts)
+                    # Только машины исполнения: предварительный осмотр использует другие диски.
+                    installation, = cell['installations']
+                    samples = facts.setdefault('resource_observations', [])
+                    for guest, data in facts['guests'].items():
+                        role = 'aio' if guest == 'panel' else guest
+                        if role not in installation['roles']:
+                            raise ValueError('Гость пилота отсутствует в плане установки')
+                        samples.append({'installation_id': installation['installation_id'], 'role': role,
+                                        'phase': 'before-install', 'step_id': installation['step_id'],
+                                        'evidence': f'pair-state.json#/facts/guests/{guest}',
+                                        'root_disk_bytes': data['disk_bytes'],
+                                        **{key: data[key] for key in ('vcpus', 'memory_bytes', 'guest_cpus',
+                                              'guest_memory_kib', 'active_swap_devices', 'boot_id', 'disk_serial',
+                                              'disk_inode', 'kvm')}})
+                    with measure_phase(facts, operators, 'journey', steps[-1]['step_id']):
+                        journey(services, operators, facts)
             finally:
                 if keep_hours is not None and keep_hours > 0:
                     _shutdown_for_snapshot(guests, operators)
@@ -625,6 +713,7 @@ def preflight(cell, owner, journey=None):
         clean = clean and 'leftovers' in facts and not any(facts['leftovers'].values())
         clean = clean and not any((Path('/sys/class/net') / link['tap']).exists()
                                   for data in facts['guests'].values() for link in data.get('links', []))
+    facts['total_seconds'] = round(time.monotonic() - started, 3)
     return {'facts': facts, 'missing': missing, 'cleanup': 'PASS' if clean else 'TEARDOWN_FAILED'}
 
 

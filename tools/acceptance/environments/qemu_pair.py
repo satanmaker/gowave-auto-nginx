@@ -38,10 +38,10 @@ class Transport:
         return self.exec(name, ['bash', '-lc', script], check, input_text, timeout)
 
 
-def deliver(host, archive):
+def deliver(host, archive, *, operators=None):
     data = archive.read_bytes()
     digest = sha256(data).hexdigest()
-    for operator in (host.operator, host.remote):
+    for operator in operators if operators is not None else (host.operator, host.remote):
         operator.run(f'mkdir -p {topology.CA_MOUNT}').check_returncode()
         for name in (topology.CA_FILE_NAME, topology.ISSUED_ROOT_NAME, topology.ACME_CA_BUNDLE_NAME):
             operator.upload(Path(topology.CA_MOUNT) / name, (host._ca_dir / name).read_bytes()).check_returncode()
@@ -134,7 +134,9 @@ def execute(path, cell, archive):
         key = 'aio/install'
         observed[key] = {'status': 'INCOMPLETE', 'facts': {}}
         try:
-            install = product.panel.install(host=host)
+            from .qemu import measure_phase
+            with measure_phase(state, operators, 'install', key):
+                install = product.panel.install(host=host)
             product.topology = host
             observed[key] = {'status': 'PASS', 'facts': {'exit': install['install_returncode'],
                              'access': host.logins(), 'panel_version': install['panel_version']}}
@@ -151,7 +153,8 @@ def execute(path, cell, archive):
                               payload=payload).check_returncode()
             state['panel_probe_sha256'] = probe_sha
             product.trust = host.pin_node_trust()
-            evidence = multi_node.case_node_registration(product)
+            with measure_phase(state, operators, 'register', key):
+                evidence = multi_node.case_node_registration(product)
             nodes = multi_node.case_cluster_nodes(product)
             hosts = multi_node.case_cluster_hosts(product)
             squad = multi_node.case_cluster_squad(product)
@@ -171,10 +174,12 @@ def execute(path, cell, archive):
                     operator.run(f'printf "%s  %s\\n" {digest} {probe} | sha256sum -c -').check_returncode()
                 state['ingress_probe_sha256'] = digest
                 fetch_subscription(host, product.panel)
-                measured = remote_exit(product, path, cell, observed[key]['facts'])
+                with measure_phase(state, operators, 'transfer', key):
+                    measured = remote_exit(product, path, cell, observed[key]['facts'])
                 facts = observed[key]['facts']
                 write_record(path / 'pair-steps.json', observed)
-                reboot_pair(operators, state, facts.setdefault('reboot', {}))
+                with measure_phase(state, operators, 'reboot', key):
+                    reboot_pair(operators, state, facts.setdefault('reboot', {}))
                 requests = {facts['client']['request_id']}
                 for phase in ('saved', 'renewed'):
                     stage = path / phase
@@ -187,7 +192,8 @@ def execute(path, cell, archive):
                         product.panel._subscriptions = None
                         fetch_subscription(host, product.panel)
                     del host.transfer_result
-                    remote_exit(product, stage, cell, sample)
+                    with measure_phase(state, operators, phase, key):
+                        remote_exit(product, stage, cell, sample)
                     request = sample['client']['request_id']
                     if request in requests:
                         raise AssertionError('Повтор идентификатора передачи после перезагрузки')

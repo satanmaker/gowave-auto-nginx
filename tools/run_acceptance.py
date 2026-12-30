@@ -34,6 +34,9 @@ def main() -> int:
         plan = build_plan(registry, args)
         from .acceptance.obligations import enrich
         enrich(plan, matrix.load())
+        if plan['environment'] == 'qemu':
+            from .acceptance.environments.qemu import resource_mode
+            plan['resource_mode'] = resource_mode(plan['profile'])
         if args.plan:
             print(json.dumps(plan, ensure_ascii=False))
             return 0
@@ -61,14 +64,21 @@ def main() -> int:
                 observed = {key: value for key, value in inspection['steps'].items() if value['status'] != 'READY'}
                 cleanup = inspection['cleanup']
                 keys = [step['step_id'] for step in cell['steps']]
+                resources = ()
                 if ready and plan['profile'] == 'diagnostic' and tuple(keys) in handlers:
                     observed, cleanup = handlers[tuple(keys)](path, cell, archive)
+                    if cell['environment'] == 'qemu':
+                        execution = json.loads((path / 'pair-state.json').read_bytes())
+                        resources = execution['facts'].get('resource_observations', ())
+                        last = observed.get(keys[-1])
+                        if last and last['status'] == 'PASS' and (not resources or execution['missing']):
+                            last.update(status='INCOMPLETE', reason='Не завершён сбор показаний QEMU')
                 elif ready and plan['profile'] == 'diagnostic' and len(keys) == 1 and keys[0] in handlers:
                     facts = handlers[keys[0]](path, cell, archive)
                     write_record(path / 'installation.json', facts)
                     observed[keys[0]] = {'status': facts['status'], 'facts': facts}
                     cleanup = facts.get('cleanup', 'INCOMPLETE')
-                outcomes.append(publish(path, cell, observed, cleanup=cleanup))
+                outcomes.append(publish(path, cell, observed, cleanup=cleanup, resource_observations=resources))
             return 0 if all(status == 'PASS' for status in outcomes) else 1
     except (ValueError, OSError, tarfile.TarError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))

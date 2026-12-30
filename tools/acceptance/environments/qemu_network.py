@@ -89,8 +89,12 @@ class Services(Pair):
         samples = facts['sources'] = {}
         for role, operator in operators.items():
             guest = facts['guests'][role]
-            panel = role == 'panel'
-            addresses = (plan.target_ip, plan.data_target_ip) if panel else (plan.node_ip, plan.data_node_ip)
+            addresses = {
+                'panel': (plan.target_ip, plan.data_target_ip),
+                'remote-node-1': (plan.node_ip, plan.data_node_ip),
+                'remote-node-2': (plan.second_node_ip, plan.data_second_node_ip),
+                'remote-node-3': (plan.third_node_ip, plan.data_third_node_ip),
+            }[role]
             for link, address, block in zip(guest['links'], addresses, (plan.subnet, plan.data_subnet), strict=True):
                 network = ipaddress.ip_network(block)
                 link['prefix'] = network.prefixlen
@@ -181,17 +185,49 @@ class Services(Pair):
             raise ValueError('Не подтверждён запрет прямой передачи')
         samples['client'] = {'request_id': token, 'status': 403, 'lines': len(events),
                              'source_sha256': sha256(event['source_ip'].encode()).hexdigest()}
-        if len({item['source_sha256'] for item in samples.values()}) != 3:
+        if len({item['source_sha256'] for item in samples.values()}) != len(operators) + 1:
             raise ValueError('Источники неразличимы')
 
 
-def start(stack, root, cell, facts):
+class PanelServices(Services):
+    """Та же сеть служб, но без локальной ноды и с тремя адресами выхода."""
+    echo_allow_sources = topology.PanelOnlyTopology.echo_allow_sources
+    install_script = topology.PanelOnlyTopology.install_script
+
+    def devices(self, stack, role, facts):
+        args, fds = super().devices(stack, role, facts)
+        # Дескрипторы TAP принадлежат ExitStack и переживают смену процесса QEMU.
+        self.tap_fds[role] = tuple(fds)
+        return args, fds
+
+    def create(self):
+        self.tap_fds = {}
+        return super().create()
+
+    def zone(self):
+        data = super().zone()
+        self._cascade_engine_hosts = {
+            topology.NODE2_DOMAIN: self.plan.second_node_ip,
+            topology.NODE2_REALITY_DOMAIN: self.plan.second_node_ip,
+            topology.NODE3_DOMAIN: self.plan.third_node_ip,
+            topology.NODE3_REALITY_DOMAIN: self.plan.third_node_ip,
+        }
+        for domain, address in self._cascade_engine_hosts.items():
+            data['records'][domain] = {'A': [address]}
+        return data
+
+    def install(self):
+        return self.dispatch(self.install_script(), topology.INSTALL_TIMEOUT_SECONDS, 'panel-only-install')
+
+
+def start(stack, root, cell, facts, *, panel_only=False):
     require_rootful()
     run = 'qemu-' + uuid4().hex
     facts['network_owner'] = run
-    context = RunContext('multi-node', root / 'services', 2700, run_id=run, keep=True,
-                         distribution=cell['distribution'], secret_dir=root)
+    context = RunContext('panel-only' if panel_only else 'multi-node', root / 'services', 2700,
+                         run_id=run, keep=True, distribution=cell['distribution'], secret_dir=root)
     engine = PairEngine(context)
     stack.callback(_cleanup, engine, facts)
-    return Services(engine, distribution=cell['distribution'], vision_domain=None, node_vision_domain=None,
+    services = PanelServices if panel_only else Services
+    return services(engine, distribution=cell['distribution'], vision_domain=None, node_vision_domain=None,
                     protocol_pack=1, node_protocol_pack=1).create()
