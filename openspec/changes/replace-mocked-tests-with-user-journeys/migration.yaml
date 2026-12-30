@@ -62,7 +62,7 @@ sources:
   replacement: proven
 - path: tests/systemd/cold_boot.sh
   baseline:
-    sha256: 4b25a59267514621dc6f7e7f6c7b9eb75795b27740e5535f7911bbdcd869910b
+    sha256: 5609e2c7f77b0b11a055149de7eb85e76a3e96295ee2daa50b3cb9a3ec158428
     checks: []
   promise: 'Реальный QEMU-стенд: отдельный диск на проверенном облачном образе с ядром ОС, установка того же runtime-кандидата, Format v1 бэкап
     Panel/Node, холодная загрузка того же диска, стирание/восстановление архивов и повторная холодная загрузка; три boot ID,

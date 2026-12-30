@@ -1,0 +1,42 @@
+"""Исходный план холодной загрузки и сверка размещения поставки в госте."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import tarfile
+
+from .preparation import freeze, preparation, write_record, write_text
+from ..podman_e2e.runtime_distribution import verified_delivery
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('archive', type=Path)
+    parser.add_argument('distribution')
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--trusted', type=Path)
+    args = parser.parse_args()
+    github = bool(os.getenv('GITHUB_ACTIONS') or os.getenv('CI'))
+    plan = {'environment': 'qemu', 'profile': 'diagnostic', 'identity_source': 'github' if github else 'local',
+            'cells': [{'distribution': args.distribution, 'steps': ['install', 'coldboot-installed', 'coldboot-restored']}]}
+    with verified_delivery(args.archive) as (delivery, snapshot):
+        context = preparation(plan, delivery, args.trusted)
+        (cell, expected), = freeze(plan, context, args.output)
+        with tarfile.open(snapshot) as bundle:
+            manifest = json.load(bundle.extractfile('distribution.json'))
+        if manifest['tree'] != context['source_tree'] or manifest['commit'] != context['source_commit']:
+            raise ValueError('Манифест не соответствует исходной ревизии')
+        shutil.copyfile(snapshot, cell / 'runtime.tar.gz')
+        sums = {'/var/lib/qemu/runtime.tar.gz': delivery['runtime_archive_sha256'],
+                '/opt/gowave-runtime/distribution.json': delivery['runtime_manifest_sha256']}
+        sums.update({'/opt/gowave-runtime/' + item['path']: item['sha256'] for item in manifest['files']})
+        write_record(cell / 'identity.json', {**context, 'run_id': expected['run_id'],
+                                             'distribution': args.distribution, 'payload_files': len(manifest['files'])})
+        sums['/var/lib/qemu/identity.json'] = hashlib.sha256((cell / 'identity.json').read_bytes()).hexdigest()
+        write_text(cell / 'placement.sha256', '\n'.join(f'{digest}  {path}' for path, digest in sums.items()))
+
+
+if __name__ == '__main__':
+    main()

@@ -375,7 +375,10 @@ HOSTS
     ssh_run 'cat > /etc/gowave-fixture/fixture-root.crt' < "$fixture/fixture-root.crt"
     ssh_run 'cat > /etc/gowave-fixture/issued-root.crt' < "$issued"
     ssh_run 'cat > /etc/gowave-fixture/ca-bundle.crt' < "$bundle"
-    ssh_run 'tar -xzf - -C /opt/gowave-runtime' < "$RUNTIME_ARCHIVE"
+    ssh_run 'umask 077; cat > /var/lib/qemu/runtime.tar.gz' < "$COLD_PLAN/runtime.tar.gz"
+    ssh_run 'umask 077; cat > /var/lib/qemu/identity.json' < "$COLD_PLAN/identity.json"
+    ssh_run 'tar -xzf /var/lib/qemu/runtime.tar.gz -C /opt/gowave-runtime'
+    ssh_run 'sha256sum --strict --quiet -c -' < "$COLD_PLAN/placement.sha256"
     ssh_run 'chmod +x /opt/gowave-runtime/gowave-auto.sh /opt/gowave-runtime/gowave-node-auto.sh /opt/gowave-runtime/gowave-cleanup.sh'
     ssh_run 'cat > /usr/local/sbin/qcold.sh && chmod 0755 /usr/local/sbin/qcold.sh' < "$GUEST_DIR/qcold.sh"
     ssh_run 'cat > /usr/local/sbin/qrestore.sh && chmod 0755 /usr/local/sbin/qrestore.sh' < "$GUEST_DIR/qrestore.sh"
@@ -602,6 +605,8 @@ start_verify_boot() {
     VERIFY_KVM="$KVM_ENABLED"
     wait_ssh
     guest_identity
+    ssh_run 'sha256sum --strict --quiet -c -' < "$COLD_PLAN/placement.sha256"
+    ssh_run 'cat /var/lib/qemu/identity.json' | cmp - "$COLD_PLAN/identity.json"
     VERIFY_PID="$pid"
     VERIFY_BOOT_ID="$GUEST_BOOT_ID"
     VERIFY_KERNEL="$GUEST_KERNEL"
@@ -711,6 +716,14 @@ run_one() {
     local log3="$work/boot3.log"
     local tunnel_pid2="" tunnel_pid3=""
 
+    local -a trusted=()
+    if [[ -n "${GOWAVE_PREPARATION:-}" ]]; then
+        trusted=(--trusted "$GOWAVE_PREPARATION")
+    fi
+    PYTHONPATH="$REPO_ROOT" python3 -m tools.acceptance.cold "$RUNTIME_ARCHIVE" "$SLUG" "$work/plan" "${trusted[@]}"
+    COLD_PLAN="$work/plan/$SLUG"
+    mkdir -p "$EVIDENCE_DIR"
+    install -m 0644 "$COLD_PLAN/expected-execution.json" "$EVIDENCE_DIR/expected-cold-${SLUG}.json"
     prepare_fixture "$fixture"
     start_pebble "$fixture" "$issued" "$bundle"
     build_rootfs "$work"
@@ -807,7 +820,7 @@ run_one() {
         "$install_memory_kib" "$cold_memory_kib" "$restored_memory_kib" \
         "$qemu_pid1" "$qemu_pid2" "$qemu_pid3" \
         "$install_exit" "$cold_exit" "$restored_exit" "$disk_inode" "$cold_inode" "$restored_inode" \
-        "$ACCEL" <<'PY'
+        "$ACCEL" "$COLD_PLAN/identity.json" "$DISK_SERIAL" "$EVIDENCE_DIR/expected-cold-${SLUG}.json" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -820,7 +833,14 @@ subs3 = json.loads(Path(subs3_path).read_text(encoding="utf-8"))
 traffic2 = json.loads(Path(traffic2_path).read_text(encoding="utf-8"))
 traffic3 = json.loads(Path(traffic3_path).read_text(encoding="utf-8"))
 same = subs2.get("payload_digests") == subs3.get("payload_digests")
+identity = json.loads(Path(sys.argv[33]).read_bytes())
+expected = json.loads(Path(sys.argv[35]).read_bytes())
+if any(expected[key] != value for key, value in identity.items() if key != 'payload_files'):
+    raise SystemExit('Изменилась поставка или попытка холодной загрузки')
 result = {
+    **identity,
+    "disk_serial": sys.argv[34],
+    "placement_verified": ["install", "coldboot-installed", "coldboot-restored"],
     "distribution": slug,
     "install_boot_id": boot1,
     "cold_boot_id": boot2,
