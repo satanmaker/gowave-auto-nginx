@@ -77,7 +77,7 @@ jobs:
           free -h
           df -h /tmp "$RUNNER_TEMP"
         fi
-        python3 -m tools.acceptance.environments.cold "$GOWAVE_RUNTIME_ARCHIVE" "$DISTRO" "$RUNNER_TEMP/preparation.json" --prepare-github
+        /usr/bin/python3 -m tools.acceptance.environments.cold "$GOWAVE_RUNTIME_ARCHIVE" "$DISTRO" "$RUNNER_TEMP/preparation.json" --prepare-github
         sudo env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
           GITHUB_ACTIONS=true GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
           GOWAVE_E2E_CAMPAIGN_ID="$GOWAVE_E2E_CAMPAIGN_ID" GOWAVE_PREPARATION="$RUNNER_TEMP/preparation.json" \
