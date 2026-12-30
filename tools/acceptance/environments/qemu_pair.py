@@ -1,8 +1,10 @@
 """Пилот в гостях; команды целей идут через SSH, службы остаются вне ВМ."""
 from hashlib import sha256
+import os
 from pathlib import Path
 import shlex
 import subprocess
+from tempfile import NamedTemporaryFile
 
 from tools.podman_e2e import multi_node, topology
 from tools.podman_e2e.runtime_distribution import prepare_support
@@ -42,6 +44,28 @@ def deliver(host, archive):
     host.operator.run(f'set -eu; cd /root; printf "%s  runtime.tar.gz\\n" {digest} | sha256sum -c -; '
                       'mkdir /repo; tar -xzf runtime.tar.gz -C /repo; test -f /repo/gowave-auto.sh').check_returncode()
     return digest
+
+
+def fetch_subscription(host, panel):
+    directory = topology.PAYLOAD_MOUNT
+    host.operator.run(f'mkdir -m 700 {directory}').check_returncode()
+    served = panel.collect_subscriptions('pilot/remote-exit')['representations']['xray-json']
+    name = 'xray-json.payload'
+    source = f'{directory}/{name}'
+    result = host.operator.run(f'test ! -L {source} && test -f {source} && cat {source}')
+    result.check_returncode()
+    if not result.stdout or sha256(result.stdout).hexdigest() != served['sha256']:
+        raise AssertionError('Подписка изменилась при доставке из ВМ')
+    with NamedTemporaryFile(dir=host.payload_dir, delete=False) as target:
+        target.write(result.stdout)
+        target.flush()
+        os.fsync(target.fileno())
+    os.replace(target.name, host.payload_dir / name)
+    fd = os.open(host.payload_dir, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def execute(path, cell, archive):
@@ -92,6 +116,7 @@ def execute(path, cell, archive):
                 write_record(path / 'pair-steps.json', observed)
                 key = 'pilot/remote-exit'
                 observed[key] = {'status': 'INCOMPLETE', 'facts': {}}
+                fetch_subscription(host, product.panel)
                 measured = remote_exit(product, path, cell, observed[key]['facts'])
                 observed[key].update(status='PASS', measurements=[measured])
         except Exception as error:
