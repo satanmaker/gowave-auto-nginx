@@ -7,7 +7,6 @@ from uuid import uuid4
 from tools.podman_e2e import matrix, multi_node, panel_surface, topology
 from ..pilot import receipt, record_delivery
 from ..preparation import write_record
-from .podman_network import _request
 
 
 def observe_transfer(host, facts):
@@ -48,7 +47,12 @@ def remote_exit(product, path, cell, facts):
     facts['sources'] = sources = {'client': {'source_sha256': sha256(direct['source_ip'].encode()).hexdigest(), 'status': 403}}
     for role, name in (('panel', host.target_name), ('node', host.node_name)):
         token = uuid4().hex
-        reply = _request(host.podman, name, host.plan.data_echo_ip, token, topology.ECHO_HTTP_PORT)
+        response = host.podman.exec(name, [
+            'curl', '-q', '--noproxy', '*', '--max-time', '5', '--fail', '--silent',
+            '-H', 'X-Request-Id: ' + token, '--data-binary', '@-',
+            f'http://{host.plan.data_echo_ip}:{topology.ECHO_HTTP_PORT}/measure',
+        ], input_text=token, timeout=10)
+        reply = json.loads(response.stdout)
         digest = sha256(token.encode()).hexdigest()
         receipt((host.echo_dir / 'requests.jsonl').read_bytes().splitlines(), token, reply['source_ip'],
                 digest, len(token), sources.setdefault(role, {}))
