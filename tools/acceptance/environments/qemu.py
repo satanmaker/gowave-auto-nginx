@@ -105,14 +105,16 @@ def stop(process, facts):
     facts['exit'] = process.returncode
 
 
-def launch(stack, root, base, accelerator, role, facts):
+def launch(stack, root, base, accelerator, role, facts, resources):
     directory = root / role
     directory.mkdir(mode=0o700)
     serial = uuid.uuid4().hex[:18]
     iso = seed(directory, serial)
     disk = directory / 'root.qcow2'
     command('qemu-img', 'create', '-f', 'qcow2', '-F', 'qcow2', '-b', base, disk, '5G')
-    process = subprocess.Popen(['qemu-system-x86_64', '-accel', accelerator, '-m', '1024', '-smp', '1',
+    cpus, gib = resources
+    facts.update(requested_vcpus=cpus, requested_memory_bytes=gib * 2**30)
+    process = subprocess.Popen(['qemu-system-x86_64', '-accel', accelerator, '-m', str(gib * 1024), '-smp', str(cpus),
         '-display', 'none', '-monitor', 'none', '-serial', 'file:console', '-qmp', 'unix:qmp,server=on,wait=off',
         '-drive', 'file=root.qcow2,if=none,id=root,format=qcow2', '-device', 'virtio-blk-pci,drive=root,serial=' + serial,
         '-cdrom', iso, '-netdev', 'user,id=mgmt,restrict=on,hostfwd=tcp:127.0.0.1:0-:22',
@@ -136,7 +138,7 @@ def inspect_guest(process, directory, facts):
     block, = [item['inserted'] for item in query(directory, 'query-block') if item['device'] == 'root']
     disk = directory / block['file']
     if (not disk.samefile(directory / 'root.qcow2') or block['ro'] or block['backing_file_depth'] != 1
-            or facts['vcpus'] != 1 or facts['memory_bytes'] != 2**30):
+            or facts['vcpus'] != facts['requested_vcpus'] or facts['memory_bytes'] != facts['requested_memory_bytes']):
         raise ValueError('QMP не подтвердил диск изменений или ресурсы')
     facts['disk_inode'] = disk.stat().st_ino
     network = query(directory, 'human-monitor-command', {'command-line': 'info usernet'})
@@ -189,7 +191,8 @@ if grep -Eq '^(gowave|xray|nginx)' /run/gowave-inspect.units; then exit 1; fi
         raise ValueError('Не подтверждена чистая загрузка гостя')
     distro, kernel, boot, serial, size, lines, cpus, memory = probe.stdout.decode().splitlines()
     facts.update(guest_cpus=int(cpus), guest_memory_kib=int(memory), active_swap_devices=0)
-    if int(cpus) != facts['vcpus'] or not 768 * 1024 <= int(memory) <= facts['memory_bytes'] // 1024:
+    total_kib = facts['memory_bytes'] // 1024
+    if int(cpus) != facts['vcpus'] or not total_kib - 256 * 1024 <= int(memory) <= total_kib:
         raise ValueError('Гость не подтвердил ресурсы QEMU')
     facts.update(distribution=distro, kernel=kernel, boot_id=str(uuid.UUID(boot)), disk_serial=serial,
                  disk_bytes=int(size), journal_lines=int(lines))
@@ -212,13 +215,19 @@ def preflight(cell, owner):
         local = cell['identity_source'] == 'local' and not os.environ.get('CI') and not os.environ.get('GITHUB_ACTIONS')
         if accelerator not in ('kvm', 'tcg') or (accelerator != 'kvm' and not (local and cell['profile'] == 'diagnostic')):
             raise ValueError('Для ПСИ требуется KVM')
+        mode = os.environ.get('GOWAVE_QEMU_RESOURCES', '1/1')
+        resources = {'1/1': (1, 1), '1/2': (1, 2), '2/3': (2, 3)}.get(mode)
+        if not resources or (mode != '1/1' and cell['profile'] != 'diagnostic'):
+            raise ValueError('Недопустимый режим ресурсов QEMU для профиля')
+        facts['resource_mode'] = mode
         workspace = Path('artifacts').resolve()
         workspace.mkdir(mode=0o700, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='gw-', dir=workspace) as tmp, ExitStack() as stack:
             root = Path(tmp)
             base = image(cell['distribution'], root, facts)
             roles = ('panel', 'remote-node-1')
-            guests = [launch(stack, root, base, accelerator, role, facts['guests'].setdefault(role, {})) for role in roles]
+            guests = [launch(stack, root, base, accelerator, role, facts['guests'].setdefault(role, {}), resources)
+                      for role in roles]
             for role, guest in zip(roles, guests, strict=True):
                 data = facts['guests'][role]
                 inspect_guest(*guest, data)

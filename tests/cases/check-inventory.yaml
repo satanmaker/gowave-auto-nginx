@@ -3,7 +3,7 @@ base: fa3b57c
 entries:
 - id: CHK-d91a68cc24cc
   path: tools/acceptance/environments/qemu.py
-  location: inspect_guest:inline@167
+  location: inspect_guest:inline@169
   kind: embedded
   fingerprint: d4f008de4c450077329794658019675411c5808dbcd1bc730d95addb904e59e8
   category: embedded-check
