@@ -1,5 +1,6 @@
 """Пилот в гостях; команды целей идут через SSH, службы остаются вне ВМ."""
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import shlex
@@ -28,6 +29,8 @@ class Transport:
             return self.engine.exec(name, argv, check=check, input_text=input_text, timeout=timeout)
         result = self.targets[name].run(shlex.join(argv), payload=(input_text or '').encode(), timeout=timeout)
         if check and result.returncode:
+            if argv[0] == 'curl':
+                raise ValueError(f'{self.targets[name].role}: curl exit={result.returncode}')
             raise RuntimeError('Не выполнена команда гостя')
         return subprocess.CompletedProcess([name], result.returncode, result.stdout.decode(), result.stderr.decode())
 
@@ -191,6 +194,29 @@ def execute(path, cell, archive):
                     requests.add(request)
                 observed[key].update(status='PASS', measurements=[measured])
         except Exception as error:
+            if 'reboot' in observed[key]['facts']:
+                diagnostic = state['after_reboot'] = {}
+                for role, operator in operators.items():
+                    sample = diagnostic[role] = {}
+                    for field, command in (
+                            ('networkd', 'systemctl is-active --quiet systemd-networkd'),
+                            ('dns', f'getent ahostsv4 {host.panel_domain}'),
+                            ('listener', 'ss -H -ltn sport = :443 | wc -l'),
+                            ('route', f'ip -j route get {host.plan.data_echo_ip}'),
+                            ('addresses', 'ip -j -4 address show')):
+                        try:
+                            result = operator.run(command, timeout=8)
+                            sample[field] = result.returncode
+                            if result.returncode:
+                                continue
+                            if field == 'route':
+                                sample['device'] = json.loads(result.stdout)[0]['dev']
+                            if field == 'addresses':
+                                sample['interfaces'] = [row['ifname'] for row in json.loads(result.stdout)]
+                            if field == 'listener':
+                                sample['listeners'] = int(result.stdout)
+                        except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as problem:
+                            sample[field] = type(problem).__name__
             terminal = getattr(host, 'terminal_failure', {})
             failed = isinstance(error, AssertionError) or terminal.get('exit') not in (0, 255, None)
             observed[key].update(status='FAIL' if failed else 'INCOMPLETE',
