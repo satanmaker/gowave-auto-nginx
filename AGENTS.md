@@ -140,11 +140,11 @@ A green exit status is not evidence that a change landed. `"exited 0"` and `"liv
 
 ## 7. Git: Branches, Pull Requests and `develop`
 
-1. **Branch first**: work only on `feature/<topic>` created from `develop`. Never push directly to `develop` or `main`, including task checkoffs and documentation.
-2. **Merge only by pull request and only as a squash**: after every required check is green, run `gh pr merge <N> --squash --delete-branch`. Never use `--merge`, `--rebase` or `--admin`, and never land a feature branch on `develop` by hand.
+1. **Выбор ветки.** Самостоятельное изменение: `feature/<topic> → develop`. Составное изменение с зависимыми этапами: `feature/<stage> → feature/<topic> → develop`. Самостоятельную или общую ветку создавай от актуального `develop`, каждую дочернюю — от актуальной общей ветки. Зависимость принята после слияния PR предшественника в общую ветку и выполнения предусмотренных контрольных условий. В `develop` направляй один итоговый PR всего готового изменения. Never push directly to `develop` or `main`, including task checkoffs and documentation.
+2. **Для этапов и готовых изменений — только PR со squash**. Перед принятием этапа проверь его результат, проведи независимое ревью и анализ влияния. Если проверки для `develop` не запускаются на дочернем PR, выполни требуемые для этапа проверки отдельно и приложи доказательства. Отсутствие статусов не означает успех. На обоих уровнях после успешных обязательных проверок выполни `gh pr merge <N> --squash --delete-branch`. Never use `--merge`, `--rebase` or `--admin`, and never land a feature branch on `develop` by hand.
 3. **A red required check is fixed on the pull request branch** with another commit; do not bypass it or rerun until it passes.
 4. **Never rewrite the history of `develop` or `main`**: no force-push, `reset` or `rebase` on shared branches. Squash your own commits inside the feature branch before merging.
-5. **After the merge** run `git fetch --prune`, fast-forward the local `develop`, and delete the local feature branch; a merged branch is never reused.
+5. **После слияния рабочего PR** выполни `git fetch --prune`, обнови без расхождения истории локальную целевую ветку (общую для этапа, `develop` для итогового PR). Удали только принятую исходную ветку, не используй её повторно.
 6. **Releases** are pull requests from `develop` into `main`, merged with a merge commit (not a squash) and tagged on that merge commit.
 
 The `develop` ruleset allows only squash merges and has no bypass actor, so GitHub rejects a direct push or any other merge method; `python3 -m tools.readme_audit` keeps these rules present in `CONTRIBUTING.md` and this file.

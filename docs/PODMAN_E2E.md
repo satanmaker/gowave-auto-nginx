@@ -14,6 +14,16 @@ product's own client and the probes are written to — is recorded in
 `tests/cases/matrix.yaml` and `tests/cases/catalog.yaml`; the nonroot suite
 audits those sources rather than parsing this page.
 
+## Добавление истории
+
+1. Сверьте [исходные планы](../tests/cases/BASELINE.md) и `python3 -m tools.podman_e2e.registry show`. Найдите прежний `id`, `source`, действие и наблюдение. Ссылка на уже существующее наблюдение ведёт к тому же переходу, а не ко второму исполнителю. Разные условия (например, блокировка API выпусков при регистрации) сохраняйте отдельно.
+2. В `tests/cases/` согласуйте `behaviors.yaml`, `traceability.yaml`, `matrix.yaml`, при необходимости `scenarios.yaml`, `promotions.yaml` и `gates.yaml`. Измените объявление исполнителя и источник генерации каталога. Для наблюдений вне каталога укажите место в `external_observations.py`. Учитывайте изменённые проверки в `check-inventory.yaml` и ведомости переноса.
+3. В `acceptance_transitions.py` задайте предшественника, вход, штатное действие, ожидаемое состояние, роли, возможности, разрешения и профиль. `state` — классификация каталога, а не вход стенда. Для новой чистой установки нужен собственный ID. Не подменяйте пользовательскую команду вызовом среды. Прежние части AIO видны для сверки, выбирать их в новом пути не нужно.
+4. Выполните `python3 -m tools.podman_e2e.catalog generate`, `python3 -m tools.test_map generate`, затем `python3 -m tools.podman_e2e.catalog check`, `python3 -m tools.podman_e2e.trace --strict`, `python3 -m tools.test_map check`, `python3 -m tools.podman_e2e.registry check`, `python3 -m tools.mock_audit` и `python3 -m tools.verification_migration check`.
+5. В PR укажите реальные отказ и успешный результат, сторону измерения и пропуски. Статическая сверка не доказывает выполнение, не разрешает удалять старую проверку и не закрывает отложенные сочетания RC-1…RC-5.
+
+Аудит проверяет граф и привязки по исходным файлам, прямые импорты и буквальные команды в описании переходов, `tools/acceptance`, `tests/acceptance` и `tools/stories` вне адаптеров и реализаций сред. Он не разрешает произвольные динамические импорты, сборку команды из переменных и косвенные вызовы. Для таких случаев в PR обязателен разбор пути от пользователя до процесса и внешнего наблюдения. Ссылки на прежние исполнители служат для сравнения и не разрешают засчитать повторный запуск.
+
 ## Проверка установочного комплекта
 
 Режим `--runtime-archive /absolute/path/runtime.tar.gz` проверяет и распаковывает

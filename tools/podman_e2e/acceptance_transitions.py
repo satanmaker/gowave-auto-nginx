@@ -1,0 +1,115 @@
+"""Переходы реестра: исходные привязки не являются вторыми исполнителями."""
+from __future__ import annotations
+
+from . import groups
+
+
+BACKUPS = ('MN-BACKUP', 'MN-BACKUP-VOL', 'MN-BACKUP-BAD', 'NEG-11-12', 'MN-RESTORE')
+CLEAN = {'aio': 'clean-aio', 'panel': 'clean-panel'}
+PROFILES = ['development', 'release', 'diagnostic', 'live-vps']
+
+
+def transitions(rows: list[dict]) -> list[dict]:
+    steps = {}
+    producers = {}
+
+    def add(key, start, end, action, observation, owner, *, profiles=PROFILES, requires=(), roles=(), after=()):
+        if key in steps:
+            raise ValueError(f'{key}: повторный переход')
+        dependencies = list(dict.fromkeys([*producers.get(start, []), *after]))
+        steps[key] = {
+            'id': key, 'input_state': start, 'output_state': end, 'action': action,
+            'observation': observation, 'owner': owner, 'depends_on': dependencies,
+            'profiles': profiles, 'capabilities': list(requires), 'roles': list(roles),
+            'permissions': (['operator-confirmation', 'verified-host-keys'] if 'public-network' in requires
+                            else ['isolated-target'] if start != 'source' else ['read-source']),
+        }
+        if end != start:
+            producers[end] = [key]
+
+    add('aio/install', CLEAN['aio'], 'local', 'install', 'Панель и локальная нода работают', 'installation',
+        requires=['fresh-target'], roles=['panel', 'local-node'])
+    add('local/traffic', 'local', 'local-proven', 'subscribe-and-transfer', 'Получатель видит локальную ноду',
+        'protocols', requires=['distinct-egress'], roles=['client', 'receiver', 'local-node'])
+    add('remote/add-first', 'local-proven', 'one-remote', 'node add', 'Регистрация и оба выхода',
+        'node-management', requires=['ssh', 'distinct-egress'], roles=['panel', 'remote-node-1', 'client', 'receiver'])
+    add('remote/add-second', 'one-remote', 'expanded', 'node add', 'Сохранены старые и добавлен новый выход',
+        'node-management', requires=['ssh', 'distinct-egress'], roles=['panel', 'remote-node-2', 'client', 'receiver'])
+    add('panel/install', CLEAN['panel'], 'empty-panel', 'install panel-only',
+        'Пустая Панель, нет локальной ноды и её трафика', 'installation', requires=['fresh-target'], roles=['panel'])
+    add('panel/first', 'empty-panel', 'panel-one', 'node add', 'Первая регистрация и удалённый выход',
+        'node-management', requires=['ssh'], roles=['panel', 'remote-node-1'])
+    add('panel/second', 'panel-one', 'panel-pair', 'node add', 'Работает вторая удалённая нода',
+        'node-management', requires=['ssh'], roles=['panel', 'remote-node-2'])
+    add('panel/third', 'panel-pair', 'panel-three', 'node add', 'Три ноды при отдельной Панели',
+        'node-management', requires=['four-targets'], roles=['panel', 'remote-node-3'])
+
+    for state in ('local-proven', 'expanded'):
+        previous = []
+        for case in BACKUPS:
+            key = f'{state}/{case}'
+            add(key, state, state, case, 'Исход операции и сохранность доступа', 'recovery',
+                requires=['backup-v1'], after=previous, roles=['panel', 'local-node'] +
+                (['remote-node-1', 'remote-node-2'] if state == 'expanded' else []))
+            previous = [key]
+    steps['remote/add-first']['depends_on'].append('local-proven/MN-RESTORE')
+
+    previous_disk_step = []
+    disk = 'guest-disk'
+    assignments = {}
+    for row in rows:
+        env = row['conditions']['environment']
+        topology = row.get('topology')
+        journey = row['journey_id']
+        profiles = PROFILES
+        requires = ['product-cli']
+        if env == 'static':
+            state, requires, profiles = 'source', ['repository'], ['static']
+        elif env == 'qemu':
+            state = disk
+            requires, profiles = ['cold-boot', 'persistent-disk'], ['release', 'diagnostic']
+        elif env in ('live-vps', 'live-only'):
+            state, requires, profiles = 'public-targets', ['public-network'], ['live-vps']
+        elif topology == 'aio':
+            state = 'local-proven'
+        elif topology == 'multi-node':
+            state = 'expanded'
+        elif journey.startswith('PO-CASCADE'):
+            state = 'panel-three' if 'FANOUT' in journey or 'SHARED' in journey else 'panel-pair'
+        elif journey.startswith('PO-SQUAD'):
+            state = 'panel-one'
+        else:
+            state = 'empty-panel'
+        key = f"{state}/{row['step_id']}"
+        if journey in BACKUPS and topology == 'multi-node':
+            key = f'expanded/{journey}'
+        elif topology and env != 'live-only':
+            key = {'AIO-INSTALL': 'aio/install', 'PO-INSTALL': 'panel/install',
+                   'MN-INSTALL': 'aio/install', 'NODE-04': 'remote/add-first'}.get(journey, key)
+        if journey == 'MN-INSTALL':
+            row['transfer'] = 'reference'
+        if row['transfer'] != 'reference':
+            owner, source = assignments.setdefault(key, (row['owner'], row['source']))
+            if owner != row['owner']:
+                raise ValueError(f"{key}: второй владелец: {source} и {row['source']}")
+        if key not in steps:
+            after = [f'{state}/{dep}' for dep in row.get('depends_on', [])]
+            end = state
+            if env == 'qemu':
+                after.extend(previous_disk_step)
+                previous_disk_step = [key]
+                disk = end = {'cold-boot-restore-node': 'node-restored',
+                              'cold-boot-restore-panel': 'restored-disk'}.get(row['step_id'], state)
+                if row['step_id'] == 'cold-boot-preserved':
+                    after.extend(['guest-disk/cold-boot-installed-complete', 'restored-disk/cold-boot-restored-complete'])
+            add(key, state, end, row['input'], row['observation'], row['owner'],
+                profiles=profiles, requires=requires, roles=row['roles'], after=after)
+        row['transition'] = key
+        row['legacy_owner'] = row['owner']
+        row['owner'] = steps[key]['owner']
+        if topology and journey in groups.GROUP_CASES[groups.RECOVERY].get(topology, ()):
+            row['recovery'] = topology
+            before_expansion = steps['remote/add-first']['depends_on']
+            if topology == 'aio' and key not in before_expansion:
+                before_expansion.append(key)
+    return list(steps.values())

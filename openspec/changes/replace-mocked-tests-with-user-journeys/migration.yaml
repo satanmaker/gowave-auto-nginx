@@ -638,6 +638,56 @@ sources:
   baseline:
     sha256: 0649ae0ab583e40016f29048417f63e5d98679e9d4ce05cc38ec0b1861a3ef98
     checks: []
+- path: tools/podman_e2e/catalog_observations.py
+  baseline:
+    sha256: 351874abc180e68468387c84a43c57ae61f532e72ef9e701996e66e04b0eb6ad
+    checks: []
+  promise: Связать обещания трёх топологий и статических проверок с исходными строками.
+  substitution: Учитывается структура реальных файлов, не исполнение.
+  decision: audit
+  successor: python3 -m tools.podman_e2e.registry show
+  evidence: В выводе сопоставлены ID каталога и сценарии traceability.yaml.
+  replacement: proven
+- path: tools/podman_e2e/external_observations.py
+  baseline:
+    sha256: 76ecc4462e12992852e29c79e80ffcdcf4abd7b0f8c822f97ac6277f3b547343
+    checks: []
+  promise: Сохранить места наблюдений QEMU и VPS вне каталога.
+  substitution: Чтение исходных файлов не подтверждает передачу.
+  decision: audit
+  successor: python3 -m tools.podman_e2e.registry show
+  evidence: Вывод содержит места наблюдений обеих сред и открытые пробелы.
+  replacement: proven
+- path: tools/podman_e2e/acceptance_transitions.py
+  baseline:
+    sha256: c26c7ec5aae9c18ce1eafe2a77c58a81a71394c444939b56888e6d79c99bfe7f
+    checks: []
+  promise: Строить переходы по исходным наблюдениям.
+  substitution: Граф зависимостей не подменяет результат установки.
+  decision: audit
+  successor: python3 -m tools.podman_e2e.registry show
+  evidence: В выводе различимы чистые входы и обе группы восстановления.
+  replacement: proven
+- path: tools/podman_e2e/registry_audit.py
+  baseline:
+    sha256: 8f49621b144a475ccac8f7b3bc6e0e15c1774174f6575a5104aa54ca5de79a94
+    checks: []
+  promise: Отклонять несовместимые привязки до первого действия.
+  substitution: Не подменяет наблюдения на сервере.
+  decision: audit
+  successor: python3 -m tools.podman_e2e.registry check
+  evidence: Привязки проверяются отдельным процессом на копии рабочих файлов.
+  replacement: proven
+- path: tools/podman_e2e/registry.py
+  baseline:
+    sha256: 30e5775767b9337c30bdc19c46ce2848c5ef5b8244969273831740bb3005bc72
+    checks: []
+  promise: Сопоставить каталог с ведомостью переноса и PARITY.md.
+  substitution: Статическая сверка не выдаёт допуска.
+  decision: audit
+  successor: python3 -m tools.podman_e2e.registry check
+  evidence: Ведомость построена на исходных файлах проекта.
+  replacement: proven
 - path: tools/podman_e2e/catalog.py
   baseline:
     sha256: 6cb7b626fbeeb00ca5b35524eeed305cb51780e8549f4620def1097d5604aa4a

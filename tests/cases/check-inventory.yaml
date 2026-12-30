@@ -1,6 +1,15 @@
 schema: gowave-check-inventory/v1
 base: fa3b57c
 entries:
+- id: CHK-af5be7e6d847
+  path: tools/podman_e2e/registry_audit.py
+  location: audit
+  kind: function
+  fingerprint: 5e07d21c044234858624dd090a806d93e67d031b661761f85422a1f0cc63e064
+  category: static-audit
+  behavior: Сверить владельцев, зависимости, состояния и привязки реестра.
+  decision: keep
+  rationale: Отдельная команда читает исходные файлы, не заменяя испытания продукта.
 - id: CHK-080f8ce2559b
   path: .github/actions/podman-acceptance-cell/action.yml
   location: runs:Execute acceptance suite

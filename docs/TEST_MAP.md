@@ -11,6 +11,12 @@ promise that owns it, and the journey column lists where its step is cited.
 | ---: | ---: | ---: | ---: | ---: |
 | 344 | 60 | 269 | 11 | 0 |
 
+## Перенос наблюдений
+
+[Исходные планы и границы доказательств](../tests/cases/BASELINE.md) · [Добавление истории](PODMAN_E2E.md#добавление-истории)
+
+`python3 -m tools.podman_e2e.registry show` связывает строки каталога, статические проверки, QEMU и VPS с переходами. Счётчики выше относятся к исходным записям, не к числу выполненных шагов. Открытые разрывы переноса указаны в `observations[].gap`, отдельно от пропусков исходной таблицы.
+
 ## Case catalog
 
 | Case | Requirement | Environment | State | Topologies | Behaviour | Assertion |
