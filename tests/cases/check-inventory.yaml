@@ -358,7 +358,7 @@ entries:
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:Install QEMU and initramfs dependencies
   kind: ci-step
-  fingerprint: ac9ee28a44b7d4bf9a0834f31b8047ab484f2368aa97f653d407c47195860df3
+  fingerprint: 68a72586e6ff51571db037edd9b4a096dcb537c1c44e4a5b39b8ebf9d76c57f3
   category: ci-step
   behavior: 'Шаг CI jobs.qemu-cold-boot:Install QEMU and initramfs dependencies в .github/workflows/systemd-acceptance.yml:
     исполняемая команда shell/heredoc.'

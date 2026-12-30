@@ -40,8 +40,8 @@ jobs:
     - name: Install QEMU and initramfs dependencies
       run: 'sudo apt-get update
 
-        sudo apt-get install -y --no-install-recommends qemu-system-x86 cpio gzip
-        e2fsprogs python3-yaml
+        sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils
+        libarchive-tools python3-yaml
 
         '
     - name: Build the runtime candidate for install and restore
