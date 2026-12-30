@@ -188,7 +188,7 @@ python3 -m tools.run_acceptance --profile diagnostic --environment qemu \
   --preflight --output-dir artifacts/debian-13-inspection
 ```
 
-Укажите новый каталог для каждого запуска. Нужны Git, Python 3.11 или новее с
+Укажите новый каталог для каждого запуска. Нужны Git, Python 3.10 или новее с
 PyYAML, `qemu-system-x86_64` с пользовательской сетью, `qemu-img`, `bsdtar`
 с поддержкой ISO 9660, `curl` и клиент OpenSSH с `ssh-keygen` и `ssh-keyscan`.
 Две ВМ получают по 1 vCPU, 1 ГиБ ОЗУ и отдельному диску изменений на 5 ГиБ.

@@ -1,4 +1,4 @@
-"""Два моста попытки: службы и передача, без общих портов на хосте."""
+"""Две сети Podman на попытку: для служб и передачи данных, без общих портов на хосте."""
 import fcntl
 from hashlib import sha256
 import ipaddress
@@ -52,17 +52,17 @@ class Services(Pair):
         for index, name in enumerate((self.network, self.data_network)):
             info, = json.loads(self.podman._run(['network', 'inspect', name]).stdout)
             if info['labels']['gowave.e2e.run'] != self.context.run_id:
-                raise ValueError('Мост не принадлежит попытке')
-            bridge = info['network_interface']
+                raise ValueError('Сеть Podman не принадлежит попытке')
+            network_interface = info['network_interface']
             tap = stack.enter_context(open('/dev/net/tun', 'r+b', buffering=0))
             # Непостоянный IFF_TAP | IFF_NO_PI исчезает при закрытии последнего дескриптора.
             result = fcntl.ioctl(tap, 0x400454ca, struct.pack('16sH22x', b'gw%d', 0x1002))
             interface = result[:16].split(b'\0')[0].decode()
-            command('ip', 'link', 'set', 'dev', interface, 'master', bridge, 'up')
-            if not (Path('/sys/class/net') / interface / 'master').samefile(Path('/sys/class/net') / bridge):
-                raise ValueError('Не подтверждено подключение к мосту')
+            command('ip', 'link', 'set', 'dev', interface, 'master', network_interface, 'up')
+            if not (Path('/sys/class/net') / interface / 'master').samefile(Path('/sys/class/net') / network_interface):
+                raise ValueError('Не подтверждено подключение TAP к интерфейсу сети Podman')
             mac = '52:54:00:' + ':'.join(f'{byte:02x}' for byte in uuid4().bytes[:3])
-            facts.setdefault('links', []).append({'tap': interface, 'bridge': bridge, 'mac': mac})
+            facts.setdefault('links', []).append({'tap': interface, 'bridge': network_interface, 'mac': mac})
             fds.append(tap.fileno())
             args.extend(['-netdev', f'tap,id=lan{index},fd={tap.fileno()}', '-device',
                          f'virtio-net-pci,netdev=lan{index},mac={mac}'])

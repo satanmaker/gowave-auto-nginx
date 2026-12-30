@@ -1,6 +1,5 @@
 """Осмотр чистых гостей на независимых дисках изменений."""
 from contextlib import ExitStack
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,6 +12,8 @@ import time
 import uuid
 
 import yaml
+
+from tools.podman_e2e.result_v2 import sha256_file
 
 from .operator import Operator
 
@@ -35,8 +36,7 @@ def image(distribution, root, facts):
         subprocess.run(['curl', '--proto', '=https', '--fail', '--silent', '--show-error', '--location',
                         '--max-time', '600', '--output', base, pin['url']], check=True)
         base.chmod(0o400)
-    with base.open('rb') as stream:
-        actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+    actual = sha256_file(base)
     facts['image'] = {**pin, 'actual': actual}
     if actual != pin['sha256']:
         raise ValueError('Неверная сумма облачного образа')
@@ -122,7 +122,7 @@ def launch(stack, root, base, accelerator, role, facts, resources, services):
         '-device', 'virtio-net-pci,netdev=mgmt', *devices], cwd=directory, pass_fds=fds, stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL, stderr=stack.enter_context((directory / 'stderr').open('wb')))
     stack.callback(stop, process, facts)
-    facts.update(pid=process.pid, serial=serial, seed_sha256=hashlib.sha256(iso.read_bytes()).hexdigest())
+    facts.update(pid=process.pid, serial=serial, seed_sha256=sha256_file(iso))
     return process, directory
 
 
