@@ -73,8 +73,12 @@ def execute(path, cell, archive):
             facts = registration(evidence, nodes, hosts, squad, host.logins())
             observed[key] = {'status': 'PASS', 'facts': facts}
         except Exception as error:
-            observed[key].update(status='FAIL' if isinstance(error, AssertionError) else 'INCOMPLETE',
-                                 reason=type(error).__name__)
+            terminal = getattr(host, 'terminal_failure', {})
+            failed = isinstance(error, AssertionError) or terminal.get('exit') not in (0, 255, None)
+            observed[key].update(status='FAIL' if failed else 'INCOMPLETE',
+                                 reason=terminal.get('reason', type(error).__name__))
+            if terminal:
+                observed[key]['facts']['terminal'] = terminal
             raise
         finally:
             write_record(path / 'pair-steps.json', observed)

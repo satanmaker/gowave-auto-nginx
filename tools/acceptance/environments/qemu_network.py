@@ -17,6 +17,17 @@ from .qemu import command
 
 
 class Services(Pair):
+    def install(self):
+        from tools.podman_e2e.terminal_driver import TerminalDriverError
+        import re
+        try:
+            return super().install()
+        except TerminalDriverError as error:
+            code = re.search(r'; exit=(-?\d+);', str(error))
+            self.terminal_failure = {'reason': type(error).__name__,
+                                     'exit': int(code[1]) if code else None}
+            raise RuntimeError(type(error).__name__) from None
+
     def _start_target(self):
         self._ca_dir = self.context.secret_dir / 'client-ca'
         self._ca_dir.mkdir(mode=0o700)
@@ -79,6 +90,9 @@ class Services(Pair):
             zone = topology.DNS_ZONE_SUFFIX
             external = [str(ipaddress.ip_address(value)) for value in self.egress_resolvers]
             config = (f"set -eu; if systemctl is-active --quiet systemd-resolved; then "
+                      'mkdir -p /run/systemd/resolved.conf.d; '
+                      f"printf '[Resolve]\\nDNS={' '.join(external)}\\nDomains=~.\\n' "
+                      '> /run/systemd/resolved.conf.d/90-acceptance.conf; systemctl restart systemd-resolved; '
                       f"dev=$(ip -o route get {plan.dns_ip} | awk '{{print $3}}'); "
                       f'resolvectl dns "$dev" {plan.dns_ip}; resolvectl domain "$dev" ~{zone}; '
                       'resolvectl default-route "$dev" no; resolvectl flush-caches; '
@@ -109,6 +123,15 @@ class Services(Pair):
             if not matched or dns.returncode or dns.stdout.split()[:1] != [plan.target_ip.encode()]:
                 raise ValueError('Не подтверждён адрес Панели из гостя')
             guest['dns'] = True
+            mirror = 'deb.debian.org' if self.distribution.startswith('debian') else 'archive.ubuntu.com'
+            lookup = operator.run(f'getent ahostsv4 {mirror}')
+            guest['mirror_dns'] = lookup.returncode == 0 and bool(lookup.stdout.strip())
+            if not guest['mirror_dns']:
+                raise ValueError('Гость не разрешил имя зеркала пакетов')
+            probe = operator.run(f'timeout 10 bash -c "exec 3<>/dev/tcp/{mirror}/80"')
+            guest['mirror_tcp'] = probe.returncode
+            if probe.returncode:
+                raise ValueError('Гость не подключился к зеркалу пакетов')
             token = uuid4().hex
             script = ("python3 -c 'import http.client,sys; c=http.client.HTTPConnection(sys.argv[1],int(sys.argv[2]),timeout=5); "
                       "c.request(\"POST\",\"/measure\",sys.argv[3],{\"X-Request-Id\":sys.argv[3]}); "
