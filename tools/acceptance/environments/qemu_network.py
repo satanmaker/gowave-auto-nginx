@@ -27,7 +27,8 @@ class Services(topology.MultiNodeTopology):
 
     def create(self):
         topology.AioTopology.create(self)
-        self.podman.network_connect(self.client_name, self.data_network, ip=self.plan._address(210, self.plan.data_subnet))
+        self.client_data_ip = self.plan._address(topology.CLIENT_OFFSET, self.plan.data_subnet)
+        self.podman.network_connect(self.client_name, self.data_network, ip=self.client_data_ip)
         return self
 
     def persist_setup(self):
@@ -63,10 +64,12 @@ class Services(topology.MultiNodeTopology):
             guest = facts['guests'][role]
             panel = role == 'panel'
             addresses = (plan.target_ip, plan.data_target_ip) if panel else (plan.node_ip, plan.data_node_ip)
-            for link, address in zip(guest['links'], addresses, strict=True):
+            for link, address, block in zip(guest['links'], addresses, (plan.subnet, plan.data_subnet), strict=True):
+                network = ipaddress.ip_network(block)
+                link['prefix'] = network.prefixlen
                 script = (f"set -eu; dev=$(grep -lFx '{link['mac']}' /sys/class/net/*/address); "
                           'dev=${dev%/address}; dev=${dev##*/}; ip link set "$dev" up; '
-                          f'ip address replace {address}/24 dev "$dev"; ')
+                          f'ip address replace {address}/{network.prefixlen} dev "$dev"; ')
                 if address == addresses[0]:
                     script += f'ip route replace default via {gateway} dev "$dev"; '
                 operator.run(script).check_returncode()
@@ -93,7 +96,7 @@ class Services(topology.MultiNodeTopology):
             plan.data_echo_ip, str(topology.ECHO_HTTP_PORT), token])
         events = (self.echo_dir / 'requests.jsonl').read_bytes().splitlines()
         event, = [row for row in map(json.loads, events) if row['request_id'] == token]
-        if reply.stdout.strip() != '403' or not event.get('denied') or event['source_ip'] != plan._address(210, plan.data_subnet):
+        if reply.stdout.strip() != '403' or not event.get('denied') or event['source_ip'] != self.client_data_ip:
             raise ValueError('Не подтверждён запрет прямой передачи')
         samples['client'] = {'request_id': token, 'status': 403, 'lines': len(events),
                              'source_sha256': sha256(event['source_ip'].encode()).hexdigest()}
