@@ -78,7 +78,12 @@ def seed(directory, serial):
 def query(directory, name, arguments=None):
     with socket.socket(socket.AF_UNIX) as channel:
         channel.settimeout(5)
-        channel.connect(str(directory / 'qmp'))
+        # Вложенная рабочая копия может превысить предел sun_path в 107 байт.
+        fd = os.open(directory, os.O_DIRECTORY)
+        try:
+            channel.connect(f'/proc/self/fd/{fd}/qmp')
+        finally:
+            os.close(fd)
         with channel.makefile('rwb') as stream:
             if 'QMP' not in json.loads(stream.readline()):
                 raise ValueError('Нет приветствия QMP')
