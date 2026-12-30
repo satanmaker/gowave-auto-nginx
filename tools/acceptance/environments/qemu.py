@@ -402,11 +402,13 @@ def _inspect_kept_guest(process, directory, facts, state_guest):
     if not forwarding:
         raise ValueError('QMP не подтвердил проброс SSH для снимка')
     hosts = directory / 'known_hosts'
-    entries = [line.split() for line in hosts.read_text(encoding='utf-8').splitlines() if line.strip()]
-    if not entries or len(entries[0]) < 3:
+    entries = [line.split() for line in hosts.read_text(encoding='utf-8').splitlines()
+               if line.strip() and not line.lstrip().startswith('#')]
+    keys = [entry for entry in entries if len(entry) >= 3 and entry[1].startswith(('ssh-', 'ecdsa-', 'sk-'))]
+    if not keys:
         raise ValueError('Нет ключа хоста восстановленного снимка')
     port = int(forwarding[1])
-    hosts.write_text(f'[127.0.0.1]:{port} {entries[0][1]} {entries[0][2]}\n', encoding='utf-8')
+    hosts.write_text(f'[127.0.0.1]:{port} {keys[0][1]} {keys[0][2]}\n', encoding='utf-8')
     os.chmod(hosts, 0o600)
     operator = Operator(directory.name, '127.0.0.1', directory / 'identity', hosts, port)
     while time.monotonic() < deadline and process.poll() is None:
