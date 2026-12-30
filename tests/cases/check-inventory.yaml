@@ -3,9 +3,9 @@ base: fa3b57c
 entries:
 - id: CHK-d91a68cc24cc
   path: tools/acceptance/environments/qemu.py
-  location: inspect_guest:inline@149
+  location: inspect_guest:inline@167
   kind: embedded
-  fingerprint: d91a68cc24cca4cf0ea5f2b606eb73200239fc48947a2317ed39d93ec10a1eb2
+  fingerprint: d4f008de4c450077329794658019675411c5808dbcd1bc730d95addb904e59e8
   category: embedded-check
   behavior: Проверить через SSH ОС, ядро, диск и чистоту гостя после cloud-init.
   decision: keep

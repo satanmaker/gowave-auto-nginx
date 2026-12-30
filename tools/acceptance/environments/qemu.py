@@ -40,6 +40,11 @@ def image(distribution, root, facts):
     facts['image'] = {**pin, 'actual': actual}
     if actual != pin['sha256']:
         raise ValueError('Неверная сумма облачного образа')
+    info = json.loads(command('qemu-img', 'info', '--output=json', base))
+    facts['image']['virtual_size'] = info['virtual-size']
+    if (base.stat().st_mode & 0o222 or info['format'] != 'qcow2' or 'backing-filename' in info
+            or not 0 < info['virtual-size'] <= 5 * 2**30):
+        raise ValueError('Нужен самостоятельный образ qcow2 только для чтения не более 5 ГиБ')
     return base
 
 
@@ -59,9 +64,14 @@ def seed(directory, serial):
     entries = command('bsdtar', '-tf', iso).decode().splitlines()
     if sorted(name for name in entries if name != '.') != sorted(allowed):
         raise ValueError('Неожиданный состав диска cloud-init')
-    for name, data in allowed.items():
-        if command('bsdtar', '-xOf', iso, name) != data:
-            raise ValueError('Содержимое cloud-init не соответствует разрешённому доступу')
+    metadata = command('bsdtar', '-xOf', iso, 'meta-data')
+    userdata = command('bsdtar', '-xOf', iso, 'user-data')
+    access = {'name': 'root', 'ssh_authorized_keys': [public]}
+    expected = json.dumps({'disable_root': False, 'ssh_pwauth': False, 'users': [access]}).encode()
+    if (metadata != json.dumps({'instance-id': serial}).encode()
+            or userdata != b'#cloud-config\n' + expected + b'\n'):
+        raise ValueError('Содержимое cloud-init не соответствует разрешённому доступу')
+    iso.chmod(0o400)
     return iso
 
 
@@ -121,6 +131,14 @@ def inspect_guest(process, directory, facts):
             raise ValueError('QEMU не запустил QMP')
         time.sleep(0.1)
     facts['kvm'] = query(directory, 'query-kvm')['enabled']
+    facts['vcpus'] = len(query(directory, 'query-cpus-fast'))
+    facts['memory_bytes'] = query(directory, 'query-memory-size-summary')['base-memory']
+    block, = [item['inserted'] for item in query(directory, 'query-block') if item['device'] == 'root']
+    disk = directory / block['file']
+    if (not disk.samefile(directory / 'root.qcow2') or block['ro'] or block['backing_file_depth'] != 1
+            or facts['vcpus'] != 1 or facts['memory_bytes'] != 2**30):
+        raise ValueError('QMP не подтвердил диск изменений или ресурсы')
+    facts['disk_inode'] = disk.stat().st_ino
     network = query(directory, 'human-monitor-command', {'command-line': 'info usernet'})
     forwarding = re.search(r'HOST_FORWARD\]\s+\d+\s+127\.0\.0\.1\s+(\d+)', network)
     if not forwarding:
@@ -155,7 +173,13 @@ uname -r
 cat /proc/sys/kernel/random/boot_id
 lsblk -dnro SERIAL /dev/vda
 lsblk -bdnro SIZE /dev/vda
-journalctl -b -u cloud-final.service -o cat --no-pager | wc -l
+journalctl -b -u cloud-final.service -o cat --no-pager > /run/gowave-cloud-final.log
+wc -l < /run/gowave-cloud-final.log
+getconf _NPROCESSORS_ONLN
+awk '/^MemTotal:/ {print $2}' /proc/meminfo
+test "$(wc -l < /proc/swaps)" -eq 1
+test ! -e /var/lib/cloud/instance/scripts/runcmd
+test ! -e /var/lib/cloud/instance/scripts/part-001
 for item in /opt/gowave /opt/gowave-node /usr/local/bin/xray /etc/nginx; do test ! -e "$item"; done
 systemctl list-unit-files --no-legend --no-pager > /run/gowave-inspect.units
 if grep -Eq '^(gowave|xray|nginx)' /run/gowave-inspect.units; then exit 1; fi
@@ -163,7 +187,10 @@ if grep -Eq '^(gowave|xray|nginx)' /run/gowave-inspect.units; then exit 1; fi
     facts['probe_exit'] = probe.returncode
     if probe.returncode:
         raise ValueError('Не подтверждена чистая загрузка гостя')
-    distro, kernel, boot, serial, size, lines = probe.stdout.decode().splitlines()
+    distro, kernel, boot, serial, size, lines, cpus, memory = probe.stdout.decode().splitlines()
+    facts.update(guest_cpus=int(cpus), guest_memory_kib=int(memory), active_swap_devices=0)
+    if int(cpus) != facts['vcpus'] or not 768 * 1024 <= int(memory) <= facts['memory_bytes'] // 1024:
+        raise ValueError('Гость не подтвердил ресурсы QEMU')
     facts.update(distribution=distro, kernel=kernel, boot_id=str(uuid.UUID(boot)), disk_serial=serial,
                  disk_bytes=int(size), journal_lines=int(lines))
     if serial != facts['serial'] or int(size) != 5 * 2**30 or not kernel or not int(lines):
@@ -182,9 +209,12 @@ def preflight(cell, owner):
     handlers = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)}
     root = None
     try:
-        if accelerator not in ('kvm', 'tcg') or (accelerator != 'kvm' and cell['profile'] != 'diagnostic'):
+        local = cell['identity_source'] == 'local' and not os.environ.get('CI') and not os.environ.get('GITHUB_ACTIONS')
+        if accelerator not in ('kvm', 'tcg') or (accelerator != 'kvm' and not (local and cell['profile'] == 'diagnostic')):
             raise ValueError('Для ПСИ требуется KVM')
-        with tempfile.TemporaryDirectory(prefix='gw-', dir=Path('artifacts').resolve()) as tmp, ExitStack() as stack:
+        workspace = Path('artifacts').resolve()
+        workspace.mkdir(mode=0o700, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix='gw-', dir=workspace) as tmp, ExitStack() as stack:
             root = Path(tmp)
             base = image(cell['distribution'], root, facts)
             roles = ('panel', 'remote-node-1')
@@ -194,7 +224,7 @@ def preflight(cell, owner):
                 inspect_guest(*guest, data)
                 if data['distribution'] != cell['distribution'] or data['kvm'] != (accelerator == 'kvm'):
                     raise ValueError('Не совпадает ОС или ускорение')
-            for key in ('boot_id', 'disk_serial', 'host_fingerprint'):
+            for key in ('boot_id', 'disk_serial', 'host_fingerprint', 'disk_inode'):
                 if len({item[key] for item in facts['guests'].values()}) != len(roles):
                     raise ValueError('Повтор идентичности гостя: ' + key)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
