@@ -802,8 +802,7 @@ from pathlib import Path
 
 (slug, boot1, boot2, boot3, subs2_path, subs3_path, traffic2_path, traffic3_path, out,
  kernel1, kernel2, kernel3, kvm1, kvm2, kvm3, cpus1, cpus2, cpus3,
- mem1, mem2, mem3, pid1, pid2, pid3, exit1, exit2, exit3, inode1, inode2, inode3) = sys.argv[1:33]
-accel = sys.argv[33]
+ mem1, mem2, mem3, pid1, pid2, pid3, exit1, exit2, exit3, inode1, inode2, inode3, accel) = sys.argv[1:33]
 subs2 = json.loads(Path(subs2_path).read_text(encoding="utf-8"))
 subs3 = json.loads(Path(subs3_path).read_text(encoding="utf-8"))
 traffic2 = json.loads(Path(traffic2_path).read_text(encoding="utf-8"))
