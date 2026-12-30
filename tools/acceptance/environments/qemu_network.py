@@ -4,10 +4,12 @@ from hashlib import sha256
 import ipaddress
 import json
 from pathlib import Path
+import shlex
 import struct
+import subprocess
 from uuid import uuid4
 
-from tools.podman_e2e import topology
+from tools.podman_e2e import ingress, topology
 from tools.podman_e2e.podman import require_rootful
 from .podman_pair import Pair, PairEngine
 from tools.podman_e2e.runner import RunContext
@@ -16,7 +18,20 @@ from .podman import _cleanup
 from .qemu import command
 
 
+class GuestIngress(ingress.PodmanBackend):
+    def spawn_probe(self, container, argv, timeout=ingress.SUMMARY_TIMEOUT_SECONDS):
+        operator = self.podman.targets.get(container)
+        if operator is None:
+            return super().spawn_probe(container, argv, timeout)
+        process = subprocess.Popen([*operator.command(), shlex.join(argv)], stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0)
+        return ingress.Session(operator.role, process, timeout=timeout)
+
+
 class Services(Pair):
+    def ingress_backend(self):
+        return GuestIngress(self.podman)
+
     def install(self):
         from tools.podman_e2e.terminal_driver import TerminalDriverError
         import re
