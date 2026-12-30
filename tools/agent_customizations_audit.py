@@ -424,6 +424,9 @@ def hook_journey(root, memory, tmpdir, hooks=None):
     command('git status', 'deny')
     policy.write_text(json.dumps(quiet))
     command('git status', 'allow')
+    command(f'gsudo env TMPDIR="{tmpdir}" tests/systemd/cold_boot.sh debian-13', 'allow')
+    command(f'TMPDIR="{tmpdir}" WORK_DIR={memory}/gowave-qemu-cold-audit bash tests/systemd/cold_boot.sh debian-13',
+            'deny', 'tmpfs')
     command(f'TMPDIR={memory} bash tests/systemd/cold_boot.sh debian-13', 'deny', 'tmpfs')
     command(f'qemu-system-x86_64 -hda {memory}/disk.qcow2', 'deny', 'tmpfs')
     heavy = 'python3 -m tools.run_acceptance --profile development'

@@ -3,6 +3,7 @@
 import re
 import subprocess
 import sys
+import time
 
 from .events import Decision, Event
 from .resources import processes, temporary
@@ -23,7 +24,11 @@ def leftovers(root, state):
             yield f"{row['name']} PID {pid}"
     initial = state.get('localZombies', 0)
     if zombies > initial:
-        yield f'Z: {initial} → {zombies}'
+        # Родитель может ещё забирать статус только что завершившегося процесса.
+        time.sleep(0.2)
+        _, zombies = processes(root, callers=callers)
+        if zombies > initial:
+            yield f'Z: {initial} → {zombies}'
     paths = state.get('tempPaths', [])
     if paths:
         patterns = [re.compile(re.sub(r'X{3,}', lambda m: '[a-zA-Z0-9]{%d}' % len(m[0]), re.escape(name)))

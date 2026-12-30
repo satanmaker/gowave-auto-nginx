@@ -275,7 +275,7 @@ def before(event: Event, policy: dict) -> Decision:
                     return rule
                 confirmations.append(rule.reason)
             if exe == 'cold_boot.sh' or (exe == 'bash' and args and Path(args[0]).name == 'cold_boot.sh'):
-                args = [*args, '--work-dir', env.get('WORK_DIR') or '/tmp']
+                args = [*args, '--work-dir', env.get('WORK_DIR') or env.get('TMPDIR') or '/tmp']
             run = heavy(exe, args)
             if exe in ('mkdir', 'mktemp') or run:
                 candidates = [*args, env.get('TMPDIR', ''), env.get('WORK_DIR', '')]
