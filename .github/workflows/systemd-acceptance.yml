@@ -69,9 +69,11 @@ jobs:
         sha256sum "$GOWAVE_RUNTIME_ARCHIVE"
         if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
           git worktree add --detach "$RUNNER_TEMP/legacy" 8d1281f28e22d5511d2ecaaea310b89e157a6a4d
-          sudo RUNTIME_ARCHIVE="$GOWAVE_RUNTIME_ARCHIVE" EVIDENCE_DIR="$RUNNER_TEMP/legacy-evidence" \
+          trap 'git worktree remove "$RUNNER_TEMP/legacy"' EXIT
+          sudo PYTHONDONTWRITEBYTECODE=1 RUNTIME_ARCHIVE="$GOWAVE_RUNTIME_ARCHIVE" EVIDENCE_DIR="$RUNNER_TEMP/legacy-evidence" \
             "$RUNNER_TEMP/legacy/tests/systemd/cold_boot.sh" "$DISTRO"
           git worktree remove "$RUNNER_TEMP/legacy"
+          trap - EXIT
           free -h
           df -h /tmp "$RUNNER_TEMP"
         fi
@@ -88,7 +90,9 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: qemu-traffic-failure-${{ matrix.alias }}-${{ github.run_id }}-${{ github.run_attempt }}
-        path: ${{ runner.temp }}/qemu-evidence/qemu-traffic-failure-${{ matrix.alias }}.json
+        path: |
+          ${{ runner.temp }}/qemu-evidence/qemu-traffic-failure-${{ matrix.alias }}.json
+          ${{ runner.temp }}/legacy-evidence/qemu-traffic-failure-${{ matrix.alias }}.json
         if-no-files-found: warn
         retention-days: 14
     - name: Upload QEMU cold boot evidence
