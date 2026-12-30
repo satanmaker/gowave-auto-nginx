@@ -650,7 +650,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/external_observations.py
   baseline:
-    sha256: 76ecc4462e12992852e29c79e80ffcdcf4abd7b0f8c822f97ac6277f3b547343
+    sha256: 9495b8119d976fbf9ee6231131a7caf519b231295688853d0a88c54e0f9dee91
     checks: []
   promise: Сохранить места наблюдений QEMU и VPS вне каталога.
   substitution: Чтение исходных файлов не подтверждает передачу.
@@ -1389,7 +1389,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/podman.py
   baseline:
-    sha256: 17f28a7167be4234faa38006c4f4a87bace5e223d5c98320a6e6e470bc3e49ec
+    sha256: 2827a10890fa7c20b1d06a0dc9929285a9a10236997fb04fc53e72d494262846
     checks: []
   promise: 'Реализация tools/podman_e2e/podman.py: Rootful subprocess/wait/exec и run-label ownership управляют ресурсами. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта.

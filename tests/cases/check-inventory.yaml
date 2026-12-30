@@ -182,7 +182,7 @@ entries:
   path: .github/workflows/lint-and-nonroot.yml
   location: jobs.static-lint-and-contracts:Standalone source contracts
   kind: ci-step
-  fingerprint: 377cffb64713e7b1d01a9c3cd8970af7ae46b56e81dbbf5c4668a8982b6280ba
+  fingerprint: e6d42b759165a8a32c8896eedfd20b83ecab66c6fe4df00eba33270873ae9a5b
   category: ci-step
   behavior: 'Шаг CI jobs.static-lint-and-contracts:Standalone source contracts в .github/workflows/lint-and-nonroot.yml: исполняемая
     команда shell/heredoc.'
@@ -4379,6 +4379,24 @@ entries:
   decision: keep
   rationale: Самопроверка запускает штатную команду отдельным процессом на реальных временных файлах и сверяет код выхода
     и диагностику.
+- id: CHK-bc95c8b1a426
+  path: tools/agent_customizations_audit.py
+  location: audit
+  kind: function
+  fingerprint: d7e666ad6f564f382d1b7b98ca49157c67b9d00f9f6893ed395a118b350ef4d6
+  category: static-audit
+  behavior: Проверка независимости ядра, заголовков, бюджетов и ссылок навыков, конфигурации событий и порогов.
+  decision: keep
+  rationale: Статические ограничения проверяются по файлам дерева без утверждений о выполнении команд.
+- id: CHK-f7eeafd32230
+  path: tools/agent_customizations_audit.py
+  location: self_check
+  kind: function
+  fingerprint: 20d461675880c9d2bce485b89e8e707d522c4a128f6e97429a4c677d7de78c90
+  category: self-check
+  behavior: Проверка команд аудита и помощников, сопоставление решений ядра и адаптера на реальных файлах.
+  decision: keep
+  rationale: Отдельные процессы читают временные копии, отчёты и показатели хоста; проверяются вывод, состояние и код выхода.
 baseline_violations: []
 resolved_violations:
 - id: CHK-db907de44d09

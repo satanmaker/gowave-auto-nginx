@@ -191,7 +191,7 @@ def observations(root: Path) -> list[dict]:
     for role in ('panel', 'remote-node'):
         for symbol, step, fact, proof in (
             ('check_private_key_file', 'key', 'Обычный файл ключа с безопасными правами и владельцем', 'Метаданные без ключа'),
-            ('check_ssh_trust', 'pin', 'Узел и порт закреплены в безопасном known_hosts', 'Результат проверки привязки'),
+            ('check_ssh_trust', 'pin', 'Адрес сервера и порт закреплены в безопасном known_hosts', 'Результат проверки привязки'),
             ('collect_remote_baseline', 'baseline', 'Получено исходное состояние сервера', 'Манифест до установки'),
             ('check_disposable_gate', 'paths', 'Нет прежних каталогов GoWave', 'existing_gowave_dirs'),
             ('check_disposable_gate', 'services', 'Нет работающих служб GoWave', 'running_services'),

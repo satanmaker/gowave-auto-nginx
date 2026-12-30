@@ -15,6 +15,9 @@
 .idea/
 .vscode/
 .qwen/
+!/.qwen/
+/.qwen/*
+!/.qwen/settings.json
 *.swp
 *.swo
 *~
