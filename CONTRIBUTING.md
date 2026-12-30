@@ -150,12 +150,12 @@ operating systems or a live VPS deployment.
 
 ### QEMU Install, Restore and Cold Boot
 
-`tests/systemd/cold_boot.sh <distribution>` builds a disk from
-`tests/Containerfile.qemu` with the distribution kernel, installs the exact
+`tests/systemd/cold_boot.sh <distribution>` creates a writable overlay on the
+verified cloud image in `tests/cases/qemu-images.lock.yaml`, installs the exact
 runtime archive, backs up Panel and Node, cold-boots the same disk, restores the
 archives and cold-boots again; it checks three distinct boot IDs, a fresh Panel
 login, identical subscription bytes and a real external Xray transfer. It needs
-QEMU, KVM when available, `e2fsprogs` and a container engine (see
+QEMU with `qemu-img`, KVM for acceptance, Python with PyYAML and a container engine (see
 `systemd-acceptance.yml`). The VM limits (QEMU user networking, Pebble fixture,
 Hysteria2 external outbound) are in [discovery](docs/PODMAN_E2E_DISCOVERY.md).
 

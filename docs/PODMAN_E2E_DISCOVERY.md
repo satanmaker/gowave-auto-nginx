@@ -178,11 +178,23 @@ reads `url` and `sha256` from `tests/cases/qemu-images.lock.yaml`, verifies the
 official cloud image bytes, keeps the base read-only and creates a qcow2 change
 disk per guest from it. `cloud-init` carries only the temporary SSH key; the
 product bytes come from the passed runtime archive delivered over SSH.
-`tests/Containerfile.qemu` and the distribution references in
-`tests/cases/images.lock.yaml` stay for the legacy comparison, while the Podman
-contours resolve every alias to `repository@sha256:…` from
+The Podman contours resolve every alias to `repository@sha256:…` from
 `tests/cases/images.lock.yaml` and `tools/podman_e2e/images.py` refuses an
 unpinned reference before it invokes Podman. `acme-pebble` remains pinned there.
+
+**Сравнение основ.** В [запуске 52843632494](https://github.com/satanmaker/gowave-auto-nginx/actions/runs/52843632494)
+на `24d608b` все четыре задания передали один архив SHA-256
+`2a96486138eb0e24fd3bbdc4cc97d8be3a1787a285d2fbebf16b1a7b070e7f24`
+сначала прежней сборке `8d1281f`, затем облачной. В каждом из восьми отчётов
+три разные загрузки, оба входа HTTP 200, при восстановлении сохранены байты
+пяти представлений подписки, до и после доставлено по одному запросу Hysteria2
+без потерь. Сравнивается сохранность подписок внутри установки, а не случайные
+данные независимых установок. После сравнения прежняя сборка удалена.
+
+Локально нужны KVM, `qemu-system-x86_64`, `qemu-img`, Python с PyYAML,
+`bsdtar`, OpenSSH и Podman или Docker. Из чистой рабочей копии с правами root
+запустить `TMPDIR=/path/to/disk RUNTIME_ARCHIVE=/path/to/runtime.tar.gz tests/systemd/cold_boot.sh debian-13`.
+Для диагностики без KVM задать `GOWAVE_QEMU_ACCEL=tcg`; результат не зачтётся в ПСИ.
 
 **Проверка QEMU в GitHub Actions.** Workflow `systemd-acceptance.yml` по
 `workflow_dispatch` на `ubuntu-24.04` запускает четыре задания
@@ -965,7 +977,7 @@ more, what it must not be quoted as proving.
 | Contour | What it proves | What it must not claim |
 | --- | --- | --- |
 | `tests/systemd/cold_boot.sh` | installs the exact runtime candidate on a disk with the distribution kernel, backs up Panel and Node, cold-boots the same disk, wipes and restores both archives, cold-boots again and checks new boot IDs, fresh Panel login, identical five subscription payloads and a real Xray transfer through the subscription from outside the VM | the full traffic matrix or a public network claim: QEMU user networking, the Pebble fixture and the Hysteria2 outbound only; the TCP stream paths remain proved by the container contours |
-| `tests/Containerfile.qemu` | legacy clean rootfs build kept for comparison; the current `cold_boot.sh` uses the pinned cloud image and `cloud-init` access | an installed product image or the current QEMU base |
+| `tests/cases/qemu-images.lock.yaml` | official cloud images verified before creating writable guest disks | preinstalled product or Podman image references |
 | `.github/workflows/podman-acceptance.yml` | the product install, the traffic plane, the five representations and the recovery contract, as three jobs — `aio-podman-acceptance`, `multi-node-podman-acceptance` and `panel-only-podman-acceptance` (with `--require-group recovery` on the two traffic-plane matrices and artifact-backed `aio-recovery-required` / `multi-node-recovery-required` audit jobs) | the transport scaffold's claims, and any row other than `ubuntu-24.04` |
 | `.github/workflows/systemd-acceptance.yml` | `qemu-cold-boot` booting all four images with the install/restore cold-boot phase and uploading the JSON evidence | the full Podman acceptance matrix or live VPS claims; the QEMU job uses a fixture ACME directory and user-networking and carries no catalog case id |
 | `.github/workflows/lint-and-nonroot.yml` | fast-fail `static-lint-and-contracts`: standalone static audits, ShellCheck, OpenSpec validation, migration/catalog/trace/gate/test-map checks and harness audit | acceptance: no container is started |

@@ -348,19 +348,19 @@ entries:
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:Build the runtime candidate for install and restore
   kind: ci-step
-  fingerprint: 21f114528df9419025264fc668d31bb8946ca58269f1db4df9f3cab2e52b3c0e
+  fingerprint: 8991fd9f059943d573fadbd483638ce94b3c16cb47e01761953bad5846226ae8
   category: ci-step
   behavior: 'Шаг CI jobs.qemu-cold-boot:Build the runtime candidate for install and restore в .github/workflows/systemd-acceptance.yml:
     исполняемая команда shell/heredoc.'
   decision: keep
   rationale: Команда CI разобрана как shell; юнит-тесты и подмены в ней отклоняются аудитом.
-- id: CHK-1a0138fe9012
+- id: CHK-17afd294c6b0
   path: .github/workflows/systemd-acceptance.yml
-  location: jobs.qemu-cold-boot:Install QEMU and initramfs dependencies
+  location: jobs.qemu-cold-boot:Install QEMU dependencies
   kind: ci-step
-  fingerprint: ec63083724a58dd9aee9506ae4d6fe2eff80389a0a92732f0a43562e40db7a89
+  fingerprint: 9de8aba31e975233e1e6d33f5d10fc5b5c6a674da9582ac63c61bc73f00f401e
   category: ci-step
-  behavior: 'Шаг CI jobs.qemu-cold-boot:Install QEMU and initramfs dependencies в .github/workflows/systemd-acceptance.yml:
+  behavior: 'Шаг CI jobs.qemu-cold-boot:Install QEMU dependencies в .github/workflows/systemd-acceptance.yml:
     исполняемая команда shell/heredoc.'
   decision: keep
   rationale: Команда CI разобрана как shell; юнит-тесты и подмены в ней отклоняются аудитом.
@@ -368,7 +368,7 @@ entries:
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:Install, cold boot and restore on the same disk
   kind: ci-step
-  fingerprint: 323a33a94777ca66b0459546ae0bdbae4ebc84bc89777c142ec3b1e2220c6e2e
+  fingerprint: 2982db649bfe744a7f5bee97c16e67f5cb18938fecd0cf3d78417acd3a2d3464
   category: ci-step
   behavior: 'Шаг CI jobs.qemu-cold-boot:Install, cold boot and restore on the same disk в .github/workflows/systemd-acceptance.yml:
     исполняемая команда shell/heredoc.'
@@ -444,15 +444,6 @@ entries:
   fingerprint: f5b1936ceab27737345dd432c0f21c297f9543e0f3ccab29108ef1b2f9b8c2c7
   category: reviewed-unparsed
   behavior: Формат tests/Containerfile.client не разбирается статически и явно направлен на проверку.
-  decision: keep
-  rationale: Сборочный Containerfile стенда; команды выполняются реальным Podman build, проверок-подмен нет.
-- id: CHK-aa4b6ec3689e
-  path: tests/Containerfile.qemu
-  location: file
-  kind: review
-  fingerprint: 44cf36b17997b900604ddddc5337b29b925a952ac7774a78069d550831810f74
-  category: reviewed-unparsed
-  behavior: Формат tests/Containerfile.qemu не разбирается статически и явно направлен на проверку.
   decision: keep
   rationale: Сборочный Containerfile стенда; команды выполняются реальным Podman build, проверок-подмен нет.
 - id: CHK-ebbdff2cf8ee
