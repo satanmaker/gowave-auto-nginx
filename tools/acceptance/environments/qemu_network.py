@@ -53,7 +53,9 @@ class Services(Pair):
                     literal = re.search(r'''Error: [^$"'`\\]+''', line)
                     if literal and len(literal[0]) >= 15 and literal[0] in str(error):
                         locations.append(f'{source.name}:{number}')
-            vocabulary = set('''error unable cannot could failed failure missing unsupported required
+            vocabulary = set('''agent vendor asc list sandbox locked hash sum valid yet expired authenticated
+                unpacking setting up unavailable status signature invalid mismatch warning no such file
+                error unable cannot could failed failure missing unsupported required
                 invalid illegal instruction cpu x86 amd64 architecture version minimum does not support
                 python python3 traceback import importerror module modulenotfounderror attributeerror typeerror
                 runtimeerror valueerror file fileexistsError keyerror syntaxerror directory exists found path
@@ -78,6 +80,12 @@ class Services(Pair):
                 free, swap, oom = map(int, probe.stdout.split())
                 self.terminal_failure.update(free_bytes=free, swap_kib=swap, oom_kills=oom)
             for name, check in (
+                    ('apt_oom', 'journalctl -b -k -q | grep -qi "out of memory"'),
+                    ('nginx_dpkg', 'dpkg-query -W nginx'),
+                    ('nginx_fetch', 'curl -fSs --max-time 15 https://nginx.org/packages/ubuntu/dists/resolute/InRelease >/dev/null'),
+                    ('nginx_download', 'curl -fSs --max-time 15 https://nginx.org/packages/ubuntu/pool/nginx/n/nginx/nginx_1.30.9-1~resolute_amd64.deb >/dev/null'),
+                    ('gpg_agent', 'command -v gpg-agent'),
+                    ('clock', 'timedatectl show -p NTPSynchronized | grep -q yes'),
                     ('nginx_installed', 'nginx -v'), ('nginx_dns', 'getent ahostsv4 nginx.org'),
                     ('key_download', 'curl -fsS --max-time 10 https://nginx.org/keys/nginx_signing.key'),
                     ('gpg', 'gpg --version'), ('certbot', 'certbot --version'),
