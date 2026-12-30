@@ -46,6 +46,13 @@ class Services(Pair):
                 'swapfile', 'nginx', 'apt-get', 'dpkg', 'certificate', 'curl:', 'local-node-name',
                 'Permission denied', 'not found', 'timed out', 'Illegal instruction', 'Killed', 'Error:')
                 if marker in str(error)]
+            root = Path(__file__).resolve().parents[3]
+            locations = self.terminal_failure['diagnostics'] = []
+            for source in [root / 'gowave-auto.sh', *sorted((root / 'modules').glob('*.sh'))]:
+                for number, line in enumerate(source.read_text().splitlines(), 1):
+                    literal = re.search(r'''Error: [^$"'`\\]+''', line)
+                    if literal and len(literal[0]) >= 15 and literal[0] in str(error):
+                        locations.append(f'{source.name}:{number}')
             probe = self.operator.run("df -B1 --output=avail / | tail -1; "
                                       "awk '/^SwapTotal:/ {print $2}' /proc/meminfo; "
                                       "awk '/^oom_kill / {print $2}' /proc/vmstat")
