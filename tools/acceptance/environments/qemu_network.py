@@ -75,11 +75,25 @@ class Services(topology.MultiNodeTopology):
                 operator.run(script).check_returncode()
             records = self.dns_query_log()
             start = records.stat().st_size if records.exists() else 0
-            operator.run(f"printf 'nameserver {plan.dns_ip}\\n' > /etc/resolv.conf").check_returncode()
+            zone = topology.DNS_ZONE_SUFFIX
+            external = [str(ipaddress.ip_address(value)) for value in self.egress_resolvers]
+            config = (f"set -eu; if systemctl is-active --quiet systemd-resolved; then "
+                      f"dev=$(ip -o route get {plan.dns_ip} | awk '{{print $3}}'); "
+                      f'resolvectl dns "$dev" {plan.dns_ip}; resolvectl domain "$dev" ~{zone}; '
+                      'resolvectl default-route "$dev" no; resolvectl flush-caches; '
+                      'printf resolved; else '
+                      f"printf 'nameserver %s\\n' {plan.dns_ip} {' '.join(external[:2])} > /etc/resolv.conf; "
+                      'printf resolv.conf; fi')
+            configured = operator.run(config)
+            configured.check_returncode()
+            guest['dns_backend'] = configured.stdout.decode()
             dns = operator.run(f'getent ahostsv4 {self.panel_domain}')
             rows = records.read_bytes()[start:].splitlines() if records.exists() else []
+            matched = sum(row.get('client', '').split(':')[0] == addresses[0]
+                          and row.get('qname', '').rstrip('.') == self.panel_domain and row.get('qtype') == 'A'
+                          and row.get('answers') == [plan.target_ip] for row in map(json.loads, rows))
             guest['resolver'] = {'exit': dns.returncode, 'rows': len(dns.stdout.splitlines()),
-                                 'queries': len(rows), 'from_guest': sum(addresses[0].encode() in row for row in rows)}
+                                 'queries': len(rows), 'from_guest': matched}
             for link, dest in zip(guest['links'], (plan.dns_ip, plan.data_echo_ip), strict=True):
                 route = operator.run(f'ip -j route get {dest}')
                 if route.returncode == 0:
@@ -91,7 +105,7 @@ class Services(topology.MultiNodeTopology):
                 stats = Path('/sys/class/net') / link['tap'] / 'statistics'
                 for counter in ('rx_packets', 'tx_packets', 'rx_dropped', 'tx_dropped'):
                     link[counter] = int((stats / counter).read_text())
-            if dns.returncode or dns.stdout.split()[:1] != [plan.target_ip.encode()]:
+            if not matched or dns.returncode or dns.stdout.split()[:1] != [plan.target_ip.encode()]:
                 raise ValueError('Не подтверждён адрес Панели из гостя')
             guest['dns'] = True
             token = uuid4().hex
