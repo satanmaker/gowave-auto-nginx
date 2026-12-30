@@ -54,6 +54,11 @@ def execute(path, cell, archive):
         context = host.context
         context.artifact_dir = path / 'pair'
         context.artifact_dir.mkdir(mode=0o700)
+        transfer = cell['steps'][-1]['step_id'] == 'pilot/remote-exit'
+        if transfer:
+            from tools.podman_e2e import preparation
+            preparation.prepare_cell(context, host.podman)
+            host.engine_client()
         state['delivery_sha256'] = deliver(host, archive)
         product = multi_node.MultiNodeProduct(host.podman, cell['distribution'], panel_pack=1, node_pack=1)
         key = 'aio/install'
@@ -82,6 +87,13 @@ def execute(path, cell, archive):
             squad = multi_node.case_cluster_squad(product)
             facts = registration(evidence, nodes, hosts, squad, host.logins())
             observed[key] = {'status': 'PASS', 'facts': facts}
+            if transfer:
+                from .podman_traffic import remote_exit
+                write_record(path / 'pair-steps.json', observed)
+                key = 'pilot/remote-exit'
+                observed[key] = {'status': 'INCOMPLETE', 'facts': {}}
+                measured = remote_exit(product, path, cell, observed[key]['facts'])
+                observed[key].update(status='PASS', measurements=[measured])
         except Exception as error:
             terminal = getattr(host, 'terminal_failure', {})
             failed = isinstance(error, AssertionError) or terminal.get('exit') not in (0, 255, None)
