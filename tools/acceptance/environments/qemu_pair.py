@@ -5,6 +5,8 @@ from pathlib import Path
 import shlex
 import subprocess
 from tempfile import NamedTemporaryFile
+import time
+from uuid import UUID
 
 from tools.podman_e2e import multi_node, topology
 from tools.podman_e2e.runtime_distribution import prepare_support
@@ -68,6 +70,47 @@ def fetch_subscription(host, panel):
         os.close(fd)
 
 
+def reboot_pair(operators, state, facts):
+    from .qemu import query
+    started = time.monotonic()
+    boots = {guest['boot_id'] for guest in state['guests'].values()}
+    for role, operator in operators.items():
+        result = operator.run('systemctl reboot --no-block')
+        facts[role] = {'command_exit': result.returncode}
+        if result.returncode not in (0, 255):
+            raise AssertionError('Отказ команды перезагрузки')
+    for role, operator in operators.items():
+        guest = state['guests'][role]
+        current = facts[role]
+        while time.monotonic() - started < 300:
+            time.sleep(2)
+            try:
+                result = operator.run('cat /proc/sys/kernel/random/boot_id', timeout=8)
+            except subprocess.TimeoutExpired:
+                continue
+            if not result.returncode and result.stdout.strip().decode() != guest['boot_id']:
+                break
+        else:
+            raise AssertionError('Не подтверждена новая загрузка гостя')
+        boot = str(UUID(result.stdout.strip().decode()))
+        directory = operator.identity.parent
+        block, = [item['inserted'] for item in query(directory, 'query-block') if item['device'] == 'root']
+        disk = directory / block['file']
+        result = operator.run('set -eu; cloud-init status --wait >/dev/null; uname -r; '
+                              'lsblk -dnro SERIAL /dev/vda; awk \'/^SwapTotal:/ {print $2}\' /proc/meminfo',
+                              timeout=120)
+        result.check_returncode()
+        kernel, serial, swap = result.stdout.decode().splitlines()
+        current.update(boot_id=boot, previous_boot_id=guest['boot_id'], kernel=kernel, disk_serial=serial,
+                       disk_inode=disk.stat().st_ino, login=operator.login(), swap_kib=int(swap),
+                       kvm=query(directory, 'query-kvm')['enabled'])
+        if (boot in boots or serial != guest['disk_serial'] or current['disk_inode'] != guest['disk_inode']
+                or not current['login']['authenticated'] or current['kvm'] != guest['kvm']):
+            raise AssertionError('Не подтверждена перезагрузка на прежнем диске')
+        boots.add(boot)
+    facts['seconds'] = round(time.monotonic() - started, 3)
+
+
 def execute(path, cell, archive):
     observed = {}
 
@@ -126,6 +169,26 @@ def execute(path, cell, archive):
                 state['ingress_probe_sha256'] = digest
                 fetch_subscription(host, product.panel)
                 measured = remote_exit(product, path, cell, observed[key]['facts'])
+                facts = observed[key]['facts']
+                write_record(path / 'pair-steps.json', observed)
+                reboot_pair(operators, state, facts.setdefault('reboot', {}))
+                requests = {facts['client']['request_id']}
+                for phase in ('saved', 'renewed'):
+                    stage = path / phase
+                    stage.mkdir(mode=0o700)
+                    context.artifact_dir = stage
+                    sample = facts[phase] = {}
+                    write_record(path / 'pair-steps.json', observed)
+                    if phase == 'renewed':
+                        host.operator.run(f'mv -T {topology.PAYLOAD_MOUNT} /payloads-before-reboot').check_returncode()
+                        product.panel._subscriptions = None
+                        fetch_subscription(host, product.panel)
+                    del host.transfer_result
+                    remote_exit(product, stage, cell, sample)
+                    request = sample['client']['request_id']
+                    if request in requests:
+                        raise AssertionError('Повтор идентификатора передачи после перезагрузки')
+                    requests.add(request)
                 observed[key].update(status='PASS', measurements=[measured])
         except Exception as error:
             terminal = getattr(host, 'terminal_failure', {})

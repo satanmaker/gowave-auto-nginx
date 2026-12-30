@@ -100,6 +100,14 @@ class Services(Pair):
                 if address == addresses[0]:
                     script += f'ip route replace default via {gateway} dev "$dev"; '
                 operator.run(script).check_returncode()
+                config = (f"[Match]\nMACAddress={link['mac']}\n[Network]\n"
+                          f'Address={address}/{network.prefixlen}\n')
+                if address == addresses[0]:
+                    config += f'Gateway={gateway}\nDNS={plan.dns_ip}\nDomains=~{topology.DNS_ZONE_SUFFIX}\n'
+                operator.run('mkdir -p /etc/systemd/network').check_returncode()
+                operator.upload(f'/etc/systemd/network/05-acceptance-{address}.network',
+                                config.encode()).check_returncode()
+            operator.run('systemctl enable systemd-networkd.service').check_returncode()
             records = self.dns_query_log()
             start = records.stat().st_size if records.exists() else 0
             zone = topology.DNS_ZONE_SUFFIX
