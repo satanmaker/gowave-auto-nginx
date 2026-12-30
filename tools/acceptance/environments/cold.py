@@ -7,8 +7,8 @@ from pathlib import Path
 import shutil
 import tarfile
 
-from .preparation import freeze, preparation, write_record, write_text
-from ..podman_e2e.runtime_distribution import verified_delivery
+from tools.podman_e2e.runtime_distribution import verified_delivery
+from ..preparation import freeze, preparation, write_record, write_text
 
 
 def main():

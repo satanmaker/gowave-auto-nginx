@@ -721,7 +721,7 @@ run_one() {
     if [[ -n "${GOWAVE_PREPARATION:-}" ]]; then
         trusted=(--trusted "$GOWAVE_PREPARATION")
     fi
-    PYTHONPATH="$REPO_ROOT" python3 -m tools.acceptance.cold "$RUNTIME_ARCHIVE" "$SLUG" "$work/plan" "${trusted[@]}"
+    PYTHONPATH="$REPO_ROOT" python3 -m tools.acceptance.environments.cold "$RUNTIME_ARCHIVE" "$SLUG" "$work/plan" "${trusted[@]}"
     COLD_PLAN="$work/plan/$SLUG"
     mkdir -p "$EVIDENCE_DIR"
     install -m 0644 "$COLD_PLAN/expected-execution.json" "$EVIDENCE_DIR/expected-cold-${SLUG}.json"
