@@ -307,7 +307,8 @@ class TerminalDriver:
         return bool(PROMPT_TAIL_RE.match(tail))
 
     def _tail(self) -> str:
-        return self._text[-400:]
+        output, failure, _ = self._text.partition('Error: step "')
+        return output[-400:] if failure else self._text[-400:]
 
     def send(self, answer: str, *, secret: bool = False) -> None:
         if self._closed:
