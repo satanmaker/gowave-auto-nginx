@@ -316,7 +316,11 @@ def _keep_snapshot(root, facts, cell, workspace):
                 item = source / name
                 if not item.is_file():
                     raise ValueError('Для снимка QEMU не хватает файла гостя')
-                shutil.copyfile(item, destination / name)
+                if name == 'root.qcow2':
+                    subprocess.run(['qemu-img', 'convert', '-f', 'qcow2', '-O', 'qcow2', item, destination / name],
+                                   capture_output=True, check=True, timeout=300)
+                else:
+                    shutil.copyfile(item, destination / name)
                 os.chmod(destination / name, 0o600)
             guest = facts['guests'].get(role, {})
             guests[role] = {'disk_serial': guest.get('serial', guest.get('disk_serial')),
@@ -364,9 +368,8 @@ def _launch_kept(stack, root, state, role, facts, resources):
     serial = state['guests'][role]['disk_serial']
     disk = directory / 'root.qcow2'
     info = json.loads(command('qemu-img', 'info', '--output=json', disk))
-    backing = info.get('backing-filename')
-    if info.get('format') != 'qcow2' or not backing or not Path(backing).is_file():
-        raise ValueError('Основа снимка QEMU недоступна')
+    if info.get('format') != 'qcow2' or 'backing-filename' in info or info.get('virtual-size') != 5 * 2**30:
+        raise ValueError('Требуется самостоятельный снимок QEMU размером 5 ГиБ')
     cpus, gib = resources
     facts.update(requested_vcpus=cpus, requested_memory_bytes=gib * 2**30, serial=serial)
     process = subprocess.Popen([
@@ -394,7 +397,7 @@ def _inspect_kept_guest(process, directory, facts, state_guest):
     facts['memory_bytes'] = query(directory, 'query-memory-size-summary')['base-memory']
     block, = [item['inserted'] for item in query(directory, 'query-block') if item['device'] == 'root']
     disk = directory / block['file']
-    if (not disk.samefile(directory / 'root.qcow2') or block['ro'] or block['backing_file_depth'] != 1
+    if (not disk.samefile(directory / 'root.qcow2') or block['ro'] or block['backing_file_depth'] != 0
             or facts['vcpus'] != facts['requested_vcpus'] or facts['memory_bytes'] != facts['requested_memory_bytes']):
         raise ValueError('QMP не подтвердил диск или ресурсы снимка')
     network = query(directory, 'human-monitor-command', {'command-line': 'info usernet'})
@@ -467,8 +470,10 @@ def _delete_kept(workspace, ident):
         raise ValueError('Снимок QEMU не найден')
     if not isinstance(ident, str) or not re.fullmatch(r'[0-9a-f]{16}', ident):
         raise ValueError('Недопустимый ID снимка QEMU')
-    target = (base / ident).resolve()
-    if target.parent != base.resolve() or not target.is_dir() or target.is_symlink():
+    target = base / ident
+    if (target.is_symlink() or not target.is_dir() or target.resolve().parent != base.resolve()
+            or base.stat().st_mode & 0o077 or base.stat().st_uid != os.geteuid()
+            or target.stat().st_uid != os.geteuid()):
         raise ValueError('Снимок QEMU не найден')
     shutil.rmtree(target)
     return {'deleted': ident}
@@ -511,6 +516,8 @@ def preflight(cell, owner, journey=None):
         local = cell['identity_source'] == 'local' and not os.environ.get('CI') and not os.environ.get('GITHUB_ACTIONS')
         if accelerator not in ('kvm', 'tcg') or (accelerator != 'kvm' and not (local and cell['profile'] == 'diagnostic')):
             raise ValueError('Для ПСИ требуется KVM')
+        if reuse_id is not None and (not local or cell['profile'] != 'diagnostic' or keep_hours is not None):
+            raise ValueError('Снимок QEMU доступен только для местной диагностики без продления срока')
         if keep_hours is not None:
             import math
             if (cell['identity_source'] != 'local' or os.environ.get('CI') or os.environ.get('GITHUB_ACTIONS')
@@ -591,6 +598,8 @@ def preflight(cell, owner, journey=None):
                 facts['kept'] = _keep_snapshot(root, facts, cell, workspace)
             except Exception as error:
                 facts['keep_error'] = str(error) if isinstance(error, ValueError) else type(error).__name__
+                if not missing:
+                    missing = {step['step_id']: 'Не удалось сохранить снимок QEMU' for step in steps}
         import shutil
         shutil.rmtree(root, ignore_errors=True)
     clean = (not root or not root.exists()) and all('exit' in data for data in facts['guests'].values() if 'pid' in data)

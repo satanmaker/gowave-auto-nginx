@@ -37,6 +37,8 @@ def main() -> int:
         if args.plan:
             print(json.dumps(plan, ensure_ascii=False))
             return 0
+        if args.reuse is not None and not (plan['environment'] == 'qemu' and args.preflight):
+            parser.error('Повторное состояние нельзя зачесть как свежий прогон; снимок QEMU доступен с --preflight')
         if plan['identity_source'] == 'github' and not args.runtime_archive:
             parser.error('Для GitHub требуется архив из подготовки')
         with verified_delivery(args.runtime_archive) as (product, archive):
@@ -44,7 +46,12 @@ def main() -> int:
             cells = freeze(plan, context, args.output_dir)
             from .acceptance.environments import actions
             inspect, handlers = actions(plan['environment'])
-            results = [inspect_cell(path, cell, inspect) for path, cell in cells]
+            results = []
+            for path, cell in cells:
+                inspection_cell = cell.copy()
+                if not args.preflight:
+                    inspection_cell.pop('keep_hours', None)
+                results.append(inspect_cell(path, inspection_cell, inspect))
             if args.preflight:
                 return 0 if all(results) else 1
             from .acceptance.report import publish
