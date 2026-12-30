@@ -5,6 +5,7 @@ import shlex
 import subprocess
 
 from tools.podman_e2e import multi_node, topology
+from tools.podman_e2e.runtime_distribution import prepare_support
 from ..pilot import registration
 from ..preparation import write_record
 from .qemu import preflight
@@ -65,6 +66,15 @@ def execute(path, cell, archive):
             write_record(path / 'pair-steps.json', observed)
             key = 'pilot/register'
             observed[key] = {'status': 'INCOMPLETE', 'facts': {}}
+            support = host.operator.identity.parent / 'support'
+            prepare_support(Path(__file__).resolve().parents[3], support)
+            payload = subprocess.check_output(['tar', '-czf', '-', '-C', support, 'tools'])
+            probe = 'tools/podman_e2e/panel_surface.py'
+            probe_sha = sha256((support / probe).read_bytes()).hexdigest()
+            host.operator.run(f'set -eu; cd /repo; test ! -e tools; tar -xzf -; '
+                              f'printf "%s  %s\\n" {probe_sha} {probe} | sha256sum -c -',
+                              payload=payload).check_returncode()
+            state['panel_probe_sha256'] = probe_sha
             product.trust = host.pin_node_trust()
             evidence = multi_node.case_node_registration(product)
             nodes = multi_node.case_cluster_nodes(product)
