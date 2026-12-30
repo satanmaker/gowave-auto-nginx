@@ -14,6 +14,51 @@ product's own client and the probes are written to — is recorded in
 `tests/cases/matrix.yaml` and `tests/cases/catalog.yaml`; the nonroot suite
 audits those sources rather than parsing this page.
 
+## План одной истории
+
+Чтобы увидеть путь до передачи через удалённую ноду, смените только среду:
+
+```bash
+python3 -m tools.run_acceptance --profile diagnostic --environment podman --distribution debian-13 --only MN-DP-node-REALITY-xray --plan
+python3 -m tools.run_acceptance --profile diagnostic --environment qemu --distribution debian-13 --only MN-DP-node-REALITY-xray --plan
+```
+
+`--plan` читает реестр без обращения к целям. В `cells[].steps` сверяйте `step_id`, `input_state`, `depends_on` и `output_state`. Для выбора архива укажите `--runtime-archive PATH`: показ плана не проверяет его байты и не доказывает установку. Прежний `tools.run_podman_e2e --topology multi-node --only MN-DP-node-REALITY-xray` выбирает ровно один случай, а не все его предпосылки. По этому выбору нельзя подтвердить восстановление до расширения или регистрацию второй ноды. Новая диагностика включает зависимости, но не даёт допуска даже без фильтра.
+
+## Осмотр до установки
+
+На выделенном стенде с Podman и подготовленным образом Debian 13 из чистого рабочего дерева:
+
+```bash
+sudo python3 -m tools.run_acceptance --profile diagnostic --environment podman --distribution debian-13 --only local/traffic --identity-source local --preflight --output-dir artifacts/acceptance-inspection
+```
+
+Укажите новый каталог. Перед обращением к целям команда записывает `preparation.json` и для каждой ОС `expected-execution.json`. Без `--runtime-archive` поставка собирается из текущего коммита, с архивом — сверяется с воспроизводимой сборкой его ревизии. Отдельно записываются деревья продукта и средств проверки. Для `--identity-source github` нужны архив, переменные попытки GitHub Actions и `--preparation` с независимой записью подготовки, а не файл из проверяемого результата.
+
+В `preflight.json` состояние `READY` означает готовность к шагу, а не прохождение истории. `INCOMPLETE` указывает на недостающее условие, `BLOCKED` — на зависимость от такого шага. Заранее неприменимые переходы перечислены отдельно в `not_applicable` полного плана. Осмотр не устанавливает продукт и не заменяет проверку установленной Панели.
+
+## Диагностическая установка из архива
+
+```bash
+sudo python3 -m tools.run_acceptance --profile diagnostic --environment podman --distribution debian-13 --only AIO-INSTALL --identity-source local --runtime-archive "$RUNTIME_ARCHIVE" --output-dir artifacts/acceptance-install
+```
+
+Рядом с архивом нужен его файл `.sha256`. До установки проверяются состав, суммы и соответствие сборке из указанной ревизии. В каталоге `/repo` на цели находится только содержимое поставки. `/harness` содержит средства наблюдения, а не запасную копию продукта. Для перехода `aio/install` в `legacy_observations` перечислены установка, ответ Панели с отдельного клиента и сверка файлов и суммы исходных байтов `distribution.json` на цели. `installation.json` ссылается на прежний отчёт. Это не исполнение `install.sh`: для будущей поставки установщика потребуются его собственные байты, контрольная сумма и независимая запись сборки.
+
+## Чтение результатов единой приёмки
+
+`result.json` в каталоге ОС связывает шаг с `journey_id`, `step_id`, исходным и ожидаемым состояниями. Выходное состояние не достигнуто при отказе. Сочетания без измерений помечаются `NOT_RUN`. Сверяйте `expected_sha256` с исходным `expected-execution.json`, а `source_tree` и `harness_tree` — с деревьями соответствующих коммитов. `resource_observations` предназначены для измерений QEMU при установке, перезагрузках и изменении ресурсов; пустой список не доказывает минимум. Подробный результат Podman остаётся в `legacy/<run_id>/result.json` в закрытом формате v2. В JUnit `FAIL` — нарушение, `INCOMPLETE` — ошибка условий, `BLOCKED` и `NOT_RUN` — пропуски.
+
+При первом `FAIL` исполнитель Podman до сбора диагностики записывает `first-failure.json`: границы времени UTC, объём выборки в выполненных случаях относительно плана и число файлов свидетельств. В `samples` для каждого доступного файла указаны байты и строки до диагностики, без самих журналов и аргументов. Сопоставляйте только общие шаги с одинаковыми входным состоянием, поставкой и сочетанием матрицы. Совпадения итоговых статусов недостаточно. При прерывании родитель передаёт сигнал дочернему процессу и ждёт завершения очистки. В `facts` смотрите `first_failure`, `interrupted`, `skipped`, `cleanup`. Принудительное уничтожение всей группы процессов не гарантирует завершения отчёта. Повторные сообщения одного отказа не являются новыми отказами.
+
+```bash
+python3 -m tools.acceptance_report --source "$RESULT" --require-profile development
+python3 -m tools.acceptance_report --source "$COLD_BOOT_JSON" --environment qemu --output-dir artifacts/import-qemu
+python3 -m tools.acceptance_report --source "$VPS_JSON" --environment live-vps --output-dir artifacts/import-vps
+```
+
+Первая команда отсекает диагностику, даже если нет фильтра и ревизии совпадают. Это не независимая проверка полноты. Две другие читают сохранённые материалы без обращения к целям, записывают `import.json` с суммой источника и не дают допуска. В QEMU сохраняется исходный файл; он подтверждает только записанные наблюдения. Для VPS создаются JSON, JUnit и сводка; отзыв доступа показан отдельно. Заблокированный шаг становится `NOT_RUN` с причиной. `PARTIAL` и `TEARDOWN_FAILED` не означают успех. Для VPS код 0 означает успех, 1 — отказ, 2 — неполноту либо ошибку входа. Сравнение старых отчётов проверяет преобразование, не работу текущей поставки.
+
 ## Добавление истории
 
 1. Сверьте [исходные планы](../tests/cases/BASELINE.md) и `python3 -m tools.podman_e2e.registry show`. Найдите прежний `id`, `source`, действие и наблюдение. Ссылка на уже существующее наблюдение ведёт к тому же переходу, а не ко второму исполнителю. Разные условия (например, блокировка API выпусков при регистрации) сохраняйте отдельно.

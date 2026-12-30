@@ -703,6 +703,25 @@ class Runner:
 
     def _finish_result(self, result: CaseResult, started: float, evidence_before: int) -> CaseResult:
         """Stamp the case, collecting the failure bundle while its hosts still exist."""
+        if result.status == FAIL and not any(item.status == FAIL for item in self.results):
+            from tools.acceptance.preparation import write_record
+            samples = []
+            for relative in self.context.evidence_files[evidence_before:]:
+                try:
+                    payload = (self.context.artifact_dir / relative).read_bytes()
+                    samples.append({'bytes': len(payload), 'lines': len(payload.splitlines())})
+                except OSError:
+                    samples.append({'unavailable': True})
+            try:
+                write_record(self.context.artifact_dir / 'first-failure.json', {
+                    'samples': samples, 'scope': 'redacted-files-before-diagnostics',
+                    'run_id': self.context.run_id, 'case_id': result.id, 'status': FAIL,
+                    'started_at': self._utc_at(started), 'observed_at': self._utc_at(time.monotonic()),
+                    'executed': list(self.executed), 'planned': [case.id for case in self.cases],
+                    'evidence_count': len(self.context.evidence_files) - evidence_before,
+                })
+            except OSError:
+                result.message += '\n[first failure: cannot persist checkpoint]'
         if self._should_diagnose(result.status):
             self._diagnosed = True
             self._collect_failure_diagnostics(result)

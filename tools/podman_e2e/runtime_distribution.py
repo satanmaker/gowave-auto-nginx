@@ -1,5 +1,9 @@
 """Prepare verified product bytes separately from host-side test tooling."""
+from contextlib import contextmanager, redirect_stdout
+import io
+import json
 import os
+import tempfile
 from pathlib import Path
 import tarfile
 
@@ -36,9 +40,35 @@ def prepare_support(source_root: Path, destination: Path):
         target.chmod(0o644)
 
 
+@contextmanager
+def verified_delivery(archive: Path | None):
+    from tools.prepare_release import git, prepare_runtime_release, ReleaseRefused
+
+    with tempfile.TemporaryDirectory(prefix='acceptance-runtime-') as scratch:
+        root = Path(scratch)
+        commit = git('rev-parse', 'HEAD')
+        if archive is None:
+            release = 'installer-dev-' + commit
+            archive = root / f'gowave-auto-nginx-runtime-{release}-{commit[:12]}.tar.gz'
+        else:
+            candidate = archive_identity(archive)
+            commit = candidate['product_commit']
+            release = archive.name.removeprefix('gowave-auto-nginx-runtime-').removesuffix(f'-{commit[:12]}.tar.gz')
+        try:
+            with redirect_stdout(io.StringIO()):
+                digest = prepare_runtime_release(release, commit, root)
+        except ReleaseRefused as exc:
+            raise ValueError('Не удалось воспроизвести поставку из чистого дерева Git') from exc
+        identity = prepare_product(archive, root / 'product', delivery=root / 'delivery')
+        if identity['runtime_archive_sha256'] != digest:
+            raise ValueError('Архив не совпадает с воспроизводимой сборкой указанной ревизии')
+        manifest = json.loads((root / 'product/distribution.json').read_bytes())
+        identity['release_id'] = manifest['release_id']
+        yield identity, root / 'delivery' / archive.name
+
+
 def prepare_product(archive: Path, destination: Path, *, delivery: Path | None = None):
     import shutil
-    import tempfile
     with tempfile.TemporaryDirectory(prefix='runtime-input-') as scratch:
         snapshot = Path(scratch) / archive.name
         if archive.stat().st_size > 64 * 1024 * 1024:

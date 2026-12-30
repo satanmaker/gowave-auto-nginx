@@ -174,6 +174,10 @@ class Podman:
             args.append("--disable-dns")
         if internal:
             args.append("--internal")
+        elif name.startswith('e2e-net-'):
+            # Повторное использование имени внутреннего моста оставляет forwarding=0.
+            from uuid import uuid4
+            args.extend(['--interface-name', 'gw' + uuid4().hex[:12]])
         args.append(name)
         self._run(args)
         return name

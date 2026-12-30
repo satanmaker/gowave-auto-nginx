@@ -156,10 +156,10 @@ def containerfile() -> str:
     return text
 
 
-def build(podman, alias: str, context_dir: Optional[Path] = None) -> str:
+def build(podman, alias: str, context_dir: Optional[Path] = None, *, image_tag: Optional[str] = None) -> str:
     """Build the clean target image from the digest-pinned base."""
     containerfile()
-    image_tag = tag(alias)
+    image_tag = image_tag or tag(alias)
     podman.build(
         tag=image_tag,
         base_alias=alias,
