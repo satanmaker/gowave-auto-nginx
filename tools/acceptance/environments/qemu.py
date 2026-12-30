@@ -241,18 +241,25 @@ def _kept_root(workspace):
     return Path(workspace) / 'qemu-kept'
 
 
+def _private_snapshot_path(path):
+    if path.is_symlink():
+        return False
+    metadata = path.stat()
+    return metadata.st_uid == os.geteuid() and not metadata.st_mode & 0o077
+
+
 def _load_kept(workspace, ident, distribution=None):
-    import re
+    import math
     if not isinstance(ident, str) or not re.fullmatch(r'[0-9a-f]{16}', ident):
         raise ValueError('Недопустимый ID снимка QEMU')
     root = _kept_root(workspace)
-    if not root.is_dir() or root.is_symlink() or root.stat().st_mode & 0o077:
+    if not root.is_dir() or not _private_snapshot_path(root):
         raise ValueError('Каталог снимков QEMU недоступен или открыт другим')
     directory = root / ident
-    if not directory.is_dir() or directory.is_symlink() or directory.stat().st_mode & 0o077:
+    if not directory.is_dir() or not _private_snapshot_path(directory):
         raise ValueError('Снимок QEMU не найден или открыт другим')
     state_path = directory / 'state.json'
-    if not state_path.is_file() or state_path.is_symlink():
+    if not state_path.is_file() or not _private_snapshot_path(state_path):
         raise ValueError('Нет описания снимка QEMU')
     try:
         state = json.loads(state_path.read_text(encoding='utf-8'))
@@ -263,7 +270,8 @@ def _load_kept(workspace, ident, distribution=None):
         raise ValueError('Неизвестный формат снимка QEMU')
     if distribution is not None and state.get('distribution') != distribution:
         raise ValueError('Снимок QEMU относится к другой ОС')
-    if not isinstance(state.get('expires_at'), (int, float)) or state['expires_at'] <= time.time():
+    if (not isinstance(state.get('expires_at'), (int, float)) or not math.isfinite(state['expires_at'])
+            or state['expires_at'] <= time.time()):
         raise ValueError('Срок хранения снимка QEMU истёк')
     if not isinstance(state.get('guests'), dict) or set(state['guests']) != {'panel', 'remote-node-1'}:
         raise ValueError('Неполный состав снимка QEMU')
@@ -301,7 +309,7 @@ def _keep_snapshot(root, facts, cell, workspace):
     import shutil
     kept_base = _kept_root(workspace)
     kept_base.mkdir(mode=0o700, exist_ok=True)
-    if kept_base.is_symlink() or kept_base.stat().st_mode & 0o077:
+    if not _private_snapshot_path(kept_base):
         raise ValueError('Каталог снимков QEMU открыт другим')
     ident = uuid.uuid4().hex[:16]
     target = kept_base / ident
@@ -352,11 +360,14 @@ def _keep_snapshot(root, facts, cell, workspace):
 
 def _copy_kept_guest(snapshot, state, role, root):
     import shutil
+    if not _private_snapshot_path(snapshot / role) or not re.fullmatch(
+            r'[0-9a-f]{18}', state['guests'][role].get('disk_serial') or ''):
+        raise ValueError('Недопустимый каталог или номер диска снимка QEMU')
     target = root / role
     target.mkdir(mode=0o700)
     for name in ('root.qcow2', 'identity', 'identity.pub', 'known_hosts', 'user-data', 'seed.iso'):
         source = snapshot / role / name
-        if not source.is_file() or source.is_symlink():
+        if not source.is_file() or not _private_snapshot_path(source):
             raise ValueError('Неполный снимок QEMU')
         shutil.copyfile(source, target / name)
         os.chmod(target / name, 0o600)
@@ -426,8 +437,12 @@ def _inspect_kept_guest(process, directory, facts, state_guest):
         time.sleep(2)
     if not facts['login']['authenticated']:
         raise ValueError('Вход в восстановленный снимок не подтверждён')
+    installed = ('test -s /opt/gowave/gowave.db' if directory.name == 'panel' else
+                 'test -x /opt/gowave-node/gowave-node && test -f /etc/systemd/system/gowave-node.service')
     probe = operator.run('set -eu; cat /proc/sys/kernel/random/boot_id; lsblk -dnro SERIAL /dev/vda; '
-                         'if test -e /opt/gowave/gowave.db; then echo installed; else echo clean; fi', timeout=30)
+                         f'if {installed}; then echo installed; '
+                         'elif test -e /opt/gowave || test -e /opt/gowave-node; then echo partial; '
+                         'else echo clean; fi', timeout=30)
     probe.check_returncode()
     boot, serial, product_state = probe.stdout.decode().splitlines()[:3]
     facts.update(boot_id=str(uuid.UUID(boot)), disk_serial=serial, product_state=product_state, reused=True)
@@ -443,18 +458,21 @@ def _list_kept(workspace):
     base = _kept_root(workspace)
     if not base.exists():
         return []
-    if base.is_symlink() or not base.is_dir() or base.stat().st_mode & 0o077:
+    if not base.is_dir() or not _private_snapshot_path(base):
         raise ValueError('Каталог снимков QEMU открыт другим')
     rows = []
     for entry in sorted(base.iterdir()):
-        if not re.fullmatch(r'[0-9a-f]{16}', entry.name) or entry.is_symlink() or not entry.is_dir():
+        if not re.fullmatch(r'[0-9a-f]{16}', entry.name) or not entry.is_dir() or not _private_snapshot_path(entry):
             continue
         state_path = entry / 'state.json'
-        if not state_path.is_file() or state_path.is_symlink():
+        if not state_path.is_file() or not _private_snapshot_path(state_path):
             continue
         try:
             state = json.loads(state_path.read_text(encoding='utf-8'))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if (not isinstance(state, dict) or state.get('schema') != 'gowave-qemu-kept/v1'
+                or state.get('id') != entry.name or not isinstance(state.get('expires_at'), (int, float))):
             continue
         rows.append({'id': entry.name, 'distribution': state.get('distribution'),
                      'owner': state.get('owner'), 'created_at': state.get('created_at'),
