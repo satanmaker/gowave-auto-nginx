@@ -73,9 +73,25 @@ class Services(topology.MultiNodeTopology):
                 if address == addresses[0]:
                     script += f'ip route replace default via {gateway} dev "$dev"; '
                 operator.run(script).check_returncode()
-            dns = operator.run(f"set -eu; printf 'nameserver {plan.dns_ip}\\n' > /etc/resolv.conf; "
-                               f'getent ahostsv4 {self.panel_domain}')
-            if dns.returncode or dns.stdout.split()[0].decode() != plan.target_ip:
+            records = self.dns_query_log()
+            start = records.stat().st_size if records.exists() else 0
+            operator.run(f"printf 'nameserver {plan.dns_ip}\\n' > /etc/resolv.conf").check_returncode()
+            dns = operator.run(f'getent ahostsv4 {self.panel_domain}')
+            rows = records.read_bytes()[start:].splitlines() if records.exists() else []
+            guest['resolver'] = {'exit': dns.returncode, 'rows': len(dns.stdout.splitlines()),
+                                 'queries': len(rows), 'from_guest': sum(addresses[0].encode() in row for row in rows)}
+            for link, dest in zip(guest['links'], (plan.dns_ip, plan.data_echo_ip), strict=True):
+                route = operator.run(f'ip -j route get {dest}')
+                if route.returncode == 0:
+                    info, = json.loads(route.stdout)
+                    link['source_matches'] = info.get('prefsrc') in addresses
+                    link['device'] = info['dev']
+                neighbors = operator.run(f'ip -j neigh show to {dest}')
+                link['neighbors'] = [entry['state'] for entry in json.loads(neighbors.stdout)]
+                stats = Path('/sys/class/net') / link['tap'] / 'statistics'
+                for counter in ('rx_packets', 'tx_packets', 'rx_dropped', 'tx_dropped'):
+                    link[counter] = int((stats / counter).read_text())
+            if dns.returncode or dns.stdout.split()[:1] != [plan.target_ip.encode()]:
                 raise ValueError('Не подтверждён адрес Панели из гостя')
             guest['dns'] = True
             token = uuid4().hex
