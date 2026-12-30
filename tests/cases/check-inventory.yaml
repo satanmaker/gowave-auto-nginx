@@ -368,7 +368,7 @@ entries:
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:Install, cold boot and restore on the same disk
   kind: ci-step
-  fingerprint: 5b817c80cd9fe56b329597e50fcd668cae28cb317107ccdbd14b08be37c664d7
+  fingerprint: d0facbe9534386d67ca0a7df5a6b81b7cd84d7ebee1744f486d0ca01e7b050b8
   category: ci-step
   behavior: 'Шаг CI jobs.qemu-cold-boot:Install, cold boot and restore on the same disk в .github/workflows/systemd-acceptance.yml:
     исполняемая команда shell/heredoc.'

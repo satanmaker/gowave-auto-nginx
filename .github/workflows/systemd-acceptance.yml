@@ -57,7 +57,7 @@ jobs:
         /usr/bin/python3 -m tools.acceptance.environments.cold "$GOWAVE_RUNTIME_ARCHIVE" "$DISTRO" "$RUNNER_TEMP/preparation.json" --prepare-github
         rc=0
         GOWAVE_QEMU_ACCEL=tcg /usr/bin/python3 -m tools.run_acceptance --profile release --identity-source github \
-          --environment qemu --distribution "$DISTRO" --preflight --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE" \
+          --environment qemu --preflight --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE" \
           --preparation "$RUNNER_TEMP/preparation.json" --output-dir "$RUNNER_TEMP/rejected" || rc=$?
         test "$rc" = 1
         jq -e '.status == "INCOMPLETE" and .facts.reason == "Для ПСИ требуется KVM" and .facts.guests == {}' \
