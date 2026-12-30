@@ -828,19 +828,20 @@ from pathlib import Path
 
 (slug, boot1, boot2, boot3, subs2_path, subs3_path, traffic2_path, traffic3_path, out,
  kernel1, kernel2, kernel3, kvm1, kvm2, kvm3, cpus1, cpus2, cpus3,
- mem1, mem2, mem3, pid1, pid2, pid3, exit1, exit2, exit3, inode1, inode2, inode3, accel) = sys.argv[1:33]
+ mem1, mem2, mem3, pid1, pid2, pid3, exit1, exit2, exit3, inode1, inode2, inode3, accel,
+ identity_path, disk_serial, expected_path) = sys.argv[1:]
 subs2 = json.loads(Path(subs2_path).read_text(encoding="utf-8"))
 subs3 = json.loads(Path(subs3_path).read_text(encoding="utf-8"))
 traffic2 = json.loads(Path(traffic2_path).read_text(encoding="utf-8"))
 traffic3 = json.loads(Path(traffic3_path).read_text(encoding="utf-8"))
 same = subs2.get("payload_digests") == subs3.get("payload_digests")
-identity = json.loads(Path(sys.argv[33]).read_bytes())
-expected = json.loads(Path(sys.argv[35]).read_bytes())
+identity = json.loads(Path(identity_path).read_bytes())
+expected = json.loads(Path(expected_path).read_bytes())
 if any(expected[key] != value for key, value in identity.items() if key != 'payload_files'):
     raise SystemExit('Изменилась поставка или попытка холодной загрузки')
 result = {
     **identity,
-    "disk_serial": sys.argv[34],
+    "disk_serial": disk_serial,
     "placement_verified": ["install", "coldboot-installed", "coldboot-restored"],
     "distribution": slug,
     "install_boot_id": boot1,
