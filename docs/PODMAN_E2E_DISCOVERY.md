@@ -178,6 +178,34 @@ while the Podman contours resolve every alias to `repository@sha256:…` from
 unpinned reference before it invokes Podman. The VM kernel and rootfs are built
 fresh for each run; the product bytes come from the passed runtime archive.
 
+### Осмотр облачных образов QEMU до установки
+
+Из чистой рабочей копии на Linux x86-64 с доступом к `/dev/kvm` выполните:
+
+```bash
+python3 -m tools.run_acceptance --profile diagnostic --environment qemu \
+  --distribution debian-13 --only pilot/register --identity-source local \
+  --preflight --output-dir artifacts/debian-13-inspection
+```
+
+Укажите новый каталог для каждого запуска. Нужны Git, Python 3.11 или новее с
+PyYAML, `qemu-system-x86_64` с пользовательской сетью, `qemu-img`, `bsdtar`
+с поддержкой ISO 9660, `curl` и клиент OpenSSH с `ssh-keygen` и `ssh-keyscan`.
+Две ВМ получают по 1 vCPU, 1 ГиБ ОЗУ и отдельному диску изменений на 5 ГиБ.
+Предусмотрите место в `artifacts` для основы, обоих дисков и служебных файлов.
+Без KVM только для местной диагностики задайте `GOWAVE_QEMU_ACCEL=tcg`.
+
+Адрес официального образа и SHA-256 берутся из `tests/cases/qemu-images.lock.yaml`.
+Для повторного использования скачанной основы укажите в `GOWAVE_QEMU_IMAGE`
+путь к файлу только для чтения. Сумма проверяется и в этом случае. На диске
+`cloud-init` разрешены только идентификатор машины и доступ по временному
+ключу. До запуска проверяются файлы ISO, после загрузки — полученные гостем
+данные, журнал, ОС, ключ SSH, ядро, диск и отсутствие установленного продукта.
+В `debian-13/preflight.json` проверьте `facts.guests`, `status` и `cleanup`.
+`READY` означает готовность к установке, а не успешную регистрацию или передачу.
+Этот осмотр не заменяет `cold_boot.sh`: для сравнения сохранены прежняя сборка
+и закрепления Podman и `acme-pebble` в `tests/cases/images.lock.yaml`.
+
 ## The Panel API the suite is written to
 
 The product does not configure the Panel by editing files: `gowave-auto.sh`
