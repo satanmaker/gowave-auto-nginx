@@ -382,7 +382,13 @@ def _inspect_kept_guest(process, directory, facts, state_guest):
     hosts.write_text(f'[127.0.0.1]:{port} {entries[0][1]} {entries[0][2]}\n', encoding='utf-8')
     os.chmod(hosts, 0o600)
     operator = Operator(directory.name, '127.0.0.1', directory / 'identity', hosts, port)
-    facts['login'] = operator.login()
+    while time.monotonic() < deadline and process.poll() is None:
+        facts['login'] = operator.login()
+        if facts['login']['authenticated']:
+            break
+        time.sleep(2)
+    else:
+        facts['login'] = facts.get('login') or operator.login()
     if not facts['login']['authenticated']:
         raise ValueError('Вход в восстановленный снимок не подтверждён')
     probe = operator.run('set -eu; cat /proc/sys/kernel/random/boot_id; lsblk -dnro SERIAL /dev/vda; '
