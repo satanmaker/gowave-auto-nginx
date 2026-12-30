@@ -1,6 +1,7 @@
 """Планирование по реестру без доступа к целям."""
 from collections import defaultdict
 from graphlib import TopologicalSorter
+import math
 
 
 def build_plan(load_registry, args):
@@ -9,8 +10,12 @@ def build_plan(load_registry, args):
     release = profile == 'release'
     environment = args.environment or ('qemu' if release else 'podman')
     identity = args.identity_source or ('github' if release else 'local')
-    if args.reuse is not None and (not args.reuse.strip() or environment != 'podman'):
-        raise ValueError('Повторное состояние требует ID запуска Podman')
+    if args.reuse is not None and (not args.reuse.strip() or environment not in ('podman', 'qemu')):
+        raise ValueError('Повторное состояние требует ID запуска Podman или снимка QEMU')
+    keep_hours = getattr(args, 'keep_hours', None)
+    if keep_hours is not None and (profile != 'diagnostic' or environment != 'qemu'
+                                   or not math.isfinite(keep_hours) or keep_hours <= 0):
+        raise ValueError('Срок удержания снимка QEMU задаётся только для местной диагностики')
     if not diagnostic:
         if args.only is not None or args.reuse is not None:
             raise ValueError('Полный профиль несовместим с --only и --reuse')
@@ -92,6 +97,9 @@ def build_plan(load_registry, args):
         'identity_source': identity, 'selection_mode': 'selected' if diagnostic else 'full',
         'only': selected, 'state_origin': 'reused' if args.reuse else 'fresh',
         'distribution_kind': 'runtime-archive' if args.runtime_archive else 'checkout',
-        'cells': [{'distribution': name, 'steps': ordered} for name in systems],
+        'cells': [{**{'distribution': name, 'steps': ordered},
+                   **({'keep_hours': keep_hours} if keep_hours is not None else {}),
+                   **({'reuse': args.reuse} if args.reuse is not None and environment == 'qemu' else {})}
+                  for name in systems],
         'not_applicable': excluded if not selected else [],
     }

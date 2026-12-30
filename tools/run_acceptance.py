@@ -21,6 +21,7 @@ def main() -> int:
     parser.add_argument('--identity-source', choices=('local', 'github'))
     parser.add_argument('--runtime-archive', type=Path)
     parser.add_argument('--reuse')
+    parser.add_argument('--keep-hours', type=float, help='Локально удержать снимок QEMU на указанный срок')
     parser.add_argument('--output-dir', type=Path)
     parser.add_argument('--preparation', type=Path, help='Независимая запись подготовки GitHub')
     mode = parser.add_mutually_exclusive_group()
@@ -29,8 +30,6 @@ def main() -> int:
     args = parser.parse_args()
     if not args.plan and (not args.identity_source or not args.output_dir):
         parser.error('Для запуска укажите --identity-source и новый --output-dir')
-    if args.reuse is not None and not args.plan:
-        parser.error('Для повторного использования нужен действующий диагностический вход Podman')
     try:
         plan = build_plan(registry, args)
         from .acceptance.obligations import enrich

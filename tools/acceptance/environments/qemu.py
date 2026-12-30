@@ -237,6 +237,219 @@ if grep -Eq '^(gowave|xray|nginx)' /run/gowave-inspect.units; then exit 1; fi
     return operator
 
 
+def _kept_root(workspace):
+    return Path(workspace) / 'qemu-kept'
+
+
+def _load_kept(workspace, ident, distribution=None):
+    import re
+    if not isinstance(ident, str) or not re.fullmatch(r'[0-9a-f]{16}', ident):
+        raise ValueError('Недопустимый ID снимка QEMU')
+    root = _kept_root(workspace)
+    if not root.is_dir() or root.is_symlink() or root.stat().st_mode & 0o077:
+        raise ValueError('Каталог снимков QEMU недоступен или открыт другим')
+    directory = root / ident
+    if not directory.is_dir() or directory.is_symlink() or directory.stat().st_mode & 0o077:
+        raise ValueError('Снимок QEMU не найден или открыт другим')
+    state_path = directory / 'state.json'
+    if not state_path.is_file() or state_path.is_symlink():
+        raise ValueError('Нет описания снимка QEMU')
+    try:
+        state = json.loads(state_path.read_text(encoding='utf-8'))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError('Повреждённое описание снимка QEMU') from error
+    if (not isinstance(state, dict) or state.get('schema') != 'gowave-qemu-kept/v1'
+            or state.get('id') != ident):
+        raise ValueError('Неизвестный формат снимка QEMU')
+    if distribution is not None and state.get('distribution') != distribution:
+        raise ValueError('Снимок QEMU относится к другой ОС')
+    if not isinstance(state.get('expires_at'), (int, float)) or state['expires_at'] <= time.time():
+        raise ValueError('Срок хранения снимка QEMU истёк')
+    if not isinstance(state.get('guests'), dict) or set(state['guests']) != {'panel', 'remote-node-1'}:
+        raise ValueError('Неполный состав снимка QEMU')
+    return directory, state
+
+
+def _keep_snapshot(root, facts, cell, workspace):
+    import shutil
+    kept_base = _kept_root(workspace)
+    kept_base.mkdir(mode=0o700, exist_ok=True)
+    if kept_base.is_symlink() or kept_base.stat().st_mode & 0o077:
+        raise ValueError('Каталог снимков QEMU открыт другим')
+    ident = uuid.uuid4().hex[:16]
+    target = kept_base / ident
+    target.mkdir(mode=0o700)
+    try:
+        guests = {}
+        for role in ('panel', 'remote-node-1'):
+            source = root / role
+            destination = target / role
+            destination.mkdir(mode=0o700)
+            for name in ('root.qcow2', 'identity', 'identity.pub', 'known_hosts', 'user-data', 'seed.iso'):
+                item = source / name
+                if not item.is_file():
+                    raise ValueError('Для снимка QEMU не хватает файла гостя')
+                shutil.copyfile(item, destination / name)
+                os.chmod(destination / name, 0o600)
+            guest = facts['guests'].get(role, {})
+            guests[role] = {'disk_serial': guest.get('serial', guest.get('disk_serial')),
+                            'boot_id': guest.get('boot_id'),
+                            'distribution': guest.get('distribution')}
+        now = time.time()
+        state = {'schema': 'gowave-qemu-kept/v1', 'id': ident, 'owner': facts.get('owner'),
+                 'distribution': cell['distribution'], 'created_at': now,
+                 'expires_at': now + float(cell['keep_hours']) * 3600,
+                 'harness_commit': cell.get('harness_commit'), 'guests': guests}
+        with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=target, delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(json.dumps(state, ensure_ascii=False, sort_keys=True))
+            stream.write('\n')
+            stream.flush()
+            os.fchmod(stream.fileno(), 0o600)
+            os.fsync(stream.fileno())
+        os.replace(temporary, target / 'state.json')
+        descriptor = os.open(target, os.O_DIRECTORY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+    except Exception:
+        shutil.rmtree(target, ignore_errors=True)
+        raise
+    return {'id': ident, 'expires_at': state['expires_at']}
+
+
+def _copy_kept_guest(snapshot, state, role, root):
+    import shutil
+    target = root / role
+    target.mkdir(mode=0o700)
+    for name in ('root.qcow2', 'identity', 'identity.pub', 'known_hosts', 'user-data', 'seed.iso'):
+        source = snapshot / role / name
+        if not source.is_file() or source.is_symlink():
+            raise ValueError('Неполный снимок QEMU')
+        shutil.copyfile(source, target / name)
+        os.chmod(target / name, 0o600)
+    return target
+
+
+def _launch_kept(stack, root, state, role, facts, resources):
+    directory = root / role
+    serial = state['guests'][role]['disk_serial']
+    disk = directory / 'root.qcow2'
+    info = json.loads(command('qemu-img', 'info', '--output=json', disk))
+    backing = info.get('backing-filename')
+    if info.get('format') != 'qcow2' or not backing or not Path(backing).is_file():
+        raise ValueError('Основа снимка QEMU недоступна')
+    cpus, gib = resources
+    facts.update(requested_vcpus=cpus, requested_memory_bytes=gib * 2**30, serial=serial)
+    process = subprocess.Popen([
+        'qemu-system-x86_64', '-accel', 'kvm' if facts['kvm_mode'] else 'tcg',
+        '-m', str(gib * 1024), '-smp', str(cpus), '-display', 'none', '-monitor', 'none',
+        '-serial', 'file:console', '-qmp', 'unix:qmp,server=on,wait=off',
+        '-drive', 'file=root.qcow2,if=none,id=root,format=qcow2',
+        '-device', 'virtio-blk-pci,drive=root,serial=' + serial,
+        '-cdrom', 'seed.iso', '-netdev', 'user,id=mgmt,restrict=on,hostfwd=tcp:127.0.0.1:0-:22',
+        '-device', 'virtio-net-pci,netdev=mgmt'], cwd=directory, stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=stack.enter_context((directory / 'stderr').open('wb')))
+    stack.callback(stop, process, facts)
+    facts.update(pid=process.pid, serial=serial)
+    return process, directory
+
+
+def _inspect_kept_guest(process, directory, facts, state_guest):
+    deadline = time.monotonic() + 300
+    while not (directory / 'qmp').exists():
+        if process.poll() is not None or time.monotonic() >= deadline:
+            raise ValueError('QEMU не запустил QMP для снимка')
+        time.sleep(0.1)
+    facts['kvm'] = query(directory, 'query-kvm')['enabled']
+    facts['vcpus'] = len(query(directory, 'query-cpus-fast'))
+    facts['memory_bytes'] = query(directory, 'query-memory-size-summary')['base-memory']
+    block, = [item['inserted'] for item in query(directory, 'query-block') if item['device'] == 'root']
+    disk = directory / block['file']
+    if (not disk.samefile(directory / 'root.qcow2') or block['ro'] or block['backing_file_depth'] != 1
+            or facts['vcpus'] != facts['requested_vcpus'] or facts['memory_bytes'] != facts['requested_memory_bytes']):
+        raise ValueError('QMP не подтвердил диск или ресурсы снимка')
+    network = query(directory, 'human-monitor-command', {'command-line': 'info usernet'})
+    forwarding = re.search(r'HOST_FORWARD\]\s+\d+\s+127\.0\.0\.1\s+(\d+)', network)
+    if not forwarding:
+        raise ValueError('QMP не подтвердил проброс SSH для снимка')
+    hosts = directory / 'known_hosts'
+    entries = [line.split() for line in hosts.read_text(encoding='utf-8').splitlines() if line.strip()]
+    if not entries or len(entries[0]) < 3:
+        raise ValueError('Нет ключа хоста восстановленного снимка')
+    port = int(forwarding[1])
+    hosts.write_text(f'[127.0.0.1]:{port} {entries[0][1]} {entries[0][2]}\n', encoding='utf-8')
+    os.chmod(hosts, 0o600)
+    operator = Operator(directory.name, '127.0.0.1', directory / 'identity', hosts, port)
+    facts['login'] = operator.login()
+    if not facts['login']['authenticated']:
+        raise ValueError('Вход в восстановленный снимок не подтверждён')
+    probe = operator.run('set -eu; cat /proc/sys/kernel/random/boot_id; lsblk -dnro SERIAL /dev/vda; '
+                         'if test -e /opt/gowave/gowave.db; then echo installed; else echo clean; fi', timeout=30)
+    probe.check_returncode()
+    boot, serial, product_state = probe.stdout.decode().splitlines()[:3]
+    facts.update(boot_id=str(uuid.UUID(boot)), disk_serial=serial, product_state=product_state, reused=True)
+    if serial != state_guest.get('disk_serial'):
+        raise ValueError('Серийный номер диска снимка не совпал')
+    if state_guest.get('boot_id') and facts['boot_id'] == state_guest['boot_id']:
+        raise ValueError('Снимок QEMU не выполнил новую загрузку')
+    return operator
+
+
+def _list_kept(workspace):
+    import re
+    base = _kept_root(workspace)
+    if not base.exists():
+        return []
+    if base.is_symlink() or not base.is_dir() or base.stat().st_mode & 0o077:
+        raise ValueError('Каталог снимков QEMU открыт другим')
+    rows = []
+    for entry in sorted(base.iterdir()):
+        if not re.fullmatch(r'[0-9a-f]{16}', entry.name) or entry.is_symlink() or not entry.is_dir():
+            continue
+        state_path = entry / 'state.json'
+        if not state_path.is_file() or state_path.is_symlink():
+            continue
+        try:
+            state = json.loads(state_path.read_text(encoding='utf-8'))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        rows.append({'id': entry.name, 'distribution': state.get('distribution'),
+                     'owner': state.get('owner'), 'created_at': state.get('created_at'),
+                     'expires_at': state.get('expires_at')})
+    return rows
+
+
+def _delete_kept(workspace, ident):
+    import re
+    import shutil
+    base = _kept_root(workspace)
+    if not base.is_dir() or base.is_symlink():
+        raise ValueError('Снимок QEMU не найден')
+    if not isinstance(ident, str) or not re.fullmatch(r'[0-9a-f]{16}', ident):
+        raise ValueError('Недопустимый ID снимка QEMU')
+    target = (base / ident).resolve()
+    if target.parent != base.resolve() or not target.is_dir() or target.is_symlink():
+        raise ValueError('Снимок QEMU не найден')
+    shutil.rmtree(target)
+    return {'deleted': ident}
+
+
+def _prune_kept(workspace, now=None):
+    import shutil
+    current = time.time() if now is None else now
+    removed = []
+    kept = []
+    for row in _list_kept(workspace):
+        if float(row.get('expires_at') or 0) <= current:
+            _delete_kept(workspace, row['id'])
+            removed.append(row['id'])
+        else:
+            kept.append({'id': row['id'], 'expires_at': row['expires_at']})
+    return {'removed': removed, 'kept': kept}
+
+
 def preflight(cell, owner, journey=None):
     facts = {'owner': owner, 'guests': {}}
     capability = {'fresh-target', 'ssh'}
@@ -253,10 +466,22 @@ def preflight(cell, owner, journey=None):
         raise InterruptedError(signum)
     handlers = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)}
     root = None
+    workspace = None
+    keep_hours = cell.get('keep_hours')
+    reuse_id = cell.get('reuse')
     try:
         local = cell['identity_source'] == 'local' and not os.environ.get('CI') and not os.environ.get('GITHUB_ACTIONS')
         if accelerator not in ('kvm', 'tcg') or (accelerator != 'kvm' and not (local and cell['profile'] == 'diagnostic')):
             raise ValueError('Для ПСИ требуется KVM')
+        if keep_hours is not None:
+            import math
+            if (cell['identity_source'] != 'local' or os.environ.get('CI') or os.environ.get('GITHUB_ACTIONS')
+                    or not isinstance(keep_hours, (int, float)) or not math.isfinite(keep_hours) or keep_hours <= 0):
+                raise ValueError('Снимок QEMU допустим только при местной диагностике с явным сроком')
+        if reuse_id is not None and journey is not None:
+            raise ValueError('Повторное состояние QEMU не засчитывается как свежий прогон')
+        if reuse_id is not None and network:
+            raise ValueError('Повтор снимка QEMU допустим без сетевого контура')
         mode = os.environ.get('GOWAVE_QEMU_RESOURCES', '1/1')
         resources = {'1/1': (1, 1), '1/2': (1, 2), '2/3': (2, 3)}.get(mode)
         if not resources or (mode != '1/1' and cell['profile'] != 'diagnostic'):
@@ -264,25 +489,44 @@ def preflight(cell, owner, journey=None):
         facts['resource_mode'] = mode
         workspace = Path('artifacts').resolve()
         workspace.mkdir(mode=0o700, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix='gw-', dir=workspace) as tmp, ExitStack() as stack:
-            root = Path(tmp)
-            base = image(cell['distribution'], root, facts)
+        root = Path(tempfile.mkdtemp(prefix='gw-', dir=workspace))
+        stack = ExitStack()
+        with stack:
             roles = ('panel', 'remote-node-1')
             services = None
             operators = {}
-            if network:
-                from .qemu_network import start
-                services = start(stack, root, cell, facts)
-            guests = [launch(stack, root, base, accelerator, role, facts['guests'].setdefault(role, {}), resources,
-                             services) for role in roles]
-            for role, guest in zip(roles, guests, strict=True):
-                data = facts['guests'][role]
-                operators[role] = inspect_guest(*guest, data)
-                if data['distribution'] != cell['distribution'] or data['kvm'] != (accelerator == 'kvm'):
-                    raise ValueError('Не совпадает ОС или ускорение')
-            for key in ('boot_id', 'disk_serial', 'host_fingerprint', 'disk_inode'):
-                if len({item[key] for item in facts['guests'].values()}) != len(roles):
-                    raise ValueError('Повтор идентичности гостя: ' + key)
+            if reuse_id is not None:
+                snapshot, saved = _load_kept(workspace, reuse_id, cell['distribution'])
+                facts['reused_from'] = reuse_id
+                facts['reused'] = True
+                facts['kept_created_at'] = saved.get('created_at')
+                facts['kept_expires_at'] = saved.get('expires_at')
+                guests = []
+                for role in roles:
+                    data = facts['guests'].setdefault(role, {})
+                    _copy_kept_guest(snapshot, saved, role, root)
+                    data['kvm_mode'] = accelerator == 'kvm'
+                    guests.append(_launch_kept(stack, root, saved, role, data, resources))
+                for role, guest in zip(roles, guests, strict=True):
+                    data = facts['guests'][role]
+                    operators[role] = _inspect_kept_guest(*guest, data, saved['guests'][role])
+                    if data['kvm'] != (accelerator == 'kvm'):
+                        raise ValueError('Не совпадает ускорение восстановленного гостя')
+            else:
+                base = image(cell['distribution'], root, facts)
+                if network:
+                    from .qemu_network import start
+                    services = start(stack, root, cell, facts)
+                guests = [launch(stack, root, base, accelerator, role, facts['guests'].setdefault(role, {}), resources,
+                                 services) for role in roles]
+                for role, guest in zip(roles, guests, strict=True):
+                    data = facts['guests'][role]
+                    operators[role] = inspect_guest(*guest, data)
+                    if data['distribution'] != cell['distribution'] or data['kvm'] != (accelerator == 'kvm'):
+                        raise ValueError('Не совпадает ОС или ускорение')
+                for key in ('boot_id', 'disk_serial', 'host_fingerprint', 'disk_inode'):
+                    if len({item[key] for item in facts['guests'].values()}) != len(roles):
+                        raise ValueError('Повтор идентичности гостя: ' + key)
             if services:
                 services.measure(operators, facts)
             if journey is not None and not missing:
@@ -299,6 +543,14 @@ def preflight(cell, owner, journey=None):
     finally:
         for sig, previous in handlers.items():
             signal.signal(sig, previous)
+    if root is not None and root.exists():
+        if keep_hours is not None and keep_hours > 0:
+            try:
+                facts['kept'] = _keep_snapshot(root, facts, cell, workspace)
+            except Exception as error:
+                facts['keep_error'] = str(error) if isinstance(error, ValueError) else type(error).__name__
+        import shutil
+        shutil.rmtree(root, ignore_errors=True)
     clean = (not root or not root.exists()) and all('exit' in data for data in facts['guests'].values() if 'pid' in data)
     if 'network_owner' in facts:
         clean = clean and 'leftovers' in facts and not any(facts['leftovers'].values())
@@ -315,8 +567,31 @@ if __name__ == '__main__':
     parser.add_argument('--serial')
     parser.add_argument('--qmp-dir', type=Path)
     parser.add_argument('--qmp-method')
+    parser.add_argument('--list-kept', action='store_true')
+    parser.add_argument('--delete-kept', metavar='ID')
+    parser.add_argument('--prune-kept', action='store_true')
     arguments = parser.parse_args()
-    if arguments.verify_seed:
+    workspace = Path('artifacts').resolve()
+    if arguments.list_kept:
+        try:
+            rows = _list_kept(workspace)
+        except ValueError as error:
+            print(f'снимки QEMU: {error}', file=sys.stderr)
+            raise SystemExit(1)
+        print(json.dumps(rows, ensure_ascii=False, sort_keys=True))
+    elif arguments.delete_kept:
+        try:
+            print(json.dumps(_delete_kept(workspace, arguments.delete_kept), sort_keys=True))
+        except ValueError as error:
+            print(f'снимки QEMU: {error}', file=sys.stderr)
+            raise SystemExit(1)
+    elif arguments.prune_kept:
+        try:
+            print(json.dumps(_prune_kept(workspace), sort_keys=True))
+        except ValueError as error:
+            print(f'снимки QEMU: {error}', file=sys.stderr)
+            raise SystemExit(1)
+    elif arguments.verify_seed:
         try:
             validate_seed(arguments.verify_seed, arguments.serial)
         except (ValueError, subprocess.SubprocessError) as error:
