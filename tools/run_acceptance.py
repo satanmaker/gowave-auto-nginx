@@ -55,7 +55,9 @@ def main() -> int:
                 observed = {key: value for key, value in inspection['steps'].items() if value['status'] != 'READY'}
                 cleanup = inspection['cleanup']
                 keys = [step['step_id'] for step in cell['steps']]
-                if ready and plan['profile'] == 'diagnostic' and len(keys) == 1 and keys[0] in handlers:
+                if ready and plan['profile'] == 'diagnostic' and tuple(keys) in handlers:
+                    observed, cleanup = handlers[tuple(keys)](path, cell, archive)
+                elif ready and plan['profile'] == 'diagnostic' and len(keys) == 1 and keys[0] in handlers:
                     facts = handlers[keys[0]](path, cell, archive)
                     write_record(path / 'installation.json', facts)
                     observed[keys[0]] = {'status': facts['status'], 'facts': facts}

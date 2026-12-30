@@ -4,5 +4,7 @@
 def actions(environment):
     if environment == 'podman':
         from .podman import install, preflight
-        return preflight, {'aio/install': install}
+        from .podman_pair import execute
+        pair = ('aio/install', 'pilot/register')
+        return preflight, {'aio/install': install, pair: execute, (*pair, 'pilot/remote-exit'): execute}
     return None, {}

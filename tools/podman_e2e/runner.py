@@ -395,10 +395,10 @@ class RunContext:
         self._case_deadline: Optional[float] = None
 
     def install_signal_handlers(self) -> None:
-        """Turn SIGINT/SIGTERM into an in-band abort so cleanup and reporting still run."""
+        """Turn interruption and terminal loss into an abort with cleanup and reporting."""
         if not self._main_thread():
             return
-        for signum in (signal.SIGINT, signal.SIGTERM):
+        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             if signum in self._previous_signal_handlers:
                 continue
             self._previous_signal_handlers[signum] = signal.getsignal(signum)

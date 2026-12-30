@@ -514,7 +514,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/aio.py
   baseline:
-    sha256: 81d1dd30afa57095e0c2d51420435a2edfcbe14185525b72d3e50c516c2bcdfc
+    sha256: 3038275ad097092fef10a9291c891ccf87b8b654e977408dd10dea6007f31899
     checks: []
   promise: 'Реализация tools/podman_e2e/aio.py: AIO устанавливает пакеты/Panel/Node, выдаёт auth/subscription и восстанавливает
     ошибки.  Исключения: Исключения: detect_local_panel/cmd_node substitutes (~3519), PANEL-ASSET-VERIFICATION fake curl (~11957),
@@ -660,7 +660,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/acceptance_transitions.py
   baseline:
-    sha256: c26c7ec5aae9c18ce1eafe2a77c58a81a71394c444939b56888e6d79c99bfe7f
+    sha256: 0c26f46ebc30d5c6737c4cd754bedf680784853fbd267b7ce894275398f2a762
     checks: []
   promise: Строить переходы по исходным наблюдениям.
   substitution: Граф зависимостей не подменяет результат установки.
@@ -1223,7 +1223,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/multi_node.py
   baseline:
-    sha256: 0f18d349dda92d966daf1356bc2ad331cc9811dbc9a4e7e870038ca59928f159
+    sha256: a8d0b6d8b9fdf73d4184d98338eabaa34fb302268648768c1408058ebbf0c8b8
     checks: []
   promise: 'Реализация tools/podman_e2e/multi_node.py: SSH deployment, wizard partial success и selective retry сохраняют
     UUID/identity.  Исключения: resume переписывает machine-id; MN-ADD-NODE-REFUSED использует aio.add_node_refusal_script
@@ -1546,7 +1546,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/runner.py
   baseline:
-    sha256: 4338829fd62ba1a438ca2d67ea688737ff9dcbd4178937b06effc2eaaaf38084
+    sha256: 2b1b8a09fd5847ea6348d15d21df861a7697e5f976deb51507904563a1cf859a
     checks: []
   promise: 'Реализация tools/podman_e2e/runner.py: Blocked dependency, bounded wait и завершение детей отражаются в результате. '
   substitution: Предзаданные исключения/outcomes вместо реального CLI исполнения.
@@ -1774,7 +1774,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/traffic_probe.py
   baseline:
-    sha256: de71b0c63c1f661199cc0a659788f19fc500d70b5bee901b50719c81b3a13381
+    sha256: 3c3d51c082b5a5b70c511ebe79273b294ea5c749d5c54f6c458a947ff80a4891
     checks: []
   promise: 'Реализация tools/podman_e2e/traffic_probe.py: Настоящий Xray/Mihomo обменивается данными с receiver по выбранной
     записи. '

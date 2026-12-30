@@ -112,4 +112,9 @@ def transitions(rows: list[dict]) -> list[dict]:
             before_expansion = steps['remote/add-first']['depends_on']
             if topology == 'aio' and key not in before_expansion:
                 before_expansion.append(key)
+    add('pilot/register', 'local', 'pilot-pair', 'node add', 'Доступ и регистрация пары на чистой установке',
+        'node-management', profiles=['diagnostic'], requires=['ssh'], roles=['panel', 'remote-node-1'])
+    add('pilot/remote-exit', 'pilot-pair', 'pilot-observed', 'subscribe-and-transfer',
+        'Удалённый выход Xray REALITY и независимая запись получателя', 'protocols', profiles=['diagnostic'],
+        requires=['distinct-egress'], roles=['panel', 'remote-node-1', 'client', 'receiver'])
     return list(steps.values())

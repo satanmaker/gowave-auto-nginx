@@ -31,11 +31,14 @@ def build_plan(load_registry, args):
     selected = [] if args.only is None else list(dict.fromkeys(x.strip() for x in args.only.split(',')))
     if '' in selected:
         raise ValueError('Пустой ID в --only')
+    pilot = any(key.startswith('pilot/') for key in selected)
+    if pilot and (len(selected) != 1 or environment not in ('podman', 'qemu')):
+        raise ValueError('Пилот запускается отдельно на одноразовой паре Podman или QEMU')
     steps = {}
     excluded = []
     for item in registry['transitions']:
         profiles = item['profiles']
-        if profiles == ['static']:
+        if profiles == ['static'] or (profiles == ['diagnostic'] and not pilot):
             continue
         if profiles == ['live-vps'] and environment != 'live-vps':
             reason = 'Нужна публичная сеть собственных VPS'

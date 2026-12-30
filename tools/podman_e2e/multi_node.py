@@ -1645,18 +1645,18 @@ class MultiNodeProduct:
                 f"the control command does not carry the opt-out: {script}",
             )
             started = time.monotonic()
-            proc = self.podman.exec_bash(
-                panel, script, check=False, timeout=topology.NODE_ADD_TIMEOUT_SECONDS,
-            )
-            outcome = topology.InstallOutcome(
-                returncode=proc.returncode,
-                stdout=proc.stdout or "",
-                stderr=proc.stderr or "",
-                duration=time.monotonic() - started,
-                command=script,
-            )
-            self.context.evidence_text("mn-core-hole-control.stdout.log", outcome.stdout)
-            self.context.evidence_text("mn-core-hole-control.stderr.log", outcome.stderr)
+            if hasattr(host, "dispatch"):
+                outcome = host.dispatch(script, topology.NODE_ADD_TIMEOUT_SECONDS, "mn-core-hole-control")
+            else:
+                proc = self.podman.exec_bash(
+                    panel, script, check=False, timeout=topology.NODE_ADD_TIMEOUT_SECONDS,
+                )
+                outcome = topology.InstallOutcome(
+                    returncode=proc.returncode, stdout=proc.stdout or "", stderr=proc.stderr or "",
+                    duration=time.monotonic() - started, command=script,
+                )
+                self.context.evidence_text("mn-core-hole-control.stdout.log", outcome.stdout)
+                self.context.evidence_text("mn-core-hole-control.stderr.log", outcome.stderr)
             combined = f"{outcome.stdout}\n{outcome.stderr}"
             named = [
                 line.strip() for line in combined.splitlines()

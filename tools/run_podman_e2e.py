@@ -383,6 +383,8 @@ def verify_adoption(record: Dict[str, Any]) -> List[str]:
         )
     images = record.get("images") or {}
     for role in ("target", "client"):
+        if role == "client" and record["containers"]["engine_client"] not in record["started"]:
+            continue
         reference = str(images.get(role) or "")
         if not reference:
             continue
@@ -780,8 +782,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.aio_part:
         if args.topology not in (None, "aio") or args.all_distributions:
             parser.error("--aio-part requires topology aio on a single distribution")
-        if args.only is not None or args.reuse is not None:
-            parser.error("--aio-part cannot be combined with --only or --reuse")
+        if args.only is not None or args.reuse is not None or args.keep:
+            parser.error("--aio-part cannot be combined with --only or --reuse or --keep")
         if args.runtime_archive is None:
             parser.error("--aio-part requires --runtime-archive")
         if args.aio_part == "lifecycle" and args.require_group != "recovery":
@@ -902,7 +904,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         budget_seconds=budget,
         distribution=args.distribution,
         selection_mode=args.aio_part or (
-            "selected" if only is not None or adoption is not None else "full"
+            "selected" if only is not None or adoption is not None or args.keep else "full"
         ),
         reused_from=adoption.run_id if adoption is not None else None,
         # ``--keep`` and an adopted run both leave their resources for a later

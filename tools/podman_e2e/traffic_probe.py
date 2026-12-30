@@ -1514,6 +1514,7 @@ def transfer_one(
         "sni": item.get("sni"),
         "status": item.get("status"),
         "delivered": bool(item.get("delivered")),
+        "request_id": item.get("request_id"),
         "request_id_match": bool(item.get("request_id_match")),
         "body_match": bool(item.get("body_match")),
         "sent_bytes": item.get("sent_bytes"),

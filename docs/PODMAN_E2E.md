@@ -37,6 +37,27 @@ sudo python3 -m tools.run_acceptance --profile diagnostic --environment podman -
 
 В `preflight.json` состояние `READY` означает готовность к шагу, а не прохождение истории. `INCOMPLETE` указывает на недостающее условие, `BLOCKED` — на зависимость от такого шага. Заранее неприменимые переходы перечислены отдельно в `not_applicable` полного плана. Осмотр не устанавливает продукт и не заменяет проверку установленной Панели.
 
+### Подготовка отдельной пары Debian 13
+
+```bash
+sudo python3 -m tools.run_acceptance --profile diagnostic --environment podman --distribution debian-13 --only pilot/remote-exit --identity-source local --preflight --output-dir artifacts/pilot-inspection
+```
+
+Это отдельная проверка условий установки, регистрации и выхода одной удалённой ноды. Она не заменяет полный путь с восстановлением и двумя удалёнными нодами. Для осмотра нужны OpenSSH, `nsenter` и `curl` на машине запуска. Серверы получают разные ключи хоста. В `facts.targets` проверьте `access` для `panel` и `remote-node-1`: новый вход с терминалом проходит, после временного отзыва ключа он отклонён (`key_rejected`, не таймаут), прежний сеанс отвечает (`old_session_alive`), затем снова доступны новый вход и передача файла. Со стороны Панели отдельно сверяется ключ удалённой ноды.
+
+В `facts.clients` указаны закреплённые версия и сумма архива клиента. В `facts.egress.samples` у клиента, Панели и удалённой ноды должны различаться источники, а каждому идентификатору запроса должна соответствовать одна запись получателя с той же суммой тела. Это контрольные запросы в отдельной сети, не передача через Xray. Осмотр удаляет одноразовые цели и ключи до выхода. Проверьте `cleanup` и `facts.leftovers`, затем по значению `facts.owner` сверьте метку `gowave.e2e.run` у контейнеров, сетей, томов и образов в том же привилегированном хранилище. Не удаляйте общий кэш.
+
+### Передача через удалённую ноду
+
+```bash
+sudo env GOWAVE_PILOT_BLOCK_REMOTE=1 python3 -m tools.run_acceptance --profile diagnostic --environment podman --distribution debian-13 --only pilot/remote-exit --identity-source local --output-dir artifacts/pilot-denied
+sudo python3 -m tools.run_acceptance --profile diagnostic --environment podman --distribution debian-13 --only pilot/remote-exit --identity-source local --output-dir artifacts/pilot-fresh
+```
+
+Первый запуск должен завершиться с кодом 1. Правило действует только внутри одноразовой удалённой ноды для TCP/443 от клиента. В `debian-13/result.json` проверьте у последнего шага `FAIL`, `facts.remote_block.outcome=REFUSED`, ненулевой счётчик `facts.remote_block.packets`, отсутствие записи с ID запроса клиента (`facts.receiver.matches=0`), доступность HTTPS-подписки (200), запрет прямого обхода (403) и отдельные контрольные записи получателя от обеих нод. Вторую команду запускайте после сверки уборки первой пары по `pair-state.json` и метке `gowave.e2e.run` из `owner`, отдельно от осмотра.
+
+На чистой паре `install` и `node add` идут через новые терминалы SSH. Для `pilot/register` проверьте два профиля, Host и права обеих нод, коды отказа API выпусков на основной и контрольной целях, версию из статуса и бинарного файла, отказ без закрепления и отсутствие ядра на контрольной цели. Для `pilot/remote-exit` сопоставьте ID, длину и SHA-256 тела у `facts.client` и `facts.receiver`, а источник получателя — с `sources.node` в `before-transfer.json`. Нужны единственная запись и одно измерение. Это только Xray REALITY набора 1, не полный набор клиентов и не допуск к выпуску.
+
 ## Диагностическая установка из архива
 
 ```bash

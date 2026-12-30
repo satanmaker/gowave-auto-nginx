@@ -67,7 +67,20 @@ def _installations(cell: dict, matrix: dict, full: bool):
         yield 'aio/install', key, roles, rows
     if covered != bindings.keys():
         raise ValueError(f'Нет набора для историй: {sorted(bindings.keys() - covered)}')
-    if 'aio/install' in steps and (not covered or ('remote/add-first' in steps and not expanded)):
+    if 'pilot/register' in steps:
+        rows = []
+        if 'pilot/remote-exit' in steps:
+            client = next(item for item in matrix['clients'] if item['id'] == 'xray')
+            inbound = next(item for item in matrix['inbounds'] if item['id'] == 'REALITY' and 1 in item['packs'])
+            rows.append({'step_id': 'pilot/remote-exit', 'journey_id': 'pilot/remote-exit',
+                         'state': steps['pilot/remote-exit']['input_state'], 'protocol_pack': 1,
+                         'node': 'node', 'inbound': inbound['id'], 'client': client['id'],
+                         'transport': inbound['transport'], 'security': inbound['security'],
+                         'path': 'direct', 'control': 'positive',
+                         'client_version': matrix['product'][client['version_key']],
+                         'client_sha256': client['artifact']['sha256']})
+        yield 'aio/install', '1-1', ['aio', 'remote-node-1'], rows
+    elif 'aio/install' in steps and (not covered or ('remote/add-first' in steps and not expanded)):
         roles = ['aio']
         for key in ('remote/add-first', 'remote/add-second'):
             if key in steps:

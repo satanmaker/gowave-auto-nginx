@@ -2330,7 +2330,7 @@ class AioProduct:
         # The install transcript names the address the operator is told to open,
         # so it is authoritative; only a host with no transcript at all falls back
         # to the Panel's own environment file.
-        if self.outcome is not None:
+        if self.outcome is not None and self.outcome.stdout:
             match = re.search(
                 r"(?:Panel Web UI:|Open in your browser:|Откройте в браузере:)\s+https://[^/\s]+/([A-Za-z0-9]+)/",
                 self.outcome.stdout or "",

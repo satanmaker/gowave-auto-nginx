@@ -7,13 +7,14 @@ import sys
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
+from .operator import Operator
+from .podman_network import measure_sources, start_client
 from tools.podman_e2e import target_image
 from tools.podman_e2e.podman import Podman, PodmanUnavailable, require_rootful
 from tools.podman_e2e.runner import RunContext
 
 
 _SERVICES = ('gowave', 'xray', 'nginx')
-_CLIENTS = {'xray': 'xray', 'mihomo': 'mihomo', 'singbox': 'sing-box'}
 
 
 def _inspect(engine: Podman, name: str) -> dict:
@@ -35,9 +36,52 @@ def _inspect(engine: Podman, name: str) -> dict:
 
 def _clients(step: dict) -> set[str]:
     clients = {item['client'] for item in step['matrix'] if item.get('client')}
-    if step['step_id'] == 'local/traffic':
+    if step['step_id'] in ('local/traffic', 'pilot/remote-exit'):
         clients.add('xray')
     return clients
+
+
+def operator_access(engine, role, name, network, root, controller):
+    address = engine.address(name, network)
+    identity = root / (role + '-operator')
+    known_hosts = root / (role + '-hosts')
+    subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(identity)],
+                   stdin=subprocess.DEVNULL, check=True, timeout=15)
+    host_key = engine.exec(name, ['cat', '/etc/ssh/ssh_host_ed25519_key.pub']).stdout.split()
+    if len(host_key) < 2 or host_key[0] != 'ssh-ed25519':
+        raise ValueError('Не подтверждён ключ хоста')
+    known_hosts.write_text(' '.join([address, *host_key[:2]]) + '\n')
+    public = identity.with_suffix('.pub').read_text()
+    engine.exec_bash(name, 'set -eu; umask 077; mkdir -p /root/.ssh; set -C; cat > /root/.ssh/authorized_keys',
+                     input_text=public)
+    # Внутренняя сеть недоступна с хоста. Берём только сеть отдельного
+    # контроллера: ключ и процесс ssh остаются за пределами всех целей.
+    pid = int(engine._run(['inspect', '--format', '{{.State.Pid}}', controller]).stdout)
+    if pid <= 1:
+        raise ValueError('Не запущен контроллер')
+    return Operator(role, address, identity, known_hosts, transport=('nsenter', '-t', str(pid), '-n', '--'))
+
+
+def _access_control(engine, role, name, network, controller):
+    with TemporaryDirectory(dir=engine.context.secret_dir) as scratch:
+        operator = operator_access(engine, role, name, network, Path(scratch), controller)
+        keys = '/root/.ssh/authorized_keys'
+        held = keys + '.held'
+        try:
+            observation = operator.observe_access(
+                lambda: engine.exec(name, ['mv', keys, held]),
+                lambda: engine.exec(name, ['mv', held, keys]))
+            if observation['status'] == 'PASS':
+                sample = uuid4().hex.encode()
+                path = '/root/.ssh/transfer-' + uuid4().hex
+                sent = operator.upload(path, sample)
+                received = operator.run(f'cat {path} && rm -- {path}')
+                observation['transfer'] = sent.returncode == received.returncode == 0 and received.stdout == sample
+                if not observation['transfer']:
+                    observation['status'] = 'INCOMPLETE'
+            return observation
+        finally:
+            engine.exec(name, ['rm', '-f', keys, held])
 
 
 def _probe(engine: Podman, cell: dict, result: dict) -> None:
@@ -49,7 +93,7 @@ def _probe(engine: Podman, cell: dict, result: dict) -> None:
     network = 'preflight-' + uuid4().hex[:12]
     engine.network_create(network, internal=True, disable_dns=True)
     facts['network'] = network
-    roles = {role for step in steps for role in step['roles']}
+    roles = {'controller', *(role for step in steps for role in step['roles'])}
     clients = set().union(*(_clients(step) for step in steps))
     if clients:
         roles.add('client')
@@ -60,28 +104,45 @@ def _probe(engine: Podman, cell: dict, result: dict) -> None:
         roles.add('panel-only')
     names = {role: f'{network}-{role}' for role in sorted(roles - {'local-node'})}
     targets = facts['targets'] = {}
+    host_keys = set()
     for role, name in names.items():
-        engine.run(name, image, network, read_only_repo=False, privileged=False)
+        if clients and role in ('client', 'receiver'):
+            continue
+        server = role in ('panel', 'panel-only') or role.startswith('remote-node-')
+        engine.run(name, image, network, read_only_repo=False, privileged=False,
+                   extra_args=['--cap-add=AUDIT_CONTROL', '--cap-add=SYS_RESOURCE'] if server else [])
         targets[role] = {'name': name, 'systemd': engine.wait_systemd(name)}
+        if server:
+            # Ключи из слоя openssh-server одинаковы у всех копий образа.
+            engine.exec_bash(name, 'set -eu; rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub; '
+                             'ssh-keygen -A; systemctl restart ssh.service')
+            key = tuple(engine.exec(name, ['cat', '/etc/ssh/ssh_host_ed25519_key.pub']).stdout.split()[:2])
+            if len(key) != 2 or key in host_keys:
+                raise target_image.TargetImageError('Не подтверждена уникальность ключа сервера')
+            host_keys.add(key)
+            targets[role]['distinct_host_key'] = True
         targets[role]['before'] = _inspect(engine, name)
     if 'local-node' in roles:
         facts['local-node'] = names['panel']
 
     try:
-        observed = facts['clients'] = {}
-        for client in sorted(clients & _CLIENTS.keys()):
-            probe = engine.exec(names['client'], ['bash', '-c', 'type -P "$1"', 'probe', _CLIENTS[client]],
-                                check=False)
-            observed[client] = {'exit': probe.returncode, 'path': probe.stdout.strip()}
-        # Сверяем ответ SSH именно со стороны Панели, но не заявляем вход
-        # оператора: на чистые машины ключи доступа не устанавливаются.
+        observed = facts['clients'] = start_client(engine, names['client'], network, clients) if clients else {}
+        if clients and 'receiver' in names:
+            data = network + '-data'
+            engine.network_create(data, internal=True, disable_dns=True)
+            facts['data_network'] = data
+            facts['egress'] = measure_sources(engine, names, data)
         for role, name in names.items():
+            if role in ('panel', 'panel-only') or role.startswith('remote-node-'):
+                targets[role]['access'] = _access_control(engine, role, name, network, names['controller'])
             if role.startswith('remote-node-'):
                 address = engine.address(name, network)
                 scan = engine.exec(names['panel'], ['ssh-keyscan', '-T', '5', '-t', 'ed25519', address], check=False)
                 key = engine.exec(name, ['cat', '/etc/ssh/ssh_host_ed25519_key.pub']).stdout.split()[:2]
+                records = [line.split() for line in scan.stdout.splitlines()
+                           if line.strip() and not line.lstrip().startswith('#')]
                 targets[role]['ssh_host_key_matches'] = (
-                    scan.returncode == 0 and len(key) == 2 and scan.stdout.split()[1:3] == key)
+                    scan.returncode == 0 and len(key) == 2 and records == [[address, *key]])
     finally:
         for target in targets.values():
             target['after'] = _inspect(engine, target['name'])
@@ -93,17 +154,23 @@ def _probe(engine: Podman, cell: dict, result: dict) -> None:
                 raise target_image.TargetImageError(f"{target['name']}: {phase}")
 
     verified = {'fresh-target'}
+    if all(target['access']['status'] == 'PASS' and target.get('ssh_host_key_matches', True)
+           for target in targets.values() if 'access' in target):
+        verified.add('ssh')
+    else:
+        missing.update({step['step_id']: 'Не подтверждён независимый вход оператора'
+                        for step in steps if 'fresh-target' in step['capabilities']})
     servers = {'panel', 'remote-node-1', 'remote-node-2', 'remote-node-3'}
     if servers <= targets.keys():
         verified.add('four-targets')
+    if facts.get('egress', {}).get('distinct'):
+        verified.add('distinct-egress')
     facts['verified_capabilities'] = sorted(verified)
     for step in steps:
         reasons = []
         for client in sorted(_clients(step)):
             probe = observed.get(client, {})
-            if probe.get('exit') == 1 and not probe['path']:
-                reasons.append(f'На цели client отсутствует {client} в PATH')
-            else:
+            if not probe.get('verified'):
                 reasons.append(f'Не подтверждена закреплённая версия клиента {client}')
         for capability in sorted(set(step['capabilities']) - verified):
             reasons.append(f'Не подтверждено: {capability}')
