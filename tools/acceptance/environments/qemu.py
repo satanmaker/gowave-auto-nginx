@@ -1,0 +1,207 @@
+"""Осмотр чистых гостей на независимых дисках изменений."""
+from contextlib import ExitStack
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import socket
+import subprocess
+import tempfile
+import time
+import uuid
+
+import yaml
+
+from .operator import Operator
+
+
+LOCK = Path(__file__).resolve().parents[3] / 'tests/cases/qemu-images.lock.yaml'
+
+
+def command(*args, **kwargs):
+    return subprocess.run(args, capture_output=True, check=True, timeout=60, **kwargs).stdout
+
+
+def image(distribution, root, facts):
+    pin = yaml.safe_load(LOCK.read_bytes())['images'].get(distribution)
+    if not pin:
+        raise ValueError('Нет закрепления облачного образа')
+    base = root / 'base.qcow2'
+    if os.environ.get('GOWAVE_QEMU_IMAGE'):
+        base = Path(os.environ['GOWAVE_QEMU_IMAGE']).resolve(strict=True)
+    else:
+        subprocess.run(['curl', '--proto', '=https', '--fail', '--silent', '--show-error', '--location',
+                        '--max-time', '600', '--output', base, pin['url']], check=True)
+        base.chmod(0o400)
+    with base.open('rb') as stream:
+        actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+    facts['image'] = {**pin, 'actual': actual}
+    if actual != pin['sha256']:
+        raise ValueError('Неверная сумма облачного образа')
+    return base
+
+
+def seed(directory, serial):
+    key = directory / 'identity'
+    command('ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', serial, '-f', key)
+    public = key.with_suffix('.pub').read_text().strip()
+    config = {'disable_root': False, 'ssh_pwauth': False,
+              'users': [{'name': 'root', 'ssh_authorized_keys': [public]}]}
+    allowed = {'meta-data': json.dumps({'instance-id': serial}).encode(),
+               'user-data': b'#cloud-config\n' + json.dumps(config).encode() + b'\n'}
+    for name, data in allowed.items():
+        (directory / name).write_bytes(data)
+    iso = directory / 'seed.iso'
+    command('bsdtar', '-cf', iso, '--format', 'iso9660', '--options', 'iso9660:volume-id=cidata',
+            '-C', directory, *allowed)
+    entries = command('bsdtar', '-tf', iso).decode().splitlines()
+    if sorted(name for name in entries if name != '.') != sorted(allowed):
+        raise ValueError('Неожиданный состав диска cloud-init')
+    for name, data in allowed.items():
+        if command('bsdtar', '-xOf', iso, name) != data:
+            raise ValueError('Содержимое cloud-init не соответствует разрешённому доступу')
+    return iso
+
+
+def query(directory, name, arguments=None):
+    with socket.socket(socket.AF_UNIX) as channel:
+        channel.settimeout(5)
+        channel.connect(str(directory / 'qmp'))
+        with channel.makefile('rwb') as stream:
+            if 'QMP' not in json.loads(stream.readline()):
+                raise ValueError('Нет приветствия QMP')
+            for call in ({'execute': 'qmp_capabilities'}, {'execute': name, 'arguments': arguments or {}}):
+                stream.write(json.dumps(call).encode() + b'\n')
+                stream.flush()
+                while True:
+                    response = json.loads(stream.readline())
+                    if 'event' not in response:
+                        break
+                if 'return' not in response:
+                    raise ValueError('QMP не подтвердил ' + call['execute'])
+            return response['return']
+
+
+def stop(process, facts):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(15)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+    facts['exit'] = process.returncode
+
+
+def launch(stack, root, base, accelerator, role, facts):
+    directory = root / role
+    directory.mkdir(mode=0o700)
+    serial = uuid.uuid4().hex[:18]
+    iso = seed(directory, serial)
+    disk = directory / 'root.qcow2'
+    command('qemu-img', 'create', '-f', 'qcow2', '-F', 'qcow2', '-b', base, disk, '5G')
+    process = subprocess.Popen(['qemu-system-x86_64', '-accel', accelerator, '-m', '1024', '-smp', '1',
+        '-display', 'none', '-monitor', 'none', '-serial', 'file:console', '-qmp', 'unix:qmp,server=on,wait=off',
+        '-drive', 'file=root.qcow2,if=none,id=root,format=qcow2', '-device', 'virtio-blk-pci,drive=root,serial=' + serial,
+        '-cdrom', iso, '-netdev', 'user,id=mgmt,restrict=on,hostfwd=tcp:127.0.0.1:0-:22',
+        '-device', 'virtio-net-pci,netdev=mgmt'], cwd=directory, stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=stack.enter_context((directory / 'stderr').open('wb')))
+    stack.callback(stop, process, facts)
+    facts.update(pid=process.pid, serial=serial, seed_sha256=hashlib.sha256(iso.read_bytes()).hexdigest())
+    return process, directory
+
+
+def inspect_guest(process, directory, facts):
+    deadline = time.monotonic() + 300
+    console = directory / 'console'
+    while not (directory / 'qmp').exists():
+        if process.poll() is not None or time.monotonic() >= deadline:
+            raise ValueError('QEMU не запустил QMP')
+        time.sleep(0.1)
+    facts['kvm'] = query(directory, 'query-kvm')['enabled']
+    network = query(directory, 'human-monitor-command', {'command-line': 'info usernet'})
+    forwarding = re.search(r'HOST_FORWARD\]\s+\d+\s+127\.0\.0\.1\s+(\d+)', network)
+    if not forwarding:
+        raise ValueError('QMP не подтвердил проброс SSH')
+    port = int(forwarding[1])
+    hosts = directory / 'known_hosts'
+    while time.monotonic() < deadline and process.poll() is None:
+        log = console.read_bytes() if console.exists() else b''
+        if b'ED25519' in log:
+            scan = subprocess.run(['ssh-keyscan', '-T', '3', '-p', str(port), '-t', 'ed25519', '127.0.0.1'],
+                                  capture_output=True, timeout=8)
+            if scan.returncode == 0:
+                hosts.write_bytes(scan.stdout)
+                fingerprint = command('ssh-keygen', '-lf', hosts).split()[1]
+                if fingerprint in log:
+                    facts['host_fingerprint'] = fingerprint.decode()
+                    break
+        time.sleep(1)
+    else:
+        facts['console_bytes'] = console.stat().st_size if console.exists() else 0
+        raise ValueError('Нет подтверждения ключа SSH на консоли гостя')
+    operator = Operator(directory.name, '127.0.0.1', directory / 'identity', hosts, port)
+    facts['login'] = operator.login()
+    if not facts['login']['authenticated']:
+        raise ValueError('Вход SSH не подтверждён')
+    probe = operator.run('''set -eu
+cloud-init status --wait >/dev/null
+cmp /var/lib/cloud/instance/user-data.txt /dev/stdin
+. /etc/os-release
+printf '%s-%s\\n' "$ID" "$VERSION_ID"
+uname -r
+cat /proc/sys/kernel/random/boot_id
+lsblk -dnro SERIAL /dev/vda
+lsblk -bdnro SIZE /dev/vda
+journalctl -b -u cloud-final.service -o cat --no-pager | wc -l
+for item in /opt/gowave /opt/gowave-node /usr/local/bin/xray /etc/nginx; do test ! -e "$item"; done
+systemctl list-unit-files --no-legend --no-pager > /run/gowave-inspect.units
+if grep -Eq '^(gowave|xray|nginx)' /run/gowave-inspect.units; then exit 1; fi
+''', payload=(directory / 'user-data').read_bytes(), timeout=120)
+    facts['probe_exit'] = probe.returncode
+    if probe.returncode:
+        raise ValueError('Не подтверждена чистая загрузка гостя')
+    distro, kernel, boot, serial, size, lines = probe.stdout.decode().splitlines()
+    facts.update(distribution=distro, kernel=kernel, boot_id=str(uuid.UUID(boot)), disk_serial=serial,
+                 disk_bytes=int(size), journal_lines=int(lines))
+    if serial != facts['serial'] or int(size) != 5 * 2**30 or not kernel or not int(lines):
+        raise ValueError('Гость не подтвердил диск, ядро или журнал подготовки')
+
+
+def preflight(cell, owner):
+    facts = {'owner': owner, 'guests': {}}
+    capability = {'fresh-target', 'ssh'}
+    steps = cell['steps']
+    missing = {s['step_id']: 'Возможности ещё не подтверждены' for s in steps
+               if set(s['capabilities']) - capability or set(s['roles']) - {'panel', 'local-node', 'remote-node-1'}}
+    accelerator = os.environ.get('GOWAVE_QEMU_ACCEL', 'kvm')
+    def interrupted(signum, frame):
+        raise InterruptedError(signum)
+    handlers = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)}
+    root = None
+    try:
+        if accelerator not in ('kvm', 'tcg') or (accelerator != 'kvm' and cell['profile'] != 'diagnostic'):
+            raise ValueError('Для ПСИ требуется KVM')
+        with tempfile.TemporaryDirectory(prefix='gw-', dir=Path('artifacts').resolve()) as tmp, ExitStack() as stack:
+            root = Path(tmp)
+            base = image(cell['distribution'], root, facts)
+            roles = ('panel', 'remote-node-1')
+            guests = [launch(stack, root, base, accelerator, role, facts['guests'].setdefault(role, {})) for role in roles]
+            for role, guest in zip(roles, guests, strict=True):
+                data = facts['guests'][role]
+                inspect_guest(*guest, data)
+                if data['distribution'] != cell['distribution'] or data['kvm'] != (accelerator == 'kvm'):
+                    raise ValueError('Не совпадает ОС или ускорение')
+            for key in ('boot_id', 'disk_serial', 'host_fingerprint'):
+                if len({item[key] for item in facts['guests'].values()}) != len(roles):
+                    raise ValueError('Повтор идентичности гостя: ' + key)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        facts['reason'] = str(error) if isinstance(error, ValueError) else type(error).__name__
+        missing = {step['step_id']: facts['reason'] for step in steps}
+    finally:
+        for sig, previous in handlers.items():
+            signal.signal(sig, previous)
+    clean = (not root or not root.exists()) and all('exit' in data for data in facts['guests'].values() if 'pid' in data)
+    return {'facts': facts, 'missing': missing, 'cleanup': 'PASS' if clean else 'TEARDOWN_FAILED'}

@@ -1,0 +1,5 @@
+version: 1
+images:
+  debian-13:
+    url: https://cloud.debian.org/images/cloud/trixie/20261217-2695/debian-13-genericcloud-amd64-20261217-2695.qcow2
+    sha256: 439392024a2d372cd83d32f115196f3eec70436ae98a5d3adbf3f9232b1b4369

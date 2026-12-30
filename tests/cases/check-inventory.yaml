@@ -1,6 +1,15 @@
 schema: gowave-check-inventory/v1
 base: fa3b57c
 entries:
+- id: CHK-d91a68cc24cc
+  path: tools/acceptance/environments/qemu.py
+  location: inspect_guest:inline@149
+  kind: embedded
+  fingerprint: d91a68cc24cca4cf0ea5f2b606eb73200239fc48947a2317ed39d93ec10a1eb2
+  category: embedded-check
+  behavior: Проверить через SSH ОС, ядро, диск и чистоту гостя после cloud-init.
+  decision: keep
+  rationale: Команда читает состояние настоящей загруженной машины, журнал и принятый файл доступа.
 - id: CHK-af5be7e6d847
   path: tools/podman_e2e/registry_audit.py
   location: audit
