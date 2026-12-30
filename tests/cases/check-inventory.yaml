@@ -354,11 +354,20 @@ entries:
     исполняемая команда shell/heredoc.'
   decision: keep
   rationale: Команда CI разобрана как shell; юнит-тесты и подмены в ней отклоняются аудитом.
+- id: CHK-130569a748f6
+  path: .github/workflows/systemd-acceptance.yml
+  location: jobs.qemu-cold-boot:QEMU remote exit
+  kind: ci-step
+  fingerprint: b7da4d4c206d0ea3e3e45846914eeec0df88662cfc2c2e9df402a8d320bd97c0
+  category: ci-step
+  behavior: Проверка выхода через удалённую ноду до и после перезагрузки двух гостей.
+  decision: keep
+  rationale: Запускается общая команда с фактической передачей до независимого получателя.
 - id: CHK-17afd294c6b0
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:Install QEMU dependencies
   kind: ci-step
-  fingerprint: 9de8aba31e975233e1e6d33f5d10fc5b5c6a674da9582ac63c61bc73f00f401e
+  fingerprint: 336848b46ddbf96c34449ac2e08c4adf5eba110ac9df89909365610bdf7190c4
   category: ci-step
   behavior: 'Шаг CI jobs.qemu-cold-boot:Install QEMU dependencies в .github/workflows/systemd-acceptance.yml:
     исполняемая команда shell/heredoc.'

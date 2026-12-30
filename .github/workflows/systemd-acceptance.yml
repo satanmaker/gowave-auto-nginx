@@ -36,8 +36,9 @@ jobs:
     - name: Install QEMU dependencies
       run: |
         set -Eeuo pipefail
+        echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils libarchive-tools python3-yaml
+        sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils libarchive-tools python3-yaml podman netavark aardvark-dns nftables
     - name: Build the runtime candidate for install and restore
       run: |
         set -Eeuo pipefail
@@ -69,6 +70,29 @@ jobs:
           tests/systemd/cold_boot.sh "$DISTRO"
         free -h
         df -h /tmp "$RUNNER_TEMP"
+    - name: QEMU remote exit
+      env:
+        DISTRO: ${{ matrix.alias }}
+      run: |
+        set -Eeuo pipefail
+        out="$RUNNER_TEMP/pilot"
+        trap 'sudo jq -c "{cleanup,reason:.facts.reason,phases:.facts.phase_seconds}" "$out/$DISTRO/pair-state.json" 2>/dev/null || true; free -h; df -h /tmp "$RUNNER_TEMP"' EXIT
+        sudo env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
+          GITHUB_ACTIONS=true GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+          GOWAVE_E2E_CAMPAIGN_ID="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+          /usr/bin/python3 -m tools.run_acceptance --identity-source github --profile diagnostic \
+          --only pilot/remote-exit --environment qemu --distribution "$DISTRO" --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE" \
+          --preparation "$RUNNER_TEMP/preparation.json" --output-dir "$out"
+        sudo jq -e '.status == "PASS" and (.resource_observations | length > 0)' "$out/$DISTRO/result.json"
+        mkdir "$RUNNER_TEMP/public"
+        sudo install -m 0644 "$out/$DISTRO/"{result.json,junit.xml,expected-execution.json,pair-state.json} "$RUNNER_TEMP/public/"
+    - name: Upload QEMU remote exit evidence
+      uses: actions/upload-artifact@v4
+      with:
+        name: qemu-remote-exit-${{ matrix.alias }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/public/
+        if-no-files-found: error
+        retention-days: 14
     - name: Upload QEMU traffic failure evidence
       if: failure()
       uses: actions/upload-artifact@v4
