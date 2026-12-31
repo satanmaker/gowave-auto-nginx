@@ -384,6 +384,12 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
     isolated, podman, host, product, delivery = _panel_only_stand(
         context, distribution, panel_version, 'panel-only-wizard',
     )
+    evidence = wizard_panel(podman, host, product, delivery)
+    require(PANEL_ONLY_CASE_ID, not isolated.run_cleanup(), 'could not clean up Panel-only target')
+    return evidence
+
+
+def wizard_panel(podman, host, product, delivery):
     fingerprint, password = cascade_initial.prepare_ssh(host)
     prompt = terminal_driver.Prompt
     prompts = [
@@ -448,7 +454,6 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
     for inbound, client in matrix.tuples(product.matrix, 1):
         facts = _matrix_transfer(product, inbound, client, node='node', deployed_core=core)
         transfers.append({key: facts[key] for key in ('client', 'inbound', 'status', 'source_ip')})
-    require(case_id, not isolated.run_cleanup(), 'could not clean up Panel-only target')
     return {'delivery': delivery, 'prompts': steps, 'versions': versions, 'login_status': login,
             'node_count': nodes['count'], 'node_uuid': node_uuid, 'resolved_ssh_endpoint': nodes['endpoints'][0],
             'traffic_listeners': host_shape['traffic_listeners'],
@@ -461,6 +466,13 @@ def partial_onboarding(context: RunContext, distribution: str, panel_version: st
     isolated, podman, host, product, delivery = _panel_only_stand(
         context, distribution, panel_version, 'partial-onboarding',
     )
+    evidence = wizard_partial(isolated, podman, host, product, delivery, distribution, panel_version)
+    require(case_id, not isolated.run_cleanup(), 'could not clean up partial installation stand')
+    return evidence
+
+
+def wizard_partial(isolated, podman, host, product, delivery, distribution, panel_version):
+    case_id = PARTIAL_SUCCESS_CASE_ID
     fingerprint, password = cascade_initial.prepare_ssh(host)
     failed_container = isolated.resource_name('node-refused')
     failed_domains = (topology.NODE2_DOMAIN, topology.NODE2_REALITY_DOMAIN)
@@ -555,7 +567,6 @@ def partial_onboarding(context: RunContext, distribution: str, panel_version: st
     for inbound, client in matrix.tuples(view.matrix, 1):
         fact = _matrix_transfer(view, inbound, client, node='node', deployed_core=core)
         receipts.append({key: fact[key] for key in ('client', 'inbound', 'status', 'source_ip')})
-    require(case_id, not isolated.run_cleanup(), 'could not clean up partial installation stand')
     return {'delivery': delivery, 'prompts': steps, 'versions': versions,
             'exit': status, 'partial_success_exit_code': status,
             'failed_node': failed_domains[0], 'failed_phase': 'confirm_fingerprint',

@@ -17,6 +17,10 @@ from .podman import _cleanup, operator_access
 from .podman_pair import Pair, PairEngine
 
 
+class PanelPair(Pair):
+    echo_allow_sources = topology.PanelOnlyTopology.echo_allow_sources
+
+
 class SingleTarget(topology.AioTopology):
     dispatch = Pair.dispatch
     install = Pair.install
@@ -124,17 +128,27 @@ def observe(host, cell, archive, observed, fetch=None):
     facts = observed[key]['facts']
     facts['phase'] = 'before-install'
     facts['before'] = before_install(host.operator, archive, cell['delivery'])
-    if key == 'installation/aio-install-wizard':
+    if key.startswith('installation/'):
         from tools.podman_e2e import distribution_cases, fresh_install
         facts['phase'] = 'bootstrap'
         delivery = distribution_cases.deliver_candidate(host)
         facts['archive_sha256'] = delivery['archive_sha256']
-        product = aio.AioProduct(host.podman, cell['distribution'], install_case_id=fresh_install.AIO_CASE_ID,
-                                 protocol_pack=cell['pack'])
+        local = key == 'installation/aio-install-wizard'
+        if local:
+            product = aio.AioProduct(host.podman, cell['distribution'], install_case_id=fresh_install.AIO_CASE_ID,
+                                     protocol_pack=cell['pack'])
+        else:
+            product = panel_only.PanelOnlyProduct(host.podman, cell['distribution'])
         product.host = host
         facts['phase'] = 'wizard'
         try:
-            evidence = fresh_install.wizard_aio(product, host, delivery, fetch)
+            if local:
+                evidence = fresh_install.wizard_aio(product, host, delivery, fetch)
+            elif key == 'installation/po-install-wizard':
+                evidence = fresh_install.wizard_panel(host.podman, host, product, delivery)
+            else:
+                evidence = fresh_install.wizard_partial(host.context, host.podman, host, product, delivery,
+                                                         cell['distribution'], None)
         except AssertionError as error:
             import re
             text = str(error.__context__ or error)
@@ -152,9 +166,14 @@ def observe(host, cell, archive, observed, fetch=None):
             facts['prompts'] = getattr(host, 'wizard_steps', [])
             if product.outcome is not None:
                 facts['exit'] = product.outcome.returncode
-        facts['login_status'] = evidence['login_status']
+        for field in ('login_status', 'node_count', 'traffic_listeners', 'temporary_access_revoked',
+                      'partial_success_exit_code', 'failed_phase', 'successful_sibling_connected',
+                      'no_secret_leak', 'summary'):
+            if field in evidence:
+                facts[field] = evidence[field]
         facts['transfers'] = [{k: row[k] for k in ('client', 'inbound', 'status')} for row in evidence['transfers']]
-        facts['units'] = aio.case_services(product)['units']
+        if local:
+            facts['units'] = aio.case_services(product)['units']
         facts['phase'] = 'installed'
         observed[key]['status'] = 'PASS'
         return
@@ -229,7 +248,7 @@ def failure(error, facts):
 
 
 def podman_target(path, cell, archive, observed, state):
-    panel = cell['steps'][0]['step_id'] == 'panel/install'
+    panel = cell['steps'][0]['input_state'] == 'clean-panel'
     with TemporaryDirectory(prefix='gowave-install-') as scratch:
         root = Path(scratch)
         context = RunContext('panel-only' if panel else 'aio', path / 'target', 6300,
@@ -245,6 +264,8 @@ def podman_target(path, cell, archive, observed, state):
             prepare_support(Path(__file__).resolve().parents[3], context.harness_root)
             preparation.prepare_cell(context, engine)
             cls = EmptyPanel if panel else SingleTarget
+            if panel and 'remote-node-1' in cell['steps'][0]['roles']:
+                cls = PanelPair
             pack = cell.get('pack', 1)
             host = cls(engine, distribution=cell['distribution'],
                        vision_domain=topology.VISION_DOMAIN if matrix.pack_includes_vision(pack) else None,
@@ -328,11 +349,11 @@ def execute(path, cell, archive):
                 break
         observed[wizard] = {'status': result[wizard]['status'], 'facts': packs}
         return observed, state['cleanup']
-    for key in ('aio/install', 'panel/install'):
+    for key in (s['step_id'] for s in cell['steps'] if not s['depends_on']):
         steps = [s for s in cell['steps'] if s['step_id'] == key or key in s['depends_on']]
         if not steps:
             continue
-        stage = path / key.split('/')[0]
+        stage = path / key.replace('/', '-')
         stage.mkdir(mode=0o700)
         state = states[key] = {'owner': 'install-' + uuid4().hex, 'cleanup': 'INCOMPLETE'}
         facts = {'owner': state['owner'], 'phase': 'preparation'}

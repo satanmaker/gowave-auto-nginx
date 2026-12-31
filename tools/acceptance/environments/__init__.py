@@ -9,6 +9,9 @@ def actions(environment):
         from .installation import execute as installation
         return preflight, {'aio/install': install, pair: execute, (*pair, 'pilot/remote-exit'): execute,
                            ('installation/aio-install-wizard',): installation,
+                           ('installation/po-install-wizard',): installation,
+                           ('installation/mn-partial-success',): installation,
+                           ('installation/po-install-wizard', 'installation/mn-partial-success'): installation,
                            ('aio/install', 'panel/install', 'empty-panel/po-host', 'empty-panel/po-api'): installation}
     if environment == 'qemu':
         from .qemu import preflight
