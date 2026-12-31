@@ -128,6 +128,38 @@ def observe(host, cell, archive, observed, fetch=None):
     facts = observed[key]['facts']
     facts['phase'] = 'before-install'
     facts['before'] = before_install(host.operator, archive, cell['delivery'])
+    if key == 'installation/mn-env-contract':
+        from tools.podman_e2e import fresh_install, multi_node
+        case = multi_node.ENV_CONTRACT_CASE_ID
+        facts['phase'] = 'install'
+        product = multi_node.MultiNodeProduct(host.podman, cell['distribution'], panel_pack=1, node_pack=1)
+        install = product.panel.install(host=host)
+        product.topology = host
+        facts['install_exit'] = install['install_returncode']
+        product.trust = host.pin_node_trust()
+        facts['phase'] = 'node-add-environment'
+        name = 'node-env'
+        address = str(host.plan.node_ip)
+        script = multi_node.env_contract_add_script(name, address, host.node_domain, host.node_reality_domain)
+        outcome = host.dispatch(script, topology.NODE_ADD_TIMEOUT_SECONDS, 'mn-env-contract')
+        facts['exit'] = outcome.returncode
+        if not outcome.ok:
+            raise AssertionError('Отказ регистрации через переменные окружения')
+        facts['phase'] = 'registration'
+        product.wait_for_nodes(case, expected=2)
+        surface = product.panel_surface(case)['surface']
+        nodes = surface['nodes']
+        state = fresh_install._state_document(host.podman, host, case)
+        matches = [row for row in state['nodes'] if row['name'] == name]
+        if (nodes['count'] != 2 or nodes['names'].count(name) != 1 or not nodes['connected'].get(name)
+                or f'{address}:{multi_node.NODE_PORT}' not in nodes['endpoints'] or surface['hosts']['count'] < 2
+                or len(matches) != 1 or not nodes['uuids'].get(name) or matches[0]['uuid'] != nodes['uuids'][name]
+                or matches[0]['nodeDomain'] != host.node_domain or matches[0]['realityDomain'] != host.node_reality_domain):
+            raise AssertionError('Состояние установки и Панели не подтверждает параметры ноды')
+        facts.update(phase='registered', node_count=nodes['count'], hosts=surface['hosts']['count'],
+                     connected=nodes['connected'][name], domains_match=True, uuid_matches=True, access=host.logins())
+        observed[key]['status'] = 'PASS'
+        return
     if key.startswith('installation/'):
         from tools.podman_e2e import distribution_cases, fresh_install
         facts['phase'] = 'bootstrap'
@@ -147,10 +179,14 @@ def observe(host, cell, archive, observed, fetch=None):
             elif key == 'installation/mn-wizard-flow':
                 evidence = fresh_install.wizard_flow(host.podman, host, delivery, cell['distribution'], None)
                 for field in ('exit', 'previous_uuid_preserved', 'retry_only_failed_node', 'retry_succeeded',
-                              'returned_to_menu', 'no_duplicate_nodes', 'partial_summary'):
+                              'returned_to_menu', 'no_duplicate_nodes', 'partial_summary',
+                              'duplicate_cover_question_repeated', 'earlier_questions_unchanged'):
                     facts[field] = evidence[field]
                 facts['nodes'] = {name: len(evidence[name]) for name in
                                   ('uuids_before', 'uuids_after_partial', 'uuids_after_retry')}
+                facts['uuid_snapshots'] = {stage: sorted(sha256(value.encode()).hexdigest()
+                                                         for value in evidence[stage].values())
+                                           for stage in facts['nodes']}
                 evidence['transfers'] = []
                 for field, transfers in evidence.items():
                     if '_traffic_' in field:
@@ -264,7 +300,8 @@ def podman_target(path, cell, archive, observed, state):
     with TemporaryDirectory(prefix='gowave-install-') as scratch:
         root = Path(scratch)
         composed = cell['steps'][0]['step_id'] == 'installation/mn-wizard-flow'
-        mode = 'multi-node' if composed else 'panel-only' if panel else 'aio'
+        environment_add = cell['steps'][0]['step_id'] == 'installation/mn-env-contract'
+        mode = 'multi-node' if composed or environment_add else 'panel-only' if panel else 'aio'
         context = RunContext(mode, path / 'target', 6300,
                              run_id=state['owner'], keep=True, secret_dir=root, distribution=cell['distribution'],
                              selection_mode='selected', filters=cell['only'], campaign_id=cell['campaign_id'])
@@ -280,7 +317,10 @@ def podman_target(path, cell, archive, observed, state):
             cls = EmptyPanel if panel else SingleTarget
             if panel and 'remote-node-1' in cell['steps'][0]['roles']:
                 cls = PanelPair
-            if composed:
+            if environment_add:
+                host = Pair(engine, distribution=cell['distribution'], vision_domain=None, node_vision_domain=None,
+                            protocol_pack=1, node_protocol_pack=1).create()
+            elif composed:
                 from tools.podman_e2e.fresh_install import ComposedWizardTopology
                 host = ComposedWizardTopology(engine, distribution=cell['distribution']).create()
                 host.start_second_node()

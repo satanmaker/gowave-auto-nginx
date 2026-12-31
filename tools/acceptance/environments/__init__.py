@@ -12,6 +12,7 @@ def actions(environment):
                            ('installation/po-install-wizard',): installation,
                            ('installation/mn-partial-success',): installation,
                            ('installation/mn-wizard-flow',): installation,
+                           ('installation/mn-env-contract',): installation,
                            ('installation/po-install-wizard', 'installation/mn-partial-success'): installation,
                            ('aio/install', 'panel/install', 'empty-panel/po-host', 'empty-panel/po-api'): installation}
     if environment == 'qemu':
