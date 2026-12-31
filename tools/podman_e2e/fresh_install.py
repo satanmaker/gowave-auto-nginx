@@ -36,7 +36,18 @@ def _withdraw_temporary_password(podman: Podman, container: str, case_id: str) -
         "elif ! systemctl is-active --quiet ssh.socket; then\n"
         "    echo 'SSH service and socket are not active' >&2\n"
         "    exit 1\n"
-        "fi\n",
+        "fi\n"
+        "port=$(sshd -T | awk '$1 == \"port\" { print $2; exit }')\n"
+        "[[ -n \"$port\" ]]\n"
+        "ready=0\n"
+        "for _ in {1..100}; do\n"
+        "    if (exec 3<>/dev/tcp/127.0.0.1/\"$port\") 2>/dev/null; then\n"
+        "        ready=1\n"
+        "        break\n"
+        "    fi\n"
+        "    sleep 0.1\n"
+        "done\n"
+        "(( ready ))\n",
         check=False, timeout=60,
     )
     require(case_id, result.returncode == 0, 'temporary password access could not be withdrawn')
