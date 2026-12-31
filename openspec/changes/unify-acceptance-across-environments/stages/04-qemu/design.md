@@ -28,6 +28,21 @@
 
 Если не помещается даже необходимая калибровка или полный состав после уточнения бюджета, выбрать более вместительный исполнитель GitHub с KVM из уже одобренных ресурсов, без автоматического подключения платных мощностей. Заново измерить ресурсы и проверить бюджет. Без подходящего исполнителя не начинать испытание и записать `INCOMPLETE`; при угрозе исчерпания резерва в ходе работы остановить дальнейшие шаги и сохранить `INCOMPLETE`. Снять те же показатели под нагрузкой и после очистки. Превышение бюджета, нехватка ресурсов или отсутствие измерений блокируют массовый перенос. Это не предел будущей ПСИ.
 
+## Сопоставление пилота 4.6
+
+[Запуск GitHub 52874059215](https://github.com/satanmaker/gowave-auto-nginx/actions/runs/52874059215), ревизия `43acf01e11e0b681613d161568154c4a3f3f8d73`, SHA-256 архива `e8ff5827b27939088e747bb4457cdb78920c0f744468a833cd608e4da3864a30`. По одной чистой паре KVM на ОС в каждой среде. Время `phase_seconds.journey` в секундах, не длительность задания.
+
+| ОС | Локально | GitHub | Шаги локально / GitHub | Очистка |
+|---|---:|---:|---|---|
+| Debian 13 | 431,543 | 368,693 | 3/3 и 3/3 | PASS / PASS |
+| Debian 12 | 398,887 | 305,385 | 3/3 и 3/3 | PASS / PASS |
+| Ubuntu 24.04 | 421,190 | 392,153 | 3/3 и 3/3 | PASS / PASS |
+| Ubuntu 26.04 | 397,744 | 356,219 | 3/3 и 3/3 | PASS / PASS |
+
+В каждой паре `expected-execution.json` различаются только `campaign_id`, `ci_run_attempt`, `ci_run_id`, `identity_source`, `run_id`. Во всех восьми `result.json` сумма плана совпала с `expected_sha256`, получено по 30 наблюдений ресурсов. После `aio/install` и `pilot/register` шаг `pilot/remote-exit` дал три разных запроса по 115 байт с единственной записью каждого у получателя: до перезагрузки, затем с сохранённой конфигурацией и с новой подпиской.
+
+Для воспроизведения на чистой ревизии подготовить архив командой `python3 tools/prepare_release.py "installer-dev-$(git rev-parse HEAD)" "$(git rev-parse HEAD)" artifacts/runtime --kind runtime`. Для каждого `DISTRO` из `tests/cases/qemu-images.lock.yaml` выполнить от root `python3 -m tools.run_acceptance --identity-source local --profile diagnostic --only pilot/remote-exit --environment qemu --distribution "$DISTRO" --runtime-archive artifacts/runtime/*.tar.gz --output-dir "artifacts/local-$DISTRO"` с новым каталогом. В GitHub запустить `systemd-acceptance.yml` вручную на той же ревизии: шаг `QEMU remote exit` использует `--identity-source github` и независимый `--preparation`. Сравнивать материалы `qemu-remote-exit-*`, а не отдельный опыт холодной загрузки.
+
 ## Risks / Trade-offs
 
 На этапе D сравнить длительность одного и того же пилотного пути на чистых гостях с конфигурациями ниже. Это диагностические измерения, не дополнительные ячейки ПСИ.
