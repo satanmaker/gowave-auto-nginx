@@ -310,8 +310,8 @@ def _run_wizard(host, entrypoint, prompts, case_id, *, after_answer=None,
     steps = []
     if hasattr(host, 'operator'):
         import shlex
-        command = shlex.join(['env', 'PAGER=cat', 'PYTHONDONTWRITEBYTECODE=1', 'GOWAVE_REACHABILITY=never',
-                              f'GOWAVE_COUNTRY_LOOKUP_URL=http://{host.plan.echo_ip}:1/country',
+        command = shlex.join(['env', *(f'{k}={v}' for k, v in host.install_environment().items()), 'PAGER=cat',
+                              'PYTHONDONTWRITEBYTECODE=1', 'GOWAVE_REACHABILITY=never', f'GOWAVE_COUNTRY_LOOKUP_URL=http://{host.plan.echo_ip}:1/country',
                               'bash', entrypoint, *arguments])
         argv = [*host.operator.command(terminal=True), command]
         host.wizard_steps = steps
