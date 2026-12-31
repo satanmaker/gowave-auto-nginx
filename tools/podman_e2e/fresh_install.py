@@ -506,6 +506,7 @@ def wizard_panel(podman, host, product, delivery):
     case_id = PANEL_ONLY_CASE_ID
     product.outcome, steps = _run_wizard(host, delivery['entrypoint'], prompts, case_id,
                                          expected_code=0)
+    _withdraw_prepared_passwords(podman, host, case_id)
     for question, count in (('Select deployment scheme', 1), ('Panel domain (', 1),
                             ('Node 1 primary domain (', 1), ('Node 1 REALITY domain (', 2)):
         require(case_id, product.outcome.stdout.count(question) == count,
@@ -612,6 +613,7 @@ def wizard_partial(isolated, podman, host, product, delivery, distribution, pane
     ]
     product.outcome, steps = _run_wizard(host, delivery['entrypoint'], prompts, case_id,
                                          expected_code=2)
+    _withdraw_prepared_passwords(podman, host, case_id)
     output = product.outcome.stdout
     status = product.outcome.returncode
     failed_reason = f'The fingerprint does not match; refusing to authorise a key on {failed_domains[0]}.'
@@ -866,6 +868,7 @@ def wizard_flow(podman, host, delivery, distribution, panel_version):
         host, delivery['entrypoint'], prompts, case_id,
         before_send=before_send, expected_code=0, arguments=(), driver_timeout=2400.0,
     )
+    _withdraw_prepared_passwords(podman, host, case_id)
     output = outcome.stdout
     require(case_id, outcome.returncode == 0,
             f'the composed wizard exited {outcome.returncode}, expected 0')
