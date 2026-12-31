@@ -200,8 +200,9 @@ def outputs(args, env):
                 yield part.split('=', 1)[-1]
 
 
-def resource_rule(root, args, env, policy, baseline):
+def resource_rule(root, args, env, policy, baseline_zombies, callers):
     now = resources(root)
+    now['zombies'] = processes(root, callers=callers)[1]
     details = measurements(now)
     runners = [p for p in now['processes'].values() if p['name'].startswith('run_') or p['name'] == 'qemu_capacity']
     if len(runners) >= policy['maxPodmanRootRunners'] or (matrix(args) and any(p['matrix'] for p in runners)):
@@ -218,6 +219,6 @@ def resource_rule(root, args, env, policy, baseline):
         return 'deny', 'Критический дефицит ресурсов: ' + details
     if (now['podman']['freeGiB'] < policy['warnPodmanFreeGiB'] or
             (now['swapTotalMiB'] and now['swapFreeMiB'] < policy['warnSwapFreeMiB']) or
-            now['zombies'] > baseline.get('zombies', now['zombies'])):
+            (baseline_zombies is not None and now['zombies'] > baseline_zombies)):
         return 'ask', 'Проверьте ресурсы: ' + details
     return None

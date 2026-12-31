@@ -10,7 +10,7 @@ from .events import Decision, Event
 from . import privacy
 from .resources import heavy, matrix, resource_rule
 from .secrets import here_literal, leaks, prints_literal
-from .state import session
+from .state import session, session_callers
 
 
 def segments(line):
@@ -288,7 +288,8 @@ def before(event: Event, policy: dict) -> Decision:
                     if match:
                         paths.add(match[1])
             if run:
-                risk = resource_rule(directory, args, env, policy, state.get('baseline', {}))
+                risk = resource_rule(directory, args, env, policy,
+                                     state.get('localZombies'), session_callers(state))
                 if risk:
                     level, message = risk
                     if level == 'deny':
