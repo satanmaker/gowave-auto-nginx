@@ -263,5 +263,8 @@ def start(stack, root, cell, facts, *, panel_only=False):
     services = PanelServices if panel_only else Services
     if cell.get('single_target'):
         services = EmptyServices if cell['steps'][0]['step_id'] == 'panel/install' else SingleServices
-    return services(engine, distribution=cell['distribution'], vision_domain=None, node_vision_domain=None,
-                    protocol_pack=1, node_protocol_pack=1).create()
+    from tools.podman_e2e import matrix
+    pack = cell.get('pack', 1)
+    vision = topology.VISION_DOMAIN if matrix.pack_includes_vision(pack) else None
+    return services(engine, distribution=cell['distribution'], vision_domain=vision, node_vision_domain=None,
+                    protocol_pack=pack, node_protocol_pack=1).create()

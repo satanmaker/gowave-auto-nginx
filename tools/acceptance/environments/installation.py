@@ -423,8 +423,11 @@ def qemu_target(path, cell, archive, observed, state):
         context.artifact_dir = path / 'target'
         context.artifact_dir.mkdir(mode=0o700)
         preparation.prepare_cell(context, host.podman)
-        if key == 'aio/install':
+        if key != 'panel/install':
             host.engine_client()
+        if key.startswith('installation/') and key != 'installation/mn-env-contract':
+            context.environment['product'] = prepare_product(archive.resolve(), context.product_root,
+                delivery=context.product_root.parent / 'runtime-delivery')
         digest = deliver(host, archive, operators=operators.values())
         if digest != cell['delivery']['runtime_archive_sha256']:
             raise ValueError('Архив не совпадает с планом')
@@ -432,7 +435,8 @@ def qemu_target(path, cell, archive, observed, state):
         support = host.operator.identity.parent / 'support'
         prepare_support(Path(__file__).resolve().parents[3], support)
         payload = subprocess.check_output(['tar', '-czf', '-', '-C', support, 'tools'])
-        host.operator.run('set -eu; cd /repo; test ! -e tools; tar -xzf -', payload=payload).check_returncode()
+        host.operator.run('set -eu; cd /repo; test ! -e tools; tar -xzf -; ln -s /repo /harness',
+                          payload=payload).check_returncode()
         try:
             observe(host, cell, archive, observed, fetch_subscription)
         except Exception as error:

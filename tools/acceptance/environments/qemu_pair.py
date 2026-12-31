@@ -36,6 +36,14 @@ class Transport:
             raise RuntimeError('Не выполнена команда гостя')
         return subprocess.CompletedProcess([name], result.returncode, result.stdout.decode(), result.stderr.decode())
 
+    def copy(self, source, destination, timeout=120):
+        name, _, path = destination.partition(':')
+        if name not in self.targets:
+            return self.engine.copy(source, destination, timeout=timeout)
+        result = self.targets[name].upload(path, Path(source).read_bytes())
+        result.check_returncode()
+        return result
+
     def exec_bash(self, name, script, check=True, input_text=None, timeout=120):
         return self.exec(name, ['bash', '-lc', script], check, input_text, timeout)
 
@@ -55,10 +63,14 @@ def deliver(host, archive, *, operators=None):
 
 def fetch_subscription(host, panel):
     directory = topology.PAYLOAD_MOUNT
-    host.operator.run(f'mkdir -m 700 {directory}').check_returncode()
-    served = panel.collect_subscriptions('pilot/remote-exit')['representations']['xray-json']
-    name = 'xray-json.payload'
-    source = f'{directory}/{name}'
+    host.operator.run(f'mkdir -p -m 700 {directory}').check_returncode()
+    served = panel.collect_subscriptions('pilot/remote-exit')['representations']
+    for key in ('xray-json', 'mihomo'):
+        save_payload(host, key + '.payload', served[key])
+
+
+def save_payload(host, name, served):
+    source = f'{topology.PAYLOAD_MOUNT}/{name}'
     result = host.operator.run(f'test ! -L {source} && test -f {source} && cat {source}')
     result.check_returncode()
     if not result.stdout or sha256(result.stdout).hexdigest() != served['sha256']:
