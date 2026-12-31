@@ -13,5 +13,7 @@ def actions(environment):
         from .qemu import preflight
         from .qemu_pair import execute
         pair = ('aio/install', 'pilot/register')
-        return preflight, {pair: execute, (*pair, 'pilot/remote-exit'): execute}
+        from .installation import execute as installation
+        return preflight, {pair: execute, (*pair, 'pilot/remote-exit'): execute,
+                           ('aio/install', 'panel/install', 'empty-panel/po-host', 'empty-panel/po-api'): installation}
     return None, {}

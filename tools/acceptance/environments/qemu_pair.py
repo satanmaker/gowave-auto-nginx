@@ -19,7 +19,9 @@ from .qemu import preflight
 class Transport:
     def __init__(self, host):
         self.engine = host.podman
-        self.targets = {host.target_name: host.operator, host.node_name: host.remote}
+        self.targets = {host.target_name: host.operator}
+        if getattr(host, 'remote', None) is not None:
+            self.targets[host.node_name] = host.remote
 
     def __getattr__(self, name):
         return getattr(self.engine, name)

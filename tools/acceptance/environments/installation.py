@@ -203,6 +203,50 @@ def podman_target(path, cell, archive, observed, state):
                 context.restore_signal_handlers()
 
 
+def qemu_target(path, cell, archive, observed, state):
+    import subprocess
+    from .qemu import preflight
+    from .qemu_pair import Transport, deliver, fetch_subscription
+
+    key = cell['steps'][0]['step_id']
+    cell['single_target'] = True
+    cell['verified_archive'] = archive
+    cell['installations'] = [item for item in cell['installations'] if item['step_id'] == key]
+
+    def journey(host, operators, facts):
+        host.operator = operators['panel']
+        host.podman = Transport(host)
+        context = host.context
+        context.artifact_dir = path / 'target'
+        context.artifact_dir.mkdir(mode=0o700)
+        preparation.prepare_cell(context, host.podman)
+        if key == 'aio/install':
+            host.engine_client()
+        digest = deliver(host, archive, operators=operators.values())
+        if digest != cell['delivery']['runtime_archive_sha256']:
+            raise ValueError('Архив не совпадает с планом')
+        facts['delivery_sha256'] = digest
+        support = host.operator.identity.parent / 'support'
+        prepare_support(Path(__file__).resolve().parents[3], support)
+        payload = subprocess.check_output(['tar', '-czf', '-', '-C', support, 'tools'])
+        host.operator.run('set -eu; cd /repo; test ! -e tools; tar -xzf -', payload=payload).check_returncode()
+        try:
+            observe(host, cell, archive, observed, fetch_subscription)
+        except Exception as error:
+            observed[key] = failure(error, observed[key]['facts'])
+            if hasattr(host, 'terminal_failure'):
+                observed[key]['facts']['terminal'] = host.terminal_failure
+            raise
+
+    report = preflight(cell, state['owner'], journey)
+    state.update(report)
+    if report['missing']:
+        if observed[key]['status'] != 'FAIL':
+            observed[key].update(status='INCOMPLETE', reason=report['missing'].get(key, 'Нет наблюдения'))
+        for step in cell['steps'][1:]:
+            observed.setdefault(step['step_id'], {'status': 'BLOCKED', 'reason': key})
+
+
 def execute(path, cell, archive):
     observed = {}
     states = {}
@@ -216,7 +260,8 @@ def execute(path, cell, archive):
         facts = {'owner': state['owner'], 'phase': 'preparation'}
         observed[key] = {'status': 'INCOMPLETE', 'facts': facts}
         try:
-            podman_target(stage, {**cell, 'steps': steps}, archive, observed, state)
+            target = qemu_target if cell['environment'] == 'qemu' else podman_target
+            target(stage, {**cell, 'steps': steps}, archive, observed, state)
         except Exception as error:
             observed[key] = failure(error, facts)
             for child in steps[1:]:
@@ -226,6 +271,11 @@ def execute(path, cell, archive):
         finally:
             write_record(path / 'installation-state.json', states)
             write_record(path / 'installation-steps.json', observed)
-        if state['cleanup'] != 'PASS':
+        if state['cleanup'] != 'PASS' or state.get('facts', {}).get('signal'):
             break
+    if cell['environment'] == 'qemu':
+        samples = [row for state in states.values() for row in state.get('facts', {}).get('resource_observations', [])]
+        write_record(path / 'pair-state.json', {'facts': {'resource_observations': samples},
+                                               'missing': {k: v['reason'] for k, v in observed.items()
+                                                           if v['status'] != 'PASS' and 'reason' in v}})
     return observed, 'PASS' if all(s['cleanup'] == 'PASS' for s in states.values()) else 'TEARDOWN_FAILED'

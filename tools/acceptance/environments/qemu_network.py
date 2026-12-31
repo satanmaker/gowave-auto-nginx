@@ -241,6 +241,17 @@ class PanelServices(Services):
         return self.dispatch(self.install_script(), topology.INSTALL_TIMEOUT_SECONDS, 'panel-only-install')
 
 
+class SingleServices(Services):
+    ingress_hosts = topology.AioTopology.ingress_hosts
+    ingress_role = topology.AioTopology.ingress_role
+    echo_allow_sources = topology.AioTopology.echo_allow_sources
+
+
+class EmptyServices(SingleServices):
+    install_script = topology.PanelOnlyTopology.install_script
+    install = PanelServices.install
+
+
 def start(stack, root, cell, facts, *, panel_only=False):
     require_rootful()
     run = 'qemu-' + uuid4().hex
@@ -250,5 +261,7 @@ def start(stack, root, cell, facts, *, panel_only=False):
     engine = PairEngine(context)
     stack.callback(_cleanup, engine, facts)
     services = PanelServices if panel_only else Services
+    if cell.get('single_target'):
+        services = EmptyServices if cell['steps'][0]['step_id'] == 'panel/install' else SingleServices
     return services(engine, distribution=cell['distribution'], vision_domain=None, node_vision_domain=None,
                     protocol_pack=1, node_protocol_pack=1).create()

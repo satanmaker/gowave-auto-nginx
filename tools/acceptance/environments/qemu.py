@@ -597,7 +597,7 @@ def measure_phase(state, operators, phase, step_id):
 
     def capture(edge):
         for name, operator in operators.items():
-            role = 'aio' if name == 'panel' else name
+            role = 'aio' if name == 'panel' and 'aio' in initial else name
             guest = state['guests'][name]
             row = {'installation_id': initial[role]['installation_id'], 'role': role,
                    'phase': phase, 'edge': edge, 'step_id': step_id}
@@ -685,7 +685,8 @@ def preflight(cell, owner, journey=None):
         root = Path(tempfile.mkdtemp(prefix='gw-', dir=workspace))
         stack = ExitStack()
         with stack:
-            roles = ('panel', 'remote-node-1')
+            single = cell.get('single_target', False)
+            roles = ('panel',) if single else ('panel', 'remote-node-1')
             services = None
             operators = {}
             guests = []
@@ -744,7 +745,7 @@ def preflight(cell, owner, journey=None):
                     installation, = cell['installations']
                     samples = facts.setdefault('resource_observations', [])
                     for guest, data in facts['guests'].items():
-                        role = 'aio' if guest == 'panel' else guest
+                        role = 'aio' if guest == 'panel' and 'aio' in installation['roles'] else guest
                         if role not in installation['roles']:
                             raise ValueError('Гость пилота отсутствует в плане установки')
                         samples.append({'installation_id': installation['installation_id'], 'role': role,
