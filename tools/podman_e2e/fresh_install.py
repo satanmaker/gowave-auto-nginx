@@ -21,6 +21,34 @@ LOCAL_NAME = 'Local Exit'
 # The wizard prints the protocol pack menu and closes it with the default in
 # brackets; the answer is the pack number.
 PACK_PROMPT = r'Select protocol pack[\s\S]*?Your choice \[[1-4]\]: '
+TEMP_PASSWORD_DROPIN = '/etc/ssh/sshd_config.d/00-e2e-password.conf'
+
+
+def _withdraw_temporary_password(podman: Podman, container: str, case_id: str) -> None:
+    result = podman.exec_bash(
+        container,
+        "set -Eeuo pipefail\n"
+        f"rm -f {TEMP_PASSWORD_DROPIN}\n"
+        "passwd -l root >/dev/null\n"
+        "sshd -t\n"
+        "systemctl reload-or-restart ssh.service\n",
+        check=False, timeout=60,
+    )
+    require(case_id, result.returncode == 0, 'temporary password access could not be withdrawn')
+
+
+def _require_password_access_removed(podman: Podman, container: str, case_id: str) -> None:
+    check = podman.exec_bash(
+        container,
+        "set -Eeuo pipefail\n"
+        f"[[ ! -e {TEMP_PASSWORD_DROPIN} ]]\n"
+        "[[ $(passwd -S root | awk '{print $2}') == L ]]\n"
+        "mode=$(sshd -T | awk 'tolower($1)==\"permitrootlogin\" {print tolower($2)}')\n"
+        "[[ -n \"$mode\" && \"$mode\" != yes ]]\n",
+        check=False, timeout=30,
+    )
+    require(case_id, check.returncode == 0,
+            'temporary root password access remains usable after the wizard')
 
 
 class ComposedWizardTopology(topology.MultiNodeTopology):
@@ -424,6 +452,7 @@ def wizard_panel(podman, host, product, delivery):
     case_id = PANEL_ONLY_CASE_ID
     product.outcome, steps = _run_wizard(host, delivery['entrypoint'], prompts, case_id,
                                          expected_code=0)
+    _withdraw_temporary_password(podman, host.node_name, case_id)
     for question, count in (('Select deployment scheme', 1), ('Panel domain (', 1),
                             ('Node 1 primary domain (', 1), ('Node 1 REALITY domain (', 2)):
         require(case_id, product.outcome.stdout.count(question) == count,
@@ -452,6 +481,7 @@ def wizard_panel(podman, host, product, delivery):
             'the Panel-only state did not record the remote node pack 1 against its UUID')
     host_shape = panel_only.case_host_shape(product)
     _require_revocation(podman, host.node_name, case_id)
+    _require_password_access_removed(podman, host.node_name, case_id)
     product.case_topology = matrix.MULTI_NODE
     _refresh_subscriptions(product, case_id)
     core = _read_core(podman, host.node_name, case_id)
@@ -528,6 +558,8 @@ def wizard_partial(isolated, podman, host, product, delivery, distribution, pane
     ]
     product.outcome, steps = _run_wizard(host, delivery['entrypoint'], prompts, case_id,
                                          expected_code=2)
+    _withdraw_temporary_password(podman, host.node_name, case_id)
+    _withdraw_temporary_password(podman, failed_container, case_id)
     output = product.outcome.stdout
     status = product.outcome.returncode
     failed_reason = f'The fingerprint does not match; refusing to authorise a key on {failed_domains[0]}.'
@@ -546,6 +578,7 @@ def wizard_partial(isolated, podman, host, product, delivery, distribution, pane
     require(case_id, 'BEGIN OPENSSH PRIVATE KEY' not in output,
             'private key material leaked to the terminal transcript')
     _require_revocation(podman, failed_container, case_id)
+    _require_password_access_removed(podman, failed_container, case_id)
     _require_panel_temp_clean(podman, host, case_id)
     view = _panel_view(podman, distribution, panel_version, host, case_id, product.outcome)
     versions = view.require_panel_version()
@@ -570,6 +603,7 @@ def wizard_partial(isolated, podman, host, product, delivery, distribution, pane
             and failed_domains[0] not in [entry.get('name') for entry in state_nodes],
             'the failed node was recorded as registered')
     _require_revocation(podman, host.node_name, case_id)
+    _require_password_access_removed(podman, host.node_name, case_id)
     core = _read_core(podman, host.node_name, case_id)
     _refresh_subscriptions(view, case_id)
     receipts = []
@@ -779,6 +813,8 @@ def wizard_flow(podman, host, delivery, distribution, panel_version):
         host, delivery['entrypoint'], prompts, case_id,
         before_send=before_send, expected_code=0, arguments=(), driver_timeout=2400.0,
     )
+    _withdraw_temporary_password(podman, host.node_name, case_id)
+    _withdraw_temporary_password(podman, host.node2_name, case_id)
     output = outcome.stdout
     require(case_id, outcome.returncode == 0,
             f'the composed wizard exited {outcome.returncode}, expected 0')
@@ -809,6 +845,8 @@ def wizard_flow(podman, host, delivery, distribution, panel_version):
             'a secret leaked to the terminal transcript')
     _require_revocation(podman, host.node_name, case_id)
     _require_revocation(podman, host.node2_name, case_id)
+    _require_password_access_removed(podman, host.node_name, case_id)
+    _require_password_access_removed(podman, host.node2_name, case_id)
     _require_panel_temp_clean(podman, host, case_id)
 
     local_uuid = observed['local_uuid']
