@@ -383,6 +383,16 @@ def _copy_kept_guest(snapshot, state, role, root):
     return target
 
 
+@contextmanager
+def guest_cpu_set(cpus):
+    original = os.sched_getaffinity(0)
+    try:
+        os.sched_setaffinity(0, cpus)
+        yield
+    finally:
+        os.sched_setaffinity(0, original)
+
+
 def _launch_kept(stack, root, state, role, facts, resources):
     directory = root / role
     serial = state['guests'][role]['disk_serial']
@@ -647,6 +657,8 @@ def preflight(cell, owner, journey=None):
         if (len(budget['cpus']) < 2 or available < budget['required_memory_bytes']
                 or budget['disk_free_bytes'] < budget['required_disk_bytes']):
             raise ValueError('Недостаточно ресурсов для пары ВМ и резерва хоста')
+        budget['reserved_cpus'] = budget['cpus'][:1]
+        budget['guest_cpus'] = budget['cpus'][1:]
         root = Path(tempfile.mkdtemp(prefix='gw-', dir=workspace))
         stack = ExitStack()
         with stack:
@@ -665,7 +677,8 @@ def preflight(cell, owner, journey=None):
                         data = facts['guests'].setdefault(role, {})
                         _copy_kept_guest(snapshot, saved, role, root)
                         data['kvm_mode'] = accelerator == 'kvm'
-                        guests.append(_launch_kept(stack, root, saved, role, data, resources))
+                        with guest_cpu_set(budget['guest_cpus']):
+                            guests.append(_launch_kept(stack, root, saved, role, data, resources))
                     for role, guest in zip(roles, guests, strict=True):
                         data = facts['guests'][role]
                         operators[role] = _inspect_kept_guest(*guest, data, saved['guests'][role])
@@ -676,8 +689,10 @@ def preflight(cell, owner, journey=None):
                     if network:
                         from .qemu_network import start
                         services = start(stack, root, cell, facts)
-                    guests = [launch(stack, root, base, accelerator, role, facts['guests'].setdefault(role, {}), resources,
-                                     services) for role in roles]
+                    for role in roles:
+                        data = facts['guests'].setdefault(role, {})
+                        with guest_cpu_set(budget['guest_cpus']):
+                            guests.append(launch(stack, root, base, accelerator, role, data, resources, services))
                     for role, guest in zip(roles, guests, strict=True):
                         data = facts['guests'][role]
                         operators[role] = inspect_guest(*guest, data)
@@ -686,6 +701,10 @@ def preflight(cell, owner, journey=None):
                     for key in ('boot_id', 'disk_serial', 'host_fingerprint', 'disk_inode'):
                         if len({item[key] for item in facts['guests'].values()}) != len(roles):
                             raise ValueError('Повтор идентичности гостя: ' + key)
+                for data in facts['guests'].values():
+                    data['host_cpus'] = sorted(os.sched_getaffinity(data['pid']))
+                    if data['host_cpus'] != budget['guest_cpus']:
+                        raise ValueError('Нарушен резерв CPU хоста')
                 if services:
                     services.measure(operators, facts)
                 if journey is not None and not missing:

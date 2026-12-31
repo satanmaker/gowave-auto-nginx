@@ -139,13 +139,8 @@ def defer_signals():
 
 @contextmanager
 def guest_cpu_set(cpus):
-    original = os.sched_getaffinity(0)
-    with defer_signals():
-        try:
-            os.sched_setaffinity(0, cpus)
-            yield
-        finally:
-            os.sched_setaffinity(0, original)
+    with defer_signals(), qemu.guest_cpu_set(cpus):
+        yield
 
 
 def validate_boot_list(roles, before, after, *, kvm=True):
@@ -218,9 +213,12 @@ def wait_cold_guest(process, directory, previous, operator, new):
     return operator
 
 
-def cold_boot(stack, roles, guests, operators, before, tap_fds, monitor, after):
-    """Сначала выключить весь состав, затем заново открыть его прежние диски и TAP."""
-    require(set(guests) == set(operators) == set(before) == set(roles) and len(set(roles)) == len(roles), 'composition')
+def cold_boot(stack, roles, guests, operators, before, after, *, cpus, tap_fds=None, on_start=None, before_start=None):
+    """Обновить процессы и SSH выбранных ВМ на действующем стенде без пересоздания сети и дисков."""
+    require(roles and len(set(roles)) == len(roles) and set(roles) <= (guests.keys() & operators.keys() & before.keys())
+            and not after and (tap_fds is None or set(roles) <= tap_fds.keys()), 'composition')
+    require(cpus and set(cpus) < os.sched_getaffinity(0), 'cpu_reserve')
+    before = {role: before[role] for role in roles}
     for role in roles:
         process, directory = guests[role]
         require(directory.name == operators[role].role == role, 'role_binding')
@@ -238,7 +236,8 @@ def cold_boot(stack, roles, guests, operators, before, tap_fds, monitor, after):
         before[role]['exit'] = process.wait(timeout=max(0, deadline - time.monotonic()))
         require(process.returncode == 0, 'shutdown')
         before[role]['ended_ns'] = time.time_ns()
-    monitor.sample()
+    if before_start:
+        before_start()
     for role in roles:
         previous, directory = guests[role]
         disk = directory / 'root.qcow2'
@@ -246,17 +245,18 @@ def cold_boot(stack, roles, guests, operators, before, tap_fds, monitor, after):
         (directory / 'qmp').unlink(missing_ok=True)
         new = after[role] = {}
         stderr = stack.enter_context((directory / 'cold-stderr').open('wb'))
-        with guest_cpu_set(monitor.report['guest_cpus']):
-            process = subprocess.Popen(previous.args, cwd=directory, pass_fds=tap_fds[role], stdin=subprocess.DEVNULL,
-                                       stdout=subprocess.DEVNULL, stderr=stderr)
+        with guest_cpu_set(cpus):
+            process = subprocess.Popen(previous.args, cwd=directory, pass_fds=tap_fds[role] if tap_fds else (),
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=stderr)
             stack.callback(qemu.stop, process, new)
         new.update(pid=process.pid, started_ns=time.time_ns())
-        monitor.processes[role] = process
         guests[role] = process, directory
+        if on_start:
+            on_start(role, process)
     for role in roles:
         operators[role] = wait_cold_guest(*guests[role], before[role], operators[role], after[role])
         after[role]['cpus'] = sorted(os.sched_getaffinity(after[role]['pid']))
-        require(after[role]['cpus'] == monitor.report['guest_cpus'], 'cold_cpu_affinity')
+        require(after[role]['cpus'] == sorted(cpus), 'cold_cpu_affinity')
     validate_boot_list(roles, before, after)
 
 
@@ -455,8 +455,9 @@ def workload(stack, root, cell, base, archive, roles, report, monitor):
         report['phase'] = 'cold_boot'
         cohort = tuple(report['cold_roles'])
         require(cohort == ROLES[:3], 'cold_composition')
-        cold_boot(stack, cohort, {r: guests[r] for r in cohort}, {r: operators[r] for r in cohort},
-                  {r: state['guests'][r] for r in cohort}, host.tap_fds, monitor, report.setdefault('cold', {}))
+        cold_boot(stack, cohort, guests, operators, state['guests'], report.setdefault('cold', {}),
+                  cpus=report['guest_cpus'], tap_fds=host.tap_fds, before_start=monitor.sample,
+                  on_start=monitor.processes.__setitem__)
     report['phase'] = 'cleanup'
 
 

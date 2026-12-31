@@ -11,15 +11,21 @@ DISTRO="${1:-all}"
 RUNTIME_ARCHIVE="${RUNTIME_ARCHIVE:-}"
 EVIDENCE_DIR="${EVIDENCE_DIR:-/tmp/gowave-qemu-evidence}"
 KEEP_WORK="${KEEP_WORK:-0}"
-MEMORY_MB="${GOWAVE_QEMU_MEMORY_MB:-3072}"
-VCPUS="${GOWAVE_QEMU_VCPUS:-2}"
 DISK_GB="${GOWAVE_QEMU_DISK_GB:-5}"
 ACCEL="${GOWAVE_QEMU_ACCEL:-kvm}"
 
 case "${GOWAVE_QEMU_COLD_ROLES:-panel}" in
-    panel) ;;
+    panel)
+        MEMORY_MB="${GOWAVE_QEMU_MEMORY_MB:-3072}"
+        VCPUS="${GOWAVE_QEMU_VCPUS:-2}"
+        ;;
     panel,remote-node-1,remote-node-2)
-        [[ "$ACCEL" == kvm && "$DISK_GB" == 5 && "${GOWAVE_QEMU_MEMORY_MB:-1024}" == 1024 && "${GOWAVE_QEMU_VCPUS:-1}" == 1 ]] || exit 2
+        MEMORY_MB="${GOWAVE_QEMU_MEMORY_MB:-1024}"
+        VCPUS="${GOWAVE_QEMU_VCPUS:-1}"
+        if [[ "$ACCEL" != kvm || "$DISK_GB" != 5 || "$MEMORY_MB" != 1024 || "$VCPUS" != 1 ]]; then
+            echo 'Для испытания вместимости каждой ВМ нужны KVM, 1 vCPU, 1024 МиБ ОЗУ и диск 5 ГиБ' >&2
+            exit 2
+        fi
         capacity_args=(--distribution "$DISTRO" --runtime-archive "$RUNTIME_ARCHIVE" --output "$EVIDENCE_DIR"
                        --cold-roles "$GOWAVE_QEMU_COLD_ROLES")
         if [[ -n "${GOWAVE_PREPARATION:-}" ]]; then
@@ -30,14 +36,44 @@ case "${GOWAVE_QEMU_COLD_ROLES:-panel}" in
         fi
         PYTHONPATH="$REPO_ROOT" exec python3 -m tools.acceptance.environments.qemu_capacity "${capacity_args[@]}"
         ;;
-    *) exit 2 ;;
+    *) echo 'Ожидается panel или panel,remote-node-1,remote-node-2' >&2; exit 2 ;;
 esac
 
 hosts_marker="# gowave-qemu-cold-$$"
 
 cleanup() {
     local rc=$?
+    trap - EXIT HUP INT TERM
     set +e
+    if (( rc != 0 )) && [[ -n "${WORK_DIR_CUR:-}" && -d "$WORK_DIR_CUR" ]]; then
+        PYTHONPATH="$REPO_ROOT" python3 - "$WORK_DIR_CUR" "$EVIDENCE_DIR" "$SLUG" "$rc" "${COLD_PHASE:-prepare}" "${QEMU_LAST_PID:-0}" <<'PY'
+import os
+from pathlib import Path
+import sys
+from tools.acceptance.preparation import write_record
+
+work, output, distro, code, phase, pid = sys.argv[1:]
+root = Path(work)
+logs = {}
+markers = (b'Kernel panic', b'Out of memory', b'No space left on device', b'Failed to fetch',
+           b'Temporary failure resolving', b'Permission denied', b'Installation Complete',
+           b'QCOLD_INSTALL_OK', b'QRESTORE_OK', b'Could not set up host forwarding rule')
+for name in ('boot1.log', 'boot2.log', 'boot3.log', 'install.log', 'restore.log', 'qemu.stderr'):
+    path = root / name
+    if path.is_file():
+        with path.open('rb') as stream:
+            size = os.fstat(stream.fileno()).st_size
+            stream.seek(max(0, size - 1048576))
+            data = stream.read(1048576)
+        logs[name] = {'bytes': size, 'sampled_bytes': len(data), 'lines': len(data.splitlines()),
+                      'markers': {m.decode(): data.count(m) for m in markers if m in data}}
+Path(output).mkdir(parents=True, exist_ok=True)
+report = Path(output) / f'qemu-cold-failure-{distro}.json'
+write_record(report, {'distribution': distro, 'phase': phase, 'exit': int(code), 'pid': int(pid),
+                      'qmp_socket': (root / 'qmp').is_socket(), 'logs': logs})
+report.chmod(0o644)
+PY
+    fi
     for pid in "${TUNNEL_PIDS[@]:-}"; do
         [[ -n "$pid" ]] && kill "$pid" 2>/dev/null
     done
@@ -357,7 +393,7 @@ if shutil.disk_usage(work).free < (int(disk) + 2) * 2**30:
 print(','.join(map(str, cpus)))
 PY
 )"
-    taskset -c "$cpu_list" qemu-system-x86_64 "${QEMU_ARGS[@]}" >/dev/null 2>&1 &
+    taskset -c "$cpu_list" qemu-system-x86_64 "${QEMU_ARGS[@]}" >/dev/null 2>"$work/qemu.stderr" &
     QEMU_LAST_PID=$!
     QEMU_PIDS+=("$QEMU_LAST_PID")
 }
@@ -592,6 +628,7 @@ run_install_boot() {
     local bundle="$5"
     local log="$work/boot1.log"
     local install_log="$work/install.log"
+    COLD_PHASE=install
     start_guest "$work" "$log"
     local pid="$QEMU_LAST_PID"
     wait_qmp "$work" "$pid"
@@ -632,6 +669,7 @@ start_verify_boot() {
     local disk="$2"
     local log="$3"
     local phase="$4"
+    COLD_PHASE="$phase"
     start_guest "$work" "$log"
     local pid="$QEMU_LAST_PID"
     wait_qmp "$work" "$pid"
@@ -648,7 +686,7 @@ start_verify_boot() {
     wait_services
     if ssh_run "systemctl is-failed --quiet gowave-recover.service || systemctl is-failed --quiet gowave-recover-provision.service" >/dev/null 2>&1; then
         echo "a Panel recovery unit failed after cold boot" >&2
-        ssh_run "systemctl --no-pager --lines=5 status gowave-recover.service gowave-recover-provision.service || true" >&2
+        ssh_run 'systemctl show -p ActiveState -p Result gowave-recover.service gowave-recover-provision.service' >&2
         return 1
     fi
     wait_data_plane
@@ -803,6 +841,7 @@ run_one() {
     host_traffic install "$work"
     local traffic2="$TRAFFIC_RESULT"
 
+    COLD_PHASE=restore
     if ! ssh_run "bash /usr/local/sbin/qrestore.sh" > "$work/restore.log" 2>&1; then
         echo "restore command failed" >&2
         printf 'restore: log_bytes=%s\n' "$(stat -c %s "$work/restore.log")" >&2
@@ -938,7 +977,10 @@ TRACKED_CONTAINERS=()
 TRACKED_TAGS=()
 MOUNTS=()
 echo "cold_boot starting" >/dev/null
-trap cleanup EXIT HUP INT TERM
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 if [[ "$DISTRO" == "all" ]]; then
     for one in ubuntu-24.04 ubuntu-26.04 debian-12 debian-13; do
