@@ -429,6 +429,9 @@ def hook_journey(root, memory, tmpdir, hooks=None):
             'deny', 'tmpfs')
     command(f'TMPDIR={memory} bash tests/systemd/cold_boot.sh debian-13', 'deny', 'tmpfs')
     command(f'qemu-system-x86_64 -hda {memory}/disk.qcow2', 'deny', 'tmpfs')
+    capacity = 'gsudo python3 -m tools.acceptance.environments.qemu_capacity'
+    command(f'{capacity} --output {memory}/capacity', 'deny', 'tmpfs')
+    command(f'{capacity} --output={memory}/capacity --help', 'allow')
     heavy = 'python3 -m tools.run_acceptance --profile development'
     # Верхние границы берём из реальной ёмкости, а не из меняющегося остатка.
     fs = os.statvfs(root)
