@@ -354,6 +354,15 @@ entries:
     исполняемая команда shell/heredoc.'
   decision: keep
   rationale: Команда CI разобрана как shell; юнит-тесты и подмены в ней отклоняются аудитом.
+- id: CHK-a5f7fec21e4b
+  path: .github/workflows/systemd-acceptance.yml
+  location: jobs.qemu-cold-boot:Publish capacity measurements
+  kind: ci-step
+  fingerprint: cf5182e629eb9b33e5fd1fb74c9771080ca9dfc05f6ca6a83411a10a01493193
+  category: ci-step
+  behavior: Проверка результата измерения вместимости и очистки четырёх ВМ.
+  decision: keep
+  rationale: Читается отчёт реального запуска KVM до выгрузки.
 - id: CHK-130569a748f6
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:QEMU remote exit
@@ -377,7 +386,7 @@ entries:
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:Install, cold boot and restore on the same disk
   kind: ci-step
-  fingerprint: d0facbe9534386d67ca0a7df5a6b81b7cd84d7ebee1744f486d0ca01e7b050b8
+  fingerprint: 56ef71406f3cffd3affb67c45c1d235a63f2ca940d5a1af55363783ef657701a
   category: ci-step
   behavior: 'Шаг CI jobs.qemu-cold-boot:Install, cold boot and restore on the same disk в .github/workflows/systemd-acceptance.yml:
     исполняемая команда shell/heredoc.'
@@ -504,7 +513,7 @@ entries:
   path: tests/systemd/cold_boot.sh
   location: file
   kind: file
-  fingerprint: 2709ce40eca074a0f8bdd9c551900f6713404e363ec44d95b45cf435006bce23
+  fingerprint: d76858e79e6a30b63e18ba347ff19a7d5cc40dfa8179b80efa9fc03d3be0f18e
   category: journey
   behavior: Исполняемый компонент/скрипт стенда tests/systemd/cold_boot.sh.
   decision: keep

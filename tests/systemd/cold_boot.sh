@@ -16,6 +16,22 @@ VCPUS="${GOWAVE_QEMU_VCPUS:-2}"
 DISK_GB="${GOWAVE_QEMU_DISK_GB:-5}"
 ACCEL="${GOWAVE_QEMU_ACCEL:-kvm}"
 
+case "${GOWAVE_QEMU_COLD_COUNT:-1}" in
+    1) ;;
+    3)
+        [[ "$ACCEL" == kvm && "$DISK_GB" == 5 && "${GOWAVE_QEMU_MEMORY_MB:-1024}" == 1024 && "${GOWAVE_QEMU_VCPUS:-1}" == 1 ]] || exit 2
+        capacity_args=(--distribution "$DISTRO" --runtime-archive "$RUNTIME_ARCHIVE" --output "$EVIDENCE_DIR")
+        if [[ -n "${GOWAVE_PREPARATION:-}" ]]; then
+            capacity_args+=(--preparation "$GOWAVE_PREPARATION")
+        fi
+        if [[ -n "${JOB_START:-}" ]]; then
+            capacity_args+=(--job-start "$JOB_START")
+        fi
+        PYTHONPATH="$REPO_ROOT" exec python3 -m tools.acceptance.environments.qemu_capacity "${capacity_args[@]}"
+        ;;
+    *) exit 2 ;;
+esac
+
 hosts_marker="# gowave-qemu-cold-$$"
 
 cleanup() {
