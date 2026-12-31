@@ -553,8 +553,8 @@ def wizard_partial(isolated, podman, host, product, delivery, distribution, pane
     node_uuid = nodes['uuids'][NODE1_NAME]
     require(case_id, nodes['connected'].get(NODE1_NAME) is True,
             'the successful sibling is not connected in the Panel')
-    require(case_id, f'registered and verified in the Panel (uuid {node_uuid})' in output,
-            'the successful UUID did not match the Panel')
+    require(case_id, NODE1_NAME in output and f'{host.node_domain}: registered and verified in the Panel (uuid {node_uuid})' in output,
+            'the successful name, SSH domain or UUID did not match the Panel')
     require(case_id, nodes['endpoints'] == [f'{host.plan.node_ip}:3002'],
             'Panel did not retain the resolved SSH address of the successful node')
     state = _state_document(podman, host, case_id)

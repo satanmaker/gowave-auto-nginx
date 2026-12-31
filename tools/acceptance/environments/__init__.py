@@ -6,7 +6,7 @@ def actions(environment, keys):
                  'installation/mn-env-contract', 'installation/aio-install-wizard', 'installation/po-install-wizard',
                  'installation/mn-partial-success', 'installation/mn-wizard-flow'}
     if environment == 'podman':
-        from .podman import install, preflight
+        from .podman import preflight
         from .podman_pair import execute
     elif environment == 'qemu':
         from .qemu import preflight
@@ -15,9 +15,7 @@ def actions(environment, keys):
         return None, {}
     pair = ('aio/install', 'pilot/register')
     handlers = {pair: execute, (*pair, 'pilot/remote-exit'): execute}
-    if environment == 'podman' and keys == ('aio/install',):
-        handlers['aio/install'] = install
-    elif keys and set(keys) <= supported:
+    if keys and set(keys) <= supported:
         from .installation import execute as installation
         handlers[keys] = installation
     return preflight, handlers

@@ -38,7 +38,8 @@ def transitions(rows: list[dict]) -> list[dict]:
     add('panel/install', CLEAN['panel'], 'empty-panel', 'install panel-only',
         'Пустая Панель, нет локальной ноды и её трафика', 'installation', requires=['fresh-target'], roles=['panel'])
     add('panel/first', 'empty-panel', 'panel-one', 'node add', 'Первая регистрация и удалённый выход',
-        'node-management', requires=['ssh'], roles=['panel', 'remote-node-1'])
+        'node-management', requires=['ssh'], roles=['panel', 'remote-node-1'],
+        after=['empty-panel/po-host', 'empty-panel/po-api'])
     add('panel/second', 'panel-one', 'panel-pair', 'node add', 'Работает вторая удалённая нода',
         'node-management', requires=['ssh'], roles=['panel', 'remote-node-2'])
     add('panel/third', 'panel-pair', 'panel-three', 'node add', 'Три ноды при отдельной Панели',

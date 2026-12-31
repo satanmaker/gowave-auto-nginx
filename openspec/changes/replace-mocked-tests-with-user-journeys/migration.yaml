@@ -660,7 +660,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/acceptance_transitions.py
   baseline:
-    sha256: 7734d9989c178499cf05f53fe2bf2ed77648bf3645f3781b081fe8574780d52f
+    sha256: a9172aa0db03998cdcb1cc3e8cc2d1208d4d88f32c8ddb810f9c0ed32691d0bb
     checks: []
   promise: Строить переходы по исходным наблюдениям.
   substitution: Граф зависимостей не подменяет результат установки.
@@ -933,7 +933,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/fresh_install.py
   baseline:
-    sha256: 03193a58405e1bebf379a3ff6562ecfd50e29a370e293a56a6a24562b343322b
+    sha256: cb0421f11866a646e45109c32426596615a780842edd5d955bca07c9a625e068
     checks: []
   promise: Чистая установка из доставленного комплекта, трафик штатного пользователя при обоих состояниях Vision и отсутствие
     локальной ноды в Panel-only.
