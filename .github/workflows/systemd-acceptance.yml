@@ -102,7 +102,17 @@ jobs:
       run: |
         set -Eeuo pipefail
         out="$RUNNER_TEMP/pilot"
-        trap 'sudo jq -c "{cleanup,reason:.facts.reason,phases:.facts.phase_seconds}" "$out/$DISTRO/pair-state.json" 2>/dev/null || true; free -h; df -h /tmp "$RUNNER_TEMP"' EXIT
+        publish() {
+          free -h
+          df -h /tmp "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/public"
+          for file in result.json junit.xml expected-execution.json pair-state.json; do
+            if sudo test -f "$out/$DISTRO/$file"; then
+              sudo install -m 0644 "$out/$DISTRO/$file" "$RUNNER_TEMP/public/"
+            fi
+          done
+        }
+        trap publish EXIT
         sudo env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
           GITHUB_ACTIONS=true GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
           GOWAVE_E2E_CAMPAIGN_ID="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
@@ -111,10 +121,11 @@ jobs:
           --only pilot/remote-exit --environment qemu --distribution "$DISTRO" --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE" \
           --preparation "$RUNNER_TEMP/preparation.json" --output-dir "$out"
         sudo jq -e '.status == "PASS" and (.resource_observations | length > 0)' "$out/$DISTRO/result.json"
-        mkdir "$RUNNER_TEMP/public"
-        sudo install -m 0644 "$out/$DISTRO/"{result.json,junit.xml,expected-execution.json,pair-state.json} "$RUNNER_TEMP/public/"
+        sudo test -f "$out/$DISTRO/junit.xml"
+        sudo test -f "$out/$DISTRO/expected-execution.json"
+        sudo test -f "$out/$DISTRO/pair-state.json"
     - name: Upload QEMU remote exit evidence
-      if: ${{ !inputs.capacity }}
+      if: always() && !inputs.capacity
       uses: actions/upload-artifact@v4
       with:
         name: qemu-remote-exit-${{ matrix.alias }}-${{ github.run_id }}-${{ github.run_attempt }}
