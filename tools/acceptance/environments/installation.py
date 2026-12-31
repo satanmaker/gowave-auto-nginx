@@ -142,7 +142,7 @@ class WizardAccess:
                                                host.network, host.context.secret_dir, host.client_name)
             controller = host.remote2
         else:
-            raise ValueError('Неизвестная цель Мастера')
+            raise ValueError('Неизвестная цель мастера настройки')
         unit = 'acceptance-' + uuid4().hex
         root = '/run/' + unit
         self.pending.append((controller, unit, root))
@@ -166,7 +166,7 @@ class WizardAccess:
             self.results.append({'role': controller.role, 'exit': result.returncode, 'rejected': denied,
                                  'controller': login['authenticated']})
             if not denied or not login['authenticated']:
-                raise AssertionError('Не подтверждён отзыв ключа Мастера при доступном контроллере')
+                raise AssertionError('Не подтверждён отзыв ключа мастера настройки при доступном контроллере')
         self.close()
 
     def close(self):

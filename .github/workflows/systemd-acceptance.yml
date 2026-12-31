@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
       wizard:
-        description: Отдельный путь Мастера или регистрации через окружение
+        description: Сценарий мастера настройки или регистрация через переменные окружения
         type: choice
         options: ['none', 'MN-ENV-CONTRACT', 'AIO-INSTALL-WIZARD', 'PO-INSTALL-WIZARD', 'MN-PARTIAL-SUCCESS', 'MN-WIZARD-FLOW']
         default: 'none'
