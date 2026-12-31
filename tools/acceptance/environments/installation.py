@@ -124,6 +124,27 @@ def observe(host, cell, archive, observed, fetch=None):
     facts = observed[key]['facts']
     facts['phase'] = 'before-install'
     facts['before'] = before_install(host.operator, archive, cell['delivery'])
+    if key == 'installation/aio-install-wizard':
+        from tools.podman_e2e import distribution_cases, fresh_install
+        facts['phase'] = 'bootstrap'
+        delivery = distribution_cases.deliver_candidate(host)
+        facts['archive_sha256'] = delivery['archive_sha256']
+        product = aio.AioProduct(host.podman, cell['distribution'], install_case_id=fresh_install.AIO_CASE_ID,
+                                 protocol_pack=cell['pack'])
+        product.host = host
+        facts['phase'] = 'wizard'
+        try:
+            evidence = fresh_install.wizard_aio(product, host, delivery, fetch)
+        finally:
+            facts['prompts'] = getattr(host, 'wizard_steps', [])
+            if product.outcome is not None:
+                facts['exit'] = product.outcome.returncode
+        facts['login_status'] = evidence['login_status']
+        facts['transfers'] = [{k: row[k] for k in ('client', 'inbound', 'status')} for row in evidence['transfers']]
+        facts['units'] = aio.case_services(product)['units']
+        facts['phase'] = 'installed'
+        observed[key]['status'] = 'PASS'
+        return
     conflict = key == 'panel/install' and os.environ.get('GOWAVE_ACCEPTANCE_PORT_CONFLICT') == '1'
     if conflict:
         host.operator.run('set -eu; systemd-run --unit=acceptance-port --socket-property=ListenStream=127.0.0.1:3000 '
@@ -207,11 +228,13 @@ def podman_target(path, cell, archive, observed, state):
             context.product_root = root / 'product'
             context.harness_root = root / 'harness'
             context.environment['product'] = prepare_product(archive.resolve(), context.product_root,
-                                                              delivery=root / 'delivery')
+                                                              delivery=root / 'runtime-delivery')
             prepare_support(Path(__file__).resolve().parents[3], context.harness_root)
             preparation.prepare_cell(context, engine)
             cls = EmptyPanel if panel else SingleTarget
-            host = cls(engine, distribution=cell['distribution'], vision_domain=None, protocol_pack=1)
+            pack = cell.get('pack', 1)
+            host = cls(engine, distribution=cell['distribution'],
+                       vision_domain=topology.VISION_DOMAIN if pack == 2 else None, protocol_pack=pack)
             host.create()
             observe(host, cell, archive, observed)
         finally:
@@ -270,6 +293,27 @@ def qemu_target(path, cell, archive, observed, state):
 def execute(path, cell, archive):
     observed = {}
     states = {}
+    wizard = 'installation/aio-install-wizard'
+    if cell['steps'][0]['step_id'] == wizard:
+        packs = {}
+        for pack in matrix.PROTOCOL_PACKS:
+            tag = f'pack-{pack}'
+            stage = path / tag
+            stage.mkdir(mode=0o700)
+            state = states[tag] = {'owner': 'install-' + uuid4().hex, 'cleanup': 'INCOMPLETE'}
+            facts = {'owner': state['owner'], 'phase': 'preparation'}
+            result = {wizard: {'status': 'INCOMPLETE', 'facts': facts}}
+            try:
+                podman_target(stage, {**cell, 'pack': pack}, archive, result, state)
+            except Exception as error:
+                result[wizard] = failure(error, facts)
+            packs[tag] = result[wizard]
+            write_record(path / 'installation-state.json', states)
+            write_record(path / 'installation-steps.json', packs)
+            if state['cleanup'] != 'PASS' or result[wizard]['status'] != 'PASS':
+                break
+        observed[wizard] = {'status': result[wizard]['status'], 'facts': packs}
+        return observed, state['cleanup']
     for key in ('aio/install', 'panel/install'):
         steps = [s for s in cell['steps'] if s['step_id'] == key or key in s['depends_on']]
         if not steps:

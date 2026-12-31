@@ -233,6 +233,11 @@ def _install_aio(product: aio.AioProduct) -> dict:
     ).create()
     product.host = host
     delivery = distribution_cases.deliver_candidate(host)
+    return wizard_aio(product, host, delivery)
+
+
+def wizard_aio(product, host, delivery, fetch=None):
+    case_id = product.install_case_id
     prompt = terminal_driver.Prompt
     prompts = [
         prompt('language', r'Select language / Выберите язык \[en/ru\]: ', 'en'),
@@ -283,6 +288,8 @@ def _install_aio(product: aio.AioProduct) -> dict:
             'the fresh node does not carry its required Hysteria2 record in state.json')
     versions = product.require_configured_versions()
     login = aio.case_panel_auth(product)
+    if fetch:
+        fetch(host, product)
     aio.case_subscriptions(product)
     product.wait_tunnel_ready(case_id)
     transfers = []
@@ -301,6 +308,13 @@ def _run_wizard(host, entrypoint, prompts, case_id, *, after_answer=None,
             '--env', f'GOWAVE_COUNTRY_LOOKUP_URL=http://{host.plan.echo_ip}:1/country',
             host.target_name, 'bash', entrypoint, *arguments]
     steps = []
+    if hasattr(host, 'operator'):
+        import shlex
+        command = shlex.join(['env', 'PAGER=cat', 'PYTHONDONTWRITEBYTECODE=1', 'GOWAVE_REACHABILITY=never',
+                              f'GOWAVE_COUNTRY_LOOKUP_URL=http://{host.plan.echo_ip}:1/country',
+                              'bash', entrypoint, *arguments])
+        argv = [*host.operator.command(terminal=True), command]
+        host.wizard_steps = steps
     started = time.monotonic()
     with terminal_driver.TerminalDriver(argv, timeout=driver_timeout) as terminal:
         for prompt in prompts:
@@ -311,7 +325,7 @@ def _run_wizard(host, entrypoint, prompts, case_id, *, after_answer=None,
                 terminal.send(prompt.answer, secret=prompt.secret)
             except terminal_driver.TerminalDriverError as error:
                 host.context.evidence_text(
-                    f'{case_id.lower()}-wizard-failure.txt', terminal.transcript(),
+                    f'{case_id.lower()}-wizard-failure.txt', f'completed={steps!r}; expected={prompt.name}',
                 )
                 raise AssertionError(
                     f'{case_id}: wizard did not complete prompt {prompt.name}: {error}'
