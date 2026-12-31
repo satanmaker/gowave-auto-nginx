@@ -411,12 +411,13 @@ def qemu_target(path, cell, archive, observed, state):
     from .qemu_pair import Transport, deliver, fetch_subscription
 
     key = cell['steps'][0]['step_id']
-    cell['single_target'] = True
+    cell['single_target'] = 'remote-node-1' not in cell['steps'][0]['roles']
     cell['verified_archive'] = archive
     cell['installations'] = [item for item in cell['installations'] if item['step_id'] == key]
 
     def journey(host, operators, facts):
         host.operator = operators['panel']
+        host.remote = operators.get('remote-node-1')
         host.podman = Transport(host)
         context = host.context
         context.artifact_dir = path / 'target'

@@ -13,6 +13,11 @@ on:
         description: Проверить чистую установку обоих вариантов в едином плане
         type: boolean
         default: false
+      wizard:
+        description: Отдельный путь Мастера или регистрации через окружение
+        type: choice
+        options: ['none', 'MN-ENV-CONTRACT', 'AIO-INSTALL-WIZARD', 'PO-INSTALL-WIZARD', 'MN-PARTIAL-SUCCESS', 'MN-WIZARD-FLOW']
+        default: 'none'
       capacity:
         description: Измерить вместимость четырёх ВМ вместо одиночного запуска
         type: boolean
@@ -103,11 +108,14 @@ jobs:
       if: ${{ !inputs.capacity }}
       env:
         DISTRO: ${{ matrix.alias }}
+        WIZARD: ${{ inputs.wizard || 'none' }}
       run: |
         set -Eeuo pipefail
         out="$RUNNER_TEMP/pilot"
         selection=pilot/remote-exit
-        if [[ '${{ inputs.installation }}' == true ]]; then
+        if [[ "$WIZARD" != none ]]; then
+          selection="$WIZARD"
+        elif [[ '${{ inputs.installation }}' == true ]]; then
           selection=AIO-INSTALL,PO-INSTALL,PO-HOST,PO-API
         fi
         publish() {

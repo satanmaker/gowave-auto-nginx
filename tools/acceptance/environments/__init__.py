@@ -21,5 +21,6 @@ def actions(environment):
         pair = ('aio/install', 'pilot/register')
         from .installation import execute as installation
         return preflight, {pair: execute, (*pair, 'pilot/remote-exit'): execute,
+                           ('installation/mn-env-contract',): installation,
                            ('aio/install', 'panel/install', 'empty-panel/po-host', 'empty-panel/po-api'): installation}
     return None, {}
