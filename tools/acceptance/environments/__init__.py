@@ -1,26 +1,24 @@
 """Подключение реализованных действий без подмены среды."""
 
 
-def actions(environment):
+def actions(environment, keys):
+    supported = {'aio/install', 'panel/install', 'empty-panel/po-host', 'empty-panel/po-api',
+                 'installation/mn-env-contract'}
     if environment == 'podman':
         from .podman import install, preflight
         from .podman_pair import execute
-        pair = ('aio/install', 'pilot/register')
-        from .installation import execute as installation
-        return preflight, {'aio/install': install, pair: execute, (*pair, 'pilot/remote-exit'): execute,
-                           ('installation/aio-install-wizard',): installation,
-                           ('installation/po-install-wizard',): installation,
-                           ('installation/mn-partial-success',): installation,
-                           ('installation/mn-wizard-flow',): installation,
-                           ('installation/mn-env-contract',): installation,
-                           ('installation/po-install-wizard', 'installation/mn-partial-success'): installation,
-                           ('aio/install', 'panel/install', 'empty-panel/po-host', 'empty-panel/po-api'): installation}
-    if environment == 'qemu':
+        supported.update(('installation/aio-install-wizard', 'installation/po-install-wizard',
+                          'installation/mn-partial-success', 'installation/mn-wizard-flow'))
+    elif environment == 'qemu':
         from .qemu import preflight
         from .qemu_pair import execute
-        pair = ('aio/install', 'pilot/register')
+    else:
+        return None, {}
+    pair = ('aio/install', 'pilot/register')
+    handlers = {pair: execute, (*pair, 'pilot/remote-exit'): execute}
+    if environment == 'podman' and keys == ('aio/install',):
+        handlers['aio/install'] = install
+    elif keys and set(keys) <= supported:
         from .installation import execute as installation
-        return preflight, {pair: execute, (*pair, 'pilot/remote-exit'): execute,
-                           ('installation/mn-env-contract',): installation,
-                           ('aio/install', 'panel/install', 'empty-panel/po-host', 'empty-panel/po-api'): installation}
-    return None, {}
+        handlers[keys] = installation
+    return preflight, handlers

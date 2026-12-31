@@ -454,48 +454,36 @@ def execute(path, cell, archive):
     observed = {}
     states = {}
     wizard = 'installation/aio-install-wizard'
-    if cell['steps'][0]['step_id'] == wizard:
+    target = qemu_target if cell['environment'] == 'qemu' else podman_target
+    for key in (s['step_id'] for s in cell['steps'] if not s['depends_on']):
+        steps = [s for s in cell['steps'] if s['step_id'] == key or key in s['depends_on']]
         packs = {}
-        for pack in matrix.PROTOCOL_PACKS:
-            tag = f'pack-{pack}'
-            stage = path / tag
+        for pack in matrix.PROTOCOL_PACKS if key == wizard else (1,):
+            tag = f'pack-{pack}' if key == wizard else key
+            stage = path / tag.replace('/', '-')
             stage.mkdir(mode=0o700)
             state = states[tag] = {'owner': 'install-' + uuid4().hex, 'cleanup': 'INCOMPLETE'}
             facts = {'owner': state['owner'], 'phase': 'preparation'}
-            result = {wizard: {'status': 'INCOMPLETE', 'facts': facts}}
+            result = {key: {'status': 'INCOMPLETE', 'facts': facts}}
             try:
-                podman_target(stage, {**cell, 'pack': pack}, archive, result, state)
+                target(stage, {**cell, 'steps': steps, 'pack': pack}, archive, result, state)
             except Exception as error:
-                result[wizard] = failure(error, facts)
-            packs[tag] = result[wizard]
-            write_record(path / 'installation-state.json', states)
-            write_record(path / 'installation-steps.json', packs)
-            if state['cleanup'] != 'PASS' or result[wizard]['status'] != 'PASS':
-                break
-        observed[wizard] = {'status': result[wizard]['status'], 'facts': packs}
-        return observed, state['cleanup']
-    for key in (s['step_id'] for s in cell['steps'] if not s['depends_on']):
-        steps = [s for s in cell['steps'] if s['step_id'] == key or key in s['depends_on']]
-        if not steps:
-            continue
-        stage = path / key.replace('/', '-')
-        stage.mkdir(mode=0o700)
-        state = states[key] = {'owner': 'install-' + uuid4().hex, 'cleanup': 'INCOMPLETE'}
-        facts = {'owner': state['owner'], 'phase': 'preparation'}
-        observed[key] = {'status': 'INCOMPLETE', 'facts': facts}
-        try:
-            target = qemu_target if cell['environment'] == 'qemu' else podman_target
-            target(stage, {**cell, 'steps': steps}, archive, observed, state)
-        except Exception as error:
-            observed[key] = failure(error, facts)
-            for child in steps[1:]:
-                observed.setdefault(child['step_id'], {'status': 'BLOCKED', 'reason': key})
-            if hasattr(error, 'signum'):
-                break
-        finally:
+                result[key] = failure(error, facts)
+                for child in steps[1:]:
+                    result.setdefault(child['step_id'], {'status': 'BLOCKED', 'reason': key})
+                if hasattr(error, 'signum'):
+                    state['signal'] = error.signum
+            if key == wizard:
+                packs[tag] = result[key]
+                observed[key] = {'status': result[key]['status'], 'facts': packs}
+            else:
+                observed.update(result)
             write_record(path / 'installation-state.json', states)
             write_record(path / 'installation-steps.json', observed)
-        if state['cleanup'] != 'PASS' or state.get('facts', {}).get('signal'):
+            stop = state['cleanup'] != 'PASS' or state.get('signal') or state.get('facts', {}).get('signal')
+            if stop or result[key]['status'] != 'PASS':
+                break
+        if stop:
             break
     if cell['environment'] == 'qemu':
         samples = [row for state in states.values() for row in state.get('facts', {}).get('resource_observations', [])]
