@@ -150,7 +150,9 @@ def launch(stack, root, base, accelerator, role, facts, resources, services):
     devices, fds = services.devices(stack, role, facts) if services else ([], [])
     cpus, gib = resources
     facts.update(requested_vcpus=cpus, requested_memory_bytes=gib * 2**30)
-    process = subprocess.Popen(['qemu-system-x86_64', '-accel', accelerator, '-m', str(gib * 1024), '-smp', str(cpus),
+    facts['cpu_model'] = 'host' if accelerator == 'kvm' else 'max'
+    process = subprocess.Popen(['qemu-system-x86_64', '-accel', accelerator, '-cpu', facts['cpu_model'],
+                                '-m', str(gib * 1024), '-smp', str(cpus),
         '-display', 'none', '-monitor', 'none', '-serial', 'file:console', '-qmp', 'unix:qmp,server=on,wait=off',
         '-drive', 'file=root.qcow2,if=none,id=root,format=qcow2', '-device', 'virtio-blk-pci,drive=root,serial=' + serial,
         '-cdrom', iso, '-netdev', 'user,id=mgmt,restrict=on,hostfwd=tcp:127.0.0.1:0-:22',
@@ -385,6 +387,7 @@ def _launch_kept(stack, root, state, role, facts, resources):
     facts.update(requested_vcpus=cpus, requested_memory_bytes=gib * 2**30, serial=serial)
     process = subprocess.Popen([
         'qemu-system-x86_64', '-accel', 'kvm' if facts['kvm_mode'] else 'tcg',
+        '-cpu', 'host' if facts['kvm_mode'] else 'max',
         '-m', str(gib * 1024), '-smp', str(cpus), '-display', 'none', '-monitor', 'none',
         '-serial', 'file:console', '-qmp', 'unix:qmp,server=on,wait=off',
         '-drive', 'file=root.qcow2,if=none,id=root,format=qcow2',
