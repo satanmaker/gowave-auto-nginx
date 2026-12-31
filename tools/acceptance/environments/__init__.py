@@ -3,7 +3,7 @@
 
 def actions(environment, keys):
     supported = {'aio/install', 'panel/install', 'empty-panel/po-host', 'empty-panel/po-api',
-                 'installation/mn-env-contract', 'installation/aio-install-wizard'}
+                 'installation/mn-env-contract', 'installation/aio-install-wizard', 'installation/po-install-wizard'}
     if environment == 'podman':
         from .podman import install, preflight
         from .podman_pair import execute

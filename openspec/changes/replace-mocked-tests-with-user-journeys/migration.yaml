@@ -933,7 +933,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/fresh_install.py
   baseline:
-    sha256: 97599d6c349a9db89798453fd3bc3bc9709f01805f658bafb00521cb4097947f
+    sha256: b205e0284e987dac56de70d67b56940fc5797d64b664499bd3ccac244ec17a44
     checks: []
   promise: Чистая установка из доставленного комплекта, трафик штатного пользователя при обоих состояниях Vision и отсутствие
     локальной ноды в Panel-only.

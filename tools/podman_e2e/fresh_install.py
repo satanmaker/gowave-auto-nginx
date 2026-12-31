@@ -161,6 +161,9 @@ def _read_core(podman: Podman, container: str, case_id: str) -> str:
 def _refresh_subscriptions(view, case_id: str) -> None:
     view._subscriptions = None
     view._subscription_error = ''
+    host = view.require_installed()
+    if hasattr(host, 'fetch_subscription'):
+        host.fetch_subscription(host, view)
     view.subscription_payloads(case_id)
     view.wait_tunnel_ready(case_id)
 

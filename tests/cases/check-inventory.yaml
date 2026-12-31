@@ -2153,13 +2153,13 @@ entries:
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Security and network isolation verification
-- id: CHK-5f68fe852292
+- id: CHK-2366323cd9bd
   path: tools/podman_e2e/fresh_install.py
-  location: _require_revocation:inline@887
+  location: _require_revocation:inline@890
   kind: embedded
   fingerprint: 5ac63a873baeaea12d47f179f3b0acbfd8c58b5ce0a68755b7e9d579eff95bf3
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт _require_revocation:inline@887 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт _require_revocation:inline@890 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
   requirement: Independent All-in-One acceptance topology; Independent Panel-only acceptance topology; Distributed Node VPS

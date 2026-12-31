@@ -145,21 +145,24 @@ class WizardAccess:
             raise ValueError('Неизвестная цель мастера настройки')
         unit = 'acceptance-' + uuid4().hex
         root = '/run/' + unit
-        self.pending.append((controller, unit, root))
+        address = host.plan.node_ip if controller is host.remote else host.plan.second_node_ip
+        self.pending.append((controller, unit, root, address))
         host.operator.run(f'set -eu; systemd-run --quiet --unit={unit} -p RuntimeDirectory={unit} '
                           f'-p RuntimeDirectoryMode=0700 -p RuntimeMaxSec=2700 ssh-agent -D -a {root}/agent; '
                           f'for i in {{1..50}}; do test -S {root}/agent && break; sleep .1; done; '
                           'set -- /tmp/gowave-wizard-ssh.*/id_ed25519; test "$#" = 1; '
                           f'SSH_AUTH_SOCK={root}/agent ssh-add -t 2600 "$1" </dev/null').check_returncode()
-        host.operator.upload(root + '/hosts', controller.known_hosts.read_bytes()).check_returncode()
+        keys = controller.known_hosts.read_text().splitlines()
+        pinned = ''.join(f'{address} {line.split(maxsplit=1)[1]}\n' for line in keys if not line.startswith('#'))
+        host.operator.upload(root + '/hosts', pinned.encode()).check_returncode()
 
     def verify(self):
-        for controller, unit, root in self.pending:
+        for controller, unit, root, address in self.pending:
             result = self.host.operator.run(
                 f'export LC_ALL=C SSH_AUTH_SOCK={root}/agent; ssh-add -l >/dev/null || exit 1; '
                 'ssh -v -F /dev/null -o BatchMode=yes -o IdentityFile=none -o ConnectTimeout=5 '
                 '-o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null '
-                f'-o UserKnownHostsFile={root}/hosts -p {controller.port} root@{controller.address} true')
+                f'-o UserKnownHostsFile={root}/hosts -p 22 root@{address} true')
             login = controller.login()
             denied = (result.returncode == 255 and b'Offering public key:' in result.stderr
                       and b'Permission denied' in result.stderr)
@@ -171,7 +174,7 @@ class WizardAccess:
 
     def close(self):
         if self.pending:
-            units = ' '.join(unit for _, unit, _ in self.pending)
+            units = ' '.join(unit for _, unit, _, _ in self.pending)
             self.host.operator.run('systemctl stop ' + units).check_returncode()
             self.pending.clear()
 
@@ -418,6 +421,7 @@ def qemu_target(path, cell, archive, observed, state):
     def journey(host, operators, facts):
         host.operator = operators['panel']
         host.remote = operators.get('remote-node-1')
+        host.fetch_subscription = fetch_subscription
         host.podman = Transport(host)
         context = host.context
         context.artifact_dir = path / 'target'
