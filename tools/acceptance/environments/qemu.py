@@ -624,7 +624,8 @@ def preflight(cell, owner, journey=None):
     steps = cell['steps']
     network = journey is not None or steps[-1]['step_id'] == 'pilot/remote-exit'
     supported = {'panel', 'local-node', 'remote-node-1'}
-    roles = ('panel',) if cell.get('single_target') else ('panel', 'remote-node-1')
+    single = not any('remote-node-1' in step['roles'] for step in steps)
+    roles = ('panel',) if single else ('panel', 'remote-node-1')
     if any('remote-node-2' in step['roles'] for step in steps):
         supported.add('remote-node-2')
         roles += ('remote-node-2',)

@@ -261,7 +261,8 @@ def start(stack, root, cell, facts, *, panel_only=False):
     require_rootful()
     run = 'qemu-' + uuid4().hex
     facts['network_owner'] = run
-    key = cell['steps'][0]['step_id'] if cell.get('steps') else None
+    first = cell['steps'][0] if cell.get('steps') else None
+    key = first.get('step_id') if isinstance(first, dict) else first
     panel_only = panel_only or key in (
         'installation/po-install-wizard', 'installation/mn-partial-success')
     context = RunContext('panel-only' if panel_only else 'multi-node', root / 'services', 2700,
