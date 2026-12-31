@@ -426,8 +426,10 @@ def qemu_target(path, cell, archive, observed, state):
         if key != 'panel/install':
             host.engine_client()
         if key.startswith('installation/') and key != 'installation/mn-env-contract':
+            root = host.operator.identity.parent
+            context.product_root = root / 'product'
             context.environment['product'] = prepare_product(archive.resolve(), context.product_root,
-                delivery=context.product_root.parent / 'runtime-delivery')
+                                                              delivery=root / 'runtime-delivery')
         digest = deliver(host, archive, operators=operators.values())
         if digest != cell['delivery']['runtime_archive_sha256']:
             raise ValueError('Архив не совпадает с планом')
