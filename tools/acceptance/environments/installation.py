@@ -122,6 +122,60 @@ def empty_api(product):
             **{name: shape[name]['count'] for name in ('hosts', 'nodes', 'profiles', 'squads', 'tokens')}}
 
 
+class WizardAccess:
+    def __init__(self, host, facts):
+        self.host = host
+        self.results = facts['access_attempts'] = []
+        self.pending = []
+
+    def __call__(self, prompt):
+        if prompt in ('retry-offer', 'skip-retry'):
+            self.verify()
+        if not prompt.endswith('-fingerprint'):
+            return
+        host = self.host
+        if prompt in ('ssh-fingerprint', 'node1-fingerprint'):
+            controller = host.remote
+        elif prompt in ('node2-fingerprint', 'retry-fingerprint', 'refused-fingerprint'):
+            if not hasattr(host, 'remote2'):
+                host.remote2 = operator_access(host.podman, 'remote-node-2', host.context.resource_name('node-refused'),
+                                               host.network, host.context.secret_dir, host.client_name)
+            controller = host.remote2
+        else:
+            raise ValueError('Неизвестная цель Мастера')
+        unit = 'acceptance-' + uuid4().hex
+        root = '/run/' + unit
+        self.pending.append((controller, unit, root))
+        host.operator.run(f'set -eu; systemd-run --quiet --unit={unit} -p RuntimeDirectory={unit} '
+                          f'-p RuntimeDirectoryMode=0700 -p RuntimeMaxSec=2700 ssh-agent -D -a {root}/agent; '
+                          f'for i in {{1..50}}; do test -S {root}/agent && break; sleep .1; done; '
+                          'set -- /tmp/gowave-wizard-ssh.*/id_ed25519; test "$#" = 1; '
+                          f'SSH_AUTH_SOCK={root}/agent ssh-add -t 2600 "$1" </dev/null').check_returncode()
+        host.operator.upload(root + '/hosts', controller.known_hosts.read_bytes()).check_returncode()
+
+    def verify(self):
+        for controller, unit, root in self.pending:
+            result = self.host.operator.run(
+                f'export LC_ALL=C SSH_AUTH_SOCK={root}/agent; ssh-add -l >/dev/null || exit 1; '
+                'ssh -v -F /dev/null -o BatchMode=yes -o IdentityFile=none -o ConnectTimeout=5 '
+                '-o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null '
+                f'-o UserKnownHostsFile={root}/hosts -p {controller.port} root@{controller.address} true')
+            login = controller.login()
+            denied = (result.returncode == 255 and b'Offering public key:' in result.stderr
+                      and b'Permission denied' in result.stderr)
+            self.results.append({'role': controller.role, 'exit': result.returncode, 'rejected': denied,
+                                 'controller': login['authenticated']})
+            if not denied or not login['authenticated']:
+                raise AssertionError('Не подтверждён отзыв ключа Мастера при доступном контроллере')
+        self.close()
+
+    def close(self):
+        if self.pending:
+            units = ' '.join(unit for _, unit, _ in self.pending)
+            self.host.operator.run('systemctl stop ' + units).check_returncode()
+            self.pending.clear()
+
+
 def observe(host, cell, archive, observed, fetch=None):
     steps = cell['steps']
     key = steps[0]['step_id']
@@ -173,6 +227,7 @@ def observe(host, cell, archive, observed, fetch=None):
             product = panel_only.PanelOnlyProduct(host.podman, cell['distribution'])
         product.host = host
         facts['phase'] = 'wizard'
+        host.wizard_access = WizardAccess(host, facts)
         try:
             if local:
                 evidence = fresh_install.wizard_aio(product, host, delivery, fetch)
@@ -197,6 +252,9 @@ def observe(host, cell, archive, observed, fetch=None):
             else:
                 evidence = fresh_install.wizard_partial(host.context, host.podman, host, product, delivery,
                                                          cell['distribution'], None)
+            host.wizard_access.verify()
+            if not local and not facts['access_attempts']:
+                raise AssertionError('Нет попыток входа временным ключом')
         except AssertionError as error:
             import re
             text = str(error.__context__ or error)
@@ -212,6 +270,7 @@ def observe(host, cell, archive, observed, fetch=None):
             raise
         finally:
             facts['prompts'] = getattr(host, 'wizard_steps', [])
+            host.wizard_access.close()
             if product.outcome is not None:
                 facts['exit'] = product.outcome.returncode
         for field in ('login_status', 'node_count', 'traffic_listeners', 'temporary_access_revoked',
@@ -324,6 +383,10 @@ def podman_target(path, cell, archive, observed, state):
                 from tools.podman_e2e.fresh_install import ComposedWizardTopology
                 host = ComposedWizardTopology(engine, distribution=cell['distribution']).create()
                 host.start_second_node()
+                host.remote = operator_access(engine, 'remote-node-1', host.node_name, host.network,
+                                              context.secret_dir, host.client_name)
+                host.remote2 = operator_access(engine, 'remote-node-2', host.node2_name, host.network,
+                                               context.secret_dir, host.client_name)
                 host.operator = operator_access(engine, 'panel', host.target_name, host.network,
                                                 context.secret_dir, host.client_name)
             else:

@@ -322,6 +322,8 @@ def _run_wizard(host, entrypoint, prompts, case_id, *, after_answer=None,
                 terminal.expect(prompt.pattern, timeout_seconds=prompt.timeout_seconds, name=prompt.name)
                 if before_send is not None:
                     before_send(prompt, terminal)
+                if hasattr(host, 'wizard_access'):
+                    host.wizard_access(prompt.name)
                 terminal.send(prompt.answer, secret=prompt.secret)
             except terminal_driver.TerminalDriverError as error:
                 host.context.evidence_text(
@@ -696,7 +698,7 @@ def wizard_flow(podman, host, delivery, distribution, panel_version):
                 'local_uuid': local_uuid,
                 'core_local': core_local,
                 'uuids_before': {LOCAL_NAME: local_uuid},
-                'previous_before': previous_before,
+                'previous_before': previous_before, 'saved_view': before_view,
             })
             return
         if current.name != 'retry-offer':
@@ -747,7 +749,8 @@ def wizard_flow(podman, host, delivery, distribution, panel_version):
 
         core_node1 = _read_core(podman, host.node_name, case_id)
         _refresh_subscriptions(partial_view, case_id)
-        previous_after_partial = [_reality_transfer(partial_view, 'xray', 'panel', core_local)]
+        previous_after_partial = [_reality_transfer(observed['saved_view'], 'xray', 'panel', core_local),
+                                  _reality_transfer(partial_view, 'xray', 'panel', core_local)]
         new_after_partial = [
             _reality_transfer(partial_view, 'xray', 'node', core_node1),
             _reality_transfer(partial_view, 'mihomo', 'node', core_node1),
@@ -840,7 +843,8 @@ def wizard_flow(podman, host, delivery, distribution, panel_version):
 
     core_node2 = _read_core(podman, host.node2_name, case_id)
     _refresh_subscriptions(final_view, case_id)
-    previous_after_retry = [_reality_transfer(final_view, 'xray', 'panel', core_local)]
+    previous_after_retry = [_reality_transfer(observed['saved_view'], 'xray', 'panel', core_local),
+                            _reality_transfer(final_view, 'xray', 'panel', core_local)]
     node1_after_retry = [_reality_transfer(final_view, 'xray', 'node', observed['core_node1'])]
     node2_after_retry = [
         _reality_transfer(final_view, 'xray', 'node2', core_node2),
