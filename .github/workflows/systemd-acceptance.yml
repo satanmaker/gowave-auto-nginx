@@ -116,7 +116,7 @@ jobs:
         if-no-files-found: error
         retention-days: 14
     - name: Upload QEMU traffic failure evidence
-      if: failure()
+      if: failure() && !inputs.capacity
       uses: actions/upload-artifact@v4
       with:
         name: qemu-traffic-failure-${{ matrix.alias }}-${{ github.run_id }}-${{ github.run_attempt }}

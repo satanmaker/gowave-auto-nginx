@@ -201,9 +201,16 @@ def inspect_guest(process, directory, facts):
         facts['console_bytes'] = console.stat().st_size if console.exists() else 0
         raise ValueError('Нет подтверждения ключа SSH на консоли гостя')
     operator = Operator(directory.name, '127.0.0.1', directory / 'identity', hosts, port)
-    facts['login'] = operator.login()
-    if not facts['login']['authenticated']:
-        raise ValueError('Вход SSH не подтверждён')
+    while time.monotonic() < deadline and process.poll() is None:
+        login = facts['login'] = operator.login()
+        if login['authenticated']:
+            break
+        if login['exit'] != 255 or login['key_rejected']:
+            raise ValueError('Вход SSH не подтверждён')
+        facts.setdefault('startup_ssh_failures', []).append(login)
+        time.sleep(2)
+    else:
+        raise ValueError('SSH не готов к входу до окончания загрузки')
     probe = operator.run('''set -eu
 cloud-init status --wait >/dev/null
 cmp /var/lib/cloud/instance/user-data.txt /dev/stdin
