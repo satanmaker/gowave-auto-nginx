@@ -57,18 +57,31 @@ def before_install(operator, archive, delivery):
             'ssh_ports': ports, 'manifest_sha256': digest, 'verified_files': len(files)}
 
 
-def local_traffic(product):
+def local_traffic(product, facts):
     host = product.require_installed()
-    cover = host.client_http(f'https://{host.reality_domain}/', expect_status=200, expect_body='<html',
-                             expect_san=[host.reality_domain], timeout=30)
-    if cover['returncode'] or cover['probe']['status'] != 200:
-        raise AssertionError('Нет сайта прикрытия')
+    facts['phase'] = 'cover'
+    facts['cover'] = {}
+    for route in aio.cover_routes():
+        if route['sni'] not in (topology.COVER_DOMAIN, host.reality_domain):
+            continue
+        label = 'cover' if route['sni'] == topology.COVER_DOMAIN else 'reality'
+        reports = aio.cover_route_facts(product, route)
+        site = reports['site']
+        probe = site.get('probe') or {}
+        sample = facts['cover'][label] = {'exit': site['returncode'], 'status': probe.get('status'),
+                                         'html': '<html' in str(probe.get('body_snippet')).lower(),
+                                         'bytes': probe.get('body_length')}
+        served = aio.require_cover_site_served('AIO-INSTALL', route, reports)
+        sample['sha256'] = served['site_sha256']
+    if facts['cover']['cover']['sha256'] != facts['cover']['reality']['sha256']:
+        raise AssertionError('Разные сайты прикрытия')
+    facts['phase'] = 'traffic'
     transfer = aio.case_data_plane(product, matrix.inbound(product.matrix, 'REALITY'), 'xray')
     reply = json.loads(host.transfer_result.stdout)
     received = {}
     receipt((host.echo_dir / 'requests.jsonl').read_bytes().splitlines(), reply['request_id'],
             str(host.plan.data_target_ip), reply['sent_sha256'], reply['sent_bytes'], received)
-    return {'cover_status': cover['probe']['status'], 'receiver': received,
+    return {'receiver': received,
             'client_version': transfer['engine_version'], 'ingress': transfer['ingress_intended_matched']}
 
 
@@ -120,7 +133,7 @@ def observe(host, cell, archive, observed, fetch=None):
         facts['phase'] = 'traffic'
         if fetch:
             fetch(host, product)
-        facts.update(local_traffic(product))
+        facts.update(local_traffic(product, facts))
     facts['phase'] = 'installed'
     observed[key]['status'] = 'PASS'
     for step in steps[1:]:
