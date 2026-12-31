@@ -99,6 +99,8 @@ def reboot_pair(operators, state, facts):
         directory = operator.identity.parent
         block, = [item['inserted'] for item in query(directory, 'query-block') if item['device'] == 'root']
         disk = directory / block['file']
+        if block['ro'] or block['backing_file_depth'] != 1 or not disk.samefile(directory / 'root.qcow2'):
+            raise AssertionError('После перезагрузки изменилось подключение корневого диска')
         result = operator.run('set -eu; cloud-init status --wait >/dev/null; uname -r; '
                               'lsblk -dnro SERIAL /dev/vda; awk \'/^SwapTotal:/ {print $2}\' /proc/meminfo',
                               timeout=120)

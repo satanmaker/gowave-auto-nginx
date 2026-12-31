@@ -342,7 +342,7 @@ def _keep_snapshot(root, facts, cell, workspace):
                 os.chmod(destination / name, 0o600)
             guest = facts['guests'].get(role, {})
             guests[role] = {'disk_serial': guest.get('serial', guest.get('disk_serial')),
-                            'boot_id': guest.get('boot_id'),
+                            'boot_id': guest.get('boot_id'), 'kernel': guest.get('kernel'),
                             'distribution': guest.get('distribution')}
         now = time.time()
         state = {'schema': 'gowave-qemu-kept/v1', 'id': ident, 'owner': facts.get('owner'),
@@ -468,12 +468,15 @@ def _inspect_kept_guest(process, directory, facts, state_guest):
         raise ValueError('Вход в восстановленный снимок не подтверждён')
     installed = ('test -s /opt/gowave/gowave.db' if directory.name == 'panel' else
                  'test -x /opt/gowave-node/gowave-node && test -f /etc/systemd/system/gowave-node.service')
-    probe = operator.run('set -eu; cat /proc/sys/kernel/random/boot_id; lsblk -dnro SERIAL /dev/vda; '
+    probe = operator.run('set -eu; uname -r; cat /proc/sys/kernel/random/boot_id; lsblk -dnro SERIAL /dev/vda; '
                          f'if {installed}; then echo installed; '
                          'elif test -e /opt/gowave || test -e /opt/gowave-node; then echo partial; '
                          'else echo clean; fi', timeout=30)
     probe.check_returncode()
-    boot, serial, product_state = probe.stdout.decode().splitlines()[:3]
+    kernel, boot, serial, product_state = probe.stdout.decode().splitlines()
+    if not re.fullmatch(r'[a-zA-Z0-9._+-]{1,128}', kernel) or state_guest.get('kernel') not in (None, kernel):
+        raise ValueError('Не подтверждено ядро снимка')
+    facts['kernel'] = kernel
     if serial != state_guest.get('disk_serial') or product_state not in ('installed', 'partial', 'clean'):
         raise ValueError('Не подтверждены диск и состояние снимка')
     facts.update(boot_id=str(uuid.UUID(boot)), disk_serial=serial, product_state=product_state, reused=True)
@@ -745,7 +748,7 @@ def preflight(cell, owner, journey=None):
                         journey(services, operators, facts)
             finally:
                 for sig in handlers:
-                    signal.signal(sig, signal.SIG_IGN)
+                    signal.signal(sig, lambda number, frame: facts.setdefault('signal', number))
                 if keep_hours is not None and keep_hours > 0:
                     _shutdown_for_snapshot(guests, operators)
     except Exception as error:
@@ -775,6 +778,9 @@ def preflight(cell, owner, journey=None):
         finally:
             for sig, previous in handlers.items():
                 signal.signal(sig, previous)
+    if 'signal' in facts and not missing:
+        facts['reason'] = 'InterruptedError'
+        missing = {step['step_id']: facts['reason'] for step in steps}
     clean = (not root or not root.exists()) and all('exit' in data for data in facts['guests'].values() if 'pid' in data)
     if 'network_owner' in facts:
         clean = clean and 'leftovers' in facts and not any(facts['leftovers'].values())

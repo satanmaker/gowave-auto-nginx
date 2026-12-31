@@ -250,10 +250,10 @@ def cold_boot(stack, roles, guests, operators, before, after, *, cpus, tap_fds=N
             process = subprocess.Popen(previous.args, cwd=directory, pass_fds=tap_fds[role] if tap_fds else (),
                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=stderr)
             stack.callback(qemu.stop, process, new)
-        new.update(pid=process.pid, started_ns=time.time_ns())
-        guests[role] = process, directory
-        if on_start:
-            on_start(role, process)
+            new.update(pid=process.pid, started_ns=time.time_ns())
+            guests[role] = process, directory
+            if on_start:
+                on_start(role, process)
     for role in roles:
         operators[role] = wait_cold_guest(*guests[role], before[role], operators[role], after[role])
         after[role]['cpus'] = sorted(os.sched_getaffinity(after[role]['pid']))
