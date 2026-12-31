@@ -624,6 +624,10 @@ def preflight(cell, owner, journey=None):
     steps = cell['steps']
     network = journey is not None or steps[-1]['step_id'] == 'pilot/remote-exit'
     supported = {'panel', 'local-node', 'remote-node-1'}
+    roles = ('panel',) if cell.get('single_target') else ('panel', 'remote-node-1')
+    if any('remote-node-2' in step['roles'] for step in steps):
+        supported.add('remote-node-2')
+        roles += ('remote-node-2',)
     inspect_cli = any('product-cli' in step['capabilities'] for step in steps)
     if inspect_cli and 'verified_archive' in cell:
         supported.add('operator')
@@ -674,8 +678,8 @@ def preflight(cell, owner, journey=None):
         budget = facts['host_budget'] = {
             'cpus': sorted(os.sched_getaffinity(0)), 'available_bytes': available,
             'disk_free_bytes': shutil.disk_usage(workspace).free,
-            'required_memory_bytes': (2 * resources[1] + 2) * 2**30 + 512 * 2**20,
-            'required_disk_bytes': (14 + (10 if keep_hours else 0)) * 2**30,
+            'required_memory_bytes': (len(roles) * resources[1] + 2) * 2**30 + len(roles) * 256 * 2**20,
+            'required_disk_bytes': (4 + 5 * len(roles) * (2 if keep_hours else 1)) * 2**30,
         }
         if (len(budget['cpus']) < 2 or available < budget['required_memory_bytes']
                 or budget['disk_free_bytes'] < budget['required_disk_bytes']):
@@ -685,8 +689,8 @@ def preflight(cell, owner, journey=None):
         root = Path(tempfile.mkdtemp(prefix='gw-', dir=workspace))
         stack = ExitStack()
         with stack:
-            single = cell.get('single_target', False)
-            roles = ('panel',) if single else ('panel', 'remote-node-1')
+            if (reuse_id or keep_hours) and len(roles) != 2:
+                raise ValueError('Диагностический снимок доступен только для пары ВМ')
             services = None
             operators = {}
             guests = []

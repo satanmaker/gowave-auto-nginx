@@ -9,7 +9,7 @@ import struct
 import subprocess
 from uuid import uuid4
 
-from tools.podman_e2e import ingress, topology
+from tools.podman_e2e import fresh_install, ingress, topology
 from tools.podman_e2e.podman import require_rootful
 from .podman_pair import Pair, PairEngine
 from tools.podman_e2e.runner import RunContext
@@ -241,6 +241,10 @@ class PanelServices(Services):
         return self.dispatch(self.install_script(), topology.INSTALL_TIMEOUT_SECONDS, 'panel-only-install')
 
 
+class WizardServices(Services, fresh_install.ComposedWizardTopology):
+    """Две удалённые ВМ, поочерёдно включаемые в измерение трафика."""
+
+
 class SingleServices(Services):
     subscription_domains = topology.AioTopology.subscription_domains
     ingress_hosts = topology.AioTopology.ingress_hosts
@@ -257,15 +261,18 @@ def start(stack, root, cell, facts, *, panel_only=False):
     require_rootful()
     run = 'qemu-' + uuid4().hex
     facts['network_owner'] = run
-    panel_only = panel_only or cell['steps'][0]['step_id'] in (
+    key = cell['steps'][0]['step_id'] if cell.get('steps') else None
+    panel_only = panel_only or key in (
         'installation/po-install-wizard', 'installation/mn-partial-success')
     context = RunContext('panel-only' if panel_only else 'multi-node', root / 'services', 2700,
                          run_id=run, keep=True, distribution=cell['distribution'], secret_dir=root)
     engine = PairEngine(context)
     stack.callback(_cleanup, engine, facts)
     services = PanelServices if panel_only else Services
-    if cell.get('single_target'):
-        services = EmptyServices if cell['steps'][0]['step_id'] == 'panel/install' else SingleServices
+    if key == 'installation/mn-wizard-flow':
+        services = WizardServices
+    elif cell.get('single_target'):
+        services = EmptyServices if key == 'panel/install' else SingleServices
     from tools.podman_e2e import matrix
     pack = cell.get('pack', 1)
     vision = topology.VISION_DOMAIN if matrix.pack_includes_vision(pack) else None

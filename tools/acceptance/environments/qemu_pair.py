@@ -22,6 +22,8 @@ class Transport:
         self.targets = {host.target_name: host.operator}
         if getattr(host, 'remote', None) is not None:
             self.targets[host.node_name] = host.remote
+        if hasattr(host, 'remote2'):
+            self.targets[host.node2_name] = host.remote2
 
     def __getattr__(self, name):
         return getattr(self.engine, name)

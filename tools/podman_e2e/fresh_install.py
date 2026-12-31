@@ -482,9 +482,13 @@ def wizard_partial(isolated, podman, host, product, delivery, distribution, pane
     failed_container = isolated.resource_name('node-refused')
     failed_domains = (topology.NODE2_DOMAIN, topology.NODE2_REALITY_DOMAIN)
     failed_address = host.plan.second_node_ip
-    host.start_secondary_node(failed_container, failed_address, failed_domains)
-    target_image.assert_clean(podman, failed_container)
-    host.add_dns_records({domain: {'A': [failed_address]} for domain in failed_domains})
+    if not hasattr(host, 'remote2'):
+        host.start_secondary_node(failed_container, failed_address, failed_domains)
+        target_image.assert_clean(podman, failed_container)
+        host.add_dns_records({domain: {'A': [failed_address]} for domain in failed_domains})
+    else:
+        host.remote2.run('set -eu; test ! -e /opt/gowave; test ! -e /opt/gowave-node; '
+                         'test ! -e /etc/nginx; test ! -e /usr/local/bin/xray').check_returncode()
     wrong_fingerprint, _ = cascade_initial.prepare_ssh(host, container=failed_container)
     require(case_id, wrong_fingerprint != fingerprint,
             'duplicate host keys would not exercise the refusal')

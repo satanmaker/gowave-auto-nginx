@@ -421,6 +421,10 @@ def qemu_target(path, cell, archive, observed, state):
     def journey(host, operators, facts):
         host.operator = operators['panel']
         host.remote = operators.get('remote-node-1')
+        if 'remote-node-2' in operators:
+            host.remote2 = operators['remote-node-2']
+            if key == 'installation/mn-partial-success':
+                host.node2_name = host.context.resource_name('node-refused')
         host.fetch_subscription = fetch_subscription
         host.podman = Transport(host)
         context = host.context
