@@ -38,15 +38,20 @@ def before_install(operator, archive, delivery):
     operator.run('set -eu; cd /repo; sha256sum --strict -c -',
                  payload=('\n'.join(checks) + '\n').encode()).check_returncode()
     result = operator.run('set -eu; test ! -e /opt/gowave; test ! -e /opt/gowave-node; '
-                          'sha256sum /etc/ssh/sshd_config; sshd -T; echo ---; ss -H -ltnp')
+                          'sha256sum /etc/ssh/sshd_config; /usr/sbin/sshd -T; echo ---; '
+                          'printf "%s\\n" "${SSH_CONNECTION##* }"; cat /proc/net/tcp; '
+                          'if test -r /proc/net/tcp6; then cat /proc/net/tcp6; fi')
     result.check_returncode()
     policy, listeners = result.stdout.decode().split('\n---\n')
     lines = policy.splitlines()
     effective = [line for line in lines[1:] if line.partition(' ')[0] in
                  ('port', 'permitrootlogin', 'passwordauthentication', 'pubkeyauthentication',
                   'kbdinteractiveauthentication', 'authenticationmethods')]
-    ports = sorted({int(line.split()[3].rsplit(':', 1)[1]) for line in listeners.splitlines() if 'sshd' in line})
-    if not effective or not ports:
+    connected, *rows = listeners.splitlines()
+    listening = {int(fields[1].split(':')[1], 16) for fields in map(str.split, rows) if fields[3] == '0A'}
+    configured = {int(line.split()[1]) for line in effective if line.startswith('port ')}
+    ports = sorted(listening & (configured | {int(connected)}))
+    if not configured or int(connected) not in ports:
         raise ValueError('Нет наблюдения SSH')
     return {'access': login, 'sshd_config_sha256': lines[0].split()[0], 'effective': effective,
             'ssh_ports': ports, 'manifest_sha256': digest, 'verified_files': len(files)}
