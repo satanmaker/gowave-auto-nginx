@@ -351,6 +351,15 @@ def register(host, number, operator, report):
                    '404 Not Found', '502 Bad Gateway', 'certbot', 'nginx', 'ACME', 'rollback')
         report[name]['markers'] = {key: text.count(key) for key in markers if key in text}
         report[name]['lines'] = len(text.splitlines())
+        if 'Failed to fetch' in text:
+            failures = [line for line in text.splitlines() if 'Failed to fetch' in line]
+            report[name]['fetch_failures'] = [
+                {'repository': next((domain for domain in ('deb.debian.org', 'security.debian.org', 'nginx.org',
+                    'archive.ubuntu.com', 'security.ubuntu.com') if domain in line), 'other'),
+                 'cause': next((word for word in ('404', '403', '429', '500', '502', '503', '504', 'timed out',
+                    'Connection failed', 'Connection reset', 'Hash Sum mismatch', 'resolving', 'unexpected size')
+                    if word in line.split('  ')[-1]), 'unknown')} for line in failures]
+            report[name]['failure_stage'] = 'apt_download'
         report[name]['probes'] = {key: operator.run(command, timeout=15).returncode for key, command in (
             ('nginx', 'nginx -v'), ('certbot', 'certbot --version'), ('node', 'systemctl is-active --quiet gowave-node'),
             ('dns', 'getent hosts nginx.org'), ('oom', 'grep -qx "oom_kill 0" /proc/vmstat'),
