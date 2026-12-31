@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import functools
 import json
 import re
 import secrets
@@ -82,34 +83,25 @@ def _withdraw_prepared_passwords(podman: Podman, host, case_id: str) -> None:
         raise first_error
 
 
-def _with_password_withdrawal(function, podman, host, case_id, *args):
-    failure = None
-    try:
-        return function(*args)
-    except BaseException as error:
-        failure = error
-        raise
-    finally:
-        try:
-            _withdraw_prepared_passwords(podman, host, case_id)
-        except Exception:
-            if failure is None:
+def _withdraws_passwords(case_id: str, podman_index: int):
+    def decorate(function):
+        @functools.wraps(function)
+        def wrapper(*args, **kwargs):
+            podman, host = args[podman_index], args[podman_index + 1]
+            failure = None
+            try:
+                return function(*args, **kwargs)
+            except BaseException as error:
+                failure = error
                 raise
-
-
-def wizard_panel(podman, host, product, delivery):
-    return _with_password_withdrawal(_wizard_panel_body, podman, host, PANEL_ONLY_CASE_ID,
-                                     podman, host, product, delivery)
-
-
-def wizard_partial(isolated, podman, host, product, delivery, distribution, panel_version):
-    return _with_password_withdrawal(_wizard_partial_body, podman, host, PARTIAL_SUCCESS_CASE_ID,
-                                     isolated, podman, host, product, delivery, distribution, panel_version)
-
-
-def wizard_flow(podman, host, delivery, distribution, panel_version):
-    return _with_password_withdrawal(_wizard_flow_body, podman, host, WIZARD_FLOW_CASE_ID,
-                                     podman, host, delivery, distribution, panel_version)
+            finally:
+                try:
+                    _withdraw_prepared_passwords(podman, host, case_id)
+                except Exception:
+                    if failure is None:
+                        raise
+        return wrapper
+    return decorate
 
 
 class ComposedWizardTopology(topology.MultiNodeTopology):
@@ -483,7 +475,8 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
     return evidence
 
 
-def _wizard_panel_body(podman, host, product, delivery):
+@_withdraws_passwords(PANEL_ONLY_CASE_ID, 0)
+def wizard_panel(podman, host, product, delivery):
     fingerprint, password = cascade_initial.prepare_ssh(host)
     prompt = terminal_driver.Prompt
     prompts = [
@@ -566,7 +559,8 @@ def partial_onboarding(context: RunContext, distribution: str, panel_version: st
     return evidence
 
 
-def _wizard_partial_body(isolated, podman, host, product, delivery, distribution, panel_version):
+@_withdraws_passwords(PARTIAL_SUCCESS_CASE_ID, 1)
+def wizard_partial(isolated, podman, host, product, delivery, distribution, panel_version):
     case_id = PARTIAL_SUCCESS_CASE_ID
     fingerprint, password = cascade_initial.prepare_ssh(host)
     failed_container = isolated.resource_name('node-refused')
@@ -708,7 +702,8 @@ def composed_wizard(context: RunContext, distribution: str, panel_version: str |
     return evidence
 
 
-def _wizard_flow_body(podman, host, delivery, distribution, panel_version):
+@_withdraws_passwords(WIZARD_FLOW_CASE_ID, 0)
+def wizard_flow(podman, host, delivery, distribution, panel_version):
     case_id = WIZARD_FLOW_CASE_ID
     fingerprint1, password1 = cascade_initial.prepare_ssh(host)
     fingerprint2, password2 = cascade_initial.prepare_ssh(host, container=host.node2_name)
