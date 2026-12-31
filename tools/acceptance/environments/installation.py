@@ -12,13 +12,29 @@ from tools.podman_e2e.runner import RunContext
 from tools.podman_e2e.runtime_distribution import prepare_product, prepare_support
 from ..pilot import receipt
 from ..preparation import write_record
-from .podman import _cleanup
+from .podman import _cleanup, operator_access
 from .podman_pair import Pair, PairEngine
 
 
-class EmptyPanel(Pair):
+class SingleTarget(topology.AioTopology):
+    dispatch = Pair.dispatch
+    install = Pair.install
+
+    def transfer_facts(self, *args, **kwargs):
+        self.transfer_result = super().transfer_facts(*args, **kwargs)
+        return self.transfer_result
+
+    def create(self):
+        super().create()
+        self.podman.exec_bash(self.target_name, 'set -eu; rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub; '
+                              'ssh-keygen -A; systemctl restart ssh.service')
+        self.operator = operator_access(self.podman, 'panel', self.target_name, self.network,
+                                        self.context.secret_dir, self.client_name)
+        return self
+
+
+class EmptyPanel(SingleTarget):
     install_script = topology.PanelOnlyTopology.install_script
-    echo_allow_sources = topology.PanelOnlyTopology.echo_allow_sources
 
     def install(self):
         return self.dispatch(self.install_script(), topology.INSTALL_TIMEOUT_SECONDS, 'panel-only-install')
@@ -162,7 +178,7 @@ def podman_target(path, cell, archive, observed, state):
     panel = cell['steps'][0]['step_id'] == 'panel/install'
     with TemporaryDirectory(prefix='gowave-install-') as scratch:
         root = Path(scratch)
-        context = RunContext('panel-only' if panel else 'multi-node', path / 'target', 6300,
+        context = RunContext('panel-only' if panel else 'aio', path / 'target', 6300,
                              run_id=state['owner'], keep=True, secret_dir=root, distribution=cell['distribution'],
                              selection_mode='selected', filters=cell['only'], campaign_id=cell['campaign_id'])
         engine = PairEngine(context)
@@ -174,11 +190,9 @@ def podman_target(path, cell, archive, observed, state):
                                                               delivery=root / 'delivery')
             prepare_support(Path(__file__).resolve().parents[3], context.harness_root)
             preparation.prepare_cell(context, engine)
-            cls = EmptyPanel if panel else Pair
-            host = cls(engine, distribution=cell['distribution'], vision_domain=None, node_vision_domain=None,
-                       protocol_pack=1, node_protocol_pack=1)
+            cls = EmptyPanel if panel else SingleTarget
+            host = cls(engine, distribution=cell['distribution'], vision_domain=None, protocol_pack=1)
             host.create()
-            host.require_roles()
             observe(host, cell, archive, observed)
         finally:
             for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
