@@ -4,6 +4,11 @@ on:
     branches: [develop]
   workflow_dispatch:
     inputs:
+      resources:
+        description: vCPU и ОЗУ в ГиБ для пары ВМ, диск 5 ГиБ
+        type: choice
+        options: ['1/1', '1/2', '2/3']
+        default: '1/1'
       capacity:
         description: Измерить вместимость четырёх ВМ вместо одиночного запуска
         type: boolean
@@ -101,6 +106,7 @@ jobs:
         sudo env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
           GITHUB_ACTIONS=true GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
           GOWAVE_E2E_CAMPAIGN_ID="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+          GOWAVE_QEMU_RESOURCES="${{ inputs.resources || '1/1' }}" \
           /usr/bin/python3 -m tools.run_acceptance --identity-source github --profile diagnostic \
           --only pilot/remote-exit --environment qemu --distribution "$DISTRO" --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE" \
           --preparation "$RUNNER_TEMP/preparation.json" --output-dir "$out"
