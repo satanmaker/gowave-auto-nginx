@@ -602,6 +602,13 @@ def composed_wizard(context: RunContext, distribution: str, panel_version: str |
     ).create()
     host.start_second_node()
     delivery = distribution_cases.deliver_candidate(host)
+    evidence = wizard_flow(podman, host, delivery, distribution, panel_version)
+    require(case_id, not isolated.run_cleanup(), 'could not clean up composed wizard stand')
+    return evidence
+
+
+def wizard_flow(podman, host, delivery, distribution, panel_version):
+    case_id = WIZARD_FLOW_CASE_ID
     fingerprint1, password1 = cascade_initial.prepare_ssh(host)
     fingerprint2, password2 = cascade_initial.prepare_ssh(host, container=host.node2_name)
     require(case_id, fingerprint1 != fingerprint2,
@@ -839,9 +846,8 @@ def composed_wizard(context: RunContext, distribution: str, panel_version: str |
         _reality_transfer(final_view, 'xray', 'node2', core_node2),
         _reality_transfer(final_view, 'mihomo', 'node2', core_node2),
     ]
-    require(case_id, not isolated.run_cleanup(), 'could not clean up composed wizard stand')
     return {
-        'delivery': delivery, 'prompts': steps, 'versions': versions,
+        'delivery': delivery, 'prompts': steps, 'versions': versions, 'exit': outcome.returncode,
         'uuids_before': observed['uuids_before'],
         'uuids_after_partial': observed['uuids_after_partial'],
         'uuids_after_retry': {

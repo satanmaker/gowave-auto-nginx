@@ -144,6 +144,18 @@ def observe(host, cell, archive, observed, fetch=None):
         try:
             if local:
                 evidence = fresh_install.wizard_aio(product, host, delivery, fetch)
+            elif key == 'installation/mn-wizard-flow':
+                evidence = fresh_install.wizard_flow(host.podman, host, delivery, cell['distribution'], None)
+                for field in ('exit', 'previous_uuid_preserved', 'retry_only_failed_node', 'retry_succeeded',
+                              'returned_to_menu', 'no_duplicate_nodes', 'partial_summary'):
+                    facts[field] = evidence[field]
+                facts['nodes'] = {name: len(evidence[name]) for name in
+                                  ('uuids_before', 'uuids_after_partial', 'uuids_after_retry')}
+                evidence['transfers'] = []
+                for field, transfers in evidence.items():
+                    if '_traffic_' in field:
+                        facts[field] = len(transfers)
+                        evidence['transfers'].extend(transfers)
             elif key == 'installation/po-install-wizard':
                 evidence = fresh_install.wizard_panel(host.podman, host, product, delivery)
             else:
@@ -251,7 +263,9 @@ def podman_target(path, cell, archive, observed, state):
     panel = cell['steps'][0]['input_state'] == 'clean-panel'
     with TemporaryDirectory(prefix='gowave-install-') as scratch:
         root = Path(scratch)
-        context = RunContext('panel-only' if panel else 'aio', path / 'target', 6300,
+        composed = cell['steps'][0]['step_id'] == 'installation/mn-wizard-flow'
+        mode = 'multi-node' if composed else 'panel-only' if panel else 'aio'
+        context = RunContext(mode, path / 'target', 6300,
                              run_id=state['owner'], keep=True, secret_dir=root, distribution=cell['distribution'],
                              selection_mode='selected', filters=cell['only'], campaign_id=cell['campaign_id'])
         engine = PairEngine(context)
@@ -266,11 +280,18 @@ def podman_target(path, cell, archive, observed, state):
             cls = EmptyPanel if panel else SingleTarget
             if panel and 'remote-node-1' in cell['steps'][0]['roles']:
                 cls = PanelPair
-            pack = cell.get('pack', 1)
-            host = cls(engine, distribution=cell['distribution'],
-                       vision_domain=topology.VISION_DOMAIN if matrix.pack_includes_vision(pack) else None,
-                       protocol_pack=pack)
-            host.create()
+            if composed:
+                from tools.podman_e2e.fresh_install import ComposedWizardTopology
+                host = ComposedWizardTopology(engine, distribution=cell['distribution']).create()
+                host.start_second_node()
+                host.operator = operator_access(engine, 'panel', host.target_name, host.network,
+                                                context.secret_dir, host.client_name)
+            else:
+                pack = cell.get('pack', 1)
+                host = cls(engine, distribution=cell['distribution'],
+                           vision_domain=topology.VISION_DOMAIN if matrix.pack_includes_vision(pack) else None,
+                           protocol_pack=pack)
+                host.create()
             observe(host, cell, archive, observed)
         finally:
             for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
