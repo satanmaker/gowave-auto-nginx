@@ -54,6 +54,13 @@ def transitions(rows: list[dict]) -> list[dict]:
             previous = [key]
     steps['remote/add-first']['depends_on'].append('local-proven/MN-RESTORE')
 
+    entries = {
+        'AIO-INSTALL-WIZARD': ('aio', ['local-node']),
+        'PO-INSTALL-WIZARD': ('panel', ['remote-node-1']),
+        'MN-PARTIAL-SUCCESS': ('panel', ['remote-node-1', 'remote-node-2']),
+        'MN-WIZARD-FLOW': ('aio', ['local-node', 'remote-node-1', 'remote-node-2']),
+        'MN-ENV-CONTRACT': ('aio', ['local-node', 'remote-node-1']),
+    }
     previous_disk_step = []
     disk = 'guest-disk'
     assignments = {}
@@ -86,6 +93,12 @@ def transitions(rows: list[dict]) -> list[dict]:
         elif topology and env != 'live-only':
             key = {'AIO-INSTALL': 'aio/install', 'PO-INSTALL': 'panel/install',
                    'MN-INSTALL': 'aio/install', 'NODE-04': 'remote/add-first'}.get(journey, key)
+        if journey in entries and topology:
+            base, servers = entries[journey]
+            key = f"installation/{row['step_id']}"
+            if key not in steps:
+                add(key, CLEAN[base], f'{key}/observed', row['input'], row['observation'], 'installation',
+                    requires=['fresh-target', 'product-cli', 'ssh'], roles=['operator', 'panel', *servers])
         if journey == 'MN-INSTALL':
             row['transfer'] = 'reference'
         if row['transfer'] != 'reference':

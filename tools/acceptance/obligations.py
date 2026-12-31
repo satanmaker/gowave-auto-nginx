@@ -67,6 +67,10 @@ def _installations(cell: dict, matrix: dict, full: bool):
         yield 'aio/install', key, roles, rows
     if covered != bindings.keys():
         raise ValueError(f'Нет набора для историй: {sorted(bindings.keys() - covered)}')
+    for key, entry in steps.items():
+        if key.startswith('installation/'):
+            base = 'aio' if entry['input_state'] == 'clean-aio' else 'panel'
+            yield key, None, [base, *(role for role in entry['roles'] if role.startswith('remote-node-'))], []
     if 'pilot/register' in steps:
         rows = []
         if 'pilot/remote-exit' in steps:
