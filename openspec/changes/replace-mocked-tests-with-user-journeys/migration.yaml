@@ -514,7 +514,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/aio.py
   baseline:
-    sha256: 3038275ad097092fef10a9291c891ccf87b8b654e977408dd10dea6007f31899
+    sha256: e88d91ac46f8dd5b625fb4cd0fe1c40d9d7a7ad46f25e3320489257f0b155aca
     checks: []
   promise: 'Реализация tools/podman_e2e/aio.py: AIO устанавливает пакеты/Panel/Node, выдаёт auth/subscription и восстанавливает
     ошибки.  Исключения: Исключения: detect_local_panel/cmd_node substitutes (~3519), PANEL-ASSET-VERIFICATION fake curl (~11957),

@@ -1,9 +1,9 @@
 schema: gowave-check-inventory/v1
 base: fa3b57c
 entries:
-- id: CHK-b32e803e1229
+- id: CHK-c95fcd4cc82f
   path: tools/acceptance/environments/qemu.py
-  location: inspect_guest:inline@205
+  location: inspect_guest:inline@207
   kind: embedded
   fingerprint: d4f008de4c450077329794658019675411c5808dbcd1bc730d95addb904e59e8
   category: embedded-check
@@ -702,9 +702,9 @@ entries:
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Fail-closed local ACME test mode
-- id: CHK-b7b6fb393194
+- id: CHK-e1e719548b8a
   path: tools/podman_e2e/aio.py
-  location: _login_preamble:inline@2975
+  location: _login_preamble:inline@2978
   kind: embedded
   fingerprint: 8f68fd300730f5a750dcb2432fb9f3e44c5624fdc12d2534e115a2cd2ad5f621
   category: embedded-check
@@ -1487,9 +1487,9 @@ entries:
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Independent Optional Vision Domains; NGINX SNI Routing and REALITY Cover Verification
   scenario: Both Vision domains are configured; Optional Vision SNI routing and cover fallback
-- id: CHK-5c06d7cbdb12
+- id: CHK-5e819a30e1a0
   path: tools/podman_e2e/aio.py
-  location: channel_interrupt_cleanup_script:inline@12070
+  location: channel_interrupt_cleanup_script:inline@12073
   kind: embedded
   fingerprint: 68937ac1e7fc6a0ace07106bdd30e9dda4209b58588b7bfdd4e67d8f41166e51
   category: embedded-check
@@ -1506,9 +1506,9 @@ entries:
     Xray versions are independently pinned; Panel service active and API ready; Installer TLS/SNI probe trusts only the per-run
     CA bundle; Credentials file has correct permissions and content; Panel services active and listeners correct; TLS certificate
     valid and shortUuid '
-- id: CHK-29663cc1156c
+- id: CHK-cbd981188914
   path: tools/podman_e2e/aio.py
-  location: channel_rollback_cleanup_script:inline@10729
+  location: channel_rollback_cleanup_script:inline@10732
   kind: embedded
   fingerprint: c0bebfa9edec5af0a7ace98b23207fa19bf550f1cde9f8d0224aa2cd89662c80
   category: embedded-check
@@ -1544,9 +1544,9 @@ entries:
     Xray versions are independently pinned; Panel service active and API ready; Installer TLS/SNI probe trusts only the per-run
     CA bundle; Credentials file has correct permissions and content; Panel services active and listeners correct; TLS certificate
     valid and shortUuid '
-- id: CHK-a00e02e5967a
+- id: CHK-137bb7e291b7
   path: tools/podman_e2e/aio.py
-  location: domain_change_cleanup_script:inline@11440
+  location: domain_change_cleanup_script:inline@11443
   kind: embedded
   fingerprint: 00b9e8173453e7fb54213a55b9f4cda528413af606acda38789f19b36f5c2521
   category: embedded-check

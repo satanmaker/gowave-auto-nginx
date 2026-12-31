@@ -307,16 +307,6 @@ class TerminalDriver:
         return bool(PROMPT_TAIL_RE.match(tail))
 
     def _tail(self) -> str:
-        output, failure, _ = self._text.partition('Error: step "')
-        if failure:
-            markers = ('gpg:', 'gpg-agent', 'curl:', 'dpkg:', 'Error:', 'E:', 'Warning:', 'Failed to fetch',
-                       'Permission denied', 'No space left', 'No such file', 'not found', 'timed out',
-                       'Could not resolve', 'Unable to', 'not signed', 'signature', 'NO_PUBKEY', 'lock',
-                       'Temporary failure', 'not valid yet', 'expired', 'Invalid', 'certificate', 'unsupported',
-                       'Hash Sum mismatch', 'not available', 'unavailable', 'authenticated', 'repository',
-                       'nginx.org', 'nginx:', 'Unpacking nginx', 'Setting up nginx', 'vendor.list',
-                       'vendor.asc', 'vendor.gpg', 'sandbox', 'Killed', 'denied', 'broken packages')
-            return ', '.join(marker for marker in markers if marker in output[-8000:])
         return self._text[-400:]
 
     def send(self, answer: str, *, secret: bool = False) -> None:

@@ -46,64 +46,12 @@ class Services(Pair):
                 'swapfile', 'nginx', 'apt-get', 'dpkg', 'certificate', 'curl:', 'local-node-name',
                 'Permission denied', 'not found', 'timed out', 'Illegal instruction', 'Killed', 'Error:')
                 if marker in str(error)]
-            root = Path(__file__).resolve().parents[3]
-            locations = self.terminal_failure['diagnostics'] = []
-            for source in [root / 'gowave-auto.sh', *sorted((root / 'modules').glob('*.sh'))]:
-                for number, line in enumerate(source.read_text().splitlines(), 1):
-                    literal = re.search(r'''Error: [^$"'`\\]+''', line)
-                    if literal and len(literal[0]) >= 15 and literal[0] in str(error):
-                        locations.append(f'{source.name}:{number}')
-            vocabulary = set('''agent vendor asc list sandbox locked hash sum valid yet expired authenticated
-                unpacking setting up unavailable status signature invalid mismatch warning no such file
-                error unable cannot could failed failure missing unsupported required
-                invalid illegal instruction cpu x86 amd64 architecture version minimum does not support
-                python python3 traceback import importerror module modulenotfounderror attributeerror typeerror
-                runtimeerror valueerror file fileexistsError keyerror syntaxerror directory exists found path
-                permission denied access operation permitted command exit status package packages apt dpkg
-                repository signed key signature verification verified download official nginx org index
-                signing authenticated authentication certificate authority ssl tls connection timeout
-                timed out refused temporary resolving resolve resolution dns systemd resolved network
-                domain panel node public address record expected match mismatch default route interface
-                curl gpg gnupg error lock held process update install installed dependency dependencies
-                insufficient space disk free available memory swap swapfile create write read only device
-                ubuntu resolute server service start config configuration port bind socket library
-                certbot acme request response validation code invalid format unexpected argument option
-                open load shared object resource limit quota unable allocate executable binary system
-                xray fetch release database aptcache cache cachefile shell bash line exception
-                restricted restrictedexecution broken pipe target link symlink failed capabilitY'''.lower().split())
-            self.terminal_failure['categories'] = [word for word in re.findall('[a-z0-9]+', str(error).lower())
-                                                   if word in vocabulary]
             probe = self.operator.run("df -B1 --output=avail / | tail -1; "
                                       "awk '/^SwapTotal:/ {print $2}' /proc/meminfo; "
                                       "awk '/^oom_kill / {print $2}' /proc/vmstat")
             if probe.returncode == 0:
                 free, swap, oom = map(int, probe.stdout.split())
                 self.terminal_failure.update(free_bytes=free, swap_kib=swap, oom_kills=oom)
-            packages = self.operator.run("dpkg-query -W -f='${db:Status-Abbrev} ${Version}' nginx")
-            if re.fullmatch(rb'[a-zA-Z ]{3} [0-9.]+-\d+~resolute', packages.stdout):
-                self.terminal_failure['package'] = packages.stdout.decode()
-            for name, check in (
-                    ('binary', 'test -x /usr/sbin/nginx'),
-                    ('binary_version', '/usr/sbin/nginx -V'),
-                    ('missing_lib', 'ldd /usr/sbin/nginx | grep -q "not found"'),
-                    ('installed_ok', 'dpkg-query -W -f=\'${Status}\' nginx | grep -q "install ok installed"'),
-                    ('postinst', 'grep -q "post-installation script" /var/log/apt/term.log'),
-                    ('unpacked', 'grep -q "status unpacked nginx:" /var/log/dpkg.log'),
-                    ('dpkg_error', 'grep -q "dpkg: error" /var/log/apt/term.log'),
-                    ('apt_no_space', 'grep -qi "no space" /var/log/apt/term.log'),
-                    ('apparmor', 'journalctl -k -b -q | grep DENIED | grep -q nginx'),
-                    ('apt_oom', 'journalctl -b -k -q | grep -qi "out of memory"'),
-                    ('nginx_dpkg', 'dpkg-query -W nginx'),
-                    ('nginx_fetch', 'curl -fSs --max-time 15 https://nginx.org/packages/ubuntu/dists/resolute/InRelease >/dev/null'),
-                    ('nginx_download', 'curl -fSs --max-time 15 https://nginx.org/packages/ubuntu/pool/nginx/n/nginx/nginx_1.30.9-1~resolute_amd64.deb >/dev/null'),
-                    ('gpg_agent', 'command -v gpg-agent'),
-                    ('clock', 'timedatectl show -p NTPSynchronized | grep -q yes'),
-                    ('nginx_installed', 'nginx -v'), ('nginx_dns', 'getent ahostsv4 nginx.org'),
-                    ('key_download', 'curl -fsS --max-time 10 https://nginx.org/keys/nginx_signing.key'),
-                    ('gpg', 'gpg --version'), ('certbot', 'certbot --version'),
-                    ('panel_dns', f'getent ahostsv4 {self.panel_domain}'),
-                    ('invalid_opcode', 'journalctl -k -b --grep="invalid opcode" -q | grep -q .')):
-                self.terminal_failure[name] = self.operator.run(check).returncode
             raise RuntimeError(type(error).__name__) from None
 
     def _start_target(self):
