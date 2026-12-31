@@ -411,7 +411,7 @@ def podman_target(path, cell, archive, observed, state):
 def qemu_target(path, cell, archive, observed, state):
     import subprocess
     from .qemu import preflight
-    from .qemu_pair import Transport, deliver, fetch_subscription
+    from .qemu_pair import Transport, deliver, deliver_ingress_probe, fetch_subscription
 
     key = cell['steps'][0]['step_id']
     cell['single_target'] = 'remote-node-1' not in cell['steps'][0]['roles']
@@ -443,6 +443,7 @@ def qemu_target(path, cell, archive, observed, state):
         payload = subprocess.check_output(['tar', '-czf', '-', '-C', support, 'tools'])
         host.operator.run('set -eu; cd /repo; test ! -e tools; tar -xzf -; ln -s /repo /harness',
                           payload=payload).check_returncode()
+        facts['ingress_probe_sha256'] = deliver_ingress_probe(support, operators)
         try:
             observe(host, cell, archive, observed, fetch_subscription)
         except Exception as error:

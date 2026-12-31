@@ -61,6 +61,18 @@ def deliver(host, archive, *, operators=None):
     return digest
 
 
+def deliver_ingress_probe(support, operators):
+    probe = Path('/repo/tools/podman_e2e/ingress_probe.py')
+    data = (support / probe.relative_to('/repo')).read_bytes()
+    digest = sha256(data).hexdigest()
+    for role, operator in operators.items():
+        if role != 'panel':
+            operator.run(f'mkdir -p {probe.parent}').check_returncode()
+            operator.upload(probe, data).check_returncode()
+        operator.run(f'printf "%s  %s\\n" {digest} {probe} | sha256sum -c -').check_returncode()
+    return digest
+
+
 def fetch_subscription(host, panel):
     directory = topology.PAYLOAD_MOUNT
     host.operator.run(f'mkdir -p -m 700 {directory}').check_returncode()
@@ -202,14 +214,7 @@ def execute(path, cell, archive):
                 write_record(path / 'pair-steps.json', observed)
                 key = 'pilot/remote-exit'
                 observed[key] = {'status': 'INCOMPLETE', 'facts': {}}
-                probe = Path('/repo/tools/podman_e2e/ingress_probe.py')
-                data = (support / probe.relative_to('/repo')).read_bytes()
-                digest = sha256(data).hexdigest()
-                host.remote.run(f'mkdir -p {probe.parent}').check_returncode()
-                host.remote.upload(probe, data).check_returncode()
-                for operator in operators.values():
-                    operator.run(f'printf "%s  %s\\n" {digest} {probe} | sha256sum -c -').check_returncode()
-                state['ingress_probe_sha256'] = digest
+                state['ingress_probe_sha256'] = deliver_ingress_probe(support, operators)
                 fetch_subscription(host, product.panel)
                 with measure_phase(state, operators, 'transfer', key):
                     measured = remote_exit(product, path, cell, observed[key]['facts'])
