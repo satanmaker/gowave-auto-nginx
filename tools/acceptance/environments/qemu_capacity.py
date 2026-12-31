@@ -77,6 +77,10 @@ class Monitor:
         self.metrics = report['metrics'] = {'samples': 0, 'peak_rss_bytes': 0,
             'peak_disk_growth_bytes': 0, 'peak_memory_growth_bytes': 0, 'peak_layer_bytes': {}}
 
+    def track(self, role, process):
+        with self.lock:
+            self.processes[role] = process
+
     def sample(self):
         with self.lock:
             current = host_sample(self.root)
@@ -384,7 +388,7 @@ def workload(stack, root, cell, base, archive, roles, report, monitor):
             row = state['guests'][role] = {}
             with guest_cpu_set(report['guest_cpus']):
                 guests[role] = qemu.launch(stack, root, base, 'kvm', role, row, (1, 1), host)
-            monitor.processes[role] = guests[role][0]
+            monitor.track(role, guests[role][0])
         for role in batch:
             report['phase'] = 'inspect-' + role
             row = state['guests'][role]
@@ -458,7 +462,7 @@ def workload(stack, root, cell, base, archive, roles, report, monitor):
         require(cohort == ROLES[:3], 'cold_composition')
         cold_boot(stack, cohort, guests, operators, state['guests'], report.setdefault('cold', {}),
                   cpus=report['guest_cpus'], tap_fds=host.tap_fds, before_start=monitor.sample,
-                  on_start=monitor.processes.__setitem__)
+                  on_start=monitor.track)
     report['phase'] = 'cleanup'
 
 

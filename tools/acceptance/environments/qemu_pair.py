@@ -97,6 +97,9 @@ def reboot_pair(operators, state, facts):
             raise AssertionError('Не подтверждена новая загрузка гостя')
         boot = str(UUID(result.stdout.strip().decode()))
         directory = operator.identity.parent
+        if not Path(f"/proc/{guest['pid']}/cwd").samefile(directory):
+            raise AssertionError('После перезагрузки изменился процесс ВМ')
+        current['pid'] = guest['pid']
         block, = [item['inserted'] for item in query(directory, 'query-block') if item['device'] == 'root']
         disk = directory / block['file']
         if block['ro'] or block['backing_file_depth'] != 1 or not disk.samefile(directory / 'root.qcow2'):
@@ -201,6 +204,22 @@ def execute(path, cell, archive):
                     reboot_pair(operators, state, facts.setdefault('reboot', {}))
                     verify_placement()
                     state['placement_after_reboot'] = True
+                    ready = state['service_recovery'] = {'samples': []}
+                    started = time.monotonic()
+                    while time.monotonic() - started < 90:
+                        sample = {'seconds': round(time.monotonic() - started, 3)}
+                        ready['samples'].append(sample)
+                        for role, operator in operators.items():
+                            probe = operator.run("ss -H -ltnp 'sport = :8443'", timeout=8)
+                            sample[role] = not probe.returncode and b'rw-core' in probe.stdout
+                        if all(sample[role] for role in operators):
+                            break
+                        time.sleep(2)
+                    else:
+                        raise AssertionError('После перезагрузки не восстановились входы REALITY')
+                    nodes = product.wait_for_nodes(key, expected=2)['nodes']
+                    ready['connected_count'] = nodes['connected_count']
+                    ready['seconds'] = round(time.monotonic() - started, 3)
                 requests = {facts['client']['request_id']}
                 for phase in ('saved', 'renewed'):
                     stage = path / phase

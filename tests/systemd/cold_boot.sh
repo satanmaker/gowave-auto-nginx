@@ -41,14 +41,21 @@ esac
 
 hosts_marker="# gowave-qemu-cold-$$"
 
+interrupt_cold() {
+    if [[ -z "${cleanup_status+x}" ]]; then
+        exit "$1"
+    fi
+    if (( cleanup_status == 0 )); then
+        cleanup_status="$1"
+    fi
+}
+
 cleanup() {
-    local rc=$?
+    local cleanup_status=$? recorded=0
     trap - EXIT
-    trap 'if (( rc == 0 )); then rc=129; fi' HUP
-    trap 'if (( rc == 0 )); then rc=130; fi' INT
-    trap 'if (( rc == 0 )); then rc=143; fi' TERM
     set +e
-    if (( rc != 0 )) && [[ -n "${WORK_DIR_CUR:-}" && -d "$WORK_DIR_CUR" ]]; then
+    if (( cleanup_status != 0 )) && [[ -n "${WORK_DIR_CUR:-}" && -d "$WORK_DIR_CUR" ]]; then
+        local rc="$cleanup_status"
         PYTHONPATH="$REPO_ROOT" python3 - "$WORK_DIR_CUR" "$EVIDENCE_DIR" "$SLUG" "$rc" "${COLD_PHASE:-prepare}" "${QEMU_LAST_PID:-0}" <<'PY'
 import os
 from pathlib import Path
@@ -76,6 +83,7 @@ write_record(report, {'distribution': distro, 'phase': phase, 'exit': int(code),
                       'qmp_socket': (root / 'qmp').is_socket(), 'logs': logs})
 report.chmod(0o644)
 PY
+        recorded=1
     fi
     for pid in "${TUNNEL_PIDS[@]:-}"; do
         [[ -n "$pid" ]] && kill "$pid" 2>/dev/null
@@ -126,7 +134,20 @@ PY
             rm -rf -- "$WORK_DIR_CUR"
         fi
     fi
-    exit "$rc"
+    if (( cleanup_status != 0 && recorded == 0 )) && [[ -n "${WORK_DIR_CUR:-}" ]]; then
+        PYTHONPATH="$REPO_ROOT" python3 - "$EVIDENCE_DIR" "$SLUG" "$cleanup_status" <<'PY'
+from pathlib import Path
+import sys
+from tools.acceptance.preparation import write_record
+
+output, distro, code = sys.argv[1:]
+report = Path(output) / f'qemu-cold-failure-{distro}.json'
+report.parent.mkdir(parents=True, exist_ok=True)
+write_record(report, {'distribution': distro, 'phase': 'cleanup', 'exit': int(code)})
+report.chmod(0o644)
+PY
+    fi
+    exit "$cleanup_status"
 }
 
 hosts_write() {
@@ -981,9 +1002,9 @@ TRACKED_TAGS=()
 MOUNTS=()
 echo "cold_boot starting" >/dev/null
 trap cleanup EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'interrupt_cold 129' HUP
+trap 'interrupt_cold 130' INT
+trap 'interrupt_cold 143' TERM
 
 if [[ "$DISTRO" == "all" ]]; then
     for one in ubuntu-24.04 ubuntu-26.04 debian-12 debian-13; do
