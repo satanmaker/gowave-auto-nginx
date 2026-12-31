@@ -12,6 +12,8 @@ routes. The standalone commands (`readme_audit`, `test_map`, catalog/trace)
 check their own artifacts, not this page; update it together with the surface
 it describes.
 
+Перед переносом стенда на ВМ см. [уроки этапа D](QEMU_MIGRATION_LESSONS.md): диагностика отказов, бюджет, проверка равенства и условия удаления прежнего пути.
+
 ## Operator entrypoints
 
 `gowave-auto.sh` takes exactly one command word, and `node` takes its own:
