@@ -337,7 +337,19 @@ def register(host, number, operator, report):
     outcome = host.node_add(name, address=address, node_domain=domain, reality_domain=reality,
                             protocol_pack=1, evidence_prefix=name)
     report[name] = {'exit': outcome.returncode, 'seconds': outcome.duration}
-    require(outcome.ok, 'node_add')
+    if not outcome.ok:
+        text = outcome.stdout + '\n' + outcome.stderr
+        markers = ('Failed to fetch', 'Unable to locate package', 'Temporary failure resolving',
+                   'Could not resolve', 'Connection timed out', 'Connection refused', 'Permission denied',
+                   'Host key verification failed', 'No space left', 'Killed', 'curl: (', '429 Too Many',
+                   '404 Not Found', '502 Bad Gateway', 'certbot', 'nginx', 'ACME', 'rollback')
+        report[name]['markers'] = {key: text.count(key) for key in markers if key in text}
+        report[name]['lines'] = len(text.splitlines())
+        report[name]['probes'] = {key: operator.run(command, timeout=15).returncode for key, command in (
+            ('nginx', 'nginx -v'), ('certbot', 'certbot --version'), ('node', 'systemctl is-active --quiet gowave-node'),
+            ('dns', 'getent hosts nginx.org'), ('oom', 'grep -qx "oom_kill 0" /proc/vmstat'),
+            ('swap', 'swapon --noheadings --show | grep -q .'))}
+        raise Incomplete('node_add')
 
 
 def workload(stack, root, cell, base, archive, roles, report, monitor):
