@@ -135,6 +135,19 @@ def observe(host, cell, archive, observed, fetch=None):
         facts['phase'] = 'wizard'
         try:
             evidence = fresh_install.wizard_aio(product, host, delivery, fetch)
+        except AssertionError as error:
+            import re
+            text = str(error.__context__ or error)
+            facts['diagnostic'] = {
+                'lines': len(text.splitlines()), 'kind': type(error.__context__ or error).__name__,
+                'markers': [word for word in ('Permission denied', 'No such file', 'not found', 'failed',
+                    'Failed to fetch', 'Could not resolve', 'not installed', 'Connection refused',
+                    'already in use', 'not reachable', 'ERROR', 'ACME', 'certificate', 'country',
+                    'Read-only file system', 'not permitted', 'preflight', 'Installing', 'nginx', 'systemd',
+                    'exit code', 'Port ', 'DNS', 'already exists', 'domain', 'invalid', 'timeout') if word in text],
+                'locations': re.findall(r'([a-zA-Z0-9_-]+\.sh): (?:line )?(\d+)', text)[-5:],
+            }
+            raise
         finally:
             facts['prompts'] = getattr(host, 'wizard_steps', [])
             if product.outcome is not None:
