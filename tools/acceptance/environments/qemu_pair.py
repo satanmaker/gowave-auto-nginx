@@ -130,6 +130,21 @@ def execute(path, cell, archive):
             preparation.prepare_cell(context, host.podman)
             host.engine_client()
         state['delivery_sha256'] = deliver(host, archive)
+        if state['delivery_sha256'] != cell['delivery']['runtime_archive_sha256']:
+            raise ValueError('Архив не совпадает с планом')
+        identity = json.dumps({field: cell[field] for field in ('campaign_id', 'run_id', 'ci_run_id',
+                              'ci_run_attempt', 'distribution', 'delivery')}, sort_keys=True).encode()
+        host.operator.upload('/root/acceptance-identity.json', identity).check_returncode()
+
+        def verify_placement():
+            manifest = cell['delivery']['runtime_manifest_sha256']
+            digest = sha256(identity).hexdigest()
+            host.operator.run(f'printf "%s  %s\\n" {manifest} /repo/distribution.json '
+                              f'{digest} /root/acceptance-identity.json | sha256sum -c -').check_returncode()
+            state['identity_sha256'] = digest
+            state['manifest_sha256'] = manifest
+
+        verify_placement()
         product = multi_node.MultiNodeProduct(host.podman, cell['distribution'], panel_pack=1, node_pack=1)
         key = 'aio/install'
         observed[key] = {'status': 'INCOMPLETE', 'facts': {}}
@@ -180,6 +195,8 @@ def execute(path, cell, archive):
                 write_record(path / 'pair-steps.json', observed)
                 with measure_phase(state, operators, 'reboot', key):
                     reboot_pair(operators, state, facts.setdefault('reboot', {}))
+                    verify_placement()
+                    state['placement_after_reboot'] = True
                 requests = {facts['client']['request_id']}
                 for phase in ('saved', 'renewed'):
                     stage = path / phase

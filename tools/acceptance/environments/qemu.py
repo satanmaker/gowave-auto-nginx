@@ -635,6 +635,18 @@ def preflight(cell, owner, journey=None):
         facts['resource_mode'] = mode
         workspace = Path('artifacts').resolve()
         workspace.mkdir(mode=0o700, exist_ok=True)
+        import shutil
+        available = next(int(line.split()[1]) * 1024 for line in Path('/proc/meminfo').read_text().splitlines()
+                         if line.startswith('MemAvailable:'))
+        budget = facts['host_budget'] = {
+            'cpus': sorted(os.sched_getaffinity(0)), 'available_bytes': available,
+            'disk_free_bytes': shutil.disk_usage(workspace).free,
+            'required_memory_bytes': (2 * resources[1] + 2) * 2**30 + 512 * 2**20,
+            'required_disk_bytes': (14 + (10 if keep_hours else 0)) * 2**30,
+        }
+        if (len(budget['cpus']) < 2 or available < budget['required_memory_bytes']
+                or budget['disk_free_bytes'] < budget['required_disk_bytes']):
+            raise ValueError('Недостаточно ресурсов для пары ВМ и резерва хоста')
         root = Path(tempfile.mkdtemp(prefix='gw-', dir=workspace))
         stack = ExitStack()
         with stack:

@@ -257,9 +257,13 @@ PyYAML, `qemu-system-x86_64` с пользовательской сетью, `qe
 В `debian-13/preflight.json` проверьте `facts.guests`, `status` и `cleanup`.
 `READY` означает готовность к установке, а не успешную регистрацию или передачу.
 Закрепления есть для всех четырёх ОС; `cold_boot.sh` использует тот же образ и
-проверяет выключение с новыми PID и boot ID на прежнем диске. Ресурсы ВМ
-параметризуются через `GOWAVE_QEMU_MEMORY_MB`, `GOWAVE_QEMU_VCPUS` и
-`GOWAVE_QEMU_DISK_GB`, ускорение — `GOWAVE_QEMU_ACCEL` (`kvm` по умолчанию,
+проверяет выключение с новыми PID и boot ID на прежнем диске. Для одной ВМ
+`GOWAVE_QEMU_MEMORY_MB` и `GOWAVE_QEMU_VCPUS` по умолчанию равны 3072 и 2.
+При `GOWAVE_QEMU_COLD_ROLES=panel,remote-node-1,remote-node-2` проверяется
+вместимость на четырёх ВМ с 1024 МиБ и 1 vCPU и холодная загрузка трёх из них.
+Размер диска фиксирован: `cold_boot.sh` принимает только `GOWAVE_QEMU_DISK_GB=5`.
+В пилоте пары `GOWAVE_QEMU_RESOURCES` задаёт `1/1`, `1/2` или `2/3` (vCPU/ГиБ),
+диск всегда 5 ГиБ. Ускорение — `GOWAVE_QEMU_ACCEL` (`kvm` по умолчанию,
 `tcg` только для местной диагностики). Закрепления Podman и `acme-pebble` в
 `tests/cases/images.lock.yaml` сохранены для сравнения и контуров Podman.
 
