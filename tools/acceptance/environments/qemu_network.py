@@ -242,6 +242,7 @@ class PanelServices(Services):
 
 
 class SingleServices(Services):
+    subscription_domains = topology.AioTopology.subscription_domains
     ingress_hosts = topology.AioTopology.ingress_hosts
     ingress_role = topology.AioTopology.ingress_role
     echo_allow_sources = topology.AioTopology.echo_allow_sources
