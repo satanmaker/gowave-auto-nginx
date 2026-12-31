@@ -1,6 +1,7 @@
 """Установка на независимых чистых целях и наблюдения до регистрации нод."""
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import signal
 import tarfile
@@ -123,6 +124,11 @@ def observe(host, cell, archive, observed, fetch=None):
     facts = observed[key]['facts']
     facts['phase'] = 'before-install'
     facts['before'] = before_install(host.operator, archive, cell['delivery'])
+    conflict = key == 'panel/install' and os.environ.get('GOWAVE_ACCEPTANCE_PORT_CONFLICT') == '1'
+    if conflict:
+        host.operator.run('set -eu; systemd-run --unit=acceptance-port --socket-property=ListenStream=127.0.0.1:3000 '
+                          '/bin/false; systemctl is-active --quiet acceptance-port.socket').check_returncode()
+        facts['conflict'] = {'port': 3000, 'active_before': True}
     facts['phase'] = 'install'
     if key == 'aio/install':
         product = aio.AioProduct(host.podman, cell['distribution'], protocol_pack=1)
@@ -140,6 +146,20 @@ def observe(host, cell, archive, observed, fetch=None):
     finally:
         if product.outcome is not None:
             facts['exit'] = product.outcome.returncode
+            if not product.outcome.ok:
+                units = ('gowave', 'gowave-node', 'nginx', 'fail2ban')
+                result = host.operator.run('systemctl is-active ' + ' '.join(units))
+                states = result.stdout.decode().splitlines()
+                if len(states) == len(units):
+                    facts['units'] = dict(zip(units, states))
+                text = product.outcome.stdout
+                facts['terminal_lines'] = len(text.splitlines())
+                facts['markers'] = [marker for marker in ('Port 3000 is in use', 'Failed to fetch',
+                                    'Could not resolve', 'No space left', 'Conflicting listening ports detected')
+                                    if marker in text]
+                if conflict:
+                    active = host.operator.run('systemctl is-active --quiet acceptance-port.socket')
+                    facts['conflict']['active_after'] = active.returncode == 0
     facts['panel_version'] = versions['panel_version']
     facts['phase'] = 'services'
     if key == 'aio/install':
