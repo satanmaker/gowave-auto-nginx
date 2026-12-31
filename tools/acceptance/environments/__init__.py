@@ -6,7 +6,9 @@ def actions(environment):
         from .podman import install, preflight
         from .podman_pair import execute
         pair = ('aio/install', 'pilot/register')
-        return preflight, {'aio/install': install, pair: execute, (*pair, 'pilot/remote-exit'): execute}
+        from .installation import execute as installation
+        return preflight, {'aio/install': install, pair: execute, (*pair, 'pilot/remote-exit'): execute,
+                           ('aio/install', 'panel/install', 'empty-panel/po-host', 'empty-panel/po-api'): installation}
     if environment == 'qemu':
         from .qemu import preflight
         from .qemu_pair import execute

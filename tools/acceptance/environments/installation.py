@@ -1,0 +1,199 @@
+"""Установка на независимых чистых целях и наблюдения до регистрации нод."""
+from hashlib import sha256
+import json
+from pathlib import Path
+import signal
+import tarfile
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+
+from tools.podman_e2e import aio, matrix, panel_only, preparation, topology
+from tools.podman_e2e.runner import RunContext
+from tools.podman_e2e.runtime_distribution import prepare_product, prepare_support
+from ..pilot import receipt
+from ..preparation import write_record
+from .podman import _cleanup
+from .podman_pair import Pair, PairEngine
+
+
+class EmptyPanel(Pair):
+    install_script = topology.PanelOnlyTopology.install_script
+    echo_allow_sources = topology.PanelOnlyTopology.echo_allow_sources
+
+    def install(self):
+        return self.dispatch(self.install_script(), topology.INSTALL_TIMEOUT_SECONDS, 'panel-only-install')
+
+
+def before_install(operator, archive, delivery):
+    login = operator.login()
+    if not login['authenticated']:
+        raise ValueError('Нет входа контроллера')
+    with tarfile.open(archive, 'r:gz') as package:
+        manifest = package.extractfile('distribution.json').read()
+    digest = sha256(manifest).hexdigest()
+    if digest != delivery['runtime_manifest_sha256']:
+        raise ValueError('Подменён манифест')
+    files = json.loads(manifest)['files']
+    checks = [f'{digest}  distribution.json', *(f"{item['sha256']}  {item['path']}" for item in files)]
+    operator.run('set -eu; cd /repo; sha256sum --strict -c -',
+                 payload=('\n'.join(checks) + '\n').encode()).check_returncode()
+    result = operator.run('set -eu; test ! -e /opt/gowave; test ! -e /opt/gowave-node; '
+                          'sha256sum /etc/ssh/sshd_config; sshd -T; echo ---; ss -H -ltnp')
+    result.check_returncode()
+    policy, listeners = result.stdout.decode().split('\n---\n')
+    lines = policy.splitlines()
+    effective = [line for line in lines[1:] if line.partition(' ')[0] in
+                 ('port', 'permitrootlogin', 'passwordauthentication', 'pubkeyauthentication',
+                  'kbdinteractiveauthentication', 'authenticationmethods')]
+    ports = sorted({int(line.split()[3].rsplit(':', 1)[1]) for line in listeners.splitlines() if 'sshd' in line})
+    if not effective or not ports:
+        raise ValueError('Нет наблюдения SSH')
+    return {'access': login, 'sshd_config_sha256': lines[0].split()[0], 'effective': effective,
+            'ssh_ports': ports, 'manifest_sha256': digest, 'verified_files': len(files)}
+
+
+def local_traffic(product):
+    host = product.require_installed()
+    cover = host.client_http(f'https://{host.reality_domain}/', expect_status=200, expect_body='<html',
+                             expect_san=[host.reality_domain], timeout=30)
+    if cover['returncode'] or cover['probe']['status'] != 200:
+        raise AssertionError('Нет сайта прикрытия')
+    transfer = aio.case_data_plane(product, matrix.inbound(product.matrix, 'REALITY'), 'xray')
+    reply = json.loads(host.transfer_result.stdout)
+    received = {}
+    receipt((host.echo_dir / 'requests.jsonl').read_bytes().splitlines(), reply['request_id'],
+            str(host.plan.data_target_ip), reply['sent_sha256'], reply['sent_bytes'], received)
+    return {'cover_status': cover['probe']['status'], 'receiver': received,
+            'client_version': transfer['engine_version'], 'ingress': transfer['ingress_intended_matched']}
+
+
+def empty_host(product):
+    shape = panel_only.case_host_shape(product)
+    return {**{key: shape[key] for key in ('units', 'node_unit_files', 'udp_443_listeners',
+            'ufw_udp_443_rules', 'traffic_listeners', 'traffic_processes', 'traffic_binaries',
+            'credentials', 'public_cover_status')}, 'lineages': len(shape['certificate_lineages']),
+            'ports': sorted({int(address.rsplit(':', 1)[1]) for address in shape['listeners']}),
+            'nginx_test': 0, 'panel_status': shape['public_panel'].get('status')}
+
+
+def empty_api(product):
+    shape = panel_only.case_api_shape(product)
+    return {'login_status': shape['login_status'], 'state': shape['state'],
+            'short_uuid_length': shape['default_user']['short_uuid_length'],
+            **{name: shape[name]['count'] for name in ('hosts', 'nodes', 'profiles', 'squads', 'tokens')}}
+
+
+def observe(host, cell, archive, observed, fetch=None):
+    steps = cell['steps']
+    key = steps[0]['step_id']
+    facts = observed[key]['facts']
+    facts['phase'] = 'before-install'
+    facts['before'] = before_install(host.operator, archive, cell['delivery'])
+    facts['phase'] = 'install'
+    if key == 'aio/install':
+        product = aio.AioProduct(host.podman, cell['distribution'], protocol_pack=1)
+    else:
+        product = panel_only.PanelOnlyProduct(host.podman, cell['distribution'])
+    try:
+        if key == 'aio/install':
+            versions = product.install(host=host)
+        else:
+            product.host = host
+            product.outcome = host.install()
+            if not product.outcome.ok:
+                raise AssertionError('Отказ установки Панели')
+            versions = product.require_panel_version()
+    finally:
+        if product.outcome is not None:
+            facts['exit'] = product.outcome.returncode
+    facts['panel_version'] = versions['panel_version']
+    facts['phase'] = 'services'
+    if key == 'aio/install':
+        services = aio.case_services(product)
+        facts['units'] = services['units']
+        facts['ports'] = sorted({int(address.rsplit(':', 1)[1]) for address in services['listeners']})
+        facts['phase'] = 'traffic'
+        if fetch:
+            fetch(host, product)
+        facts.update(local_traffic(product))
+    facts['phase'] = 'installed'
+    observed[key]['status'] = 'PASS'
+    for step in steps[1:]:
+        name = step['step_id']
+        probe = {'empty-panel/po-host': empty_host, 'empty-panel/po-api': empty_api}[name]
+        try:
+            observed[name] = {'status': 'PASS', 'facts': probe(product)}
+        except Exception as error:
+            observed[name] = failure(error, {})
+            if hasattr(error, 'signum'):
+                raise
+
+
+def failure(error, facts):
+    trace = error.__traceback__
+    facts['failure_path'] = []
+    while trace:
+        code = trace.tb_frame.f_code
+        facts['failure_path'].append(f'{Path(code.co_filename).name}:{code.co_name}:{trace.tb_lineno}')
+        trace = trace.tb_next
+    return {'status': 'FAIL' if isinstance(error, AssertionError) else 'INCOMPLETE',
+            'reason': type(error).__name__, 'facts': facts}
+
+
+def podman_target(path, cell, archive, observed, state):
+    panel = cell['steps'][0]['step_id'] == 'panel/install'
+    with TemporaryDirectory(prefix='gowave-install-') as scratch:
+        root = Path(scratch)
+        context = RunContext('panel-only' if panel else 'multi-node', path / 'target', 6300,
+                             run_id=state['owner'], keep=True, secret_dir=root, distribution=cell['distribution'],
+                             selection_mode='selected', filters=cell['only'], campaign_id=cell['campaign_id'])
+        engine = PairEngine(context)
+        context.install_signal_handlers()
+        try:
+            context.product_root = root / 'product'
+            context.harness_root = root / 'harness'
+            context.environment['product'] = prepare_product(archive.resolve(), context.product_root,
+                                                              delivery=root / 'delivery')
+            prepare_support(Path(__file__).resolve().parents[3], context.harness_root)
+            preparation.prepare_cell(context, engine)
+            cls = EmptyPanel if panel else Pair
+            host = cls(engine, distribution=cell['distribution'], vision_domain=None, node_vision_domain=None,
+                       protocol_pack=1, node_protocol_pack=1)
+            host.create()
+            host.require_roles()
+            observe(host, cell, archive, observed)
+        finally:
+            for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+                signal.signal(sig, signal.SIG_IGN)
+            try:
+                state['cleanup'] = _cleanup(engine, state)
+            finally:
+                context.restore_signal_handlers()
+
+
+def execute(path, cell, archive):
+    observed = {}
+    states = {}
+    for key in ('aio/install', 'panel/install'):
+        steps = [s for s in cell['steps'] if s['step_id'] == key or key in s['depends_on']]
+        if not steps:
+            continue
+        stage = path / key.split('/')[0]
+        stage.mkdir(mode=0o700)
+        state = states[key] = {'owner': 'install-' + uuid4().hex, 'cleanup': 'INCOMPLETE'}
+        facts = {'owner': state['owner'], 'phase': 'preparation'}
+        observed[key] = {'status': 'INCOMPLETE', 'facts': facts}
+        try:
+            podman_target(stage, {**cell, 'steps': steps}, archive, observed, state)
+        except Exception as error:
+            observed[key] = failure(error, facts)
+            for child in steps[1:]:
+                observed.setdefault(child['step_id'], {'status': 'BLOCKED', 'reason': key})
+            if hasattr(error, 'signum'):
+                break
+        finally:
+            write_record(path / 'installation-state.json', states)
+            write_record(path / 'installation-steps.json', observed)
+        if state['cleanup'] != 'PASS':
+            break
+    return observed, 'PASS' if all(s['cleanup'] == 'PASS' for s in states.values()) else 'TEARDOWN_FAILED'
