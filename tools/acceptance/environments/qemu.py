@@ -239,10 +239,11 @@ if grep -Eq '^(gowave|xray|nginx)' /run/gowave-inspect.units; then exit 1; fi
     total_kib = facts['memory_bytes'] // 1024
     if int(cpus) != facts['vcpus'] or not total_kib - 256 * 1024 <= int(memory) <= total_kib:
         raise ValueError('Гость не подтвердил ресурсы QEMU')
+    if (serial != facts['serial'] or int(size) != 5 * 2**30 or not int(lines)
+            or not re.fullmatch(r'[a-zA-Z0-9._+-]{1,128}', kernel) or distro not in yaml.safe_load(LOCK.read_bytes())['images']):
+        raise ValueError('ВМ не подтвердила ОС, диск, ядро или журнал подготовки')
     facts.update(distribution=distro, kernel=kernel, boot_id=str(uuid.UUID(boot)), disk_serial=serial,
                  disk_bytes=int(size), journal_lines=int(lines))
-    if serial != facts['serial'] or int(size) != 5 * 2**30 or not kernel or not int(lines):
-        raise ValueError('Гость не подтвердил диск, ядро или журнал подготовки')
     return operator
 
 
@@ -386,11 +387,18 @@ def _copy_kept_guest(snapshot, state, role, root):
 @contextmanager
 def guest_cpu_set(cpus):
     original = os.sched_getaffinity(0)
+    pending = []
+    handlers = {sig: signal.signal(sig, lambda number, frame: pending.append(number))
+                for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)}
     try:
         os.sched_setaffinity(0, cpus)
         yield
     finally:
         os.sched_setaffinity(0, original)
+        for sig, previous in handlers.items():
+            signal.signal(sig, previous)
+    if pending:
+        signal.raise_signal(pending[0])
 
 
 def _launch_kept(stack, root, state, role, facts, resources):
@@ -445,6 +453,7 @@ def _inspect_kept_guest(process, directory, facts, state_guest):
     hosts.write_text(f'[127.0.0.1]:{port} {keys[0][1]} {keys[0][2]}\n', encoding='utf-8')
     os.chmod(hosts, 0o600)
     operator = Operator(directory.name, '127.0.0.1', directory / 'identity', hosts, port)
+    facts['login'] = {'authenticated': False}
     while time.monotonic() < deadline and process.poll() is None:
         try:
             facts['login'] = operator.login()
@@ -465,9 +474,9 @@ def _inspect_kept_guest(process, directory, facts, state_guest):
                          'else echo clean; fi', timeout=30)
     probe.check_returncode()
     boot, serial, product_state = probe.stdout.decode().splitlines()[:3]
+    if serial != state_guest.get('disk_serial') or product_state not in ('installed', 'partial', 'clean'):
+        raise ValueError('Не подтверждены диск и состояние снимка')
     facts.update(boot_id=str(uuid.UUID(boot)), disk_serial=serial, product_state=product_state, reused=True)
-    if serial != state_guest.get('disk_serial'):
-        raise ValueError('Серийный номер диска снимка не совпал')
     if state_guest.get('boot_id') and facts['boot_id'] == state_guest['boot_id']:
         raise ValueError('Снимок QEMU не выполнил новую загрузку')
     return operator
@@ -560,6 +569,8 @@ df -B1 --output=avail / | tail -1
 ''')
     result.check_returncode()
     boot, serial, *values = result.stdout.decode().split()
+    if serial != initial['disk_serial']:
+        raise ValueError('Изменился серийный номер диска ВМ')
     keys = ('root_disk_bytes', 'guest_cpus', 'page_bytes', 'guest_time_ns', 'busy_ticks', 'idle_ticks',
             'guest_memory_kib', 'available_kib', 'swap_kib', 'swap_in_pages', 'swap_out_pages',
             'oom_kills', 'free_disk_bytes')
@@ -617,8 +628,13 @@ def preflight(cell, owner, journey=None):
                if set(s['capabilities']) - capability or set(s['roles']) - supported}
     accelerator = os.environ.get('GOWAVE_QEMU_ACCEL', 'kvm')
     def interrupted(signum, frame):
+        for sig in handlers:
+            signal.signal(sig, signal.SIG_IGN)
+        facts['signal'] = signum
         raise InterruptedError(signum)
-    handlers = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)}
+    handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)}
+    for sig in handlers:
+        signal.signal(sig, interrupted)
     root = None
     workspace = None
     keep_hours = cell.get('keep_hours')
@@ -684,6 +700,9 @@ def preflight(cell, owner, journey=None):
                         operators[role] = _inspect_kept_guest(*guest, data, saved['guests'][role])
                         if data['kvm'] != (accelerator == 'kvm'):
                             raise ValueError('Не совпадает ускорение восстановленного гостя')
+                    for step in steps:
+                        if 'fresh-target' in step['capabilities']:
+                            missing[step['step_id']] = 'Снимок не является свежей установкой'
                 else:
                     base = image(cell['distribution'], root, facts)
                     if network:
@@ -725,6 +744,8 @@ def preflight(cell, owner, journey=None):
                     with measure_phase(facts, operators, 'journey', steps[-1]['step_id']):
                         journey(services, operators, facts)
             finally:
+                for sig in handlers:
+                    signal.signal(sig, signal.SIG_IGN)
                 if keep_hours is not None and keep_hours > 0:
                     _shutdown_for_snapshot(guests, operators)
     except Exception as error:
@@ -734,21 +755,26 @@ def preflight(cell, owner, journey=None):
             code = trace.tb_frame.f_code
             facts['failure_path'].append(f'{Path(code.co_filename).name}:{code.co_name}:{trace.tb_lineno}')
             trace = trace.tb_next
-        facts['reason'] = str(error) if isinstance(error, ValueError) else type(error).__name__
+        public = ('Для ПСИ требуется KVM', 'Неверная сумма облачного образа',
+                  'Недостаточно ресурсов для пары ВМ и резерва хоста', 'Срок хранения снимка QEMU истёк',
+                  'Повтор снимка QEMU допустим без сетевого контура', 'Нарушен резерв CPU хоста')
+        facts['reason'] = str(error) if isinstance(error, ValueError) and str(error) in public else type(error).__name__
         missing = {step['step_id']: facts['reason'] for step in steps}
     finally:
-        for sig, previous in handlers.items():
-            signal.signal(sig, previous)
-    if root is not None and root.exists():
-        if keep_hours is not None and keep_hours > 0:
-            try:
-                facts['kept'] = _keep_snapshot(root, facts, cell, workspace)
-            except Exception as error:
-                facts['keep_error'] = str(error) if isinstance(error, ValueError) else type(error).__name__
-                if not missing:
-                    missing = {step['step_id']: 'Не удалось сохранить снимок QEMU' for step in steps}
-        import shutil
-        shutil.rmtree(root, ignore_errors=True)
+        try:
+            if root is not None and root.exists():
+                try:
+                    if keep_hours is not None and keep_hours > 0:
+                        facts['kept'] = _keep_snapshot(root, facts, cell, workspace)
+                except Exception as error:
+                    facts['keep_error'] = type(error).__name__
+                    if not missing:
+                        missing = {step['step_id']: 'Не удалось сохранить снимок QEMU' for step in steps}
+                finally:
+                    shutil.rmtree(root, ignore_errors=True)
+        finally:
+            for sig, previous in handlers.items():
+                signal.signal(sig, previous)
     clean = (not root or not root.exists()) and all('exit' in data for data in facts['guests'].values() if 'pid' in data)
     if 'network_owner' in facts:
         clean = clean and 'leftovers' in facts and not any(facts['leftovers'].values())

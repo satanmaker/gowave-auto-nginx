@@ -43,7 +43,8 @@ hosts_marker="# gowave-qemu-cold-$$"
 
 cleanup() {
     local rc=$?
-    trap - EXIT HUP INT TERM
+    trap - EXIT
+    trap '' HUP INT TERM
     set +e
     if (( rc != 0 )) && [[ -n "${WORK_DIR_CUR:-}" && -d "$WORK_DIR_CUR" ]]; then
         PYTHONPATH="$REPO_ROOT" python3 - "$WORK_DIR_CUR" "$EVIDENCE_DIR" "$SLUG" "$rc" "${COLD_PHASE:-prepare}" "${QEMU_LAST_PID:-0}" <<'PY'

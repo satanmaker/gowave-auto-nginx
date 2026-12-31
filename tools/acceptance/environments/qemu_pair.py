@@ -104,10 +104,12 @@ def reboot_pair(operators, state, facts):
                               timeout=120)
         result.check_returncode()
         kernel, serial, swap = result.stdout.decode().splitlines()
+        if kernel != guest['kernel'] or serial != guest['disk_serial']:
+            raise AssertionError('После перезагрузки изменилось ядро или серийный номер диска')
         current.update(boot_id=boot, previous_boot_id=guest['boot_id'], kernel=kernel, disk_serial=serial,
                        disk_inode=disk.stat().st_ino, login=operator.login(), swap_kib=int(swap),
                        kvm=query(directory, 'query-kvm')['enabled'])
-        if (boot in boots or serial != guest['disk_serial'] or current['disk_inode'] != guest['disk_inode']
+        if (boot in boots or current['disk_inode'] != guest['disk_inode']
                 or not current['login']['authenticated'] or current['kvm'] != guest['kvm']):
             raise AssertionError('Не подтверждена перезагрузка на прежнем диске')
         boots.add(boot)

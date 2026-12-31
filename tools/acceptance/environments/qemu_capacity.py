@@ -10,6 +10,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -133,7 +134,7 @@ def defer_signals():
     finally:
         for sig, previous in handlers.items():
             signal.signal(sig, previous)
-        if pending:
+        if pending and sys.exc_info()[0] is None:
             signal.raise_signal(pending[0])
 
 

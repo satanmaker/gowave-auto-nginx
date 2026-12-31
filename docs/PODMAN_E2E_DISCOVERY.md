@@ -220,7 +220,9 @@ QMP и остановки обеих машин в `artifacts/qemu-kept/<id>` (0
 замените `--keep-hours` и исходный выбор шагов на
 `--preflight --only pilot/register --reuse <id>`, задайте новый `--output-dir`.
 В `preflight.json` видны вход по SSH и признаки установки по ролям, а в
-`expected-execution.json` — `state_origin=reused`. Это не свежий прогон.
+`expected-execution.json` — `state_origin=reused`. Даже при успешном входе
+шаг `aio/install` не получает `READY`: снимок не подтверждает `fresh-target`.
+Поэтому команда осмотра возвращает 1. Для проверки исправления нужна новая установка.
 
 От имени владельца выполните `python3 -m tools.acceptance.environments.qemu`
 с `--list-kept` для просмотра или `--delete-kept <id>` для удаления.
