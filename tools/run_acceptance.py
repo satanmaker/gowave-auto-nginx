@@ -51,7 +51,7 @@ def main() -> int:
             inspect, handlers = actions(plan['environment'])
             results = []
             for path, cell in cells:
-                inspection_cell = cell.copy()
+                inspection_cell = {**cell, 'verified_archive': archive}
                 if not args.preflight:
                     inspection_cell.pop('keep_hours', None)
                 results.append(inspect_cell(path, inspection_cell, inspect))

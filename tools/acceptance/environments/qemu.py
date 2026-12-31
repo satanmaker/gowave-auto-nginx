@@ -624,6 +624,10 @@ def preflight(cell, owner, journey=None):
     steps = cell['steps']
     network = journey is not None or steps[-1]['step_id'] == 'pilot/remote-exit'
     supported = {'panel', 'local-node', 'remote-node-1'}
+    inspect_cli = any('product-cli' in step['capabilities'] for step in steps)
+    if inspect_cli and 'verified_archive' in cell:
+        supported.add('operator')
+        capability.add('product-cli')
     if network:
         capability.add('distinct-egress')
         supported.update(('client', 'receiver'))
@@ -727,6 +731,12 @@ def preflight(cell, owner, journey=None):
                     data['host_cpus'] = sorted(os.sched_getaffinity(data['pid']))
                     if data['host_cpus'] != budget['guest_cpus']:
                         raise ValueError('Нарушен резерв CPU хоста')
+                if inspect_cli and 'verified_archive' in cell:
+                    facts['cli'] = {role: operator.inspect_cli(cell['verified_archive'], cell['delivery'])
+                                    for role, operator in operators.items()}
+                    if not all(item['verified'] for item in facts['cli'].values()):
+                        missing.update({step['step_id']: 'Не подтверждено: product-cli' for step in steps
+                                        if 'product-cli' in step['capabilities']})
                 if services:
                     services.measure(operators, facts)
                 if journey is not None and not missing:
