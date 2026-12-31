@@ -189,9 +189,13 @@ def wait_cold_guest(process, directory, previous, operator, new):
     network = qemu.query(directory, 'human-monitor-command', {'command-line': 'info usernet'})
     port = int(re.search(r'HOST_FORWARD\]\s+\d+\s+127\.0\.0\.1\s+(\d+)', network)[1])
     # Смена порта не меняет закреплённый при первой загрузке ключ сервера.
-    old, kind, key = operator.known_hosts.read_text().split()
-    require(old == f'[127.0.0.1]:{operator.port}' and kind == 'ssh-ed25519', 'ssh_pin')
-    write_text(operator.known_hosts, f'[127.0.0.1]:{port} {kind} {key}')
+    entries = [line.split() for line in operator.known_hosts.read_text().splitlines()]
+    keys = {row[2] for row in entries if len(row) >= 3 and row[0] == f'[127.0.0.1]:{operator.port}'
+            and row[1] == 'ssh-ed25519'}
+    require(len(keys) == 1, 'ssh_pin')
+    write_text(operator.known_hosts, f'[127.0.0.1]:{port} ssh-ed25519 {keys.pop()}')
+    require(qemu.command('ssh-keygen', '-lf', operator.known_hosts).split()[1].decode()
+            == previous['host_fingerprint'], 'cold_fingerprint')
     operator = replace(operator, port=port)
     while time.monotonic() < deadline and process.poll() is None:
         new['login'] = operator.login()
