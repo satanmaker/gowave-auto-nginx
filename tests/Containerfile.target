@@ -50,6 +50,7 @@ RUN set -eu; ok=0; \
 ARG APT_CACHE_PACKAGES
 RUN set -eu; \
     rm -f /etc/apt/apt.conf.d/docker-clean; \
+    apt-get -o APT::Update::Error-Mode=any update; \
     apt-get --download-only --no-install-recommends -y install ${APT_CACHE_PACKAGES:?}
 
 # A container has no udev, logind seat, or tty; masking these keeps PID 1 from

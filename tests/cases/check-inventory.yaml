@@ -459,7 +459,7 @@ entries:
   path: tests/Containerfile.target
   location: file
   kind: review
-  fingerprint: a4c4346bb45b34ac9cc1544478020595f2ba0002ff9b9795122cac4f4956b2b9
+  fingerprint: b1e2d72aaba3afa1e9a73f305bdf048bd227c5398bd19471f91ca3318efe3928
   category: reviewed-unparsed
   behavior: Формат tests/Containerfile.target не разбирается статически и явно направлен на проверку.
   decision: keep
