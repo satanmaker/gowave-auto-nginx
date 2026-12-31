@@ -79,7 +79,19 @@ class Services(Pair):
             if probe.returncode == 0:
                 free, swap, oom = map(int, probe.stdout.split())
                 self.terminal_failure.update(free_bytes=free, swap_kib=swap, oom_kills=oom)
+            packages = self.operator.run("dpkg-query -W -f='${db:Status-Abbrev} ${Version}' nginx")
+            if re.fullmatch(rb'[a-zA-Z ]{3} [0-9.]+-\d+~resolute', packages.stdout):
+                self.terminal_failure['package'] = packages.stdout.decode()
             for name, check in (
+                    ('binary', 'test -x /usr/sbin/nginx'),
+                    ('binary_version', '/usr/sbin/nginx -V'),
+                    ('missing_lib', 'ldd /usr/sbin/nginx | grep -q "not found"'),
+                    ('installed_ok', 'dpkg-query -W -f=\'${Status}\' nginx | grep -q "install ok installed"'),
+                    ('postinst', 'grep -q "post-installation script" /var/log/apt/term.log'),
+                    ('unpacked', 'grep -q "status unpacked nginx:" /var/log/dpkg.log'),
+                    ('dpkg_error', 'grep -q "dpkg: error" /var/log/apt/term.log'),
+                    ('apt_no_space', 'grep -qi "no space" /var/log/apt/term.log'),
+                    ('apparmor', 'journalctl -k -b -q | grep DENIED | grep -q nginx'),
                     ('apt_oom', 'journalctl -b -k -q | grep -qi "out of memory"'),
                     ('nginx_dpkg', 'dpkg-query -W nginx'),
                     ('nginx_fetch', 'curl -fSs --max-time 15 https://nginx.org/packages/ubuntu/dists/resolute/InRelease >/dev/null'),
