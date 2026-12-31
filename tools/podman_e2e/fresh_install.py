@@ -31,7 +31,12 @@ def _withdraw_temporary_password(podman: Podman, container: str, case_id: str) -
         f"rm -f {TEMP_PASSWORD_DROPIN}\n"
         "passwd -l root >/dev/null\n"
         "sshd -t\n"
-        "systemctl reload-or-restart ssh.service\n",
+        "if systemctl is-active --quiet ssh.service; then\n"
+        "    systemctl reload ssh.service || systemctl restart ssh.service\n"
+        "elif ! systemctl is-active --quiet ssh.socket; then\n"
+        "    echo 'SSH service and socket are not active' >&2\n"
+        "    exit 1\n"
+        "fi\n",
         check=False, timeout=60,
     )
     require(case_id, result.returncode == 0, 'temporary password access could not be withdrawn')
@@ -44,11 +49,56 @@ def _require_password_access_removed(podman: Podman, container: str, case_id: st
         f"[[ ! -e {TEMP_PASSWORD_DROPIN} ]]\n"
         "[[ $(passwd -S root | awk '{print $2}') == L ]]\n"
         "mode=$(sshd -T | awk 'tolower($1)==\"permitrootlogin\" {print tolower($2)}')\n"
-        "[[ -n \"$mode\" && \"$mode\" != yes ]]\n",
+        "[[ -n \"$mode\" && \"$mode\" != yes ]]\n"
+        "systemctl is-active --quiet ssh.service || systemctl is-active --quiet ssh.socket\n",
         check=False, timeout=30,
     )
     require(case_id, check.returncode == 0,
             'temporary root password access remains usable after the wizard')
+
+
+def _withdraw_prepared_passwords(podman: Podman, host, case_id: str) -> None:
+    containers = list(getattr(host, 'temporary_password_containers', ()))
+    host.temporary_password_containers = []
+    first_error = None
+    for container in containers:
+        try:
+            _withdraw_temporary_password(podman, container, case_id)
+        except Exception as error:
+            if first_error is None:
+                first_error = error
+    if first_error is not None:
+        raise first_error
+
+
+def _with_password_withdrawal(function, podman, host, case_id, *args):
+    failure = None
+    try:
+        return function(*args)
+    except BaseException as error:
+        failure = error
+        raise
+    finally:
+        try:
+            _withdraw_prepared_passwords(podman, host, case_id)
+        except Exception:
+            if failure is None:
+                raise
+
+
+def wizard_panel(podman, host, product, delivery):
+    return _with_password_withdrawal(_wizard_panel_body, podman, host, PANEL_ONLY_CASE_ID,
+                                     podman, host, product, delivery)
+
+
+def wizard_partial(isolated, podman, host, product, delivery, distribution, panel_version):
+    return _with_password_withdrawal(_wizard_partial_body, podman, host, PARTIAL_SUCCESS_CASE_ID,
+                                     isolated, podman, host, product, delivery, distribution, panel_version)
+
+
+def wizard_flow(podman, host, delivery, distribution, panel_version):
+    return _with_password_withdrawal(_wizard_flow_body, podman, host, WIZARD_FLOW_CASE_ID,
+                                     podman, host, delivery, distribution, panel_version)
 
 
 class ComposedWizardTopology(topology.MultiNodeTopology):
@@ -422,7 +472,7 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
     return evidence
 
 
-def wizard_panel(podman, host, product, delivery):
+def _wizard_panel_body(podman, host, product, delivery):
     fingerprint, password = cascade_initial.prepare_ssh(host)
     prompt = terminal_driver.Prompt
     prompts = [
@@ -452,7 +502,6 @@ def wizard_panel(podman, host, product, delivery):
     case_id = PANEL_ONLY_CASE_ID
     product.outcome, steps = _run_wizard(host, delivery['entrypoint'], prompts, case_id,
                                          expected_code=0)
-    _withdraw_temporary_password(podman, host.node_name, case_id)
     for question, count in (('Select deployment scheme', 1), ('Panel domain (', 1),
                             ('Node 1 primary domain (', 1), ('Node 1 REALITY domain (', 2)):
         require(case_id, product.outcome.stdout.count(question) == count,
@@ -506,7 +555,7 @@ def partial_onboarding(context: RunContext, distribution: str, panel_version: st
     return evidence
 
 
-def wizard_partial(isolated, podman, host, product, delivery, distribution, panel_version):
+def _wizard_partial_body(isolated, podman, host, product, delivery, distribution, panel_version):
     case_id = PARTIAL_SUCCESS_CASE_ID
     fingerprint, password = cascade_initial.prepare_ssh(host)
     failed_container = isolated.resource_name('node-refused')
@@ -558,8 +607,6 @@ def wizard_partial(isolated, podman, host, product, delivery, distribution, pane
     ]
     product.outcome, steps = _run_wizard(host, delivery['entrypoint'], prompts, case_id,
                                          expected_code=2)
-    _withdraw_temporary_password(podman, host.node_name, case_id)
-    _withdraw_temporary_password(podman, failed_container, case_id)
     output = product.outcome.stdout
     status = product.outcome.returncode
     failed_reason = f'The fingerprint does not match; refusing to authorise a key on {failed_domains[0]}.'
@@ -650,7 +697,7 @@ def composed_wizard(context: RunContext, distribution: str, panel_version: str |
     return evidence
 
 
-def wizard_flow(podman, host, delivery, distribution, panel_version):
+def _wizard_flow_body(podman, host, delivery, distribution, panel_version):
     case_id = WIZARD_FLOW_CASE_ID
     fingerprint1, password1 = cascade_initial.prepare_ssh(host)
     fingerprint2, password2 = cascade_initial.prepare_ssh(host, container=host.node2_name)
@@ -813,8 +860,6 @@ def wizard_flow(podman, host, delivery, distribution, panel_version):
         host, delivery['entrypoint'], prompts, case_id,
         before_send=before_send, expected_code=0, arguments=(), driver_timeout=2400.0,
     )
-    _withdraw_temporary_password(podman, host.node_name, case_id)
-    _withdraw_temporary_password(podman, host.node2_name, case_id)
     output = outcome.stdout
     require(case_id, outcome.returncode == 0,
             f'the composed wizard exited {outcome.returncode}, expected 0')
