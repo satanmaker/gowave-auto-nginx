@@ -65,7 +65,8 @@ def fetch_subscription(host, panel):
     directory = topology.PAYLOAD_MOUNT
     host.operator.run(f'mkdir -p -m 700 {directory}').check_returncode()
     served = panel.collect_subscriptions('pilot/remote-exit')['representations']
-    for key in ('xray-json', 'mihomo'):
+    from tools.podman_e2e.panel_surface import REPRESENTATIONS
+    for key, _, _ in REPRESENTATIONS:
         save_payload(host, key + '.payload', served[key])
 
 
