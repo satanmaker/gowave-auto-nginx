@@ -58,6 +58,12 @@ def before_install(operator, archive, delivery):
     checks = [f'{digest}  distribution.json', *(f"{item['sha256']}  {item['path']}" for item in files)]
     operator.run('set -eu; cd /repo; sha256sum --strict -c -',
                  payload=('\n'.join(checks) + '\n').encode()).check_returncode()
+    return {**ssh_snapshot(operator, login), 'manifest_sha256': digest, 'verified_files': len(files)}
+
+
+def ssh_snapshot(operator, login):
+    if not login['authenticated']:
+        raise ValueError('Нет входа контроллера')
     result = operator.run('set -eu; test ! -e /opt/gowave; test ! -e /opt/gowave-node; '
                           'sha256sum /etc/ssh/sshd_config; /usr/sbin/sshd -T; echo ---; '
                           'printf "%s\\n" "${SSH_CONNECTION##* }"; cat /proc/net/tcp; '
@@ -75,7 +81,7 @@ def before_install(operator, archive, delivery):
     if not configured or int(connected) not in ports:
         raise ValueError('Нет наблюдения SSH')
     return {'access': login, 'sshd_config_sha256': lines[0].split()[0], 'effective': effective,
-            'ssh_ports': ports, 'manifest_sha256': digest, 'verified_files': len(files)}
+            'ssh_ports': ports, 'connected_port': int(connected)}
 
 
 def local_traffic(product, facts):
@@ -125,6 +131,7 @@ def empty_api(product):
 class WizardAccess:
     def __init__(self, host, facts):
         self.host = host
+        self.before = facts['remote_before']
         self.results = facts['access_attempts'] = []
         self.pending = []
 
@@ -137,9 +144,6 @@ class WizardAccess:
         if prompt in ('ssh-fingerprint', 'node1-fingerprint'):
             controller = host.remote
         elif prompt in ('node2-fingerprint', 'retry-fingerprint', 'refused-fingerprint'):
-            if not hasattr(host, 'remote2'):
-                host.remote2 = operator_access(host.podman, 'remote-node-2', host.context.resource_name('node-refused'),
-                                               host.network, host.context.secret_dir, host.client_name)
             controller = host.remote2
         else:
             raise ValueError('Неизвестная цель мастера настройки')
@@ -153,7 +157,9 @@ class WizardAccess:
                           'set -- /tmp/gowave-wizard-ssh.*/id_ed25519; test "$#" = 1; '
                           f'SSH_AUTH_SOCK={root}/agent ssh-add -t 2600 "$1" </dev/null').check_returncode()
         keys = controller.known_hosts.read_text().splitlines()
-        pinned = ''.join(f'{address} {line.split(maxsplit=1)[1]}\n' for line in keys if not line.startswith('#'))
+        port = self.before[controller.role]['connected_port']
+        endpoint = address if port == 22 else f'[{address}]:{port}'
+        pinned = ''.join(f'{endpoint} {line.split(maxsplit=1)[1]}\n' for line in keys if not line.startswith('#'))
         host.operator.upload(root + '/hosts', pinned.encode()).check_returncode()
 
     def verify(self):
@@ -162,7 +168,7 @@ class WizardAccess:
                 f'export LC_ALL=C SSH_AUTH_SOCK={root}/agent; ssh-add -l >/dev/null || exit 1; '
                 'ssh -v -F /dev/null -o BatchMode=yes -o IdentityFile=none -o ConnectTimeout=5 '
                 '-o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null '
-                f'-o UserKnownHostsFile={root}/hosts -p 22 root@{address} true')
+                f'-o UserKnownHostsFile={root}/hosts -p {self.before[controller.role]["connected_port"]} root@{address} true')
             login = controller.login()
             denied = (result.returncode == 255 and b'Offering public key:' in result.stderr
                       and b'Permission denied' in result.stderr)
@@ -185,6 +191,8 @@ def observe(host, cell, archive, observed, fetch=None):
     facts = observed[key]['facts']
     facts['phase'] = 'before-install'
     facts['before'] = before_install(host.operator, archive, cell['delivery'])
+    facts['remote_before'] = {remote.role: ssh_snapshot(remote, remote.login())
+                              for remote in (getattr(host, 'remote', None), getattr(host, 'remote2', None)) if remote}
     if key == 'installation/mn-env-contract':
         from tools.podman_e2e import fresh_install, multi_node
         case = multi_node.ENV_CONTRACT_CASE_ID
@@ -398,6 +406,15 @@ def podman_target(path, cell, archive, observed, state):
                            vision_domain=topology.VISION_DOMAIN if matrix.pack_includes_vision(pack) else None,
                            protocol_pack=pack)
                 host.create()
+            if cell['steps'][0]['step_id'] == 'installation/mn-partial-success':
+                from tools.podman_e2e import target_image
+                name = context.resource_name('node-refused')
+                domains = (topology.NODE2_DOMAIN, topology.NODE2_REALITY_DOMAIN)
+                host.start_secondary_node(name, host.plan.second_node_ip, domains)
+                target_image.assert_clean(engine, name)
+                host.add_dns_records({domain: {'A': [host.plan.second_node_ip]} for domain in domains})
+                host.remote2 = operator_access(engine, 'remote-node-2', name, host.network,
+                                               context.secret_dir, host.client_name)
             observe(host, cell, archive, observed)
         finally:
             for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
