@@ -247,7 +247,8 @@ def podman_target(path, cell, archive, observed, state):
             cls = EmptyPanel if panel else SingleTarget
             pack = cell.get('pack', 1)
             host = cls(engine, distribution=cell['distribution'],
-                       vision_domain=topology.VISION_DOMAIN if pack == 2 else None, protocol_pack=pack)
+                       vision_domain=topology.VISION_DOMAIN if matrix.pack_includes_vision(pack) else None,
+                       protocol_pack=pack)
             host.create()
             observe(host, cell, archive, observed)
         finally:
