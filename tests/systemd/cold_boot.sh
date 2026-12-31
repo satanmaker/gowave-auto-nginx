@@ -16,11 +16,12 @@ VCPUS="${GOWAVE_QEMU_VCPUS:-2}"
 DISK_GB="${GOWAVE_QEMU_DISK_GB:-5}"
 ACCEL="${GOWAVE_QEMU_ACCEL:-kvm}"
 
-case "${GOWAVE_QEMU_COLD_COUNT:-1}" in
-    1) ;;
-    3)
+case "${GOWAVE_QEMU_COLD_ROLES:-panel}" in
+    panel) ;;
+    panel,remote-node-1,remote-node-2)
         [[ "$ACCEL" == kvm && "$DISK_GB" == 5 && "${GOWAVE_QEMU_MEMORY_MB:-1024}" == 1024 && "${GOWAVE_QEMU_VCPUS:-1}" == 1 ]] || exit 2
-        capacity_args=(--distribution "$DISTRO" --runtime-archive "$RUNTIME_ARCHIVE" --output "$EVIDENCE_DIR")
+        capacity_args=(--distribution "$DISTRO" --runtime-archive "$RUNTIME_ARCHIVE" --output "$EVIDENCE_DIR"
+                       --cold-roles "$GOWAVE_QEMU_COLD_ROLES")
         if [[ -n "${GOWAVE_PREPARATION:-}" ]]; then
             capacity_args+=(--preparation "$GOWAVE_PREPARATION")
         fi
@@ -340,7 +341,23 @@ start_guest() {
             exit 2
             ;;
     esac
-    qemu-system-x86_64 "${QEMU_ARGS[@]}" >/dev/null 2>&1 &
+    local cpu_list
+    cpu_list="$(python3 - "$WORK_DIR_CUR" "$MEMORY_MB" "$DISK_GB" <<'PY'
+import os
+import shutil
+import sys
+
+work, memory, disk = sys.argv[1:]
+cpus = sorted(os.sched_getaffinity(0))[1:]
+available = next(int(line.split()[1]) for line in open('/proc/meminfo') if line.startswith('MemAvailable:'))
+if not cpus or available < (int(memory) + 2304) * 1024:
+    raise SystemExit('Недостаточно CPU или памяти для резерва хоста')
+if shutil.disk_usage(work).free < (int(disk) + 2) * 2**30:
+    raise SystemExit('Недостаточно места для диска ВМ и резерва хоста')
+print(','.join(map(str, cpus)))
+PY
+)"
+    taskset -c "$cpu_list" qemu-system-x86_64 "${QEMU_ARGS[@]}" >/dev/null 2>&1 &
     QEMU_LAST_PID=$!
     QEMU_PIDS+=("$QEMU_LAST_PID")
 }

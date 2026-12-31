@@ -255,6 +255,8 @@ def cold_boot(stack, roles, guests, operators, before, tap_fds, monitor, after):
         guests[role] = process, directory
     for role in roles:
         operators[role] = wait_cold_guest(*guests[role], before[role], operators[role], after[role])
+        after[role]['cpus'] = sorted(os.sched_getaffinity(after[role]['pid']))
+        require(after[role]['cpus'] == monitor.report['guest_cpus'], 'cold_cpu_affinity')
     validate_boot_list(roles, before, after)
 
 
@@ -442,7 +444,8 @@ def workload(stack, root, cell, base, archive, roles, report, monitor):
     if len(roles) == 4:
         require([(r['entry'], r['exit']) for r in report['transfers']] == [(2, 1), (2, 3), (2, 3), (1, 3)], 'routes')
         report['phase'] = 'cold_boot'
-        cohort = roles[:3]
+        cohort = tuple(report['cold_roles'])
+        require(cohort == ROLES[:3], 'cold_composition')
         cold_boot(stack, cohort, {r: guests[r] for r in cohort}, {r: operators[r] for r in cohort},
                   {r: state['guests'][r] for r in cohort}, host.tap_fds, monitor, report.setdefault('cold', {}))
     report['phase'] = 'cleanup'
@@ -520,7 +523,8 @@ def run(args, result):
                     peaks[role] = max(peaks.get(role, 0), size)
                 write_record(args.output / 'capacity.json', result)
             result['phase'] = 'simultaneous'
-            trial(work, cell, base, archive, ROLES, peaks, result.setdefault('simultaneous', {}))
+            result['simultaneous'] = {'cold_roles': args.cold_roles.split(',')}
+            trial(work, cell, base, archive, ROLES, peaks, result['simultaneous'])
 
 
 def main():
@@ -528,6 +532,7 @@ def main():
     parser.add_argument('--distribution', choices=DISTRIBUTIONS, required=True)
     parser.add_argument('--runtime-archive', type=Path, required=True)
     parser.add_argument('--preparation', type=Path)
+    parser.add_argument('--cold-roles', choices=[','.join(ROLES[:3])], default=','.join(ROLES[:3]))
     parser.add_argument('--output', type=Path, required=True, help='Новый каталог на разделе для дисков гостей')
     parser.add_argument('--job-start', type=int, help='Время начала задания GitHub в секундах Unix')
     args = parser.parse_args()

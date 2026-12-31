@@ -76,7 +76,7 @@ jobs:
         sudo env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
           GITHUB_ACTIONS=true GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
           GOWAVE_E2E_CAMPAIGN_ID="$GOWAVE_E2E_CAMPAIGN_ID" GOWAVE_PREPARATION="$RUNNER_TEMP/preparation.json" \
-          JOB_START="$JOB_START" GOWAVE_QEMU_COLD_COUNT="${{ inputs.capacity && '3' || '1' }}" \
+          JOB_START="$JOB_START" GOWAVE_QEMU_COLD_ROLES="${{ inputs.capacity && 'panel,remote-node-1,remote-node-2' || 'panel' }}" \
           RUNTIME_ARCHIVE="$GOWAVE_RUNTIME_ARCHIVE" EVIDENCE_DIR="$RUNNER_TEMP/qemu-evidence" \
           tests/systemd/cold_boot.sh "$DISTRO"
         free -h
