@@ -21,6 +21,7 @@ def main() -> int:
     parser.add_argument('--identity-source', choices=('local', 'github'))
     parser.add_argument('--runtime-archive', type=Path)
     parser.add_argument('--reuse')
+    parser.add_argument('--keep-hours', type=float, help='Локально удержать снимок QEMU на указанный срок')
     parser.add_argument('--output-dir', type=Path)
     parser.add_argument('--preparation', type=Path, help='Независимая запись подготовки GitHub')
     mode = parser.add_mutually_exclusive_group()
@@ -29,15 +30,18 @@ def main() -> int:
     args = parser.parse_args()
     if not args.plan and (not args.identity_source or not args.output_dir):
         parser.error('Для запуска укажите --identity-source и новый --output-dir')
-    if args.reuse is not None and not args.plan:
-        parser.error('Для повторного использования нужен действующий диагностический вход Podman')
     try:
         plan = build_plan(registry, args)
         from .acceptance.obligations import enrich
         enrich(plan, matrix.load())
+        if plan['environment'] == 'qemu':
+            from .acceptance.environments.qemu import resource_mode
+            plan['resource_mode'] = resource_mode(plan['profile'])
         if args.plan:
             print(json.dumps(plan, ensure_ascii=False))
             return 0
+        if args.reuse is not None and not (plan['environment'] == 'qemu' and args.preflight):
+            parser.error('Повторное состояние нельзя зачесть как свежий прогон; снимок QEMU доступен с --preflight')
         if plan['identity_source'] == 'github' and not args.runtime_archive:
             parser.error('Для GitHub требуется архив из подготовки')
         with verified_delivery(args.runtime_archive) as (product, archive):
@@ -45,7 +49,12 @@ def main() -> int:
             cells = freeze(plan, context, args.output_dir)
             from .acceptance.environments import actions
             inspect, handlers = actions(plan['environment'])
-            results = [inspect_cell(path, cell, inspect) for path, cell in cells]
+            results = []
+            for path, cell in cells:
+                inspection_cell = cell.copy()
+                if not args.preflight:
+                    inspection_cell.pop('keep_hours', None)
+                results.append(inspect_cell(path, inspection_cell, inspect))
             if args.preflight:
                 return 0 if all(results) else 1
             from .acceptance.report import publish
@@ -55,14 +64,21 @@ def main() -> int:
                 observed = {key: value for key, value in inspection['steps'].items() if value['status'] != 'READY'}
                 cleanup = inspection['cleanup']
                 keys = [step['step_id'] for step in cell['steps']]
+                resources = ()
                 if ready and plan['profile'] == 'diagnostic' and tuple(keys) in handlers:
                     observed, cleanup = handlers[tuple(keys)](path, cell, archive)
+                    if cell['environment'] == 'qemu':
+                        execution = json.loads((path / 'pair-state.json').read_bytes())
+                        resources = execution['facts'].get('resource_observations', ())
+                        last = observed.get(keys[-1])
+                        if last and last['status'] == 'PASS' and (not resources or execution['missing']):
+                            last.update(status='INCOMPLETE', reason='Не завершён сбор показаний QEMU')
                 elif ready and plan['profile'] == 'diagnostic' and len(keys) == 1 and keys[0] in handlers:
                     facts = handlers[keys[0]](path, cell, archive)
                     write_record(path / 'installation.json', facts)
                     observed[keys[0]] = {'status': facts['status'], 'facts': facts}
                     cleanup = facts.get('cleanup', 'INCOMPLETE')
-                outcomes.append(publish(path, cell, observed, cleanup=cleanup))
+                outcomes.append(publish(path, cell, observed, cleanup=cleanup, resource_observations=resources))
             return 0 if all(status == 'PASS' for status in outcomes) else 1
     except (ValueError, OSError, tarfile.TarError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))

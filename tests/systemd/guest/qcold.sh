@@ -39,7 +39,6 @@ case "$phase" in
         printf 'coldboot-installed\n' > /var/lib/qemu/phase
         sync
         printf 'QCOLD_INSTALL_OK install_boot_id=%s\n' "$boot_id"
-        systemctl poweroff -f
         ;;
     coldboot-installed|coldboot-restored)
         printf 'QCOLD_READY phase=%s boot_id=%s\n' "$phase" "$boot_id"

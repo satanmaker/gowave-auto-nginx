@@ -1,6 +1,15 @@
 schema: gowave-check-inventory/v1
 base: fa3b57c
 entries:
+- id: CHK-d249f98bbcc8
+  path: tools/acceptance/environments/qemu.py
+  location: inspect_guest:inline@214
+  kind: embedded
+  fingerprint: d4f008de4c450077329794658019675411c5808dbcd1bc730d95addb904e59e8
+  category: embedded-check
+  behavior: Проверить через SSH ОС, ядро, диск и чистоту гостя после cloud-init.
+  decision: keep
+  rationale: Команда читает состояние настоящей загруженной машины, журнал и принятый файл доступа.
 - id: CHK-af5be7e6d847
   path: tools/podman_e2e/registry_audit.py
   location: audit
@@ -182,7 +191,7 @@ entries:
   path: .github/workflows/lint-and-nonroot.yml
   location: jobs.static-lint-and-contracts:Standalone source contracts
   kind: ci-step
-  fingerprint: e6d42b759165a8a32c8896eedfd20b83ecab66c6fe4df00eba33270873ae9a5b
+  fingerprint: 6d9a712f593902e2c4ce2fe50e3b8d9e3e81e8763951122d8acd5dca41d2434a
   category: ci-step
   behavior: 'Шаг CI jobs.static-lint-and-contracts:Standalone source contracts в .github/workflows/lint-and-nonroot.yml: исполняемая
     команда shell/heredoc.'
@@ -339,19 +348,37 @@ entries:
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:Build the runtime candidate for install and restore
   kind: ci-step
-  fingerprint: 21f114528df9419025264fc668d31bb8946ca58269f1db4df9f3cab2e52b3c0e
+  fingerprint: 8991fd9f059943d573fadbd483638ce94b3c16cb47e01761953bad5846226ae8
   category: ci-step
   behavior: 'Шаг CI jobs.qemu-cold-boot:Build the runtime candidate for install and restore в .github/workflows/systemd-acceptance.yml:
     исполняемая команда shell/heredoc.'
   decision: keep
   rationale: Команда CI разобрана как shell; юнит-тесты и подмены в ней отклоняются аудитом.
-- id: CHK-1a0138fe9012
+- id: CHK-a5f7fec21e4b
   path: .github/workflows/systemd-acceptance.yml
-  location: jobs.qemu-cold-boot:Install QEMU and initramfs dependencies
+  location: jobs.qemu-cold-boot:Publish capacity measurements
   kind: ci-step
-  fingerprint: ac9ee28a44b7d4bf9a0834f31b8047ab484f2368aa97f653d407c47195860df3
+  fingerprint: cf5182e629eb9b33e5fd1fb74c9771080ca9dfc05f6ca6a83411a10a01493193
   category: ci-step
-  behavior: 'Шаг CI jobs.qemu-cold-boot:Install QEMU and initramfs dependencies в .github/workflows/systemd-acceptance.yml:
+  behavior: Проверка результата измерения вместимости и очистки четырёх ВМ.
+  decision: keep
+  rationale: Читается отчёт реального запуска KVM до выгрузки.
+- id: CHK-130569a748f6
+  path: .github/workflows/systemd-acceptance.yml
+  location: jobs.qemu-cold-boot:QEMU remote exit
+  kind: ci-step
+  fingerprint: 0ab882987c327aade6f602fa6a49ee05d481e9a51f2ed4feff5908ae653fae8a
+  category: ci-step
+  behavior: Проверка выхода через удалённую ноду до и после перезагрузки двух гостей.
+  decision: keep
+  rationale: Запускается общая команда с фактической передачей до независимого получателя.
+- id: CHK-17afd294c6b0
+  path: .github/workflows/systemd-acceptance.yml
+  location: jobs.qemu-cold-boot:Install QEMU dependencies
+  kind: ci-step
+  fingerprint: 336848b46ddbf96c34449ac2e08c4adf5eba110ac9df89909365610bdf7190c4
+  category: ci-step
+  behavior: 'Шаг CI jobs.qemu-cold-boot:Install QEMU dependencies в .github/workflows/systemd-acceptance.yml:
     исполняемая команда shell/heredoc.'
   decision: keep
   rationale: Команда CI разобрана как shell; юнит-тесты и подмены в ней отклоняются аудитом.
@@ -359,7 +386,7 @@ entries:
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:Install, cold boot and restore on the same disk
   kind: ci-step
-  fingerprint: fd3429cc1ba3f16e198218bca6f90ce90ce8ab954cde0f1c003b30ccece032fd
+  fingerprint: 1fb4164d97243c99bf6d0f739c190bb999b576bbe85f6b4c562356d910ba881d
   category: ci-step
   behavior: 'Шаг CI jobs.qemu-cold-boot:Install, cold boot and restore on the same disk в .github/workflows/systemd-acceptance.yml:
     исполняемая команда shell/heredoc.'
@@ -437,20 +464,11 @@ entries:
   behavior: Формат tests/Containerfile.client не разбирается статически и явно направлен на проверку.
   decision: keep
   rationale: Сборочный Containerfile стенда; команды выполняются реальным Podman build, проверок-подмен нет.
-- id: CHK-aa4b6ec3689e
-  path: tests/Containerfile.qemu
-  location: file
-  kind: review
-  fingerprint: 44cf36b17997b900604ddddc5337b29b925a952ac7774a78069d550831810f74
-  category: reviewed-unparsed
-  behavior: Формат tests/Containerfile.qemu не разбирается статически и явно направлен на проверку.
-  decision: keep
-  rationale: Сборочный Containerfile стенда; команды выполняются реальным Podman build, проверок-подмен нет.
 - id: CHK-ebbdff2cf8ee
   path: tests/Containerfile.target
   location: file
   kind: review
-  fingerprint: a4c4346bb45b34ac9cc1544478020595f2ba0002ff9b9795122cac4f4956b2b9
+  fingerprint: b1e2d72aaba3afa1e9a73f305bdf048bd227c5398bd19471f91ca3318efe3928
   category: reviewed-unparsed
   behavior: Формат tests/Containerfile.target не разбирается статически и явно направлен на проверку.
   decision: keep
@@ -495,7 +513,7 @@ entries:
   path: tests/systemd/cold_boot.sh
   location: file
   kind: file
-  fingerprint: 979a2bbe57c0a08da7b9e50b6282d10efa88c38aa1a321f799218de9405f9c8d
+  fingerprint: 947d685636face87d10a7af130332089b1eca382c0560729acb96540d90ad799
   category: journey
   behavior: Исполняемый компонент/скрипт стенда tests/systemd/cold_boot.sh.
   decision: keep
@@ -504,7 +522,7 @@ entries:
   path: tests/systemd/guest/qcold.sh
   location: file
   kind: file
-  fingerprint: e300d92585424502eff6dd9c463bc37105f52c944f85b7b48b9ffc33d1fe7fe9
+  fingerprint: ef07a9afa547bf8eab45c1f7ead727680cceea2ba06b14db61324a71e9963a26
   category: journey
   behavior: Исполняемый компонент/скрипт стенда tests/systemd/guest/qcold.sh.
   decision: keep
@@ -693,9 +711,9 @@ entries:
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Fail-closed local ACME test mode
-- id: CHK-b7b6fb393194
+- id: CHK-e1e719548b8a
   path: tools/podman_e2e/aio.py
-  location: _login_preamble:inline@2975
+  location: _login_preamble:inline@2978
   kind: embedded
   fingerprint: 8f68fd300730f5a750dcb2432fb9f3e44c5624fdc12d2534e115a2cd2ad5f621
   category: embedded-check
@@ -1478,9 +1496,9 @@ entries:
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Independent Optional Vision Domains; NGINX SNI Routing and REALITY Cover Verification
   scenario: Both Vision domains are configured; Optional Vision SNI routing and cover fallback
-- id: CHK-5c06d7cbdb12
+- id: CHK-5e819a30e1a0
   path: tools/podman_e2e/aio.py
-  location: channel_interrupt_cleanup_script:inline@12070
+  location: channel_interrupt_cleanup_script:inline@12073
   kind: embedded
   fingerprint: 68937ac1e7fc6a0ace07106bdd30e9dda4209b58588b7bfdd4e67d8f41166e51
   category: embedded-check
@@ -1497,9 +1515,9 @@ entries:
     Xray versions are independently pinned; Panel service active and API ready; Installer TLS/SNI probe trusts only the per-run
     CA bundle; Credentials file has correct permissions and content; Panel services active and listeners correct; TLS certificate
     valid and shortUuid '
-- id: CHK-29663cc1156c
+- id: CHK-cbd981188914
   path: tools/podman_e2e/aio.py
-  location: channel_rollback_cleanup_script:inline@10729
+  location: channel_rollback_cleanup_script:inline@10732
   kind: embedded
   fingerprint: c0bebfa9edec5af0a7ace98b23207fa19bf550f1cde9f8d0224aa2cd89662c80
   category: embedded-check
@@ -1535,9 +1553,9 @@ entries:
     Xray versions are independently pinned; Panel service active and API ready; Installer TLS/SNI probe trusts only the per-run
     CA bundle; Credentials file has correct permissions and content; Panel services active and listeners correct; TLS certificate
     valid and shortUuid '
-- id: CHK-a00e02e5967a
+- id: CHK-137bb7e291b7
   path: tools/podman_e2e/aio.py
-  location: domain_change_cleanup_script:inline@11440
+  location: domain_change_cleanup_script:inline@11443
   kind: embedded
   fingerprint: 00b9e8173453e7fb54213a55b9f4cda528413af606acda38789f19b36f5c2521
   category: embedded-check
@@ -4392,11 +4410,29 @@ entries:
   path: tools/agent_customizations_audit.py
   location: self_check
   kind: function
-  fingerprint: 20d461675880c9d2bce485b89e8e707d522c4a128f6e97429a4c677d7de78c90
+  fingerprint: 525510ba6b2dc7145cd2bad08ef5d4eb32855a1b9c91510fb7f31c627b726c2f
   category: self-check
   behavior: Проверка команд аудита и помощников, сопоставление решений ядра и адаптера на реальных файлах.
   decision: keep
   rationale: Отдельные процессы читают временные копии, отчёты и показатели хоста; проверяются вывод, состояние и код выхода.
+- id: CHK-7ff400105458
+  path: tools/privacy_guard.py
+  location: audit
+  kind: function
+  fingerprint: aba0d3824d92a0e40e358816beda5a9405ba56701714623e5ac4373f98240ff4
+  category: static-audit
+  behavior: Проверка дерева и индекса Git на личные пути, учётные записи и почтовую адресацию без раскрытия значений.
+  decision: keep
+  rationale: Команда читает реальные файлы и индекс Git через ядро правил; подмены поведения не выполняет.
+- id: CHK-3e610e911c1d
+  path: tools/privacy_guard.py
+  location: self_check
+  kind: function
+  fingerprint: d18579c701f7ab4f212f9659c1e07b6b4f9afbdaabe7338fb41e78f0f9fba748
+  category: self-check
+  behavior: Самопроверка экрана личных данных на реальных файлах и индексе Git.
+  decision: keep
+  rationale: Отдельные процессы запускают штатную команду на временных файлах и репозитории, сверяя код выхода и безопасную диагностику.
 baseline_violations: []
 resolved_violations:
 - id: CHK-db907de44d09

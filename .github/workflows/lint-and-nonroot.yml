@@ -45,6 +45,8 @@ jobs:
           python3 -m tools.ci_audit --self-check
           python3 -m tools.agent_customizations_audit
           python3 -m tools.agent_customizations_audit --self-check
+          python3 -m tools.privacy_guard
+          python3 -m tools.privacy_guard --self-check
           python3 -m tools.mock_audit --self-check
 
       - name: Semantic substitute audit

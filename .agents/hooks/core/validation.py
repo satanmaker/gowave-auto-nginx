@@ -8,6 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from . import privacy
 from .events import Decision, Event
 from .state import session
 
@@ -66,6 +67,12 @@ def after(event: Event) -> Decision:
     messages = []
     try:
         messages.extend(f'{rel}: {msg}' for msg in diagnostics(root, path, event.replacement))
+        content = event.replacement
+        if content is None:
+            content = path.read_text(errors='replace')
+        categories = privacy.markers(content, privacy.accounts())
+        if categories:
+            messages.append(f"{rel}: личные данные ({', '.join(categories)})")
     except (OSError, subprocess.TimeoutExpired):
         messages.append(f'{rel}: проверка не завершена')
     with session(event) as state:
@@ -98,6 +105,8 @@ def changed_files(root, state):
 
 
 def audits(files):
+    if any(not f.startswith('artifacts/') for f in files):
+        yield 'tools.privacy_guard'
     if any(f.endswith(('.md', '.py', '.sh', '.yaml', '.yml')) for f in files):
         yield 'tools.terminology_guard'
     if any(f.startswith('README') or f in ('AGENTS.md', 'CONTRIBUTING.md') for f in files):

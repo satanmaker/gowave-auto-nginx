@@ -233,8 +233,8 @@ class Audit:
             if "tests/systemd/cold_boot.sh" not in text:
                 self.fail(path, "job qemu-cold-boot: must retain independent cold-boot command tests/systemd/cold_boot.sh")
             entries = qemu.get("strategy", {}).get("matrix", {}).get("include", [])
-            expected = {"docker.io/library/ubuntu:24.04", "docker.io/library/ubuntu:26.04", "docker.io/library/debian:12", "docker.io/library/debian:13"}
-            if {entry.get("distro") for entry in entries if isinstance(entry, dict)} != expected or len(entries) != 4:
+            expected = {"ubuntu-24.04", "ubuntu-26.04", "debian-12", "debian-13"}
+            if {entry.get("alias") for entry in entries if isinstance(entry, dict)} != expected or len(entries) != 4:
                 self.fail(path, "QEMU matrix must retain all four supported distributions")
         if path.stem == "podman-acceptance":
             matrices = [job for job in jobs.values() if isinstance(job, dict) and "strategy" in job]

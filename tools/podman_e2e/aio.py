@@ -2145,15 +2145,17 @@ class AioProduct:
         outcome: Dict[str, Any] = {}
 
         def run_install() -> None:
-            outcome["install"] = host.install()
+            try:
+                outcome["install"] = host.install()
+            except Exception as error:
+                outcome["error"] = error
 
         facts: Dict[str, Any] = {"dropin_written": False}
         # A double that cannot remove a container cannot run the probe either; the
         # real wrapper carries `_run`, a test double does not.
         if not hasattr(self.podman, "_run"):
             facts["reason"] = "the podman double cannot start the foreign probe container"
-            run_install()
-            facts["outcome"] = outcome.get("install")
+            facts["outcome"] = host.install()
             return facts
         write = self.podman.exec_bash(
             host.target_name,
@@ -2174,7 +2176,9 @@ class AioProduct:
         thread.join(INSTALL_TIMEOUT_SECONDS)
         require(self.install_case_id, not thread.is_alive(),
                 "the install did not return after the stall was removed")
-        facts["outcome"] = outcome.get("install")
+        if "error" in outcome:
+            raise outcome["error"]
+        facts["outcome"] = outcome["install"]
         return facts
 
     def _probe_while_stalled(self, host: Any, thread: Any) -> Dict[str, Any]:
@@ -2197,9 +2201,8 @@ class AioProduct:
             }.get(facts["window"], f"the window ended as {facts['window']!r}")
             return facts
         probe = f"{host.target_name}-prestart-probe"
-        image = target_image.build(self.podman, self.distribution)
         self.podman.run(
-            name=probe, image_alias=image, network=host.network,
+            name=probe, image_alias=self.distribution, network=host.network,
             privileged=False, read_only_repo=False, command=["sleep", "180"],
         )
         try:

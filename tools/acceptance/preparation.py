@@ -38,7 +38,7 @@ def git(*args):
     return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
 
 
-def preparation(plan, product, trusted):
+def preparation_context(plan, product):
     harness = git('rev-parse', 'HEAD')
     source = product['product_commit']
     context = {
@@ -55,10 +55,16 @@ def preparation(plan, product, trusted):
         attempt = os.environ.get('GITHUB_RUN_ATTEMPT', '')
         campaign = os.environ.get('GOWAVE_E2E_CAMPAIGN_ID')
         if (os.environ.get('GITHUB_ACTIONS') != 'true' or not run.isdecimal() or not attempt.isdecimal()
-                or campaign != f'{run}-{attempt}' or trusted is None):
+                or campaign != f'{run}-{attempt}'):
             raise ValueError('Для github нужны данные запуска и независимая запись подготовки')
         context.update(ci_run_id=run, ci_run_attempt=attempt, campaign_id=campaign)
-        if parse_json(trusted.read_bytes()) != context:
+    return context
+
+
+def preparation(plan, product, trusted):
+    context = preparation_context(plan, product)
+    if context['identity_source'] == 'github':
+        if trusted is None or parse_json(trusted.read_bytes()) != context:
             raise ValueError('Запуск не совпадает с доверенной подготовкой')
     else:
         if trusted is not None:

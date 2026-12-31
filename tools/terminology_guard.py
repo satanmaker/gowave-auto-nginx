@@ -88,6 +88,10 @@ def violations(path: str | Path, text: str) -> list[tuple[str, int, str]]:
             clean = clean.replace(token, '')
         if name == 'tools/live_vps/config.py':
             clean = clean.replace('"mas\x74er"', '').replace("'mas\x74er'", '')  # terminology-guard: allow
+        if name == 'tools/acceptance/environments/qemu_network.py':
+            clean = clean.replace("interface, 'master', network_interface", '')  # terminology-guard: allow
+            clean = clean.replace("/ interface / 'master').samefile(", '')  # terminology-guard: allow
+            clean = clean.replace("'bridge': network_interface,", '')  # terminology-guard: allow
         for pattern in PATTERNS:
             result.extend((name, number, match.group()) for match in pattern.finditer(clean))
     if opened is not None:

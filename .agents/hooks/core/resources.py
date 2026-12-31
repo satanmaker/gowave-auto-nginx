@@ -74,6 +74,8 @@ def processes(root, *, callers=None):
             if exe.startswith('python'):
                 name = next((Path(arg).name.removesuffix('.py').removeprefix('tools.') for arg in args[1:4]
                              if re.fullmatch(r'(?:.*/|tools\.)?run_(?:podman_e2e|acceptance)(?:\.py)?', arg)), None)
+                if 'tools.acceptance.environments.qemu_capacity' in args[1:4]:
+                    name = 'qemu_capacity'
                 if not name or '-c' in args[1:3]:
                     continue
             elif exe.startswith('qemu-system-'):
@@ -179,7 +181,8 @@ def heavy(exe, args):
     name = exe.removesuffix('.py').removeprefix('tools.')
     if name == 'run_acceptance' and '--plan' in args:
         return False
-    return (name in ('run_podman_e2e', 'run_acceptance', 'run_live_vps', 'cold_boot.sh') or
+    return (name in ('run_podman_e2e', 'run_acceptance', 'run_live_vps', 'cold_boot.sh',
+                     'acceptance.environments.qemu_capacity') or
             exe.startswith('qemu-system-') or (exe == 'podman' and bool({'build', 'run'}.intersection(args))))
 
 
@@ -187,7 +190,7 @@ def outputs(args, env):
     if env.get('TMPDIR'):
         yield env['TMPDIR']
     for i, arg in enumerate(args):
-        if arg.split('=')[0] in ('--output-dir', '--artifact-root', '--work-dir', '--image', '--disk'):
+        if arg.split('=')[0] in ('--output', '--output-dir', '--artifact-root', '--work-dir', '--image', '--disk'):
             if '=' in arg:
                 yield arg.split('=', 1)[1]
             elif i+1 < len(args):
@@ -200,7 +203,7 @@ def outputs(args, env):
 def resource_rule(root, args, env, policy, baseline):
     now = resources(root)
     details = measurements(now)
-    runners = [p for p in now['processes'].values() if p['name'].startswith('run_')]
+    runners = [p for p in now['processes'].values() if p['name'].startswith('run_') or p['name'] == 'qemu_capacity']
     if len(runners) >= policy['maxPodmanRootRunners'] or (matrix(args) and any(p['matrix'] for p in runners)):
         return 'deny', f'Занят пул или уже идёт матрица Podman: {len(runners)}; {details}'
     fs = mounts()

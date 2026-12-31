@@ -62,9 +62,9 @@ sources:
   replacement: proven
 - path: tests/systemd/cold_boot.sh
   baseline:
-    sha256: b625ef448d92a8f49f1b7e34aa239db0a01aa8078cc6733fc92171f084ee5726
+    sha256: 5be92652ed860865c57d4cfc31e6a1a7e52b6e9c927cff163475d477632d1070
     checks: []
-  promise: 'Реальный QEMU-стенд: сборка дистрибутивного диска с ядром, установка того же runtime-кандидата, Format v1 бэкап
+  promise: 'Реальный QEMU-стенд: отдельный диск на проверенном облачном образе с ядром ОС, установка того же runtime-кандидата, Format v1 бэкап
     Panel/Node, холодная загрузка того же диска, стирание/восстановление архивов и повторная холодная загрузка; три boot ID,
     вход в Панель, подписки и внешняя передача Xray.'
   substitution: Fake qemu/container markers и текущий rootfs с repo/copy/custom init; новый скрипт использует реальный диск,
@@ -83,7 +83,7 @@ sources:
   replacement: proven
 - path: tests/systemd/guest/qcold.sh
   baseline:
-    sha256: f3797f73277ac3aa3b925f69f558ff34152df57ccb27d673029ba0f50d245f58
+    sha256: af7e65590261b3bad6f3e5945498919b89a3f1a7be10ee1574628263d8766ca1
     checks: []
   promise: 'Guest-фаза QEMU: install ставит runtime-кандидат, делает Panel/Node бэкапы, фиксирует boot ID и пишет фазу; verify-фазы
     холодной загрузки печатают QCOLD_READY и boot ID.'
@@ -514,7 +514,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/aio.py
   baseline:
-    sha256: 3038275ad097092fef10a9291c891ccf87b8b654e977408dd10dea6007f31899
+    sha256: e88d91ac46f8dd5b625fb4cd0fe1c40d9d7a7ad46f25e3320489257f0b155aca
     checks: []
   promise: 'Реализация tools/podman_e2e/aio.py: AIO устанавливает пакеты/Panel/Node, выдаёт auth/subscription и восстанавливает
     ошибки.  Исключения: Исключения: detect_local_panel/cmd_node substitutes (~3519), PANEL-ASSET-VERIFICATION fake curl (~11957),
@@ -650,7 +650,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/external_observations.py
   baseline:
-    sha256: 9495b8119d976fbf9ee6231131a7caf519b231295688853d0a88c54e0f9dee91
+    sha256: 81458c766b302d4bd45b1ee5c94ca0ea1951224d33ca4b7d810502f0a41920d8
     checks: []
   promise: Сохранить места наблюдений QEMU и VPS вне каталога.
   substitution: Чтение исходных файлов не подтверждает передачу.

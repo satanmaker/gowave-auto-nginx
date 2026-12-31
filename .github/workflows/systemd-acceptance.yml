@@ -1,14 +1,22 @@
 name: Systemd Contract Checks, Services, and QEMU Matrix
 on:
   pull_request:
-    branches:
-    - develop
-  workflow_dispatch: null
+    branches: [develop]
+  workflow_dispatch:
+    inputs:
+      resources:
+        description: vCPU и ОЗУ в ГиБ для пары ВМ, диск 5 ГиБ
+        type: choice
+        options: ['1/1', '1/2', '2/3']
+        default: '1/1'
+      capacity:
+        description: Измерить вместимость четырёх ВМ вместо одиночного запуска
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id
-    }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   qemu-cold-boot:
@@ -20,58 +28,127 @@ jobs:
       matrix:
         include:
         - name: Ubuntu 24.04
-          distro: docker.io/library/ubuntu:24.04
           alias: ubuntu-24.04
         - name: Ubuntu 26.04
-          distro: docker.io/library/ubuntu:26.04
           alias: ubuntu-26.04
         - name: Debian 12
-          distro: docker.io/library/debian:12
           alias: debian-12
         - name: Debian 13
-          distro: docker.io/library/debian:13
           alias: debian-13
     steps:
     - uses: actions/checkout@v6
+      with:
+        persist-credentials: false
     - name: Set up Python
       uses: actions/setup-python@v6
       with:
         python-version: '3.12'
-    - name: Install QEMU and initramfs dependencies
-      run: 'sudo apt-get update
-
-        sudo apt-get install -y --no-install-recommends qemu-system-x86 cpio gzip
-        e2fsprogs python3-yaml
-
-        '
+    - name: Install QEMU dependencies
+      run: |
+        set -Eeuo pipefail
+        echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils libarchive-tools python3-yaml podman netavark aardvark-dns nftables
     - name: Build the runtime candidate for install and restore
-      run: 'commit="$(git rev-parse HEAD)"
-
-        python3 tools/prepare_release.py "installer-dev-${commit}" "$commit" "${RUNNER_TEMP}/installer-runtime"
-        --kind runtime
-
-        archive="$(ls "${RUNNER_TEMP}"/installer-runtime/gowave-auto-nginx-runtime-*.tar.gz)"
-
-        echo "GOWAVE_RUNTIME_ARCHIVE=${archive}" >> "$GITHUB_ENV"
-
-        '
+      run: |
+        set -Eeuo pipefail
+        commit="$(git rev-parse HEAD)"
+        python3 tools/prepare_release.py "installer-dev-${commit}" "$commit" "${RUNNER_TEMP}/installer-runtime" --kind runtime
+        archive=("${RUNNER_TEMP}"/installer-runtime/gowave-auto-nginx-runtime-*.tar.gz)
+        echo "GOWAVE_RUNTIME_ARCHIVE=${archive[0]}" >> "$GITHUB_ENV"
     - name: Install, cold boot and restore on the same disk
-      run: 'sudo RUNTIME_ARCHIVE="$GOWAVE_RUNTIME_ARCHIVE" EVIDENCE_DIR="${RUNNER_TEMP}/qemu-evidence"
-        tests/systemd/cold_boot.sh "${{ matrix.alias }}"
-
-        '
+      env:
+        GOWAVE_E2E_CAMPAIGN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        DISTRO: ${{ matrix.alias }}
+      run: |
+        set -Eeuo pipefail
+        free -h
+        df -h /tmp "$RUNNER_TEMP"
+        sha256sum "$GOWAVE_RUNTIME_ARCHIVE"
+        /usr/bin/python3 -m tools.acceptance.environments.cold "$GOWAVE_RUNTIME_ARCHIVE" "$DISTRO" "$RUNNER_TEMP/preparation.json" --prepare-github
+        rc=0
+        GOWAVE_QEMU_ACCEL=tcg /usr/bin/python3 -m tools.run_acceptance --profile release --identity-source github \
+          --environment qemu --preflight --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE" \
+          --preparation "$RUNNER_TEMP/preparation.json" --output-dir "$RUNNER_TEMP/rejected" || rc=$?
+        test "$rc" = 1
+        jq -e '.status == "INCOMPLETE" and .facts.reason == "Для ПСИ требуется KVM" and .facts.guests == {}' \
+          "$RUNNER_TEMP/rejected/$DISTRO/preflight.json"
+        sudo env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
+          GITHUB_ACTIONS=true GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+          GOWAVE_E2E_CAMPAIGN_ID="$GOWAVE_E2E_CAMPAIGN_ID" GOWAVE_PREPARATION="$RUNNER_TEMP/preparation.json" \
+          JOB_START="$JOB_START" GOWAVE_QEMU_COLD_ROLES="${{ inputs.capacity && 'panel,remote-node-1,remote-node-2' || 'panel' }}" \
+          RUNTIME_ARCHIVE="$GOWAVE_RUNTIME_ARCHIVE" EVIDENCE_DIR="$RUNNER_TEMP/qemu-evidence" \
+          tests/systemd/cold_boot.sh "$DISTRO"
+        free -h
+        df -h /tmp "$RUNNER_TEMP"
+    - name: Publish capacity measurements
+      if: always() && inputs.capacity
+      run: |
+        set -Eeuo pipefail
+        sudo install -m 0644 "$RUNNER_TEMP/qemu-evidence/capacity.json" "$RUNNER_TEMP/capacity.json"
+        jq -e '.status == "MEASURED" and .simultaneous.cleanup == "PASS"' "$RUNNER_TEMP/capacity.json"
+    - name: Upload capacity measurements
+      if: always() && inputs.capacity
+      uses: actions/upload-artifact@v4
+      with:
+        name: qemu-capacity-${{ matrix.alias }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/capacity.json
+        if-no-files-found: error
+        retention-days: 14
+    - name: QEMU remote exit
+      if: ${{ !inputs.capacity }}
+      env:
+        DISTRO: ${{ matrix.alias }}
+      run: |
+        set -Eeuo pipefail
+        out="$RUNNER_TEMP/pilot"
+        publish() {
+          free -h
+          df -h /tmp "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/public"
+          for file in result.json junit.xml expected-execution.json pair-state.json; do
+            if sudo test -f "$out/$DISTRO/$file"; then
+              sudo install -m 0644 "$out/$DISTRO/$file" "$RUNNER_TEMP/public/"
+            fi
+          done
+        }
+        trap publish EXIT
+        sudo env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
+          GITHUB_ACTIONS=true GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+          GOWAVE_E2E_CAMPAIGN_ID="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+          GOWAVE_QEMU_RESOURCES="${{ inputs.resources || '1/1' }}" \
+          /usr/bin/python3 -m tools.run_acceptance --identity-source github --profile diagnostic \
+          --only pilot/remote-exit --environment qemu --distribution "$DISTRO" --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE" \
+          --preparation "$RUNNER_TEMP/preparation.json" --output-dir "$out"
+        sudo jq -e '.status == "PASS" and (.resource_observations | length > 0)' "$out/$DISTRO/result.json"
+        sudo test -f "$out/$DISTRO/junit.xml"
+        sudo test -f "$out/$DISTRO/expected-execution.json"
+        sudo test -f "$out/$DISTRO/pair-state.json"
+    - name: Upload QEMU remote exit evidence
+      if: always() && !inputs.capacity
+      uses: actions/upload-artifact@v4
+      with:
+        name: qemu-remote-exit-${{ matrix.alias }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/public/
+        if-no-files-found: error
+        retention-days: 14
     - name: Upload QEMU traffic failure evidence
-      if: failure()
+      if: failure() && !inputs.capacity
       uses: actions/upload-artifact@v4
       with:
         name: qemu-traffic-failure-${{ matrix.alias }}-${{ github.run_id }}-${{ github.run_attempt }}
-        path: ${{ runner.temp }}/qemu-evidence/qemu-traffic-failure-${{ matrix.alias }}.json
+        path: |
+          ${{ runner.temp }}/qemu-evidence/qemu-traffic-failure-${{ matrix.alias }}.json
+          ${{ runner.temp }}/qemu-evidence/qemu-cold-failure-${{ matrix.alias }}.json
         if-no-files-found: warn
         retention-days: 14
     - name: Upload QEMU cold boot evidence
+      if: ${{ !inputs.capacity }}
       uses: actions/upload-artifact@v4
       with:
-        name: qemu-cold-boot-${{ matrix.alias }}-${{ github.run_id }}
-        path: ${{ runner.temp }}/qemu-evidence/qemu-cold-boot-${{ matrix.alias }}.json
+        name: qemu-cold-boot-${{ matrix.alias }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: |
+          ${{ runner.temp }}/qemu-evidence/qemu-cold-boot-${{ matrix.alias }}.json
+          ${{ runner.temp }}/qemu-evidence/expected-cold-${{ matrix.alias }}.json
         if-no-files-found: error
         retention-days: 14
