@@ -21,7 +21,7 @@ on:
       management:
         description: Управление нодами после чистой установки
         type: choice
-        options: ['none', 'panel-only']
+        options: ['none', 'panel-only', 'expansion']
         default: 'none'
       capacity:
         description: Измерить вместимость четырёх ВМ вместо одиночного запуска
@@ -119,7 +119,9 @@ jobs:
         out="$RUNNER_TEMP/pilot"
         selection=pilot/remote-exit
         if [[ '${{ inputs.management }}' == panel-only ]]; then
-          selection=PO-SQUAD,PO-SQUAD-REFUSED
+          selection=PO-UNREACHABLE,PO-SQUAD,PO-SQUAD-REFUSED
+        elif [[ '${{ inputs.management }}' == expansion ]]; then
+          selection=MTLS-01,MTLS-02,MTLS-03,MTLS-04,MTLS-05,MTLS-06,MTLS-07,MTLS-08
         elif [[ "$WIZARD" != none ]]; then
           selection="$WIZARD"
         elif [[ '${{ inputs.installation }}' == true ]]; then

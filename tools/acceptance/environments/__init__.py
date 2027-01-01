@@ -5,7 +5,7 @@ def actions(environment, keys):
     supported = {'aio/install', 'panel/install', 'empty-panel/po-host', 'empty-panel/po-api',
                  'installation/mn-env-contract', 'installation/aio-install-wizard', 'installation/po-install-wizard',
                  'installation/mn-partial-success', 'installation/mn-wizard-flow'}
-    supported.update({'panel/first', 'panel-one/po-squad', 'panel-one/po-squad-refused',
+    supported.update({'empty-panel/po-unreachable', 'panel/first', 'panel-one/po-squad', 'panel-one/po-squad-refused',
                       'node-management/add-first', 'node-management/add-second'})
     supported.update(f'node-two/mtls-{index:02d}' for index in range(1, 9))
     if environment == 'podman':
