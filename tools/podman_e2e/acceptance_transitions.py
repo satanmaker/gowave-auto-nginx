@@ -7,6 +7,10 @@ from . import groups
 BACKUPS = ('MN-BACKUP', 'MN-BACKUP-VOL', 'MN-BACKUP-BAD', 'NEG-11-12', 'MN-RESTORE')
 CLEAN = {'aio': 'clean-aio', 'panel': 'clean-panel'}
 PROFILES = ['development', 'release', 'diagnostic', 'live-vps']
+NODE_MANAGEMENT_CASES = {
+    'MTLS-01', 'MTLS-02', 'MTLS-03', 'MTLS-04', 'MTLS-05', 'MTLS-06', 'MTLS-07', 'MTLS-08',
+    'MN-SSHKEY', 'MN-DUP-ADD', 'MN-ADD-NODE-REFUSED',
+}
 
 
 def transitions(rows: list[dict]) -> list[dict]:
@@ -38,12 +42,21 @@ def transitions(rows: list[dict]) -> list[dict]:
     add('panel/install', CLEAN['panel'], 'empty-panel', 'install panel-only',
         'Пустая Панель, нет локальной ноды и её трафика', 'installation', requires=['fresh-target'], roles=['panel'])
     add('panel/first', 'empty-panel', 'panel-one', 'node add', 'Первая регистрация и удалённый выход',
-        'node-management', requires=['ssh'], roles=['panel', 'remote-node-1'],
-        after=['empty-panel/po-host', 'empty-panel/po-api'])
+        'node-management', requires=['ssh', 'distinct-egress'], roles=['panel', 'remote-node-1', 'client', 'receiver'],
+        after=['empty-panel/po-host', 'empty-panel/po-api', 'empty-panel/po-unreachable',
+               'empty-panel/mn-add-node-refused'])
     add('panel/second', 'panel-one', 'panel-pair', 'node add', 'Работает вторая удалённая нода',
         'node-management', requires=['ssh'], roles=['panel', 'remote-node-2'])
     add('panel/third', 'panel-pair', 'panel-three', 'node add', 'Три ноды при отдельной Панели',
         'node-management', requires=['four-targets'], roles=['panel', 'remote-node-3'])
+    add('node-management/add-first', 'local', 'node-one', 'node add',
+        'Локальный выход сохранён, первая удалённая нода добавлена', 'node-management',
+        requires=['ssh', 'distinct-egress'],
+        roles=['panel', 'local-node', 'remote-node-1', 'client', 'receiver'])
+    add('node-management/add-second', 'node-one', 'node-two', 'node add',
+        'Прежние выходы сохранены, вторая удалённая нода добавлена', 'node-management',
+        requires=['ssh', 'distinct-egress'],
+        roles=['panel', 'local-node', 'remote-node-1', 'remote-node-2', 'client', 'receiver'])
 
     for state in ('local-proven', 'expanded'):
         previous = []
@@ -81,7 +94,7 @@ def transitions(rows: list[dict]) -> list[dict]:
         elif topology == 'aio':
             state = 'local-proven'
         elif topology == 'multi-node':
-            state = 'expanded'
+            state = 'node-two' if journey in NODE_MANAGEMENT_CASES else 'expanded'
         elif journey.startswith('PO-CASCADE'):
             state = 'panel-three' if 'FANOUT' in journey or 'SHARED' in journey else 'panel-pair'
         elif journey.startswith('PO-SQUAD'):
@@ -108,6 +121,8 @@ def transitions(rows: list[dict]) -> list[dict]:
                 raise ValueError(f"{key}: второй владелец: {source} и {row['source']}")
         if key not in steps:
             after = [f'{state}/{dep}' for dep in row.get('depends_on', [])]
+            if key in ('empty-panel/po-unreachable', 'empty-panel/mn-add-node-refused'):
+                after.extend(['empty-panel/po-host', 'empty-panel/po-api'])
             end = state
             if env == 'qemu':
                 after.extend(previous_disk_step)
@@ -126,6 +141,13 @@ def transitions(rows: list[dict]) -> list[dict]:
             before_expansion = steps['remote/add-first']['depends_on']
             if topology == 'aio' and key not in before_expansion:
                 before_expansion.append(key)
+    for action, observation in (
+            ('outage', 'При остановке первой ноды остальные выходы работают до и после её запуска'),
+            ('remove-and-return', 'После удаления и возврата ноды сохранены прежние выходы и нет дублей')):
+        add('node-two/' + action, 'node-two', 'node-two', action, observation, 'node-management',
+            requires=['ssh', 'distinct-egress'],
+            roles=['panel', 'local-node', 'remote-node-1', 'remote-node-2', 'client', 'receiver'])
+    steps['node-two/outage']['diagnostic_journey'] = 'MN-OUTAGE'
     add('pilot/register', 'local', 'pilot-pair', 'node add', 'Доступ и регистрация пары на чистой установке',
         'node-management', profiles=['diagnostic'], requires=['ssh'], roles=['panel', 'remote-node-1'])
     add('pilot/remote-exit', 'pilot-pair', 'pilot-observed', 'subscribe-and-transfer',

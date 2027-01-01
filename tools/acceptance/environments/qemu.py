@@ -622,7 +622,7 @@ def preflight(cell, owner, journey=None):
     facts = {'owner': owner, 'guests': {}}
     capability = {'fresh-target', 'ssh'}
     steps = cell['steps']
-    network = journey is not None or steps[-1]['step_id'] == 'pilot/remote-exit'
+    network = journey is not None or any('distinct-egress' in step['capabilities'] for step in steps)
     supported = {'panel', 'local-node', 'remote-node-1'}
     single = not any('remote-node-1' in step['roles'] for step in steps)
     roles = ('panel',) if single else ('panel', 'remote-node-1')

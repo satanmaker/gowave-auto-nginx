@@ -62,7 +62,7 @@ sources:
   replacement: proven
 - path: tests/systemd/cold_boot.sh
   baseline:
-    sha256: 5be92652ed860865c57d4cfc31e6a1a7e52b6e9c927cff163475d477632d1070
+    sha256: 71a29fb9c2b73a8945983fd840821288e68123411ba34834f9ed520d8dd2c0db
     checks: []
   promise: 'Реальный QEMU-стенд: отдельный диск на проверенном облачном образе с ядром ОС, установка того же runtime-кандидата, Format v1 бэкап
     Panel/Node, холодная загрузка того же диска, стирание/восстановление архивов и повторная холодная загрузка; три boot ID,
@@ -660,7 +660,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/acceptance_transitions.py
   baseline:
-    sha256: a9172aa0db03998cdcb1cc3e8cc2d1208d4d88f32c8ddb810f9c0ed32691d0bb
+    sha256: f86ff7308284d271a11f94ac16955364db6cc572d1f6aefedfcb4b9ae862cc62
     checks: []
   promise: Строить переходы по исходным наблюдениям.
   substitution: Граф зависимостей не подменяет результат установки.
@@ -1211,7 +1211,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/mtls.py
   baseline:
-    sha256: 607327ed5ea60a3ef89255e5836b42068c8aa7be7b6c95711d6098d91ebb0fe7
+    sha256: b7e042e167d7746ead1a99691e5c18b4205b62b81b5a5dc690464b1590f34d29
     checks: []
   promise: 'Реализация tools/podman_e2e/mtls.py: Реальный Node принимает только допустимую TLS identity. '
   substitution: Podman driver опирается на sourced verify_node_mtls_health/extractor/crypto helper; это диагностика.
@@ -1748,7 +1748,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/topology.py
   baseline:
-    sha256: 340d3e55ffddd5e99cfafe8d8fcc6ec1b809e9921b84ea3b3a42e3fbba53d23d
+    sha256: 31441da7c159d31b953022c023df1c50d69ef3cbef08c2584b86d794f6b941dd
     checks: []
   promise: 'Реализация tools/podman_e2e/topology.py: Ресурсы и сети топологии изолированы по deployment namespace. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта.

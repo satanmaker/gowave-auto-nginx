@@ -86,9 +86,9 @@ def _installations(cell: dict, matrix: dict, full: bool):
         yield 'aio/install', '1-1', ['aio', 'remote-node-1'], rows
     elif 'aio/install' in steps and (not covered or ('remote/add-first' in steps and not expanded)):
         roles = ['aio']
-        for key in ('remote/add-first', 'remote/add-second'):
+        for key in ('remote/add-first', 'remote/add-second', 'node-management/add-first', 'node-management/add-second'):
             if key in steps:
-                roles.extend(role for role in steps[key]['roles'] if role.startswith('remote-node-'))
+                roles.extend(role for role in steps[key]['roles'] if role.startswith('remote-node-') and role not in roles)
         yield 'aio/install', None, roles, []
     if 'panel/install' in steps:
         roles = ['panel']

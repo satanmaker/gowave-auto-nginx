@@ -19,6 +19,10 @@ from .podman_pair import Pair, PairEngine
 
 class PanelPair(Pair):
     echo_allow_sources = topology.PanelOnlyTopology.echo_allow_sources
+    install_script = topology.PanelOnlyTopology.install_script
+
+    def install(self):
+        return self.dispatch(self.install_script(), topology.INSTALL_TIMEOUT_SECONDS, 'panel-only-install')
 
 
 class SingleTarget(topology.AioTopology):
@@ -61,11 +65,24 @@ def before_install(operator, archive, delivery):
     return {**ssh_snapshot(operator, login), 'manifest_sha256': digest, 'verified_files': len(files)}
 
 
+class ExistingInstallation(ValueError):
+    pass
+
+
+def require_clean(operator):
+    result = operator.run('set -eu; for path in /opt/gowave /opt/gowave-node '
+                          '/var/lib/gowave-auto-nginx/state.json /root/gowave-credentials.txt; do '
+                          'if test -e "$path" || test -L "$path"; then exit 42; fi; done')
+    if result.returncode == 42:
+        raise ExistingInstallation('Цель уже использовалась для установки')
+    result.check_returncode()
+
+
 def ssh_snapshot(operator, login):
     if not login['authenticated']:
         raise ValueError('Нет входа контроллера')
-    result = operator.run('set -eu; test ! -e /opt/gowave; test ! -e /opt/gowave-node; '
-                          'sha256sum /etc/ssh/sshd_config; /usr/sbin/sshd -T; echo ---; '
+    require_clean(operator)
+    result = operator.run('set -eu; sha256sum /etc/ssh/sshd_config; /usr/sbin/sshd -T; echo ---; '
                           'printf "%s\\n" "${SSH_CONNECTION##* }"; cat /proc/net/tcp; '
                           'if test -r /proc/net/tcp6; then cat /proc/net/tcp6; fi')
     result.check_returncode()
@@ -87,7 +104,17 @@ def ssh_snapshot(operator, login):
 def local_traffic(product, facts):
     host = product.require_installed()
     facts['phase'] = 'cover'
+    import time
     facts['cover'] = {}
+    started = time.monotonic()
+    while True:
+        listener = host.operator.run("ss -H -ltnp 'sport = :8443'", timeout=8)
+        facts['listener_wait_seconds'] = round(time.monotonic() - started, 2)
+        if not listener.returncode and b'rw-core' in listener.stdout:
+            break
+        if time.monotonic() - started >= 90:
+            raise AssertionError('Нет входа REALITY перед проверкой сайта прикрытия')
+        time.sleep(2)
     for route in aio.cover_routes():
         if route['sni'] not in (topology.COVER_DOMAIN, host.reality_domain):
             continue
@@ -345,16 +372,46 @@ def observe(host, cell, archive, observed, fetch=None):
     observed[key]['status'] = 'PASS'
     for step in steps[1:]:
         name = step['step_id']
-        probe = {'empty-panel/po-host': empty_host, 'empty-panel/po-api': empty_api}[name]
+        blocked = [dep for dep in step['depends_on'] if observed[dep]['status'] != 'PASS']
+        if blocked:
+            observed[name] = {'status': 'BLOCKED', 'reason': ', '.join(blocked)}
+            continue
+        sample = {}
         try:
-            observed[name] = {'status': 'PASS', 'facts': probe(product)}
+            probe = {'empty-panel/po-host': empty_host, 'empty-panel/po-api': empty_api}.get(name)
+            if probe:
+                sample.update(probe(product))
+            else:
+                from .node_management import manage
+                manage(product, name, sample)
+            observed[name] = {'status': 'PASS', 'facts': sample}
         except Exception as error:
-            observed[name] = failure(error, {})
+            observed[name] = failure(error, sample)
             if hasattr(error, 'signum'):
                 raise
 
 
 def failure(error, facts):
+    from tools.podman_e2e.terminal_driver import TerminalDriverError
+    if isinstance(error, TerminalDriverError):
+        import re
+        text = str(error)
+        code = re.search(r'; exit=(-?\d+);', text)
+        facts['terminal_exit'] = int(code[1]) if code else None
+        facts['terminal_markers'] = [marker for marker in (
+            'No space left', 'Failed to fetch', 'Could not resolve', 'not found', 'Permission denied',
+            'error:', 'Error:', 'curl:', 'HTTP 403', 'HTTP 502', 'HTTP 503', 'timed out', 'timeout',
+            'xray', 'nginx', 'apt-get', 'dpkg', 'certificate', 'ACME', 'local-node-name', 'fingerprint',
+            'unreachable', 'skip this node', 'routing', 'pack', 'address', 'Country for the check') if marker in text]
+    chain = [error]
+    while chain[-1].__context__ is not None and not chain[-1].__suppress_context__:
+        previous = chain[-1].__context__
+        if previous in chain:
+            break
+        chain.append(previous)
+    if len(chain) > 1:
+        facts['secondary_errors'] = [type(item).__name__ for item in reversed(chain[:-1])]
+        error = chain[-1]
     trace = error.__traceback__
     facts['failure_path'] = []
     while trace:
@@ -371,7 +428,8 @@ def podman_target(path, cell, archive, observed, state):
         root = Path(scratch)
         composed = cell['steps'][0]['step_id'] == 'installation/mn-wizard-flow'
         environment_add = cell['steps'][0]['step_id'] == 'installation/mn-env-contract'
-        mode = 'multi-node' if composed or environment_add else 'panel-only' if panel else 'aio'
+        expansion = any(step['step_id'] == 'node-management/add-first' for step in cell['steps'])
+        mode = 'multi-node' if composed or environment_add or expansion else 'panel-only' if panel else 'aio'
         context = RunContext(mode, path / 'target', 6300,
                              run_id=state['owner'], keep=True, secret_dir=root, distribution=cell['distribution'],
                              selection_mode='selected', filters=cell['only'], campaign_id=cell['campaign_id'])
@@ -385,11 +443,17 @@ def podman_target(path, cell, archive, observed, state):
             prepare_support(Path(__file__).resolve().parents[3], context.harness_root)
             preparation.prepare_cell(context, engine)
             cls = EmptyPanel if panel else SingleTarget
-            if panel and 'remote-node-1' in cell['steps'][0]['roles']:
+            if panel and any('remote-node-1' in step['roles'] for step in cell['steps']):
                 cls = PanelPair
-            if environment_add:
-                host = Pair(engine, distribution=cell['distribution'], vision_domain=None, node_vision_domain=None,
+            if environment_add or expansion:
+                from .expansion import Expansion
+                pair = Expansion if expansion else Pair
+                host = pair(engine, distribution=cell['distribution'], vision_domain=None, node_vision_domain=None,
                             protocol_pack=1, node_protocol_pack=1).create()
+                if expansion and any('remote-node-2' in step['roles'] for step in cell['steps']):
+                    host.start_second_node()
+                    host.remote2 = operator_access(engine, 'remote-node-2', host.node2_name, host.network,
+                                                   context.secret_dir, host.client_name)
             elif composed:
                 from tools.podman_e2e.fresh_install import ComposedWizardTopology
                 host = ComposedWizardTopology(engine, distribution=cell['distribution']).create()
@@ -431,7 +495,7 @@ def qemu_target(path, cell, archive, observed, state):
     from .qemu_pair import Transport, deliver, deliver_ingress_probe, fetch_subscription
 
     key = cell['steps'][0]['step_id']
-    cell['single_target'] = 'remote-node-1' not in cell['steps'][0]['roles']
+    cell['single_target'] = not any('remote-node-1' in step['roles'] for step in cell['steps'])
     cell['verified_archive'] = archive
     cell['installations'] = [item for item in cell['installations'] if item['step_id'] == key]
 
@@ -443,12 +507,14 @@ def qemu_target(path, cell, archive, observed, state):
             if key == 'installation/mn-partial-success':
                 host.node2_name = host.context.resource_name('node-refused')
         host.fetch_subscription = fetch_subscription
+        host.qemu_state = facts
+        host.operators = operators
         host.podman = Transport(host)
         context = host.context
         context.artifact_dir = path / 'target'
         context.artifact_dir.mkdir(mode=0o700)
         preparation.prepare_cell(context, host.podman)
-        if key != 'panel/install':
+        if key != 'panel/install' or not cell['single_target']:
             host.engine_client()
         if key.startswith('installation/') and key != 'installation/mn-env-contract':
             root = host.operator.identity.parent
@@ -488,7 +554,12 @@ def execute(path, cell, archive):
     wizard = 'installation/aio-install-wizard'
     target = qemu_target if cell['environment'] == 'qemu' else podman_target
     for key in (s['step_id'] for s in cell['steps'] if not s['depends_on']):
-        steps = [s for s in cell['steps'] if s['step_id'] == key or key in s['depends_on']]
+        steps = []
+        selected = {key}
+        for step in cell['steps']:
+            if step['step_id'] == key or (step['depends_on'] and selected.issuperset(step['depends_on'])):
+                steps.append(step)
+                selected.add(step['step_id'])
         packs = {}
         for pack in matrix.PROTOCOL_PACKS if key == wizard else (1,):
             tag = f'pack-{pack}' if key == wizard else key

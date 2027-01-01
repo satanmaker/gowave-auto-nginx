@@ -75,7 +75,7 @@ def attempt(context, server_name):
             with context.wrap_socket(sock, server_hostname=server_name) as tls:
                 tls.sendall(
                     b"GET /node/xray/healthcheck HTTP/1.1\r\nHost: "
-                    + server_name.encode() + b"\r\nConnection: close\r\n\r\n"
+                    + valid_sni.encode() + b"\r\nConnection: close\r\n\r\n"
                 )
                 response = tls.recv(1024)
                 if not response:
@@ -103,10 +103,14 @@ with tempfile.TemporaryDirectory() as td:
     untrusted_crt = td + "/untrusted.crt"
     with open(ca_file, "w") as handle:
         handle.write(ca_pem)
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect('file:/opt/gowave/gowave.db?mode=ro', uri=True)) as db:
+        client_cert, client_key = db.execute('SELECT client_cert, client_key FROM keygen LIMIT 1').fetchone()
     with open(cert_file, "w") as handle:
-        handle.write(node_cert_pem)
-    with open(key_file, "w") as handle:
-        handle.write(node_key_pem)
+        handle.write(client_cert)
+    with open(os.open(key_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w') as handle:
+        handle.write(client_key)
     os.chmod(key_file, 0o600)
     subprocess.run(
         ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
@@ -131,6 +135,8 @@ with tempfile.TemporaryDirectory() as td:
         if cert:
             ctx.load_cert_chain(cert, key)
         return ctx
+
+    results['control'] = attempt(context(ca_file, cert_file, key_file), valid_sni)
 
     # MTLS-04: a self-signed client certificate the Node's CA never signed.
     results["untrusted_client"] = attempt(context(ca_file, untrusted_crt, untrusted_key), valid_sni)

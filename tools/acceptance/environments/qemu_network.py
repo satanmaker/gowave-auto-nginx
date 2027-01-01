@@ -264,13 +264,14 @@ def start(stack, root, cell, facts, *, panel_only=False):
     first = cell['steps'][0] if cell.get('steps') else None
     key = first.get('step_id') if isinstance(first, dict) else first
     panel_only = panel_only or key in (
-        'installation/po-install-wizard', 'installation/mn-partial-success')
+        'panel/install', 'installation/po-install-wizard', 'installation/mn-partial-success')
     context = RunContext('panel-only' if panel_only else 'multi-node', root / 'services', 2700,
                          run_id=run, keep=True, distribution=cell['distribution'], secret_dir=root)
     engine = PairEngine(context)
     stack.callback(_cleanup, engine, facts)
     services = PanelServices if panel_only else Services
-    if key == 'installation/mn-wizard-flow':
+    if key == 'installation/mn-wizard-flow' or any(
+            isinstance(step, dict) and step['step_id'] == 'node-management/add-first' for step in cell['steps']):
         services = WizardServices
     elif cell.get('single_target'):
         services = EmptyServices if key == 'panel/install' else SingleServices

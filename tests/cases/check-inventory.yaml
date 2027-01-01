@@ -367,9 +367,9 @@ entries:
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:QEMU remote exit
   kind: ci-step
-  fingerprint: b622ebe65467c7f5f4716c0be2f26a9f366a658b5df586710bd74cf91ab410f8
+  fingerprint: a864608588a801bcefda69ddedbda05180b70aeb761e1d84f8d551e61a8711ef
   category: ci-step
-  behavior: Проверка выхода через удалённую ноду до и после перезагрузки двух ВМ либо двух чистых установок при ручном выборе.
+  behavior: Проверка выходов до и после перезагрузки, установок, первой ноды отдельной Панели либо расширения, mTLS, ротации ключа и отказов.
   decision: keep
   rationale: Запускается общая команда с фактической передачей до независимого получателя.
 - id: CHK-17afd294c6b0
@@ -513,7 +513,7 @@ entries:
   path: tests/systemd/cold_boot.sh
   location: file
   kind: file
-  fingerprint: 947d685636face87d10a7af130332089b1eca382c0560729acb96540d90ad799
+  fingerprint: 54669c7971711f50d5578d4993b05da82a4ef2a5fcbb812a48868f58d43534ec
   category: journey
   behavior: Исполняемый компонент/скрипт стенда tests/systemd/cold_boot.sh.
   decision: keep
@@ -2529,11 +2529,20 @@ entries:
   behavior: The stable case id the matrix declares for one tuple.
   decision: keep
   rationale: Вспомогательная функция реального сценария; отдельных изолированных утверждений не добавляет.
+- id: CHK-cb6d7973c545
+  path: tools/acceptance/environments/remote_argv.py
+  location: module:_OBSERVER
+  kind: embedded
+  fingerprint: c4bf6a2f6618947d647dceeae7ca9c7b3ac5e7ccd573e310f5f22a0f0c115c94
+  category: embedded-check
+  behavior: Наблюдает аргументы процессов во время развёртывания ноды по SSH.
+  decision: keep
+  rationale: Отдельный сеанс читает /proc на целевой ноде и возвращает только счётчики и результат сравнения.
 - id: CHK-85806ca08ad0
   path: tools/podman_e2e/mtls.py
   location: module:_NEGATIVE_SCRIPT
   kind: embedded
-  fingerprint: e12979e36bcaa774e4d845f619dfb51525efc46f2e32c7513fc49a1cc15b4e37
+  fingerprint: a604b85e68963f5eee78724c5cb79f5eb05350083b9945257a5f6fbc8ff8ed83
   category: embedded-check
   behavior: Встроенный исполняемый скрипт module:_NEGATIVE_SCRIPT разобран статически (Python heredoc/shell).
   decision: keep
