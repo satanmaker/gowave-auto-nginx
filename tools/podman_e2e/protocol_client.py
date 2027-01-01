@@ -73,7 +73,9 @@ def main():
             folder = Path(directory)
             xray(folder, ca, destination, Path(work), udp, preset, bulk == 'yes', result)
             result['current'] = {'binary': 'mihomo'}
+            import os
             import protocol_mihomo
+            os.environ['SSL_CERT_FILE'] = ca
             for row in protocol_mihomo.run(folder, ca, destination, Path(work), udp):
                 result['rows'].append(dict(row, binary='mihomo', format='mihomo'))
     except (Exception, SystemExit) as error:

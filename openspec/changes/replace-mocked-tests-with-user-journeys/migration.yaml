@@ -1437,7 +1437,7 @@ sources:
     checks: []
 - path: tools/podman_e2e/protocol_client.py
   baseline:
-    sha256: 99a6c972239f0242dd3641f4c95d9a5c2231b55a7df3a14a1d291c146563e17d
+    sha256: d8394287f3d9f3e581765950ebf5d57f0c17a29ab8e7e1b48c046226b16a8632
     checks: []
   promise: Передача двумя поколениями Xray через выданные выходы.
   substitution: Новая проверка реальными процессами.
