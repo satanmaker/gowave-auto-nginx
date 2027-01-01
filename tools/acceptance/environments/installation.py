@@ -369,6 +369,17 @@ def observe(host, cell, archive, observed, fetch=None):
 
 
 def failure(error, facts):
+    from tools.podman_e2e.terminal_driver import TerminalDriverError
+    if isinstance(error, TerminalDriverError):
+        import re
+        text = str(error)
+        code = re.search(r'; exit=(-?\d+);', text)
+        facts['terminal_exit'] = int(code[1]) if code else None
+        facts['terminal_markers'] = [marker for marker in (
+            'No space left', 'Failed to fetch', 'Could not resolve', 'not found', 'Permission denied',
+            'error:', 'Error:', 'curl:', 'HTTP 403', 'HTTP 502', 'HTTP 503', 'timed out', 'timeout',
+            'xray', 'nginx', 'apt-get', 'dpkg', 'certificate', 'ACME', 'local-node-name', 'fingerprint',
+            'unreachable', 'skip this node', 'routing', 'pack', 'address', 'Country for the check') if marker in text]
     trace = error.__traceback__
     facts['failure_path'] = []
     while trace:
