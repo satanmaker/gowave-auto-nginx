@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -140,7 +141,15 @@ def run_client(work, home, provider, prompt, env):
     raise ValueError
 
 
+def interrupt(signum, frame):
+    signal.pthread_sigmask(signal.SIG_BLOCK, INTERRUPTS)
+    raise SystemExit(128 + signum)
+
+
 if __name__ == '__main__':
+    INTERRUPTS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+    for signum in INTERRUPTS:
+        signal.signal(signum, interrupt)
     try:
         main()
     except (ValueError, KeyError, TypeError, AttributeError, StopIteration, OSError, subprocess.SubprocessError):
