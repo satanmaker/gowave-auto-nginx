@@ -58,8 +58,8 @@ def validate(host, folder, wanted, facts):
         settings = row['streamSettings']
         address = subscription_probe.outbound_identity(row)[1]
         options = settings.get(settings.get('network', '') + 'Settings', {})
-        authority = options.get('host') or options.get('headers', {}).get('Host')
-        if authority and authority != address:
+        authority = options.get('authority') or options.get('host') or options.get('headers', {}).get('Host')
+        if (authority or address) != address:
             raise AssertionError('Неверный Host Xray')
     clash = yaml.safe_load(body('clash'))
     trojan = [row for row in wanted if row[0] == 'trojan']
@@ -125,8 +125,14 @@ def validate(host, folder, wanted, facts):
                 raise AssertionError('В профиле обнаружено поле закрытого ключа')
             if any(facts['checks']) or loaded['mihomo']['duplicate_names'] or (trojan and facts['clash_exit']):
                 raise AssertionError('Не загружены исходные профили')
-        elif loaded['json_body_links'] or loaded['cross_representation_matches'] != len(wanted):
-            raise AssertionError('Неверный результат импорта ссылок')
+        else:
+            facts['imported'] = {field: loaded[field] for field in (
+                'link_count', 'hosts', 'snis', 'ports', 'protocols', 'networks', 'fingerprints',
+                'json_body_links', 'cross_representation_matches', 'cross_representation_issued', 'xray_outbounds')}
+            if loaded['json_body_links'] or not loaded['credential_present'] or any(
+                    loaded[field] != len(wanted) for field in ('cross_representation_matches',
+                    'cross_representation_issued', 'xray_outbounds', 'link_count')):
+                raise AssertionError('Неверный результат импорта ссылок')
     return credentials
 
 
@@ -153,7 +159,7 @@ def send(host, folder, node, network, security, allowed, facts, engine='xray'):
         if response['delivered'] or time.monotonic() >= deadline:
             break
         time.sleep(2)
-    if not response['body_match'] or not response['request_id_match'] or response['status'] != 200:
+    if not response['delivered'] or not response['body_match'] or not response['request_id_match'] or response['status'] != 200:
         raise AssertionError('Нет передачи через разрешённый выход')
     receipt(rows, token, host.node_data_ip(node), response['sent_sha256'], response['sent_bytes'], facts)
 

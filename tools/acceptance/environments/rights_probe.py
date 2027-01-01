@@ -265,7 +265,10 @@ def main():
             if skipped or len(secrets) < 2:
                 raise ValueError('scan')
             hosts = records('hosts', '/api/hosts')
+            facts['host_count'] = len(hosts)
             for row in hosts:
+                if row.get('host') not in (None, '', row['address']) or row.get('isDisabled'):
+                    raise AssertionError('host-override')
                 expected = [state['full']] + ([state['restricted']] if row['sni'] in names else [])
                 policy = row['internalSquads']
                 if policy['mode'] != 'ALLOW_ONLY' or sorted(policy['squads']) != sorted(expected):
