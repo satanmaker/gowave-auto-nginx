@@ -121,6 +121,8 @@ def transitions(rows: list[dict]) -> list[dict]:
                 raise ValueError(f"{key}: второй владелец: {source} и {row['source']}")
         if key not in steps:
             after = [f'{state}/{dep}' for dep in row.get('depends_on', [])]
+            if key == 'local-proven/sub-edge-bad':
+                after.append('local-proven/sub-edge')
             if key in ('empty-panel/po-unreachable', 'empty-panel/mn-add-node-refused'):
                 after.extend(['empty-panel/po-host', 'empty-panel/po-api'])
             end = state

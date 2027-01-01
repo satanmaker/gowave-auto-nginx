@@ -378,8 +378,14 @@ def observe(host, cell, archive, observed, fetch=None):
             continue
         sample = {}
         try:
-            probe = {'empty-panel/po-host': empty_host, 'empty-panel/po-api': empty_api}.get(name)
-            if probe:
+            probe = {'empty-panel/po-host': empty_host, 'empty-panel/po-api': empty_api,
+                     'local-proven/sub-ua-absent': aio.case_user_agent_absent,
+                     'local-proven/sub-ua-blank': aio.case_user_agent_blank,
+                     'local-proven/sub-edge': aio.case_subscription_edge,
+                     'local-proven/sub-edge-bad': aio.case_subscription_edge_forgery}.get(name)
+            if name == 'local/traffic':
+                sample.update({field: facts[field] for field in ('receiver', 'client_version', 'ingress')})
+            elif probe:
                 sample.update(probe(product))
             else:
                 from .node_management import manage
