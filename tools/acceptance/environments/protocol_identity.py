@@ -62,9 +62,13 @@ def verify(product, facts, expected_matrix, controller):
         sample['node_version'] = multi_node.parse_node_version(version).removeprefix('v')
         if sample['node_version'] != data['product']['node_version']:
             raise AssertionError('Запущена другая версия GoWave Node')
-        result = operator.run('set -Eeuo pipefail; cd /opt/gowave-node; pid=$(pgrep -x rw-core); '
-                              'test /proc/"$pid"/exe -ef rw-core; sha256sum /proc/"$pid"/exe geoip.dat geosite.dat; '
-                              'nginx -T 2>&1')
+        result = operator.run('set -Eeuo pipefail; cd /opt/gowave-node || exit 41; pid=$(pgrep -x rw-core) || exit 42; '
+                              '[[ "$pid" =~ ^[0-9]+$ ]] || exit 43; test /proc/"$pid"/exe -ef rw-core || exit 44; '
+                              'sha256sum /proc/"$pid"/exe geoip.dat geosite.dat || exit 45; nginx -T 2>&1 || exit 46')
+        if result.returncode:
+            sample['probe_exit'] = result.returncode
+            sample['probe_failure'] = {41: 'directory', 42: 'pgrep', 43: 'multiple', 44: 'executable',
+                                       45: 'sha256sum', 46: 'nginx'}.get(result.returncode, 'session')
         result.check_returncode()
         core, geoip, geosite, config = result.stdout.decode().split('\n', 3)
         sample.update(core=core.split()[0], geoip=geoip.split()[0], geosite=geosite.split()[0])

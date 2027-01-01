@@ -91,6 +91,9 @@ class Pair(topology.MultiNodeTopology):
             self.dispatch_observation = {key: verdict[key] for key in (
                 'status', 'exec_count', 'ssh_execs', 'secret_found', 'truncated', 'abbreviated', 'trace_removed')}
             self.dispatch_observation['remote'] = remote_facts
+            self.dispatch_observation['trace_bytes'] = verdict['trace_bytes']
+            self.dispatch_observation['scan_errors'] = len(verdict['errors'])
+            write_record(self.context.artifact_dir / (prefix + '-argv.json'), self.dispatch_observation)
             if verdict['secret_found']:
                 raise AssertionError('Секрет в аргументах процесса Панели')
             if verdict['status'] != 'PASS' or not verdict['ssh_execs'] or not verdict['trace_removed']:

@@ -83,11 +83,12 @@ def execute_variant(product, cell, facts):
             if result.stdout.startswith('{'):
                 facts['client_failure'] = json.loads(result.stdout)
                 diagnostic = facts['client_failure'].get('diagnostic', {})
-                controller = diagnostic.get('controller') or diagnostic.get('transfer', {})
-                if controller.get('request_id'):
+                samples = [*diagnostic.get('attempts', []), *diagnostic.get('history', [])]
+                samples.extend(diagnostic[key] for key in ('transfer', 'controller') if key in diagnostic)
+                if samples:
                     events = [json.loads(line) for line in (host.echo_dir / 'requests.jsonl').read_bytes().splitlines()]
-                    controller['receiver_lines'] = len(events)
-                    for sample in [*diagnostic.get('history', []), controller]:
+                    for sample in samples:
+                        sample['receiver_lines'] = len(events)
                         sample['receiver_matches'] = sum(event.get('request_id') == sample['request_id'] for event in events)
                     diagnostic['udp_listeners'] = {}
                     for node in nodes:
@@ -125,6 +126,11 @@ def execute_variant(product, cell, facts):
             for attempt in row['control']:
                 token = attempt['request_id']
                 seen = [entry for entry in map(json.loads, lines) if entry.get('request_id') == token]
+                attempt.update(receiver_matches=len(seen), reused=token in used,
+                               expected_source=all(entry['source_ip'] == source for entry in seen) if seen else None,
+                               denied=any(entry.get('denied') for entry in seen),
+                               intact=all(entry.get('body_sha256') == entry.get('expect_sha256')
+                                          and entry.get('expect_sha256') for entry in seen) if seen else None)
                 if token in used or len(seen) != int(attempt['delivered']):
                     raise AssertionError('Неверное число меток готовности у получателя')
                 if seen and (seen[0]['source_ip'] != source or seen[0].get('denied')):

@@ -530,6 +530,7 @@ def run(
 
                 offset = log_path.stat().st_size
                 phase = 'control'
+                control = []
                 try:
                     control = traffic_probe.ready_path(mixed_port, destination, label, 'mihomo', log_path,
                                                        connected=connected)
@@ -554,7 +555,20 @@ def run(
                                         'proxy_index': len(results), 'before_bytes': offset, 'after_bytes': len(raw),
                                         'lines': len(lines), 'truncated': len(events) > 40, 'events': events[-40:],
                                         'counts': {marker: sum(marker in event for event in events) for marker in markers}}
-                    error.diagnostic['controller'] = samples
+                    stop.set()
+                    if threads:
+                        threads.pop().join()
+                    if isinstance(error, traffic_probe.TransferFailure):
+                        error.diagnostic['transfer'] = {'request_id': error.request_id, 'status': error.status}
+                        error.diagnostic['attempts'] = control
+                        failed_id = error.request_id
+                    else:
+                        attempts = error.diagnostic.get('attempts', [])
+                        failed_id = attempts[-1]['request_id'] if attempts else None
+                    if failed_id and samples.get('request_id') == failed_id:
+                        error.diagnostic['controller'] = samples
+                    elif samples.get('request_id'):
+                        history.append(samples)
                     error.diagnostic['readiness'] = readiness
                     raise
                 finally:
