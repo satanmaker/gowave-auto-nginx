@@ -18,7 +18,7 @@ index ef5da99..2ef4a5d 100644
 +## Защитный адаптер Qwen Code CLI 0.35.0
 diff --git a/.agents/hooks/adapters/start.py b/.agents/hooks/adapters/start.py
 new file mode 100644
-index 0000000..d0de041
+index 0000000..8225d0e
 --- /dev/null
 +++ b/.agents/hooks/adapters/start.py
 @@ -0,0 +1,48 @@
@@ -29,7 +29,7 @@ index 0000000..d0de041
 +from pathlib import Path
 +
 +
-+MANIFEST_SHA = 'd28b703a356f72942d4b45d5e82895030ffb597018e3ca8e24601709055d3562'
++MANIFEST_SHA = '60af6a97de3b1e7909f2701b01a7abcc67febb14a72a884cba57e2c66b734e25'
 +GUIDE = 'skills/using-superpowers/SKILL.md'
 +
 +
@@ -89,15 +89,18 @@ index 71646d0..41d6292 100644
 +        "args": ["${QWEN_PROJECT_DIR}/.agents/hooks/adapters/start.py"],
 +        "timeout": 5
 diff --git a/tools/agent_customizations_audit.py b/tools/agent_customizations_audit.py
-index d9cec74..1fcbb02 100644
+index 3714503..1703b65 100644
 --- a/tools/agent_customizations_audit.py
 +++ b/tools/agent_customizations_audit.py
-@@ -105 +105,3 @@ def hooks_contract(agents):
+@@ -31 +31 @@ LEGACY = {'run-workflow', 'systematic-debugging', 'verification-before-completio
+-MANIFEST_SHA = 'd28b703a356f72942d4b45d5e82895030ffb597018e3ca8e24601709055d3562'
++MANIFEST_SHA = '60af6a97de3b1e7909f2701b01a7abcc67febb14a72a884cba57e2c66b734e25'
+@@ -103 +103,3 @@ def hooks_contract(agents):
 -    require(isinstance(hooks, dict) and hooks.keys() == EVENTS.keys(), f'{SETTINGS}: неверные события')
-+    delivery = (agents / 'skills/using-superpowers').is_dir()
++    delivery = (agents / 'hooks/adapters/start.py').is_file()
 +    expected = set(EVENTS) | ({'SubagentStart'} if delivery else set())
 +    require(isinstance(hooks, dict) and hooks.keys() == expected, f'{SETTINGS}: неверные события')
-@@ -112,0 +115,6 @@ def hooks_contract(agents):
+@@ -110,0 +113,6 @@ def hooks_contract(agents):
 +        if event == 'SessionStart' and delivery:
 +            start = agents / 'hooks/adapters/start.py'
 +            require(start.is_file() and not start.is_symlink(), 'нет обработчика доставки start.py')

@@ -28,7 +28,7 @@ SUMMARY = 'podman-triage/scripts/run_summary.py'
 COMPACT = {'acceptance-case', 'bash-change', 'podman-run', 'podman-triage', 'python-harness'}
 LEGACY = {'run-workflow', 'systematic-debugging', 'verification-before-completion',
           'code-review', 'branch-finish'}
-MANIFEST_SHA = 'd28b703a356f72942d4b45d5e82895030ffb597018e3ca8e24601709055d3562'
+MANIFEST_SHA = '60af6a97de3b1e7909f2701b01a7abcc67febb14a72a884cba57e2c66b734e25'
 CLEANUP = re.compile(r'^## Cleanup[ \t]*$', re.M)
 PRESCRIPTION = re.compile(
     r'^#{1,6}\s+(?:модульн\w*\s+)?(?:TDD|test-driven development|unit tests?|модульн\w+ тест\w*)\b'
@@ -100,7 +100,9 @@ def hooks_contract(agents):
     version = config.get('$version', 4)
     require(type(version) is int and version == 4, f'{SETTINGS}: нужна $version 4')
     hooks = config['hooks']
-    require(isinstance(hooks, dict) and hooks.keys() == EVENTS.keys(), f'{SETTINGS}: неверные события')
+    delivery = (agents / 'hooks/adapters/start.py').is_file()
+    expected = set(EVENTS) | ({'SubagentStart'} if delivery else set())
+    require(isinstance(hooks, dict) and hooks.keys() == expected, f'{SETTINGS}: неверные события')
     for event, (matcher, timeout) in EVENTS.items():
         label = f'{SETTINGS}: hooks.{event}'
         handler = {'type': 'command', 'command': 'python3',
@@ -108,6 +110,12 @@ def hooks_contract(agents):
         if event == 'PreToolUse':
             handler['onFailure'] = 'block'
         group = {'hooks': [handler]}
+        if event == 'SessionStart' and delivery:
+            start = agents / 'hooks/adapters/start.py'
+            require(start.is_file() and not start.is_symlink(), 'нет обработчика доставки start.py')
+            extra = {**handler, 'args': ['${QWEN_PROJECT_DIR}/.agents/hooks/adapters/start.py']}
+            group['hooks'].append(extra)
+            require(hooks['SubagentStart'] == [{'hooks': [extra]}], 'SubagentStart: неверная регистрация')
         if matcher:
             group['matcher'] = matcher
         require(hooks[event] == [group], f'{label}: неверный matcher, command, args, timeout или onFailure')
@@ -341,6 +349,15 @@ def adapter_event(root, env, session, hooks, name, **fields):
     output = execute(handler['command'], *args, cwd=root, stdin=json.dumps(data),
                      timeout=handler['timeout'], env={**env, 'QWEN_PROJECT_DIR': str(root)})
     reply = json.loads(output, object_pairs_hook=unique_object)
+    if name == 'SessionStart' and len(group['hooks']) == 2:
+        delivery = group['hooks'][1]
+        path = delivery['args'][0].replace('${QWEN_PROJECT_DIR}', str(root))
+        context = execute(delivery['command'], path, cwd=root, stdin=json.dumps(data),
+                          timeout=delivery['timeout'], env={**env, 'QWEN_PROJECT_DIR': str(root)})
+        guide = (root / '.agents/skills/using-superpowers/SKILL.md').read_text(encoding='utf-8')
+        require(json.loads(context, object_pairs_hook=unique_object) == {
+            'hookSpecificOutput': {'hookEventName': name, 'additionalContext': guide}},
+            'SessionStart: не получена полная инструкция выбора')
     if reply == {}:
         return 'pass', ''
     label = f'{name}: схема ответа адаптера'
