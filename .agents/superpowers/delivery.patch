@@ -1,14 +1,20 @@
 diff --git a/.agents/hooks/adapters/start.py b/.agents/hooks/adapters/start.py
 new file mode 100644
-index 0000000..b370a48
+index 0000000..e8fd36a
 --- /dev/null
 +++ b/.agents/hooks/adapters/start.py
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,77 @@
 +import hashlib
 +import json
 +import os
 +import sys
 +from pathlib import Path
++
++
++sys.dont_write_bytecode = True
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++from core.events import Event
++from core.state import session
 +
 +
 +MANIFEST_SHA = 'ff804f8e73b184ff6143485a9e7d10b65679a5485f1da1f67e00774b61e21206'
@@ -49,11 +55,22 @@ index 0000000..b370a48
 +            guide = data.decode('utf-8')
 +        elif relative == 'skills/systematic-debugging/SKILL.md':
 +            debugging = data.decode('utf-8')
-+    if name == 'PostToolUse':
-+        guide = ('Launch is not completion. Wait for the notification. If it reports failure, '
-+                 'apply the following verified skill, already loaded, before responding. '
-+                 'Distinguish observed exit from unobserved intermediate results. '
-+                 'Do not retry or propose a change without evidence.\n\n' + debugging)
++    if name == 'PostToolUse' or (name == 'SessionStart' and event['source'] == 'compact'):
++        owner = Event(kind='start', root=root, directory=root, client='qwen', session=event['session_id'])
++        with session(owner) as state:
++            if name == 'SessionStart':
++                state.pop('debugDelivery', None)
++            else:
++                agent = event.get('agent_id') or ''
++                key = hashlib.sha256(agent.encode()).hexdigest()
++                sent = state.setdefault('debugDelivery', {})
++                guide = ('Launch is not completion. Wait for the notification. If it reports failure, '
++                         'apply systematic-debugging before responding. Distinguish observed exit '
++                         'from unobserved intermediate results. Do not retry or propose a change '
++                         'without evidence. If the procedure is no longer visible, load it first.')
++                if sent.get(key) != MANIFEST_SHA:
++                    guide += '\n\n' + debugging
++                    sent[key] = MANIFEST_SHA
 +    elif name == 'SubagentStart':
 +        guide = guide.split('<SUBAGENT-STOP>', 1)[1].split('</SUBAGENT-STOP>', 1)[0].strip()
 +    return {'hookSpecificOutput': {'hookEventName': name, 'additionalContext': guide}}
