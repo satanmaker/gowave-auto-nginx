@@ -76,6 +76,9 @@ def transition(product, key, facts):
     if key in ('node-management/add-first', 'node-management/add-second'):
         from .expansion import expand
         expand(product, key, facts)
+    elif key in ('node-two/outage', 'node-two/remove-and-return'):
+        from .continuity import continuity
+        continuity(product, key, facts)
     elif key == 'node-two/mn-sshkey':
         from .ssh_rotation import rotate
         rotate(host.management, facts)
