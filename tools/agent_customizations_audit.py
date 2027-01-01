@@ -2,6 +2,7 @@
 
 import argparse
 import ast
+import hashlib
 import json
 from pathlib import Path
 import os
@@ -24,9 +25,12 @@ POLICY = {'minDiskFreeGiB': 4, 'warnPodmanFreeGiB': 8, 'minMemAvailableGiB': 2,
           'warnSwapFreeMiB': 512, 'maxPodmanRootRunners': 4}
 COPIES = 'bash-change/scripts/payload_copies.py'
 SUMMARY = 'podman-triage/scripts/run_summary.py'
-SKILLS = {'acceptance-case', 'bash-change', 'podman-run', 'podman-triage', 'python-harness',
-          'run-workflow', 'systematic-debugging', 'verification-before-completion',
+COMPACT = {'acceptance-case', 'bash-change', 'podman-run', 'podman-triage', 'python-harness'}
+LEGACY = {'run-workflow', 'systematic-debugging', 'verification-before-completion',
           'code-review', 'branch-finish'}
+OPENSPEC = {'openspec', 'openspec-apply-change', 'openspec-archive-change', 'openspec-explore',
+            'openspec-propose', 'openspec-sync-specs', 'openspec-update-change', 'openspec-verify-change'}
+MANIFEST_SHA = 'd28b703a356f72942d4b45d5e82895030ffb597018e3ca8e24601709055d3562'
 CLEANUP = re.compile(r'^## Cleanup[ \t]*$', re.M)
 PRESCRIPTION = re.compile(
     r'^#{1,6}\s+(?:модульн\w*\s+)?(?:TDD|test-driven development|unit tests?|модульн\w+ тест\w*)\b'
@@ -117,7 +121,7 @@ def hooks_contract(agents):
             'policy.json: нужны только числовые пороги проекта и целый предел числа запусков')
 
 
-def skill_contract(directory):
+def skill_contract(directory, vendor=False):
     name = directory.name
     text = (directory / 'SKILL.md').read_text(encoding='utf-8')
     lines = text.splitlines()
@@ -130,11 +134,22 @@ def skill_contract(directory):
     require(isinstance(header, dict) and header.get('name') == name, f'{name}: поле name')
     desc = header.get('description')
     require(isinstance(desc, str) and desc.strip(), f'{name}: поле description')
-    if name.startswith('openspec'):
+    for document in directory.rglob('*.md'):
+        prose = re.sub(r'^(`{3,}|~{3,})[^\n]*\n.*?^\1[ \t]*$', '', document.read_text(encoding='utf-8'), flags=re.M | re.S)
+        for target in re.findall(r'\]\(<?([^\s)>]+)', prose):
+            if not target.startswith(('https://', 'http://', '#')):
+                path = (document.parent / target.split('#')[0]).resolve()
+                require(path.is_relative_to(directory.parent.resolve()) and path.is_file(),
+                        f'{document.relative_to(directory.parent)}: битая ссылка {target}')
+    if name in OPENSPEC:
         meta = header.get('metadata')
         require(isinstance(meta, dict) and meta.get('author') == 'openspec', f'{name}: metadata.author')
         return
-    require(len(desc.strip()) <= 200, f'{name}: description длиннее 200 символов')
+    if vendor:
+        return
+    require(len(desc) <= 200, f'{name}: description длиннее 200 символов')
+    if name in COMPACT:
+        require(re.search('[А-Яа-яЁё]', desc) and re.search('[A-Za-z]', desc), f'{name}: description RU/EN')
     body = lines[end + 1:]
     require(len(body) <= 110, f'{name}: тело длиннее 110 строк')
     if name == 'podman-run':
@@ -157,13 +172,40 @@ def audit(root):
     agents = root / '.agents'
     hooks_contract(agents)
     skills = agents / 'skills'
-    names = {path.name for path in skills.iterdir() if path.is_dir() and path.name != '.openspec-target'}
-    require(SKILLS <= names, f'нет навыков: {sorted(SKILLS - names)}')
-    require(any(name.startswith('openspec') for name in names), 'нет навыков OpenSpec')
-    for relative in (COPIES, SUMMARY, 'run-workflow/references/primitives.md'):
+    manifest_path = agents / 'superpowers-manifest.json'
+    require(not agents.is_symlink() and not skills.is_symlink() and not manifest_path.is_symlink(),
+            'недопустимая ссылка в каталоге поставки')
+    require(hashlib.sha256(manifest_path.read_bytes()).hexdigest() == MANIFEST_SHA,
+            'superpowers-manifest.json: неверная контрольная сумма')
+    manifest = read_json(manifest_path)
+    for path in skills.rglob('*'):
+        require(not path.is_symlink(), f'{path.relative_to(agents)}: символьная ссылка')
+    names = {path.name for path in skills.iterdir() if path.is_dir()}
+    vendor = set(manifest['immutable'] + manifest['adaptable'])
+    legacy = names == COMPACT | OPENSPEC | LEGACY and manifest['stage'] == 'staging'
+    expected = COMPACT | OPENSPEC | (LEGACY if legacy else vendor)
+    require(names == expected, f'состав каталога: {sorted(names ^ expected)}')
+    for relative in (COPIES, SUMMARY):
         require((skills / relative).is_file(), f'нет {relative}')
     for name in sorted(names):
-        skill_contract(skills / name)
+        skill_contract(skills / name, not legacy and name in vendor)
+    if not legacy:
+        files = {str(path.relative_to(agents)) for name in vendor
+                 for path in (skills / name).rglob('*') if not path.is_dir()}
+        entries = manifest['files']
+        require(files == set(entries), f'состав поставки: {sorted(files ^ set(entries))}')
+        for relative, entry in entries.items():
+            path = agents / relative
+            require(path.is_file() and path.stat().st_mode & 0o7777 == int(entry['mode'], 8) & 0o7777,
+                    f'{relative}: права')
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            require(digest == entry['target_sha256'], f'{relative}: SHA-256 текста или description')
+            if Path(relative).parts[1] in manifest['immutable']:
+                require(digest == entry['source_sha256'], f'{relative}: изменён оригинал')
+        details = (skills / 'using-superpowers/references/qwen-code-tools.md').read_text(encoding='utf-8')
+        require(all(token in details for token in ('Qwen', 'agent-delegation', '`agent`', 'send_message')),
+                'using-superpowers: неполный справочник Qwen Code')
+        return
     workflow = skills / 'run-workflow'
     guide = (workflow / 'SKILL.md').read_text(encoding='utf-8')
     details = (workflow / 'references/primitives.md').read_text(encoding='utf-8')
@@ -226,6 +268,23 @@ def defective_trees(root):
         path.write_text(replacement, encoding='utf-8')
         require(diagnostic in cli(*command, failure=True), f'{path}: ожидалась диагностика {diagnostic}')
         path.write_bytes(original)
+    vendor = root / '.agents/skills/using-superpowers'
+    if vendor.is_dir():
+        guide = vendor / 'SKILL.md'
+        original = guide.read_text(encoding='utf-8')
+        guide.write_text(original.replace('description:', 'description: Changed ', 1), encoding='utf-8')
+        require('using-superpowers/SKILL.md: SHA-256' in cli(*command, failure=True), 'пропущена правка описания')
+        guide.write_text(original, encoding='utf-8')
+        reference = vendor / 'references/qwen-code-tools.md'
+        moved = reference.rename(root / 'saved-guide.md')
+        require('qwen-code-tools.md' in cli(*command, failure=True), 'пропущена потеря справочника')
+        moved.rename(reference)
+        duplicate = vendor.parent / 'duplicate-skill'
+        duplicate.mkdir()
+        (duplicate / 'SKILL.md').write_text(original, encoding='utf-8')
+        require('duplicate-skill' in cli(*command, failure=True), 'пропущен дубликат')
+        shutil.rmtree(duplicate)
+        cli(*command)
     entry = root / CORE / '__main__.py'
     original = entry.read_text(encoding='utf-8')
     for violation, diagnostic in (

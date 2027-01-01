@@ -18,7 +18,7 @@ index 069d578..b6dac57 100644
 +- "Let's build X" → openspec-explore for unresolved requirements, openspec-propose for a requested proposal, then implementation skills after approval.
 diff --git a/skills/using-superpowers/references/qwen-code-tools.md b/skills/using-superpowers/references/qwen-code-tools.md
 new file mode 100644
-index 0000000..ed14faa
+index 0000000..1cc04fd
 --- /dev/null
 +++ b/skills/using-superpowers/references/qwen-code-tools.md
 @@ -0,0 +1,9 @@
@@ -28,6 +28,6 @@ index 0000000..ed14faa
 +
 +До составления поручения загрузи `agent-delegation`. Через `agent` укажи `description`, `prompt`, `subagent_type` и для `general-purpose` явный `run_in_background`. Включи только цель, идентификатор задачи, основу, правила роли, разрешённые пути, критерии, доказательства и запрет дальнейшего делегирования. Ни историю, ни исходные журналы, ни секреты не передавай. Для Dynamic Workflows нужны явное разрешение и `workflow-authoring`.
 +
-+Независимые поручения отправляй вместе при непересекающихся областях записи, включая стенды. `isolation: "worktree"` не переносит незаписанные правки. Зависимую работу начинай после проверки совокупного результата. Без исполнителей работай последовательно через `openspec-apply-change`, перед независимым ревью остановись.
++Выбирай `subagent_type` по описанию задачи и доступному списку исполнителей. Критический путь оставляй у координатора. Независимые поручения отправляй вместе только при изоляции и непересекающихся областях записи. Общий файл, работающий стенд или зависимость исключают параллельную запись. `isolation: "worktree"` не переносит незаписанные правки. Зависимую работу начинай после проверки совокупного результата. Без исполнителей работай последовательно через `openspec-apply-change`, перед независимым ревью остановись.
 +
 +При `run_in_background: true` сохрани `task_id` и жди уведомления, выполняя независимую работу. Перед возобновлением сверь `list_agents`, журнал и Git; уточнения отправь через `send_message` по существующему `task_id`, не создавай дубль. При `false` проверь полученный ответ сразу. Всегда проверяй соответствие требованиям, затем качество и доказательства самостоятельно.

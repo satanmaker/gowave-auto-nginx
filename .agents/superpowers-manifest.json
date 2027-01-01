@@ -149,9 +149,9 @@
     "skills/finishing-a-development-branch/SKILL.md": {
       "mode": "100644",
       "source_sha256": "7824c297fbe22e14d21d7622c7ebdc24c23aac3e2887762586ab2de860a8f9b9",
-      "target_sha256": "f47c4be48875e3bc8fa92a6420f8fb5eac37e521b193aee086f2cd969e145fb6",
+      "target_sha256": "d3fc6570f9e06c5a6d9018bbd96132aea1422fb1abc94a6d3ff5cc8362d68210",
       "change": {
-        "reason": "Проверять статусы фактической цели и подтверждение принятия перед уборкой",
+        "reason": "Проверять статусы фактической цели, принятие и сохранность служебных журналов перед уборкой",
         "patch": ".agents/superpowers/finishing-a-development-branch.patch"
       }
     },
@@ -182,9 +182,9 @@
     "skills/subagent-driven-development/SKILL.md": {
       "mode": "100644",
       "source_sha256": "f1fb1d55d7d3b98b35c6991851fbdcb8183ea9c72fa95e87513e3e643eb6d25c",
-      "target_sha256": "7ff6c0ae625cb02b7241adb6cd5ba3094e2461c568600cb15743014deee11272",
+      "target_sha256": "79f97a4fd393863bd8f0b4c6c198682b52223b139b82291a3949d4462925408b",
       "change": {
-        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы и проверять диапазон ревью",
+        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы, запретить параллельную запись при работающем стенде и проверять диапазон ревью",
         "patch": ".agents/superpowers/subagent-driven-development.patch"
       }
     },
@@ -193,7 +193,7 @@
       "source_sha256": "b8ddb561a3a0e881be025f89f96978d9bacd9c07e117a4f75104362534f8b2f0",
       "target_sha256": "94c152060f145a93b49782441d89fcf673b553de9b9d54997131d76a914e4d96",
       "change": {
-        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы и проверять диапазон ревью",
+        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы, запретить параллельную запись при работающем стенде и проверять диапазон ревью",
         "patch": ".agents/superpowers/subagent-driven-development.patch"
       }
     },
@@ -202,7 +202,7 @@
       "source_sha256": "ad54d0a10f1c2c8e656456e0a46e654af5dfe5ee6bcef63428cfd69b8dcd9311",
       "target_sha256": "f2629c9de0c8ff1f0b6193439b4b0755e3a37cfc269593ef676bc5237bc8d842",
       "change": {
-        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы и проверять диапазон ревью",
+        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы, запретить параллельную запись при работающем стенде и проверять диапазон ревью",
         "patch": ".agents/superpowers/subagent-driven-development.patch"
       }
     },
@@ -211,7 +211,7 @@
       "source_sha256": "b54dc7e23dbfb90db89bcb2fb3af591aabf6a271a165fbc0da4c6f9439980eac",
       "target_sha256": "aef5d1a0c289b11fb645311a2cc957cd0b15d78b65b5e60e75a0f12ee75b7b87",
       "change": {
-        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы и проверять диапазон ревью",
+        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы, запретить параллельную запись при работающем стенде и проверять диапазон ревью",
         "patch": ".agents/superpowers/subagent-driven-development.patch"
       }
     },
@@ -220,7 +220,7 @@
       "source_sha256": "e411798d30dbc55beda46011ed4100e578b823d304d3804f66648b08ceeddffc",
       "target_sha256": "4bf07e815f44f7c018dbe3ebdb3b860208c8362d98b77af050d0fda1bfba96bb",
       "change": {
-        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы и проверять диапазон ревью",
+        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы, запретить параллельную запись при работающем стенде и проверять диапазон ревью",
         "patch": ".agents/superpowers/subagent-driven-development.patch"
       }
     },
@@ -229,7 +229,7 @@
       "source_sha256": "e698713a15e0eabf1a2ab26ffe1bb04bf70c9d6d2e2060d44a0f9a1bdd4408bf",
       "target_sha256": "668782188b49346b22d3728aba044b88da4b8896a00cad45327aa455a3525e0f",
       "change": {
-        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы и проверять диапазон ревью",
+        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы, запретить параллельную запись при работающем стенде и проверять диапазон ревью",
         "patch": ".agents/superpowers/subagent-driven-development.patch"
       }
     },
@@ -238,7 +238,7 @@
       "source_sha256": "800f8f406660c859b2d5d2a24e5100d5f567e2e32f0a1063da92489d568184cb",
       "target_sha256": "8e43b141fe4456740a9c2f353df1a9adc658700b0f2da49c54455408f90c843a",
       "change": {
-        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы и проверять диапазон ревью",
+        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы, запретить параллельную запись при работающем стенде и проверять диапазон ревью",
         "patch": ".agents/superpowers/subagent-driven-development.patch"
       }
     },
@@ -247,7 +247,7 @@
       "source_sha256": "1938ce707915efc44021e563ebc29666329e20ad861b6c50b89f305b8f4e8d8b",
       "target_sha256": "24131a19e8e237bc874db41384ff06f6cfeae5e99cbee18f30044969d0aa4c42",
       "change": {
-        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы и проверять диапазон ревью",
+        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы, запретить параллельную запись при работающем стенде и проверять диапазон ревью",
         "patch": ".agents/superpowers/subagent-driven-development.patch"
       }
     },
@@ -256,7 +256,7 @@
       "source_sha256": "8f759cdd4936220c38aab05b6d6c48c6df8ac8f146b0f37a6d2facbf87133c67",
       "target_sha256": "050b9f20dcc53ee5e85787fa326e9b82c90659c9db8ff7a421967c3eb9bbe6e0",
       "change": {
-        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы и проверять диапазон ревью",
+        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы, запретить параллельную запись при работающем стенде и проверять диапазон ревью",
         "patch": ".agents/superpowers/subagent-driven-development.patch"
       }
     },
@@ -265,7 +265,7 @@
       "source_sha256": "3ea21c5fc1af1a190ac8a9d19ceb0849b47bf2ffe27b87dffcc21b6a0539776c",
       "target_sha256": "1522d6862f5aad7cde48adc1d75b4482a945bbf881a33e2a205d33345f7e20fc",
       "change": {
-        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы и проверять диапазон ревью",
+        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы, запретить параллельную запись при работающем стенде и проверять диапазон ревью",
         "patch": ".agents/superpowers/subagent-driven-development.patch"
       }
     },
@@ -274,7 +274,7 @@
       "source_sha256": "ff6e38bde2276faa2a7e93513086caded0ea10edbf2ec7f349a7e3b0d7c668c4",
       "target_sha256": "1a84ac7f705ae5b2a095c9e84eaa2c4b63c0ce5ecd1b69d498c1ecbbe15eadd5",
       "change": {
-        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы и проверять диапазон ревью",
+        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы, запретить параллельную запись при работающем стенде и проверять диапазон ревью",
         "patch": ".agents/superpowers/subagent-driven-development.patch"
       }
     },
@@ -283,7 +283,7 @@
       "source_sha256": "de0843ce7daa96ef261240557771a86c39a9356d42f1548939c50c6fbc29cbae",
       "target_sha256": "01bb9af13189aa7d53dc51c419fe536b646cd1484e589ea5e1c6350e4a42c42c",
       "change": {
-        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы и проверять диапазон ревью",
+        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы, запретить параллельную запись при работающем стенде и проверять диапазон ревью",
         "patch": ".agents/superpowers/subagent-driven-development.patch"
       }
     },
@@ -292,7 +292,7 @@
       "source_sha256": "6f8256a776968d394bae679572e41ce572fd45c72074b98f9a8eb8b4f160e06f",
       "target_sha256": "9c406173044edde355b295e4f3c260d754e6e9297deb9240976afeffa5a926e8",
       "change": {
-        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы и проверять диапазон ревью",
+        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы, запретить параллельную запись при работающем стенде и проверять диапазон ревью",
         "patch": ".agents/superpowers/subagent-driven-development.patch"
       }
     },
@@ -301,7 +301,7 @@
       "source_sha256": "3cfcc391e7239daa7818c234f524ef076b8a588a9805cb297d52ae4f5fb3b8d6",
       "target_sha256": "b258eb212d2009cf9e17b908b90aeceb828527f92676658da2ea271a1e8d4f09",
       "change": {
-        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы и проверять диапазон ревью",
+        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы, запретить параллельную запись при работающем стенде и проверять диапазон ревью",
         "patch": ".agents/superpowers/subagent-driven-development.patch"
       }
     },
@@ -310,7 +310,7 @@
       "source_sha256": "bb37c1394cbe6509b0cdcacc775fe1cb7e854405892f36c4be1b17025094961b",
       "target_sha256": "ad3cbdadac22e37567b20daf327f5abc2ecbeb62bd52f5e24aeb1150f17c910a",
       "change": {
-        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы и проверять диапазон ревью",
+        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы, запретить параллельную запись при работающем стенде и проверять диапазон ревью",
         "patch": ".agents/superpowers/subagent-driven-development.patch"
       }
     },
@@ -319,7 +319,7 @@
       "source_sha256": "61a04c2fb29907887d8babee1594f5e35ae26d461e7e584f5b7c283215165e08",
       "target_sha256": "35afc54faf2d7b205acc723adcd42cd7f87dfb803142a175799f3219e6c3c3b2",
       "change": {
-        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы и проверять диапазон ревью",
+        "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы, запретить параллельную запись при работающем стенде и проверять диапазон ревью",
         "patch": ".agents/superpowers/subagent-driven-development.patch"
       }
     },
@@ -371,9 +371,9 @@
     "skills/using-git-worktrees/SKILL.md": {
       "mode": "100644",
       "source_sha256": "6bbbcfc3efe0babb016239d0a9faa487a5dc4714e4a20f45994c19950a3ecdd0",
-      "target_sha256": "66827fe3a8fac5ba298e43f161721a7b0076f3c6b433ea572b591ffc5d1b5623",
+      "target_sha256": "9160fc2c9bd5ac6d8876e4ebfe6dd548a98d7ecb073f4f9ee91458c9079e1b34",
       "change": {
-        "reason": "Проверять владельца, цель и основу, исключить запись после отказа изоляции",
+        "reason": "Проверять владельца, цель, основу и сохранность служебных журналов, исключить запись после отказа изоляции",
         "patch": ".agents/superpowers/using-git-worktrees.patch"
       }
     },
@@ -382,7 +382,7 @@
       "source_sha256": "82c5c8866ad7f5dd4440ce66bd7806ba48a2f13771beae5cf112e53f08fe36ba",
       "target_sha256": "854b0113b2ceb8a1ebba446ee031bc3b20605548ae39a635380468bfe38f6d53",
       "change": {
-        "reason": "Выбор OpenSpec до действий, запрет повторного делегирования, допуск диагностики и справочник Qwen Code",
+        "reason": "Выбор OpenSpec, типа исполнителя и безопасного порядка работ, допуск диагностики и справочник Qwen Code",
         "patch": ".agents/superpowers/using-superpowers.patch"
       }
     },
@@ -509,9 +509,9 @@
     "skills/using-superpowers/references/qwen-code-tools.md": {
       "mode": "100644",
       "source_sha256": null,
-      "target_sha256": "7a7358c0c57d6e4d073538b4cdf56956d9e2e738c628e6ece4ae11db5adc2ee9",
+      "target_sha256": "4ac743f8b0a275a71c0120c3c7c3c08055c970063bae28b9c8c5b25c06921c64",
       "change": {
-        "reason": "Выбор OpenSpec до действий, запрет повторного делегирования, допуск диагностики и справочник Qwen Code",
+        "reason": "Выбор OpenSpec, типа исполнителя и безопасного порядка работ, допуск диагностики и справочник Qwen Code",
         "patch": ".agents/superpowers/using-superpowers.patch"
       }
     }

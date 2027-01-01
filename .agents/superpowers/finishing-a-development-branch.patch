@@ -1,5 +1,5 @@
 diff --git a/skills/finishing-a-development-branch/SKILL.md b/skills/finishing-a-development-branch/SKILL.md
-index 88794d2..691ff6b 100644
+index 88794d2..90de90c 100644
 --- a/skills/finishing-a-development-branch/SKILL.md
 +++ b/skills/finishing-a-development-branch/SKILL.md
 @@ -10 +10 @@ description: Use when implementation is complete, all tests pass, and you need t
@@ -65,7 +65,7 @@ index 88794d2..691ff6b 100644
 -```bash
 -find .superpowers/sdd .superpowers/brainstorm -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true
 -```
-+Explicitly inspect `.superpowers/sdd` and `.superpowers/brainstorm` if present, including unfinished or sibling plan workspaces, persisted sessions and empty directories. Check for nested repositories, submodules and other local-only data too. Ignored content may be removed silently by worktree removal. A failed inspection is unknown, not empty. Any unresolved local changes, untracked or ignored data, unknown ownership or active user block cleanup. Never switch or update an occupied checkout. Reconcile pending work before treating a SHA as the reviewed tree.
++Inspect `$(git -C "$WORKTREE_PATH" rev-parse --absolute-git-dir)/superpowers-sdd/` for every task and change. Git status cannot see these journals and reports; removing a linked checkout removes its private Git directory. Stop until the coordinator has preserved and verified all records outside the checkout and its Git directory. Explicitly inspect `.superpowers/sdd` and `.superpowers/brainstorm` if present, including unfinished or sibling plan workspaces, persisted sessions and empty directories. Check for nested repositories, submodules and other local-only data too. Ignored content may be removed silently by worktree removal. A failed inspection is unknown, not empty. Any unresolved local changes, untracked or ignored data, unknown ownership or active user block cleanup. Never switch or update an occupied checkout. Reconcile pending work before treating a SHA as the reviewed tree.
 @@ -72,12 +65,5 @@ find .superpowers/sdd .superpowers/brainstorm -mindepth 1 -maxdepth 1 -type d 2>
 -Each printed directory (an unfinished or sibling plan workspace, or a
 -persisted `--project-dir` brainstorm session) counts alongside the

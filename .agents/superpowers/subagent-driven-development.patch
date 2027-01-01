@@ -1,5 +1,5 @@
 diff --git a/skills/subagent-driven-development/SKILL.md b/skills/subagent-driven-development/SKILL.md
-index a58a664..3c574e6 100644
+index a58a664..8d8a3ce 100644
 --- a/skills/subagent-driven-development/SKILL.md
 +++ b/skills/subagent-driven-development/SKILL.md
 @@ -17,15 +17,3 @@ ledger and the tool results carry the record.
@@ -118,7 +118,7 @@ index a58a664..3c574e6 100644
 -  fix-loop rounds 1-3 resume this agent.
 -- Never dispatch multiple implementation subagents in parallel (conflicts).
 +- Record the subagent ID; resume the same subagent for clarification.
-+- Parallel work requires independent tasks, isolated worktrees, disjoint writes and no shared live resources. Shared outputs and dependent steps wait for verified prerequisites. One coordinator integrates and checks combined results.
++- Keep the critical path local. Parallel writes require independent tasks, isolated worktrees, disjoint writes, no shared mutable resources and no running test stand. Shared outputs and dependent steps wait for verified prerequisites. One coordinator integrates and checks combined results.
 @@ -248 +181 @@ Implementer subagents report one of four statuses. Handle each appropriately:
 -**DONE:** Generate the review package (`bash scripts/review-package PLAN_FILE BASE HEAD` by its absolute path, from the working tree you're executing in — it prints the unique file path it wrote; BASE is the commit you recorded before dispatching the implementer — never `HEAD~1`, which silently drops all but the last commit of a multi-commit task), then dispatch the task reviewer with the printed path.
 +**DONE:** Generate the review package (`bash scripts/review-package PLAN_FILE N BASE HEAD` by its absolute path, from the working tree you're executing in — it prints the unique file path it wrote; BASE is the commit you recorded before dispatching the implementer — never `HEAD~1`, which silently drops all but the last commit of a multi-commit task), then dispatch the task reviewer with the printed path.

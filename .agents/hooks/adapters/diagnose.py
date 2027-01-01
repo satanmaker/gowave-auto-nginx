@@ -64,7 +64,17 @@ def main():
     if not data.endswith(b'\n') or os.isatty(sys.stdin.fileno()):
         raise ValueError
     root = Path(__file__).resolve().parents[3]
-    manifest = json.loads((root / '.agents/superpowers-manifest.json').read_bytes())
+    agents = root / '.agents'
+    manifest_path = agents / 'superpowers-manifest.json'
+    if manifest_path.resolve(strict=True) != manifest_path or not manifest_path.is_file():
+        raise ValueError
+    manifest = json.loads(manifest_path.read_bytes())
+    sources = {path: entry['source_sha256'] for path, entry in manifest['files'].items()
+               if path.startswith('skills/diagnosing-superpowers/')}
+    # Закрепляем весь набор путей и исходных сумм независимо от прочих адаптаций.
+    if hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest() != (
+            'e4201c21429e45823ddcbf4598f7da576cabf0b4e89be043f7502d5a673f9316'):
+        raise ValueError
     settings = json.loads((Path.home() / '.qwen/settings.json').read_bytes())
     model = os.environ.get('QWEN_DIAGNOSTIC_MODEL', settings['model']['name'])
     route = next(m for m in settings['modelProviders']['openai'] if m['id'] == model)
@@ -80,13 +90,12 @@ def main():
         home = base / 'session'
         config = home / '.qwen'
         config.mkdir(parents=True)
-        for path, entry in manifest['files'].items():
-            if not path.startswith('skills/diagnosing-superpowers/'):
-                continue
-            if '..' in Path(path).parts:
+        for path, digest in sources.items():
+            source = agents / path
+            if source.resolve(strict=True) != source or not source.is_file():
                 raise ValueError
-            content = (root / '.agents' / path).read_bytes()
-            if hashlib.sha256(content).hexdigest() != entry['source_sha256']:
+            content = source.read_bytes()
+            if hashlib.sha256(content).hexdigest() != digest:
                 raise ValueError
             target = work / '.agents' / path
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -101,23 +110,30 @@ def main():
                   'назови позиции запроса навыка и ответа, ошибки и границы доказательства. '
                   'Формат: строка, роль, блоки; ok:N.K означает успех блока K строки N. '
                   'Других источников нет. Не ищи оригиналы, не делегируй, не публикуй.')
-        result = subprocess.run([
-            '/usr/bin/bwrap', '--unshare-all', '--share-net', '--die-with-parent', '--new-session',
-            '--ro-bind', '/usr', '/usr', '--symlink', 'usr/lib', '/lib64', '--symlink', 'usr/lib', '/lib',
-            '--symlink', 'usr/bin', '/bin', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
-            '--ro-bind', str(work), '/work', '--bind', str(home), '/session', '--chdir', '/work',
-            'qwen', '--approval-mode', 'default', '-m', provider['id'], '-p', prompt, '-o', 'stream-json',
-        ], env=env, stdin=subprocess.DEVNULL, capture_output=True, check=True)
-        for line in result.stdout.splitlines():
-            event = json.loads(line)
-            if event['type'] == 'assistant':
-                for block in event['message']['content']:
-                    if block['type'] == 'tool_use':
-                        print(block['name'])
-            elif event['type'] == 'result' and event['subtype'] == 'success':
-                print(event['result'])
-                return
-        raise ValueError
+        try:
+            run_client(work, home, provider, prompt, env)
+        except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.SubprocessError):
+            sys.exit('Ошибка запуска или ответа клиента: передача разрешённой проекции модели возможна.')
+
+
+def run_client(work, home, provider, prompt, env):
+    result = subprocess.run([
+        '/usr/bin/bwrap', '--unshare-all', '--share-net', '--die-with-parent', '--new-session',
+        '--ro-bind', '/usr', '/usr', '--symlink', 'usr/lib', '/lib64', '--symlink', 'usr/lib', '/lib',
+        '--symlink', 'usr/bin', '/bin', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
+        '--ro-bind', str(work), '/work', '--bind', str(home), '/session', '--chdir', '/work',
+        'qwen', '--approval-mode', 'default', '-m', provider['id'], '-p', prompt, '-o', 'stream-json',
+    ], env=env, stdin=subprocess.DEVNULL, capture_output=True, check=True)
+    for line in result.stdout.splitlines():
+        event = json.loads(line)
+        if event['type'] == 'assistant':
+            for block in event['message']['content']:
+                if block['type'] == 'tool_use':
+                    print(block['name'])
+        elif event['type'] == 'result' and event['subtype'] == 'success':
+            print(event['result'])
+            return
+    raise ValueError
 
 
 if __name__ == '__main__':
