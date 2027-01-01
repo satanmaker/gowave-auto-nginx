@@ -7,7 +7,7 @@ def actions(environment, keys):
                  'installation/mn-partial-success', 'installation/mn-wizard-flow'}
     supported.update({'empty-panel/po-unreachable', 'panel/first', 'panel-one/po-squad', 'panel-one/po-squad-refused',
                       'node-management/add-first', 'node-management/add-second',
-                      'node-two/mn-dup-add', 'node-two/mn-add-node-refused'})
+                      'node-two/mn-dup-add', 'node-two/mn-add-node-refused', 'node-two/mn-sshkey'})
     supported.update(f'node-two/mtls-{index:02d}' for index in range(1, 9))
     if environment == 'podman':
         from .podman import preflight
