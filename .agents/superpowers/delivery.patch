@@ -1,0 +1,116 @@
+diff --git a/.agents/hooks/README.md b/.agents/hooks/README.md
+index ef5da99..2ef4a5d 100644
+--- a/.agents/hooks/README.md
++++ b/.agents/hooks/README.md
+@@ -27 +27 @@
+-4. Зарегистрируйте адаптер в настройках проекта ровно один раз для каждого события. Не меняйте глобальное доверие. Добавьте к `tools.agent_customizations_audit --self-check` проверку зарегистрированной команды на тех же сценариях, что и у ядра; обновите инвентарь проверок. Отдельно проверьте активацию в самом клиенте.
++4. Зарегистрируйте защитный адаптер в настройках проекта ровно один раз для каждого события. Доставку инструкций регистрируйте отдельно: она не вызывает ядро повторно. Не меняйте глобальное доверие. Добавьте к `tools.agent_customizations_audit --self-check` проверку зарегистрированной команды на тех же сценариях, что и у ядра; обновите инвентарь проверок. Отдельно проверьте активацию в самом клиенте.
+@@ -29 +29,9 @@
+-## Qwen Code CLI 0.35.0
++## Доставка в Qwen Code CLI 0.35.1
++
++Доверяйте только проверенной рабочей копии. До одобрения через `/hooks` сверьте настройки, программы и манифест с проверенной ревизией. Не включайте глобальное доверие. После изменения конфигурации заново откройте проект и проверьте активные обработчики. При отсутствии доверия, отключённых хуках, сбое или несовпадении ревизии не считайте доставку подтверждённой и не выполняйте защищённых действий. Восстановите согласованную версию каталога, манифеста, адаптеров и настроек вместе, повторите аудит и проверку в клиенте.
++
++В полной поставке вторым синхронным обработчиком `SessionStart` служит `adapters/start.py`. При `startup`, `resume`, `clear`, `compact` он заново сверяет локальные файлы с закреплённым манифестом и возвращает полное тело `using-superpowers` через `additionalContext`. Не скачивает материалы, не вызывает ресурсный `start` и не читает журнал. При смене модели проверьте доступность правил до следующего действия. После очистки не переносите журнал прежнего сеанса. При возобновлении сверьте Git, журнал и задачи OpenSpec до выдачи работы.
++
++`SubagentStart` передаёт только ограничения исполнителя из той же инструкции. Координатор отдельно указывает цель, роль, пути, требуемые доказательства и ограничения. Не передавайте историю, секреты и необработанные журналы. Текст инструкции не является принудительным запретом.
++
++## Защитный адаптер Qwen Code CLI 0.35.0
+diff --git a/.agents/hooks/adapters/start.py b/.agents/hooks/adapters/start.py
+new file mode 100644
+index 0000000..d0de041
+--- /dev/null
++++ b/.agents/hooks/adapters/start.py
+@@ -0,0 +1,48 @@
++import hashlib
++import json
++import os
++import sys
++from pathlib import Path
++
++
++MANIFEST_SHA = 'd28b703a356f72942d4b45d5e82895030ffb597018e3ca8e24601709055d3562'
++GUIDE = 'skills/using-superpowers/SKILL.md'
++
++
++def context(event):
++    root = Path(__file__).resolve().parents[3]
++    name = event['hook_event_name']
++    if not event['session_id'] or Path(os.environ.get('QWEN_PROJECT_DIR') or event['cwd']).resolve() != root:
++        raise ValueError
++    if name == 'SubagentStart':
++        if not event['agent_id'] or not event['agent_type']:
++            raise ValueError
++    elif name != 'SessionStart' or event['source'] not in ('startup', 'resume', 'clear', 'compact'):
++        raise ValueError
++    agents = root / '.agents'
++    manifest = agents / 'superpowers-manifest.json'
++    if manifest.is_symlink() or agents.is_symlink():
++        raise ValueError
++    raw = manifest.read_bytes()
++    if hashlib.sha256(raw).hexdigest() != MANIFEST_SHA:
++        raise ValueError
++    entries = json.loads(raw)['files']
++    for relative, entry in entries.items():
++        path = agents / relative
++        if path.resolve(strict=True) != path or not path.is_file():
++            raise ValueError
++        data = path.read_bytes()
++        if hashlib.sha256(data).hexdigest() != entry['target_sha256']:
++            raise ValueError
++        if relative == GUIDE:
++            guide = data.decode('utf-8')
++    if name == 'SubagentStart':
++        guide = guide.split('<SUBAGENT-STOP>', 1)[1].split('</SUBAGENT-STOP>', 1)[0].strip()
++    return {'hookSpecificOutput': {'hookEventName': name, 'additionalContext': guide}}
++
++
++if __name__ == '__main__':
++    try:
++        print(json.dumps(context(json.load(sys.stdin)), ensure_ascii=False))
++    except (OSError, RuntimeError, ValueError, TypeError, KeyError):
++        sys.exit('Доставка правил не подтверждена: проверьте событие и поставку проекта.')
+diff --git a/.qwen/settings.json b/.qwen/settings.json
+index 71646d0..41d6292 100644
+--- a/.qwen/settings.json
++++ b/.qwen/settings.json
+@@ -8,0 +9,13 @@
++      }, {
++        "type": "command",
++        "command": "python3",
++        "args": ["${QWEN_PROJECT_DIR}/.agents/hooks/adapters/start.py"],
++        "timeout": 5
++      }]
++    }],
++    "SubagentStart": [{
++      "hooks": [{
++        "type": "command",
++        "command": "python3",
++        "args": ["${QWEN_PROJECT_DIR}/.agents/hooks/adapters/start.py"],
++        "timeout": 5
+diff --git a/tools/agent_customizations_audit.py b/tools/agent_customizations_audit.py
+index d9cec74..1fcbb02 100644
+--- a/tools/agent_customizations_audit.py
++++ b/tools/agent_customizations_audit.py
+@@ -105 +105,3 @@ def hooks_contract(agents):
+-    require(isinstance(hooks, dict) and hooks.keys() == EVENTS.keys(), f'{SETTINGS}: неверные события')
++    delivery = (agents / 'skills/using-superpowers').is_dir()
++    expected = set(EVENTS) | ({'SubagentStart'} if delivery else set())
++    require(isinstance(hooks, dict) and hooks.keys() == expected, f'{SETTINGS}: неверные события')
+@@ -112,0 +115,6 @@ def hooks_contract(agents):
++        if event == 'SessionStart' and delivery:
++            start = agents / 'hooks/adapters/start.py'
++            require(start.is_file() and not start.is_symlink(), 'нет обработчика доставки start.py')
++            extra = {**handler, 'args': ['${QWEN_PROJECT_DIR}/.agents/hooks/adapters/start.py']}
++            group['hooks'].append(extra)
++            require(hooks['SubagentStart'] == [{'hooks': [extra]}], 'SubagentStart: неверная регистрация')
+@@ -343,0 +352,9 @@ def adapter_event(root, env, session, hooks, name, **fields):
++    if name == 'SessionStart' and len(group['hooks']) == 2:
++        delivery = group['hooks'][1]
++        path = delivery['args'][0].replace('${QWEN_PROJECT_DIR}', str(root))
++        context = execute(delivery['command'], path, cwd=root, stdin=json.dumps(data),
++                          timeout=delivery['timeout'], env={**env, 'QWEN_PROJECT_DIR': str(root)})
++        guide = (root / '.agents/skills/using-superpowers/SKILL.md').read_text(encoding='utf-8')
++        require(json.loads(context, object_pairs_hook=unique_object) == {
++            'hookSpecificOutput': {'hookEventName': name, 'additionalContext': guide}},
++            'SessionStart: не получена полная инструкция выбора')

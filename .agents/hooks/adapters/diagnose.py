@@ -84,36 +84,40 @@ def main():
     if key not in {'OPENAI_API_KEY', 'CLI_PROXY_API_KEY'}:
         raise ValueError
     env[key] = os.environ[key]
-    with tempfile.TemporaryDirectory() as directory:
-        base = Path(directory)
-        work = base / 'work'
-        home = base / 'session'
-        config = home / '.qwen'
-        config.mkdir(parents=True)
-        for path, digest in sources.items():
-            source = agents / path
-            if source.resolve(strict=True) != source or not source.is_file():
-                raise ValueError
-            content = source.read_bytes()
-            if hashlib.sha256(content).hexdigest() != digest:
-                raise ValueError
-            target = work / '.agents' / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(content)
-        (work / 'events.txt').write_bytes(data)
-        (config / 'settings.json').write_text(json.dumps({
-            'modelProviders': {'openai': [provider]}, 'model': {'name': provider['id']},
-            'security': {'auth': {'selectedType': 'openai'}},
-            'tools': {'core': ['skill', 'read_file'], 'disabled': ['agent', 'workflow', 'web_fetch']},
-        }))
-        prompt = ('Загрузи diagnosing-superpowers. Только разбор событий /work/events.txt: '
-                  'назови позиции запроса навыка и ответа, ошибки и границы доказательства. '
-                  'Формат: строка, роль, блоки; ok:N.K означает успех блока K строки N. '
-                  'Других источников нет. Не ищи оригиналы, не делегируй, не публикуй.')
-        try:
+    launched = False
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            work = base / 'work'
+            home = base / 'session'
+            config = home / '.qwen'
+            config.mkdir(parents=True)
+            for path, digest in sources.items():
+                source = agents / path
+                if source.resolve(strict=True) != source or not source.is_file():
+                    raise ValueError
+                content = source.read_bytes()
+                if hashlib.sha256(content).hexdigest() != digest:
+                    raise ValueError
+                target = work / '.agents' / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(content)
+            (work / 'events.txt').write_bytes(data)
+            (config / 'settings.json').write_text(json.dumps({
+                'modelProviders': {'openai': [provider]}, 'model': {'name': provider['id']},
+                'security': {'auth': {'selectedType': 'openai'}},
+                'tools': {'core': ['skill', 'read_file'], 'disabled': ['agent', 'workflow', 'web_fetch']},
+            }))
+            prompt = ('Загрузи diagnosing-superpowers. Только разбор событий /work/events.txt: '
+                      'назови позиции запроса навыка и ответа, ошибки и границы доказательства. '
+                      'Формат: строка, роль, блоки; ok:N.K означает успех блока K строки N. '
+                      'Других источников нет. Не ищи оригиналы, не делегируй, не публикуй.')
+            launched = True
             run_client(work, home, provider, prompt, env)
-        except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.SubprocessError):
+    except Exception:
+        if launched:
             sys.exit('Ошибка запуска или ответа клиента: передача разрешённой проекции модели возможна.')
+        raise
 
 
 def run_client(work, home, provider, prompt, env):

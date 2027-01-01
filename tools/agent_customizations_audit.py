@@ -28,8 +28,6 @@ SUMMARY = 'podman-triage/scripts/run_summary.py'
 COMPACT = {'acceptance-case', 'bash-change', 'podman-run', 'podman-triage', 'python-harness'}
 LEGACY = {'run-workflow', 'systematic-debugging', 'verification-before-completion',
           'code-review', 'branch-finish'}
-OPENSPEC = {'openspec', 'openspec-apply-change', 'openspec-archive-change', 'openspec-explore',
-            'openspec-propose', 'openspec-sync-specs', 'openspec-update-change', 'openspec-verify-change'}
 MANIFEST_SHA = 'd28b703a356f72942d4b45d5e82895030ffb597018e3ca8e24601709055d3562'
 CLEANUP = re.compile(r'^## Cleanup[ \t]*$', re.M)
 PRESCRIPTION = re.compile(
@@ -141,13 +139,13 @@ def skill_contract(directory, vendor=False):
                 path = (document.parent / target.split('#')[0]).resolve()
                 require(path.is_relative_to(directory.parent.resolve()) and path.is_file(),
                         f'{document.relative_to(directory.parent)}: битая ссылка {target}')
-    if name in OPENSPEC:
+    if name == 'openspec' or name.startswith('openspec-'):
         meta = header.get('metadata')
         require(isinstance(meta, dict) and meta.get('author') == 'openspec', f'{name}: metadata.author')
         return
     if vendor:
         return
-    require(len(desc) <= 200, f'{name}: description длиннее 200 символов')
+    require(len(desc.strip()) <= 200, f'{name}: description длиннее 200 символов')
     if name in COMPACT:
         require(re.search('[А-Яа-яЁё]', desc) and re.search('[A-Za-z]', desc), f'{name}: description RU/EN')
     body = lines[end + 1:]
@@ -181,9 +179,11 @@ def audit(root):
     for path in skills.rglob('*'):
         require(not path.is_symlink(), f'{path.relative_to(agents)}: символьная ссылка')
     names = {path.name for path in skills.iterdir() if path.is_dir()}
+    openspec = {name for name in names if name == 'openspec' or name.startswith('openspec-')}
+    require('openspec' in openspec, 'нет навыка openspec')
     vendor = set(manifest['immutable'] + manifest['adaptable'])
-    legacy = names == COMPACT | OPENSPEC | LEGACY and manifest['stage'] == 'staging'
-    expected = COMPACT | OPENSPEC | (LEGACY if legacy else vendor)
+    legacy = names - openspec == COMPACT | LEGACY and manifest['stage'] == 'staging'
+    expected = COMPACT | openspec | (LEGACY if legacy else vendor)
     require(names == expected, f'состав каталога: {sorted(names ^ expected)}')
     for relative in (COPIES, SUMMARY):
         require((skills / relative).is_file(), f'нет {relative}')
