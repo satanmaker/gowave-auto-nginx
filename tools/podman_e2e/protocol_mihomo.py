@@ -382,7 +382,7 @@ def run(
         servers = sorted({proxy['server'] for proxy in proxies})
         if 'hosts' in traffic_probe.top_level_scalars(text) or any(row.startswith('hosts:') for row in text.splitlines()):
             raise ValueError('Не допускается замена существующих записей hosts')
-        hosts = {name: socket.gethostbyname(name) for name in servers}
+        hosts = {name: socket.gethostbyname(name) for name in [*servers, ROUTE_DOMAIN]}
         prepared += 'hosts: ' + json.dumps(hosts) + '\n'
     prepared = traffic_probe.assign_top_level(prepared, {'log-level': 'debug'})
     config_path = workdir / "protocol-mihomo.yaml"
