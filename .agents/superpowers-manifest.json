@@ -305,8 +305,11 @@
     "skills/using-git-worktrees/SKILL.md": {
       "mode": "100644",
       "source_sha256": "6bbbcfc3efe0babb016239d0a9faa487a5dc4714e4a20f45994c19950a3ecdd0",
-      "target_sha256": "6bbbcfc3efe0babb016239d0a9faa487a5dc4714e4a20f45994c19950a3ecdd0",
-      "change": null
+      "target_sha256": "66827fe3a8fac5ba298e43f161721a7b0076f3c6b433ea572b591ffc5d1b5623",
+      "change": {
+        "reason": "Проверять владельца, цель и основу, исключить запись после отказа изоляции",
+        "patch": ".agents/superpowers/using-git-worktrees.patch"
+      }
     },
     "skills/using-superpowers/SKILL.md": {
       "mode": "100644",
