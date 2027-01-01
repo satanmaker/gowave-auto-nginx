@@ -99,13 +99,13 @@ def validate(host, folder, wanted, facts):
             raise AssertionError('Неверный результат импорта ссылок')
 
 
-def send(host, folder, node, network, security, allowed, facts):
+def send(host, folder, node, network, security, allowed, facts, engine='xray'):
     directory = str(Path(topology.SECRETS_MOUNT) / folder.relative_to(host.payload_dir))
     deadline = time.monotonic() + 40
     while True:
         result = host.podman.exec(host.engine_client_name, ['python3', topology.TRAFFIC_PROBE_SCRIPT,
             '--scope', 'transfer', '--payload-dir', directory, '--ca', f'{topology.CA_MOUNT}/{topology.ISSUED_ROOT_NAME}',
-            '--destination', f'{host.plan.data_echo_ip}:{topology.ECHO_HTTP_PORT}', '--engine', 'xray',
+            '--destination', f'{host.plan.data_echo_ip}:{topology.ECHO_HTTP_PORT}', '--engine', engine,
             '--network', network, '--security', security, '--host', host.node_names(node)['dial'], '--expect-refusal'],
             check=False, timeout=120)
         if result.returncode:
@@ -182,11 +182,18 @@ def exercise(product, key, facts, consume=None):
                     continue
                 for node in nodes:
                     sample = info.setdefault('transfers', {}).setdefault(node or 'local', {})
-                    send(host, profiles['create', 'control'], node, 'tcp', 'reality', True, sample.setdefault('control', {}))
-                    send(host, profiles[step, 'subject'], node, 'tcp', 'reality', True, sample.setdefault('fresh', {}))
-                    send(host, profiles['create', 'subject'], node, 'xhttp', 'tls', step == 'create', sample.setdefault('xhttp', {}))
-                    if step != 'create':
-                        saved = 'patch' if step == 'revoke' else 'create'
-                        send(host, profiles[saved, 'subject'], node, 'tcp', 'reality', step == 'patch', sample.setdefault('saved', {}))
+                    for engine in ('xray', 'mihomo'):
+                        attempts = sample.setdefault(engine, {})
+                        send(host, profiles['create', 'control'], node, 'tcp', 'reality', True,
+                             attempts.setdefault('control', {}), engine)
+                        send(host, profiles[step, 'subject'], node, 'tcp', 'reality', True,
+                             attempts.setdefault('fresh', {}), engine)
+                        for transport in ('xhttp', 'hysteria'):
+                            send(host, profiles['create', 'subject'], node, transport, 'tls', step == 'create',
+                                 attempts.setdefault(transport, {}), engine)
+                        if step != 'create':
+                            saved = 'patch' if step == 'revoke' else 'create'
+                            send(host, profiles[saved, 'subject'], node, 'tcp', 'reality', step == 'patch',
+                                 attempts.setdefault('saved', {}), engine)
         finally:
             operation('cleanup')

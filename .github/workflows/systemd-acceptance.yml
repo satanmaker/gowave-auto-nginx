@@ -26,7 +26,7 @@ on:
       subscriptions:
         description: Выдача и защита подписок
         type: choice
-        options: ['none', 'edge', 'rights']
+        options: ['none', 'edge', 'rights', 'packs']
         default: 'none'
       capacity:
         description: Измерить вместимость четырёх ВМ вместо одиночного запуска
@@ -125,6 +125,8 @@ jobs:
         selection=pilot/remote-exit
         if [[ '${{ inputs.subscriptions }}' == edge ]]; then
           selection=SUB-UA-ABSENT,SUB-UA-BLANK,SUB-EDGE,SUB-EDGE-BAD,SUB-COMPAT
+        elif [[ '${{ inputs.subscriptions }}' == packs ]]; then
+          selection=subscriptions/pack-2,subscriptions/pack-3,subscriptions/pack-4
         elif [[ '${{ inputs.subscriptions }}' == rights ]]; then
           selection=SUB-SERVED,SUB-B64,AIO-REVOKE,MN-REVOKE
         elif [[ '${{ inputs.management }}' == panel-only ]]; then
