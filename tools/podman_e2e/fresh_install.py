@@ -38,7 +38,7 @@ def _withdraw_temporary_password(podman: Podman, container: str, case_id: str) -
         "    echo 'SSH service and socket are not active' >&2\n"
         "    exit 1\n"
         "fi\n"
-        "port=$(sshd -T | awk '$1 == \"port\" { print $2; exit }')\n"
+        "port=$(sshd -T | awk '$1 == \"port\" && !seen { print $2; seen = 1 }')\n"
         "[[ -n \"$port\" ]]\n"
         "ready=0\n"
         "for _ in {1..100}; do\n"
