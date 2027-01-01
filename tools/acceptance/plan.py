@@ -55,8 +55,10 @@ def build_plan(load_registry, args):
         excluded.append({'step_id': item['id'], 'owner': item['owner'], 'reason': reason})
 
     index = defaultdict(set)
+    diagnostic_paths = {step['diagnostic_journey']: key for key, step in steps.items()
+                        if diagnostic and 'diagnostic_journey' in step}
     for row in registry['observations']:
-        key = row['transition']
+        key = diagnostic_paths.get(row['journey_id'], row['transition'])
         if key not in steps:
             continue
         step = steps[key]

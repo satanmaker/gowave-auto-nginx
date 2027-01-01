@@ -147,6 +147,7 @@ def transitions(rows: list[dict]) -> list[dict]:
         add('node-two/' + action, 'node-two', 'node-two', action, observation, 'node-management',
             requires=['ssh', 'distinct-egress'],
             roles=['panel', 'local-node', 'remote-node-1', 'remote-node-2', 'client', 'receiver'])
+    steps['node-two/outage']['diagnostic_journey'] = 'MN-OUTAGE'
     add('pilot/register', 'local', 'pilot-pair', 'node add', 'Доступ и регистрация пары на чистой установке',
         'node-management', profiles=['diagnostic'], requires=['ssh'], roles=['panel', 'remote-node-1'])
     add('pilot/remote-exit', 'pilot-pair', 'pilot-observed', 'subscribe-and-transfer',

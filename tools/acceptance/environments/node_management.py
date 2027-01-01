@@ -126,6 +126,8 @@ def transition(product, key, facts):
             if facts['control_http'] not in (200, 401):
                 raise AssertionError('Неожиданный контрольный ответ ноды')
         if index == 8:
+            from .edge_route import observe
+            observe(host, facts.setdefault('edge', {}))
             listener = host.remote.run("ss -H -ltnp 'sport = :3002 or sport = :443'")
             listener.check_returncode()
             rows = listener.stdout.splitlines()
