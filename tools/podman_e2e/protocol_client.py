@@ -90,8 +90,11 @@ def main():
         print(json.dumps({'error': type(error).__name__, 'frames': frames, 'completed': len(result['rows']),
                           'current': result['current'], 'markers': [marker for marker in (
                               'refused', 'timeout', 'failed', 'certificate', 'no such host', 'routing', 'unsupported',
-                              'unknown field', 'TLS', 'EOF', 'denied', 'broken pipe', 'socks', 'shape', 'wrapper')
-                              if marker in str(error)]}))
+                              'unknown field', 'TLS', 'EOF', 'denied', 'broken pipe', 'socks', 'shape', 'wrapper',
+                              '502', '503', '403', 'resolve', 'dns', 'connection', 'lookup', 'dial', 'rule-set',
+                              'network is unreachable', 'deadline', 'i/o', 'x509', '853', 'reset', 'handshake',
+                              'match', 'no ip', 'proxy', 'direct', 'reject', 'stream', 'blocked')
+                              if marker.lower() in str(error).lower()]}))
         return 1
     print(json.dumps(result))
     return 0

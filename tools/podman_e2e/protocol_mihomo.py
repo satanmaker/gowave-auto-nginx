@@ -377,6 +377,13 @@ def run(
     target, target_kind = _routing_target(api_target, match_target, groups, set(names))
 
     prepared, planned = traffic_probe.mihomo_config(text, ca)
+    if 'dns:' in text and 'proxy-server-nameserver:' in text:
+        import socket
+        servers = sorted({proxy['server'] for proxy in proxies})
+        if 'hosts' in traffic_probe.top_level_scalars(text) or any(row.startswith('hosts:') for row in text.splitlines()):
+            raise ValueError('Не допускается замена существующих записей hosts')
+        hosts = {name: socket.gethostbyname(name) for name in servers}
+        prepared += 'hosts: ' + json.dumps(hosts) + '\n'
     config_path = workdir / "protocol-mihomo.yaml"
     log_path = workdir / "protocol-mihomo.log"
     pid_path = workdir / "protocol-mihomo.pid"
