@@ -91,7 +91,17 @@ def ssh_snapshot(operator, login):
 def local_traffic(product, facts):
     host = product.require_installed()
     facts['phase'] = 'cover'
+    import time
     facts['cover'] = {}
+    started = time.monotonic()
+    while True:
+        listener = host.operator.run("ss -H -ltnp 'sport = :8443'", timeout=8)
+        facts['listener_wait_seconds'] = round(time.monotonic() - started, 2)
+        if not listener.returncode and b'rw-core' in listener.stdout:
+            break
+        if time.monotonic() - started >= 90:
+            raise AssertionError('Нет входа REALITY перед проверкой сайта прикрытия')
+        time.sleep(2)
     for route in aio.cover_routes():
         if route['sni'] not in (topology.COVER_DOMAIN, host.reality_domain):
             continue

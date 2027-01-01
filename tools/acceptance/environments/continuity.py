@@ -54,8 +54,17 @@ def continuity(panel, key, facts):
                 facts['control'][node] = transfer(panel, node, exits[node])
             if not facts['unavailable']:
                 raise AssertionError('Остановленная нода продолжает передавать данные')
-            fresh_install._refresh_subscriptions(panel, key)
+            panel._subscriptions = None
+            panel._subscription_error = ''
+            if hasattr(host, 'fetch_subscription'):
+                host.fetch_subscription(host, panel)
+            panel.subscription_payloads(key)
             facts['renewed_control'] = {node: transfer(panel, node, exits[node]) for node in ('panel', 'node2')}
+            if not removing:
+                renewed = panel.transfer_facts(key, 'REALITY', 'xray', node='node', expect_refusal=True)
+                facts['renewed_unavailable'] = renewed.get('delivered') is False
+                if not facts['renewed_unavailable']:
+                    raise AssertionError('Новый профиль провёл трафик через остановленную ноду')
         finally:
             if removing and facts.get('delete_exit') == 0:
                 outcome = host.node_add(evidence_prefix='return-first')
