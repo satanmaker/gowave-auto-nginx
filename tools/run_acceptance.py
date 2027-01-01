@@ -63,6 +63,10 @@ def main() -> int:
                 inspection = json.loads((path / 'preflight.json').read_bytes())
                 observed = {key: value for key, value in inspection['steps'].items() if value['status'] != 'READY'}
                 cleanup = inspection['cleanup']
+                if not ready and plan['environment'] == 'qemu':
+                    for entry in observed.values():
+                        if entry['status'] == 'INCOMPLETE':
+                            entry['facts'] = {'phase': 'preflight', 'failure_path': inspection['facts'].get('failure_path', [])}
                 keys = [step['step_id'] for step in cell['steps']]
                 _, handlers = actions(plan['environment'], tuple(keys))
                 resources = ()

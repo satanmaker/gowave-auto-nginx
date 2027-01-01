@@ -77,6 +77,18 @@ sudo python3 -m tools.run_acceptance --profile diagnostic --environment podman -
 
 В GitHub Actions выберите `systemd-acceptance.yml` → `management` → `panel-only` или `expansion`. В `result.json` проверьте `saved` и `renewed` у каждого изменения состава, `control` при остановке, а у `MTLS-02` — здоровье с авторизацией и отдельный `control_http=401` без неё. `argv.remote.samples` — число выборок на ноде, а не число уникальных процессов; кратковременный запуск между выборками можно пропустить. На Панели отдельно учитываются вызовы `execve`. В `installation-state.json` проверьте уборку для каждой установки, в `preflight.json` — для осмотра. Эти проверки не заменяют матрицу клиентских протоколов.
 
+## Подписки и права
+
+В `systemd-acceptance.yml` выберите `subscriptions` → `edge`, `rights` или `packs`. Для локальной проверки Debian 13 используйте соответствующую команду:
+
+```bash
+sudo python3 -m tools.run_acceptance --profile diagnostic --environment podman --distribution debian-13 --identity-source local --only SUB-UA-ABSENT,SUB-UA-BLANK,SUB-EDGE,SUB-EDGE-BAD,SUB-COMPAT --output-dir artifacts/sub-edge
+sudo python3 -m tools.run_acceptance --profile diagnostic --environment podman --distribution debian-13 --identity-source local --only SUB-SERVED,SUB-B64,AIO-REVOKE,MN-REVOKE --output-dir artifacts/sub-rights
+sudo python3 -m tools.run_acceptance --profile diagnostic --environment podman --distribution debian-13 --identity-source local --only subscriptions/pack-2,subscriptions/pack-3,subscriptions/pack-4 --output-dir artifacts/sub-packs
+```
+
+`edge` проверяет заголовки и тела отказов на пяти адресах, предпросмотр, неверные цели и возврат шаблонов. `rights` начинает с локальной ноды и добавляет удалённую. `packs` создаёт три независимые установки для остальных наборов. В `result.json` у `SUB-B64` поле `source` указывает на единственную проверку импорта в `SUB-SERVED`. Сравните `client.imported.link_count` с `cross_representation_matches`, а у отзыва — `old_status` и `transfers` по каждому клиенту: старый профиль не оставляет метки, контрольный даёт одну запись. Пустой список Clash ожидается без Trojan и не считается успешной загрузкой Mihomo. Исходные профили доступны потребителю только до смены прав или шаблона, они не публикуются.
+
 ## Чтение результатов единой приёмки
 
 `result.json` в каталоге ОС связывает шаг с `journey_id`, `step_id`, исходным и ожидаемым состояниями. Выходное состояние не достигнуто при отказе. Сочетания без измерений помечаются `NOT_RUN`. Сверяйте `expected_sha256` с исходным `expected-execution.json`, а `source_tree` и `harness_tree` — с деревьями соответствующих коммитов. `resource_observations` предназначены для измерений QEMU при установке, перезагрузках и изменении ресурсов; пустой список не доказывает минимум. Подробный результат Podman остаётся в `legacy/<run_id>/result.json` в закрытом формате v2. В JUnit `FAIL` — нарушение, `INCOMPLETE` — ошибка условий, `BLOCKED` и `NOT_RUN` — пропуски.

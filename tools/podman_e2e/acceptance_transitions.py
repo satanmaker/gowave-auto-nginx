@@ -95,6 +95,8 @@ def transitions(rows: list[dict]) -> list[dict]:
             state = 'local-proven'
         elif topology == 'multi-node':
             state = 'node-two' if journey in NODE_MANAGEMENT_CASES else 'expanded'
+            if journey in ('SUB-SERVED', 'SUB-B64'):
+                state = 'node-one'
         elif journey.startswith('PO-CASCADE'):
             state = 'panel-three' if 'FANOUT' in journey or 'SHARED' in journey else 'panel-pair'
         elif journey.startswith('PO-SQUAD'):
@@ -121,6 +123,10 @@ def transitions(rows: list[dict]) -> list[dict]:
                 raise ValueError(f"{key}: второй владелец: {source} и {row['source']}")
         if key not in steps:
             after = [f'{state}/{dep}' for dep in row.get('depends_on', [])]
+            if key in ('local-proven/sub-b64', 'node-one/sub-b64'):
+                after.append(f'{state}/sub-served')
+            if key == 'local-proven/sub-edge-bad':
+                after.append('local-proven/sub-edge')
             if key in ('empty-panel/po-unreachable', 'empty-panel/mn-add-node-refused'):
                 after.extend(['empty-panel/po-host', 'empty-panel/po-api'])
             end = state
@@ -148,6 +154,15 @@ def transitions(rows: list[dict]) -> list[dict]:
             requires=['ssh', 'distinct-egress'],
             roles=['panel', 'local-node', 'remote-node-1', 'remote-node-2', 'client', 'receiver'])
     steps['node-two/outage']['diagnostic_journey'] = 'MN-OUTAGE'
+    add('node-one/mn-revoke', 'node-one', 'node-one', 'revoke', 'Отзыв прежнего доступа через обе ноды',
+        'subscriptions', requires=['ssh', 'distinct-egress'],
+        roles=['panel', 'local-node', 'remote-node-1', 'client', 'receiver'])
+    steps['node-one/mn-revoke']['diagnostic_journey'] = 'MN-REVOKE'
+    for pack in (2, 3, 4):
+        add(f'subscriptions/pack-{pack}', CLEAN['aio'], f'subscriptions-{pack}', 'install',
+            f'Подписки двух пользователей для набора {pack}', 'subscriptions', profiles=['diagnostic'],
+            requires=['fresh-target', 'product-cli', 'distinct-egress'],
+            roles=['operator', 'panel', 'local-node', 'client', 'receiver'])
     add('pilot/register', 'local', 'pilot-pair', 'node add', 'Доступ и регистрация пары на чистой установке',
         'node-management', profiles=['diagnostic'], requires=['ssh'], roles=['panel', 'remote-node-1'])
     add('pilot/remote-exit', 'pilot-pair', 'pilot-observed', 'subscribe-and-transfer',

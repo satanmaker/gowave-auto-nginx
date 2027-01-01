@@ -328,12 +328,13 @@ def observe(host, cell, archive, observed, fetch=None):
                           '/bin/false; systemctl is-active --quiet acceptance-port.socket').check_returncode()
         facts['conflict'] = {'port': 3000, 'active_before': True}
     facts['phase'] = 'install'
-    if key == 'aio/install':
-        product = aio.AioProduct(host.podman, cell['distribution'], protocol_pack=1)
+    standalone = key.startswith('subscriptions/pack-')
+    if key == 'aio/install' or standalone:
+        product = aio.AioProduct(host.podman, cell['distribution'], protocol_pack=cell['pack'])
     else:
         product = panel_only.PanelOnlyProduct(host.podman, cell['distribution'])
     try:
-        if key == 'aio/install':
+        if key == 'aio/install' or standalone:
             versions = product.install(host=host)
         else:
             product.host = host
@@ -360,7 +361,7 @@ def observe(host, cell, archive, observed, fetch=None):
                     facts['conflict']['active_after'] = active.returncode == 0
     facts['panel_version'] = versions['panel_version']
     facts['phase'] = 'services'
-    if key == 'aio/install':
+    if key == 'aio/install' or standalone:
         services = aio.case_services(product)
         facts['units'] = services['units']
         facts['ports'] = sorted({int(address.rsplit(':', 1)[1]) for address in services['listeners']})
@@ -368,9 +369,13 @@ def observe(host, cell, archive, observed, fetch=None):
         if fetch:
             fetch(host, product)
         facts.update(local_traffic(product, facts))
+        if standalone:
+            from .rights import exercise
+            facts['phase'] = 'subscriptions'
+            exercise(product, key, facts.setdefault('subscriptions', {}))
     facts['phase'] = 'installed'
     observed[key]['status'] = 'PASS'
-    for step in steps[1:]:
+    for step in sorted(steps[1:], key=lambda row: row['step_id'].startswith(('node-management/', 'node-one/', 'node-two/'))):
         name = step['step_id']
         blocked = [dep for dep in step['depends_on'] if observed[dep]['status'] != 'PASS']
         if blocked:
@@ -378,8 +383,37 @@ def observe(host, cell, archive, observed, fetch=None):
             continue
         sample = {}
         try:
-            probe = {'empty-panel/po-host': empty_host, 'empty-panel/po-api': empty_api}.get(name)
-            if probe:
+            probe = {'empty-panel/po-host': empty_host, 'empty-panel/po-api': empty_api,
+                     'local-proven/sub-edge': aio.case_subscription_edge,
+                     'local-proven/sub-edge-bad': aio.case_subscription_edge_forgery}.get(name)
+            if name == 'local/traffic':
+                sample.update({field: facts[field] for field in ('receiver', 'client_version', 'ingress')})
+            elif name in ('local-proven/aio-revoke', 'node-one/mn-revoke') or name.endswith('/sub-served'):
+                from .rights import exercise
+                exercise(product, name, sample)
+            elif name.endswith('/sub-b64'):
+                source = name.rsplit('/', 1)[0] + '/sub-served'
+                sample['source'] = source
+                for phase in ('create', 'split', 'restore'):
+                    measurement = observed[source]['facts'][phase]
+                    sample[phase] = {role: {'https': measurement[role]['base64'],
+                                            'client': measurement[role]['import']}
+                                     for role in ('subject', 'control')}
+            elif name == 'local-proven/sub-compat':
+                from .subscriptions import compatibility
+                compatibility(product, sample)
+            elif name.startswith('local-proven/sub-ua-'):
+                policy = name.rsplit('-', 1)[1]
+                report = aio.panel_probe(product, name, 'ua-' + policy)['policy']
+                sample.update(report)
+                if report['policy'] != policy or set(report['comparisons']) != set(aio.REPRESENTATIONS):
+                    raise AssertionError('Проверены не все представления подписки')
+                for comparison in report['comparisons'].values():
+                    if (comparison['refusal_status'] != 403 or comparison['refusal_contains_subscription']
+                            or not comparison['standard_foreign_identical'] or not comparison['reference_sources_checked']
+                            or comparison['standard_status'] != 200 or comparison['foreign_status'] != 200):
+                        raise AssertionError('Нарушена политика User-Agent')
+            elif probe:
                 sample.update(probe(product))
             else:
                 from .node_management import manage
@@ -402,7 +436,10 @@ def failure(error, facts):
             'No space left', 'Failed to fetch', 'Could not resolve', 'not found', 'Permission denied',
             'error:', 'Error:', 'curl:', 'HTTP 403', 'HTTP 502', 'HTTP 503', 'timed out', 'timeout',
             'xray', 'nginx', 'apt-get', 'dpkg', 'certificate', 'ACME', 'local-node-name', 'fingerprint',
-            'unreachable', 'skip this node', 'routing', 'pack', 'address', 'Country for the check') if marker in text]
+            'unreachable', 'skip this node', 'routing', 'pack', 'address', 'Country for the check',
+            'DNS', 'resolve', 'TLS', '443', 'already in use', 'renewal', 'failed running', 'GitHub',
+            'Could not', 'download', 'checksum', 'signature', '404', '429', '502', '503', 'unexpected',
+            'Failed to', 'No route', 'Connection', 'reset', 'temporary failure', 'denied') if marker in text]
     chain = [error]
     while chain[-1].__context__ is not None and not chain[-1].__suppress_context__:
         previous = chain[-1].__context__
@@ -561,7 +598,8 @@ def execute(path, cell, archive):
                 steps.append(step)
                 selected.add(step['step_id'])
         packs = {}
-        for pack in matrix.PROTOCOL_PACKS if key == wizard else (1,):
+        default_pack = int(key.rsplit('-', 1)[1]) if key.startswith('subscriptions/pack-') else 1
+        for pack in matrix.PROTOCOL_PACKS if key == wizard else (default_pack,):
             tag = f'pack-{pack}' if key == wizard else key
             stage = path / tag.replace('/', '-')
             stage.mkdir(mode=0o700)

@@ -109,6 +109,27 @@ SUBSCRIPTION_PREVIEW_STATUS = 204
 # The Panel's own answer to a request with no User-Agent at all. The map's own
 # branch is the client branch, so this comes from the product, not the vhost.
 SUBSCRIPTION_ABSENT_HEADER_STATUS = 403
+# A refusal must not carry the subscription it refused. The scan compares the
+# refusal body with the bytes the same representation answered to a real client
+# header and to a foreign non-empty one, and reports only counts: the reference
+# bodies carry client credentials and never leave this process.
+SUBSCRIPTION_OVERLAP_WINDOW = 24
+SUBSCRIPTION_MIN_REFERENCE_TOKEN = 8
+SUBSCRIPTION_UUID_PATTERN = re.compile(
+    rb"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"
+)
+SUBSCRIPTION_LINK_PATTERN = re.compile(
+    rb"(?:vless|vmess|trojan|ss|ssr|hysteria2?|tuic|wireguard)://[^\s\"'<>]+"
+)
+SUBSCRIPTION_JSON_VALUE_PATTERN = re.compile(
+    rb'"(?i:(?:id|uuid|password|public[-_]?key|private[-_]?key|short[-_]?id|'
+    rb'short[-_]?uuid|address|server|sni))"\s*:\s*"([^"]+)"'
+)
+SUBSCRIPTION_YAML_VALUE_PATTERN = re.compile(
+    rb"^\s*(?:-\s*)?(?i:(?:id|uuid|password|public[-_]?key|private[-_]?key|"
+    rb"short[-_]?id|short[-_]?uuid|address|server|sni))\s*:\s*['\"]?([^'\"\s#]+)",
+    re.IGNORECASE | re.MULTILINE,
+)
 # The router patterns the Panel counts its subscription requests under. The base
 # path and the per-client path are registered separately, so both are read.
 SUBSCRIPTION_ROUTE_PATTERNS: Sequence[str] = (
@@ -892,17 +913,112 @@ def subscriptions(
     return facts
 
 
+def _reference_tokens(body: bytes) -> Set[bytes]:
+    """The subscription-specific values a refusal must not repeat."""
+    tokens: Set[bytes] = {
+        match.group(0) for match in SUBSCRIPTION_UUID_PATTERN.finditer(body)
+    }
+    tokens.update(match.group(0) for match in SUBSCRIPTION_LINK_PATTERN.finditer(body))
+    tokens.update(match.group(1) for match in SUBSCRIPTION_JSON_VALUE_PATTERN.finditer(body))
+    tokens.update(match.group(1) for match in SUBSCRIPTION_YAML_VALUE_PATTERN.finditer(body))
+    return {token for token in tokens if len(token) >= SUBSCRIPTION_MIN_REFERENCE_TOKEN}
+
+
+def _shared_window_count(
+    reference: bytes, candidate: bytes, size: int = SUBSCRIPTION_OVERLAP_WINDOW,
+) -> int:
+    """How many distinct fixed windows of the reference appear in the candidate."""
+    if len(reference) < size or len(candidate) < size:
+        return 0
+    windows = {
+        reference[index:index + size]
+        for index in range(len(reference) - size + 1)
+    }
+    return len({
+        candidate[index:index + size]
+        for index in range(len(candidate) - size + 1)
+        if candidate[index:index + size] in windows
+    })
+
+
+def subscription_refusal_scan(
+    refusal: bytes,
+    references: Sequence[bytes],
+    short_uuid: str,
+    representation: str,
+) -> Dict[str, Any]:
+    """Prove with counts only that a refusal carries no subscription material.
+
+    The reference bodies are the same representation served to the family client
+    and to a foreign non-empty header. A refusal that contained either body, a
+    link, a client credential, a UUID or any 24-byte run of the served document
+    would be a leak; none of those values is printed, only the number of hits.
+    """
+    bodies = [body for body in references if body]
+    sources = list(dict.fromkeys(bodies))
+    if representation == "base64":
+        decoded = [decode_subscription_list(body) for body in bodies]
+        sources = list(dict.fromkeys(sources + [body for body in decoded if body]))
+    tokens: Set[bytes] = set()
+    for source in sources:
+        tokens.update(_reference_tokens(source))
+    if short_uuid:
+        tokens.add(short_uuid.encode("utf-8"))
+    contained = any(source in refusal for source in sources)
+    token_hits = sum(1 for token in tokens if token in refusal)
+    shared_windows = sum(_shared_window_count(source, refusal) for source in sources)
+    return {
+        "refusal_bytes": len(refusal),
+        "refusal_reference_contained": contained,
+        "refusal_token_hits": token_hits,
+        "refusal_shared_windows": shared_windows,
+        "refusal_contains_subscription": bool(contained or token_hits or shared_windows),
+        "reference_sources_checked": len(sources),
+        "reference_tokens_checked": len(tokens),
+        "reference_windows_checked": sum(
+            max(0, len(source) - SUBSCRIPTION_OVERLAP_WINDOW + 1) for source in sources
+        ),
+    }
+
+
 def user_agent_policy(
     panel: Panel,
     user_agent: Optional[str],
     policy: str,
 ) -> Dict[str, Any]:
-    """Ask every representation for an answer while withholding or blanking the header."""
+    """Ask every representation with the withheld/blank header and its controls.
+
+    The legacy ``representations`` map keeps the refusal status per
+    representation. ``comparisons`` adds the safe counts: the status and size of
+    the standard and foreign non-empty header answers, whether those two bodies
+    agree, and how many tokens, windows or references of the served subscription
+    appear in the refused body (none may).
+    """
     short_uuid = default_user_short_uuid(panel)
-    facts: Dict[str, Any] = {"policy": policy, "representations": {}}
-    for name, template, _user_agent in REPRESENTATIONS:
-        response = fetch(panel.base_url, template.format(short_uuid=short_uuid), user_agent)
-        facts["representations"][name] = response["status"]
+    facts: Dict[str, Any] = {
+        "policy": policy,
+        "short_uuid_length": len(short_uuid),
+        "representations": {},
+        "comparisons": {},
+    }
+    for name, template, standard_user_agent in REPRESENTATIONS:
+        path = template.format(short_uuid=short_uuid)
+        refused = fetch(panel.base_url, path, user_agent)
+        standard = fetch(panel.base_url, path, standard_user_agent)
+        foreign = fetch(panel.base_url, path, FOREIGN_USER_AGENT)
+        scan = subscription_refusal_scan(
+            refused["body"], [standard["body"], foreign["body"]], short_uuid, name,
+        )
+        facts["representations"][name] = refused["status"]
+        facts["comparisons"][name] = {
+            "refusal_status": refused["status"],
+            **scan,
+            "standard_status": standard["status"],
+            "standard_bytes": len(standard["body"]),
+            "foreign_status": foreign["status"],
+            "foreign_bytes": len(foreign["body"]),
+            "standard_foreign_identical": standard["body"] == foreign["body"],
+        }
     return facts
 
 
