@@ -34,9 +34,15 @@ def continuity(panel, key, facts):
             product.wait_for_node_connection(key, False, multi_node.OUTAGE_TIMEOUT_SECONDS)
             if removing:
                 facts['phase'] = 'remove'
+                uid, = [uid for uid, row in before['nodes'].items() if row['name'] == topology.NODE_NODE_NAME]
+                owned = [ident for ident, row in before['hosts'].items() if row['nodes'] == [uid]]
+                if not owned or len(owned) != len(before['nodes'][uid]['inbounds']):
+                    raise AssertionError('Не подтверждён набор Host только удаляемой ноды')
                 command = ('from modules.api_client import GoWaveClient\n'
                            'client = GoWaveClient.management("/var/lib/gowave-auto-nginx/state.json")\n'
                            f'node, = [n for n in client.list_nodes() if n["name"] == {topology.NODE_NODE_NAME!r}]\n'
+                           f'if node["uuid"] != {uid!r}: raise SystemExit(1)\n'
+                           f'for ident in {owned!r}: client.delete_host(ident)\n'
                            'client.delete_node(node["uuid"])\n')
                 result = host.operator.run('cd /repo && python3 -', payload=command.encode())
                 facts['delete_exit'] = result.returncode

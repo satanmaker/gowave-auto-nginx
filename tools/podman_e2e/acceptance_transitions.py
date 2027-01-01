@@ -57,13 +57,6 @@ def transitions(rows: list[dict]) -> list[dict]:
         requires=['ssh', 'distinct-egress'],
         roles=['panel', 'local-node', 'remote-node-1', 'remote-node-2', 'client', 'receiver'])
 
-    for action, observation in (
-            ('outage', 'При остановке первой ноды остальные выходы работают до и после её запуска'),
-            ('remove-and-return', 'После удаления и возврата ноды сохранены прежние выходы и нет дублей')):
-        add('node-two/' + action, 'node-two', 'node-two', action, observation, 'node-management',
-            requires=['ssh', 'distinct-egress'],
-            roles=['panel', 'local-node', 'remote-node-1', 'remote-node-2', 'client', 'receiver'])
-
     for state in ('local-proven', 'expanded'):
         previous = []
         for case in BACKUPS:
@@ -145,6 +138,12 @@ def transitions(rows: list[dict]) -> list[dict]:
             before_expansion = steps['remote/add-first']['depends_on']
             if topology == 'aio' and key not in before_expansion:
                 before_expansion.append(key)
+    for action, observation in (
+            ('outage', 'При остановке первой ноды остальные выходы работают до и после её запуска'),
+            ('remove-and-return', 'После удаления и возврата ноды сохранены прежние выходы и нет дублей')):
+        add('node-two/' + action, 'node-two', 'node-two', action, observation, 'node-management',
+            requires=['ssh', 'distinct-egress'],
+            roles=['panel', 'local-node', 'remote-node-1', 'remote-node-2', 'client', 'receiver'])
     add('pilot/register', 'local', 'pilot-pair', 'node add', 'Доступ и регистрация пары на чистой установке',
         'node-management', profiles=['diagnostic'], requires=['ssh'], roles=['panel', 'remote-node-1'])
     add('pilot/remote-exit', 'pilot-pair', 'pilot-observed', 'subscribe-and-transfer',
