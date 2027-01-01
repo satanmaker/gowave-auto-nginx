@@ -75,7 +75,7 @@ def attempt(context, server_name):
             with context.wrap_socket(sock, server_hostname=server_name) as tls:
                 tls.sendall(
                     b"GET /node/xray/healthcheck HTTP/1.1\r\nHost: "
-                    + server_name.encode() + b"\r\nConnection: close\r\n\r\n"
+                    + valid_sni.encode() + b"\r\nConnection: close\r\n\r\n"
                 )
                 response = tls.recv(1024)
                 if not response:
@@ -131,6 +131,8 @@ with tempfile.TemporaryDirectory() as td:
         if cert:
             ctx.load_cert_chain(cert, key)
         return ctx
+
+    results['control'] = attempt(context(ca_file, cert_file, key_file), valid_sni)
 
     # MTLS-04: a self-signed client certificate the Node's CA never signed.
     results["untrusted_client"] = attempt(context(ca_file, untrusted_crt, untrusted_key), valid_sni)

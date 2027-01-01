@@ -116,6 +116,20 @@ def transition(product, key, facts):
                      tls13=positive['handshake_pass'], response=positive['response'])
         if index > 3:
             multi_node.case_mtls_verifier(cluster)
+            control = cluster.mtls_negatives()['control']
+            if control['outcome'] != 'HTTP_RESPONSE' or control['version'] != 'TLSv1.3':
+                raise ValueError('Не получен контрольный ответ через TLS 1.3')
+            facts['control_http'] = int(control['status_line'].split()[1])
+            if facts['control_http'] not in (200, 401):
+                raise AssertionError('Неожиданный контрольный ответ ноды')
+        if index == 8:
+            listener = host.remote.run("ss -H -ltnp 'sport = :3002 or sport = :443'")
+            listener.check_returncode()
+            rows = listener.stdout.splitlines()
+            facts['route'] = {'service_direct': any(b':3002 ' in row and b'gowave-node' in row for row in rows),
+                              'edge_nginx': any(b':443 ' in row and b'nginx' in row for row in rows)}
+            if not all(facts['route'].values()):
+                raise ValueError('Не подтверждены владельцы служебного и публичного портов')
         evidence = checks[index - 1](cluster)
         for field, value in evidence.items():
             if isinstance(value, (bool, int)):

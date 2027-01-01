@@ -1211,7 +1211,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/mtls.py
   baseline:
-    sha256: 607327ed5ea60a3ef89255e5836b42068c8aa7be7b6c95711d6098d91ebb0fe7
+    sha256: 39e8c97d6a696ff09f75c84e54a5733522201bc8a220234b97e9b7e6bb0b2828
     checks: []
   promise: 'Реализация tools/podman_e2e/mtls.py: Реальный Node принимает только допустимую TLS identity. '
   substitution: Podman driver опирается на sourced verify_node_mtls_health/extractor/crypto helper; это диагностика.
