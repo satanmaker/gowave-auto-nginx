@@ -847,10 +847,15 @@ run_one() {
     local cold_kvm="$VERIFY_KVM"
     local cold_cpus="$VERIFY_CPUS"
     local cold_memory_kib="$VERIFY_MEMORY_KIB"
-    [[ "$cold_boot_id" != "$install_boot_id" && "$cold_kernel" == "$install_kernel" ]] || {
-        echo "cold boot kept the install boot ID or changed the kernel" >&2
+    if [[ "$cold_boot_id" == "$install_boot_id" ]]; then
+        echo "cold boot kept the install boot ID" >&2
         exit 1
-    }
+    fi
+    if [[ "$cold_kernel" != "$install_kernel" ]]; then
+        printf 'cold boot changed the kernel: %q -> %q\n' "$install_kernel" "$cold_kernel" >&2
+        ssh_run "dpkg-query -W 'linux-image-*'" >&2 || true
+        exit 1
+    fi
     local cold_inode
     cold_inode="$(stat -c %i "$disk")"
     [[ "$cold_inode" == "$disk_inode" ]] || {
