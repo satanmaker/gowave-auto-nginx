@@ -506,6 +506,7 @@ def run(
                     thread.start()
                     threads.append(thread)
 
+                control = traffic_probe.ready_path(mixed_port, destination, label, 'mihomo', log_path)
                 offset = log_path.stat().st_size
                 try:
                     tcp = traffic_probe.transfer(
@@ -541,6 +542,7 @@ def run(
                     "udp": udp,
                     "binary_sha256": binary_sha256,
                     "readiness": readiness,
+                    "control": control,
                 })
     finally:
         config_path.unlink(missing_ok=True)

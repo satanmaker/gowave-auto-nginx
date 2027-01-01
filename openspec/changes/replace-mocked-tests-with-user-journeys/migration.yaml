@@ -1437,7 +1437,7 @@ sources:
     checks: []
 - path: tools/podman_e2e/protocol_client.py
   baseline:
-    sha256: e3dbbf40b4cbc8cdfd21a0383ef9b01b835953883d30fbb9940898fe141c4b4b
+    sha256: 89bcc52bf30db68bcdca9ad977587d27398e27f822094dae30615e5c4f7f9a28
     checks: []
   promise: Передача двумя поколениями Xray через выданные выходы.
   substitution: Новая проверка реальными процессами.
@@ -1447,7 +1447,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/protocol_mihomo.py
   baseline:
-    sha256: 8c5505d2f1de2f0656fa351961e3ee184a097ac4f1ce0c54a420ab159e33eb15
+    sha256: 8d7ea1c8e0399f675793d4eb9ce11dfaa15a80e1e4e08344dd5612916a28cdde
     checks: []
   promise: Передача через исходные правила Mihomo.
   substitution: Новый запуск реального клиента.
@@ -1804,7 +1804,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/traffic_probe.py
   baseline:
-    sha256: ef4e4dc70785f7881aa5a9310283c340a497782c94ecb84bb88472a090eb4ee1
+    sha256: 33c440ece9e3e2eb4bacdb0659c3b0947795bc8b66c3e8b781a14f6292d9a42a
     checks: []
   promise: 'Реализация tools/podman_e2e/traffic_probe.py: Настоящий Xray/Mihomo обменивается данными с receiver по выбранной
     записи. '

@@ -53,6 +53,9 @@ def xray(folder, ca, destination, work, udp, preset, bulk, result):
                         raise ValueError('binary')
                     sample = {'binary': binary, 'format': representation, 'label': label,
                               'binary_sha256': sha256(exe.read_bytes()).hexdigest()}
+                    result['current']['phase'] = 'control'
+                    sample['control'] = traffic.ready_path(port, destination, label, binary, work / 'engine.log',
+                                                           use_socks=protocol != 'http')
                     result['current']['phase'] = 'tcp'
                     sample['tcp'] = traffic.transfer(port, destination, label, binary, work / 'engine.log',
                                                      use_socks=protocol != 'http')

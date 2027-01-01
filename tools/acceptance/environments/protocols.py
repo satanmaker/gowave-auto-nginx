@@ -112,6 +112,17 @@ def execute_variant(product, cell, facts):
             sample = {'step': step, 'user': role, 'node': node or 'local', 'engine': binary,
                       'format': row['format'], 'network': label['network'], 'security': label['security']}
             results.append(sample)
+            sample['control'] = row['control']
+            for attempt in row['control']:
+                token = attempt['request_id']
+                seen = [entry for entry in map(json.loads, lines) if entry.get('request_id') == token]
+                if token in used or len(seen) != int(attempt['delivered']):
+                    raise AssertionError('Неверное число меток готовности у получателя')
+                if seen and (seen[0]['source_ip'] != source or seen[0].get('denied')):
+                    raise AssertionError('Контрольный запрос вышел с другой стороны')
+                used.add(token)
+            if not row['control'] or not row['control'][-1]['delivered']:
+                raise ValueError('Недостаточно данных о готовности')
             sizes = (524288, 2097152, 16777216) if (not pair and binary == 'xray' and
                      row['format'] == 'xray-json' and label['network'] == 'grpc') else ()
             if len(row.get('bulk', [])) != len(sizes):
