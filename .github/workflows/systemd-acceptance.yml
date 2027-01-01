@@ -18,6 +18,11 @@ on:
         type: choice
         options: ['none', 'MN-ENV-CONTRACT', 'AIO-INSTALL-WIZARD', 'PO-INSTALL-WIZARD', 'MN-PARTIAL-SUCCESS', 'MN-WIZARD-FLOW']
         default: 'none'
+      management:
+        description: Управление нодами после чистой установки
+        type: choice
+        options: ['none', 'panel-only']
+        default: 'none'
       capacity:
         description: Измерить вместимость четырёх ВМ вместо одиночного запуска
         type: boolean
@@ -113,7 +118,9 @@ jobs:
         set -Eeuo pipefail
         out="$RUNNER_TEMP/pilot"
         selection=pilot/remote-exit
-        if [[ "$WIZARD" != none ]]; then
+        if [[ '${{ inputs.management }}' == panel-only ]]; then
+          selection=PO-SQUAD,PO-SQUAD-REFUSED
+        elif [[ "$WIZARD" != none ]]; then
           selection="$WIZARD"
         elif [[ '${{ inputs.installation }}' == true ]]; then
           selection=AIO-INSTALL,PO-INSTALL,PO-HOST,PO-API

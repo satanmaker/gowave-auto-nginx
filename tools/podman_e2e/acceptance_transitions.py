@@ -7,6 +7,10 @@ from . import groups
 BACKUPS = ('MN-BACKUP', 'MN-BACKUP-VOL', 'MN-BACKUP-BAD', 'NEG-11-12', 'MN-RESTORE')
 CLEAN = {'aio': 'clean-aio', 'panel': 'clean-panel'}
 PROFILES = ['development', 'release', 'diagnostic', 'live-vps']
+NODE_MANAGEMENT_CASES = {
+    'MTLS-01', 'MTLS-02', 'MTLS-03', 'MTLS-04', 'MTLS-05', 'MTLS-06', 'MTLS-07', 'MTLS-08',
+    'MN-SSHKEY', 'MN-DUP-ADD', 'MN-ADD-NODE-REFUSED',
+}
 
 
 def transitions(rows: list[dict]) -> list[dict]:
@@ -38,12 +42,20 @@ def transitions(rows: list[dict]) -> list[dict]:
     add('panel/install', CLEAN['panel'], 'empty-panel', 'install panel-only',
         'Пустая Панель, нет локальной ноды и её трафика', 'installation', requires=['fresh-target'], roles=['panel'])
     add('panel/first', 'empty-panel', 'panel-one', 'node add', 'Первая регистрация и удалённый выход',
-        'node-management', requires=['ssh'], roles=['panel', 'remote-node-1'],
+        'node-management', requires=['ssh', 'distinct-egress'], roles=['panel', 'remote-node-1', 'client', 'receiver'],
         after=['empty-panel/po-host', 'empty-panel/po-api'])
     add('panel/second', 'panel-one', 'panel-pair', 'node add', 'Работает вторая удалённая нода',
         'node-management', requires=['ssh'], roles=['panel', 'remote-node-2'])
     add('panel/third', 'panel-pair', 'panel-three', 'node add', 'Три ноды при отдельной Панели',
         'node-management', requires=['four-targets'], roles=['panel', 'remote-node-3'])
+    add('node-management/add-first', 'local', 'node-one', 'node add',
+        'Локальный выход сохранён, первая удалённая нода добавлена', 'node-management',
+        requires=['ssh', 'distinct-egress'],
+        roles=['panel', 'local-node', 'remote-node-1', 'client', 'receiver'])
+    add('node-management/add-second', 'node-one', 'node-two', 'node add',
+        'Прежние выходы сохранены, вторая удалённая нода добавлена', 'node-management',
+        requires=['ssh', 'distinct-egress'],
+        roles=['panel', 'local-node', 'remote-node-1', 'remote-node-2', 'client', 'receiver'])
 
     for state in ('local-proven', 'expanded'):
         previous = []
@@ -81,7 +93,7 @@ def transitions(rows: list[dict]) -> list[dict]:
         elif topology == 'aio':
             state = 'local-proven'
         elif topology == 'multi-node':
-            state = 'expanded'
+            state = 'node-two' if row['id'] in NODE_MANAGEMENT_CASES else 'expanded'
         elif journey.startswith('PO-CASCADE'):
             state = 'panel-three' if 'FANOUT' in journey or 'SHARED' in journey else 'panel-pair'
         elif journey.startswith('PO-SQUAD'):

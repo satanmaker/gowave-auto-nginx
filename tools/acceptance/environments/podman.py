@@ -36,7 +36,7 @@ def _inspect(engine: Podman, name: str) -> dict:
 
 def _clients(step: dict) -> set[str]:
     clients = {item['client'] for item in step['matrix'] if item.get('client')}
-    if step['step_id'] in ('local/traffic', 'pilot/remote-exit'):
+    if 'distinct-egress' in step['capabilities']:
         clients.add('xray')
     return clients
 

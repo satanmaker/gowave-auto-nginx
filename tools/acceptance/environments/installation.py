@@ -19,6 +19,10 @@ from .podman_pair import Pair, PairEngine
 
 class PanelPair(Pair):
     echo_allow_sources = topology.PanelOnlyTopology.echo_allow_sources
+    install_script = topology.PanelOnlyTopology.install_script
+
+    def install(self):
+        return self.dispatch(self.install_script(), topology.INSTALL_TIMEOUT_SECONDS, 'panel-only-install')
 
 
 class SingleTarget(topology.AioTopology):
@@ -345,11 +349,21 @@ def observe(host, cell, archive, observed, fetch=None):
     observed[key]['status'] = 'PASS'
     for step in steps[1:]:
         name = step['step_id']
-        probe = {'empty-panel/po-host': empty_host, 'empty-panel/po-api': empty_api}[name]
+        blocked = [dep for dep in step['depends_on'] if observed[dep]['status'] != 'PASS']
+        if blocked:
+            observed[name] = {'status': 'BLOCKED', 'reason': ', '.join(blocked)}
+            continue
+        sample = {}
         try:
-            observed[name] = {'status': 'PASS', 'facts': probe(product)}
+            probe = {'empty-panel/po-host': empty_host, 'empty-panel/po-api': empty_api}.get(name)
+            if probe:
+                sample.update(probe(product))
+            else:
+                from .node_management import manage
+                manage(product, name, sample)
+            observed[name] = {'status': 'PASS', 'facts': sample}
         except Exception as error:
-            observed[name] = failure(error, {})
+            observed[name] = failure(error, sample)
             if hasattr(error, 'signum'):
                 raise
 
@@ -385,7 +399,7 @@ def podman_target(path, cell, archive, observed, state):
             prepare_support(Path(__file__).resolve().parents[3], context.harness_root)
             preparation.prepare_cell(context, engine)
             cls = EmptyPanel if panel else SingleTarget
-            if panel and 'remote-node-1' in cell['steps'][0]['roles']:
+            if panel and any('remote-node-1' in step['roles'] for step in cell['steps']):
                 cls = PanelPair
             if environment_add:
                 host = Pair(engine, distribution=cell['distribution'], vision_domain=None, node_vision_domain=None,
@@ -431,7 +445,7 @@ def qemu_target(path, cell, archive, observed, state):
     from .qemu_pair import Transport, deliver, deliver_ingress_probe, fetch_subscription
 
     key = cell['steps'][0]['step_id']
-    cell['single_target'] = 'remote-node-1' not in cell['steps'][0]['roles']
+    cell['single_target'] = not any('remote-node-1' in step['roles'] for step in cell['steps'])
     cell['verified_archive'] = archive
     cell['installations'] = [item for item in cell['installations'] if item['step_id'] == key]
 
@@ -448,7 +462,7 @@ def qemu_target(path, cell, archive, observed, state):
         context.artifact_dir = path / 'target'
         context.artifact_dir.mkdir(mode=0o700)
         preparation.prepare_cell(context, host.podman)
-        if key != 'panel/install':
+        if key != 'panel/install' or not cell['single_target']:
             host.engine_client()
         if key.startswith('installation/') and key != 'installation/mn-env-contract':
             root = host.operator.identity.parent
@@ -488,7 +502,12 @@ def execute(path, cell, archive):
     wizard = 'installation/aio-install-wizard'
     target = qemu_target if cell['environment'] == 'qemu' else podman_target
     for key in (s['step_id'] for s in cell['steps'] if not s['depends_on']):
-        steps = [s for s in cell['steps'] if s['step_id'] == key or key in s['depends_on']]
+        steps = []
+        selected = {key}
+        for step in cell['steps']:
+            if step['step_id'] == key or (step['depends_on'] and selected.issuperset(step['depends_on'])):
+                steps.append(step)
+                selected.add(step['step_id'])
         packs = {}
         for pack in matrix.PROTOCOL_PACKS if key == wizard else (1,):
             tag = f'pack-{pack}' if key == wizard else key
