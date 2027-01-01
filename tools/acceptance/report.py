@@ -46,7 +46,10 @@ def publish(path, cell, observed, *, cleanup, resource_observations=()):
             status = measured[0]['status'] if len(measured) == 1 else 'NOT_RUN'
             if len(measured) > 1:
                 status = 'FAIL' if any(m['status'] == 'FAIL' for m in measured) else 'INCOMPLETE'
-            combinations.append({**required, 'status': status, 'measurement_count': len(measured)})
+            combination = {**required, 'status': status, 'measurement_count': len(measured)}
+            if key.startswith('protocols/') and len(measured) == 1:
+                combination['request_id'] = measured[0]['request_id']
+            combinations.append(combination)
         if any(item['status'] == 'FAIL' for item in combinations):
             record = {**record, 'status': 'FAIL'}
         elif record['status'] == 'PASS' and any(item['status'] != 'PASS' for item in combinations):

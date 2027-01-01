@@ -101,7 +101,16 @@ def _installations(cell: dict, matrix: dict, full: bool):
         if key.startswith('protocols/'):
             variant = key.split('/')[1]
             topology, _, packs = next(item for item in _variants(matrix) if item[1] == variant)
+            catalog = list(_combinations(matrix, topology, packs, entry['protocol_catalog']))
+            if len(catalog) != topology['positive_case_counts'][variant]:
+                raise ValueError(f'{key}: неполная привязка к каталогу')
+            bindings_by_id = {row['journey_id']: row['step_id'] for row in catalog}
             rows = list(protocol_combinations(matrix, topology, packs, key))
+            if {row['journey_id'] for row in rows} != bindings_by_id.keys():
+                raise ValueError(f'{key}: набор историй не соответствует каталогу')
+            for row in rows:
+                row['catalog_step_id'] = bindings_by_id[row['journey_id']]
+            entry['protocol_catalog'] = bindings_by_id
             yield key, variant, ['aio', 'remote-node-1'] if '-' in variant else ['aio'], rows
         if key.startswith('subscriptions/pack-'):
             yield key, key.rsplit('-', 1)[1], ['aio'], []

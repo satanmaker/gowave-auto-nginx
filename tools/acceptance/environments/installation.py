@@ -216,6 +216,10 @@ def observe(host, cell, archive, observed, fetch=None):
     steps = cell['steps']
     key = steps[0]['step_id']
     facts = observed[key]['facts']
+    if key.startswith('protocols/'):
+        from .protocol_identity import prepare_controller
+        facts['phase'] = 'controller'
+        facts['controller'] = prepare_controller()
     facts['phase'] = 'before-install'
     facts['before'] = before_install(host.operator, archive, cell['delivery'])
     facts['remote_before'] = {remote.role: ssh_snapshot(remote, remote.login())

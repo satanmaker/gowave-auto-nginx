@@ -54,7 +54,8 @@ def execute_variant(product, cell, facts):
     if pair:
         expansion.expand(product, 'node-management/add-first', facts.setdefault('registration', {}))
     nodes = ('panel', 'node') if pair else ('',)
-    clients = protocol_identity.verify(product, facts.setdefault('identity', {}), cell['inputs']['matrix.yaml'])
+    clients = protocol_identity.verify(product, facts.setdefault('identity', {}), cell['inputs']['matrix.yaml'],
+                                       facts['controller'])
     sources = controls(host, nodes, facts.setdefault('controls', {}))
     used = set()
     results = facts['exchanges'] = []
@@ -148,7 +149,9 @@ def execute_variant(product, cell, facts):
                 udp = row['udp']
                 token = udp['request_id']
                 hits = [event for event in map(json.loads, lines) if event.get('payload_sha256') == udp['sent_sha256']]
-                sample['udp'] = {'request_id': token, 'matches': len(hits), 'delivered': udp['delivered']}
+                sample['udp'] = {'request_id': token, 'matches': len(hits), 'delivered': udp['delivered'],
+                                 'source_sha256': sha256(udp['source_ip'].encode()).hexdigest(),
+                                 'payload_sha256': udp['sent_sha256']}
                 if (token in used or len(hits) != 1 or hits[0].get('denied') or not udp['delivered']
                         or hits[0]['source_ip'] != source or udp['source_ip'] != source or hits[0]['payload_text'] != token):
                     raise AssertionError('Не подтверждён выход UDP')

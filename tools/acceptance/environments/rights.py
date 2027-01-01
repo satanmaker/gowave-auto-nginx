@@ -244,7 +244,7 @@ def exercise(product, key, facts, consume=record_profiles, *, protocols=False):
                     credentials[step, role] = values
                     if serving and step != 'create':
                         original = profiles['create', role]
-                        for name, _, _ in panel_surface.REPRESENTATIONS:
+                        for name in formats:
                             filename = name + '.payload'
                             from tools.podman_e2e.template_compat import same_body
                             if step == 'restore' or name == 'base64':

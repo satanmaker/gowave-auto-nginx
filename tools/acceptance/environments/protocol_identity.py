@@ -1,14 +1,27 @@
 """Сверка исполняемых файлов, геоданных и выбранных сторон Vision."""
 from hashlib import sha256
+import json
 import re
 import subprocess
+import sys
+from tempfile import TemporaryDirectory
 import zipfile
 import gzip
 
 from tools.podman_e2e import aio, client_image, matrix, multi_node, preparation, topology
 
 
-def verify(product, facts, expected_matrix):
+def prepare_controller():
+    with TemporaryDirectory() as home:
+        result = subprocess.run(
+            [sys.executable, '-s', '-m', 'tools.podman_e2e.preparation', '--cache', str(preparation.default_cache_dir())],
+            env={'HOME': home, 'PATH': '/usr/local/bin:/usr/bin:/bin'}, cwd=client_image.MATRIX_PATH.parents[2],
+            capture_output=True, check=True, timeout=300)
+    report = json.loads(result.stdout)
+    return {entry['id']: entry['sha256'] for entry in [*report['facts'], report['compatibility']]}
+
+
+def verify(product, facts, expected_matrix, controller):
     host = product.require_installed()
     data = matrix.load()
     facts['matrix_sha256'] = sha256(client_image.MATRIX_PATH.read_bytes()).hexdigest()
@@ -21,6 +34,8 @@ def verify(product, facts, expected_matrix):
         if name == 'singbox':
             continue
         archive = archives[name]
+        if sha256(archive.read_bytes()).hexdigest() != controller[name]:
+            raise AssertionError('Архив не совпадает с проверенным на контроллере')
         if name == 'mihomo':
             with gzip.open(archive) as source:
                 digest = sha256(source.read()).hexdigest()
@@ -38,6 +53,15 @@ def verify(product, facts, expected_matrix):
         targets.append((host.remote, host.node_protocol_pack, topology.NODE_VISION_DOMAIN))
     for operator, pack, domain in targets:
         sample = facts[operator.role] = {'pack': pack, 'vision': matrix.pack_includes_vision(pack)}
+        node = operator.run('set -Eeuo pipefail; pid=$(systemctl show gowave-node -p MainPID --value); '
+                            'exe=/proc/"$pid"/exe; test "$exe" -ef /opt/gowave-node/gowave-node || '
+                            'test "$exe" -ef /usr/local/bin/gowave-node; sha256sum "$exe"; "$exe" version')
+        node.check_returncode()
+        digest, version = node.stdout.decode().split('\n', 1)
+        sample['node_sha256'] = digest.split()[0]
+        sample['node_version'] = multi_node.parse_node_version(version).removeprefix('v')
+        if sample['node_version'] != data['product']['node_version']:
+            raise AssertionError('Запущена другая версия GoWave Node')
         result = operator.run('set -Eeuo pipefail; cd /opt/gowave-node; pid=$(pgrep -x rw-core); '
                               'test /proc/"$pid"/exe -ef rw-core; sha256sum /proc/"$pid"/exe geoip.dat geosite.dat; '
                               'nginx -T 2>&1')

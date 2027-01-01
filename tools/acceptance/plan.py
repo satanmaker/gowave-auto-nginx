@@ -92,6 +92,18 @@ def build_plan(load_registry, args):
             if dep not in required:
                 required.add(dep)
                 pending.append(dep)
+    catalog = {}
+    if any(key.startswith('protocols/') for key in required):
+        for step in steps.values():
+            if not step['matrix']:
+                continue
+            for journey in step['journey_ids']:
+                if journey in catalog:
+                    raise ValueError(f'{journey}: повторная привязка матрицы')
+                catalog[journey] = step
+        for key in required:
+            if key.startswith('protocols/'):
+                steps[key]['protocol_catalog'] = catalog
     graph = {key: step['depends_on'] for key, step in steps.items() if key in required}
     ordered = [steps[key] for key in TopologicalSorter(graph).static_order()]
     return {
@@ -99,7 +111,7 @@ def build_plan(load_registry, args):
         'identity_source': identity, 'selection_mode': 'selected' if diagnostic else 'full',
         'only': selected, 'state_origin': 'reused' if args.reuse else 'fresh',
         'distribution_kind': 'runtime-archive' if args.runtime_archive else 'checkout',
-        'cells': [{**{'distribution': name, 'steps': ordered},
+        'cells': [{**{'distribution': name, 'steps': [dict(step) for step in ordered]},
                    **({'keep_hours': keep_hours} if keep_hours is not None else {}),
                    **({'reuse': args.reuse} if args.reuse is not None and environment == 'qemu' else {})}
                   for name in systems],
