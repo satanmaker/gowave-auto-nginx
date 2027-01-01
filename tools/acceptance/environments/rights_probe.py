@@ -125,9 +125,11 @@ def main():
             save()
         if step == 'revoke':
             revoked = request('POST', endpoint + '/actions/revoke', {})
-            old = surface.fetch(edge, '/api/sub/' + subject['short'], surface.MOBILE_USER_AGENT, ca_file=ca)
-            facts['old_status'] = old['status']
-            if not revoked.get('subRevokedAt') or old['status'] != 404 or revoked['shortUuid'] == subject['short']:
+            facts['old_status'] = {name: surface.fetch(edge, template.format(short_uuid=subject['short']),
+                                                       agent, ca_file=ca)['status']
+                                   for name, template, agent in surface.REPRESENTATIONS}
+            if (not revoked.get('subRevokedAt') or set(facts['old_status'].values()) != {404}
+                    or revoked['shortUuid'] == subject['short']):
                 raise AssertionError('rotation')
             subject['short'] = revoked['shortUuid']
             save()

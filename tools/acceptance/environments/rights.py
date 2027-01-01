@@ -158,8 +158,12 @@ def exercise(product, key, facts, consume=None):
                         original = profiles['create', role]
                         for name, _, _ in panel_surface.REPRESENTATIONS:
                             filename = name + '.payload'
-                            if (step == 'restore' or name == 'base64') and (folder / filename).read_bytes() != (original / filename).read_bytes():
-                                raise AssertionError('Не восстановлено исходное представление')
+                            from tools.podman_e2e.template_compat import same_body
+                            if step == 'restore' or name == 'base64':
+                                identical = same_body(name, (folder / filename).read_bytes(), (original / filename).read_bytes())
+                                info[role][name]['original_document'] = identical
+                                if not identical:
+                                    raise AssertionError('Не восстановлено исходное представление')
                     if consume:
                         consume(step, role, folder, info[role])
                 if serving:
