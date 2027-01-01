@@ -121,12 +121,24 @@ def traffic_command(args: argparse.Namespace) -> int:
         workdir = Path(directory)
         workdir.chmod(0o700)
         try:
+            controls = []
             transfers = traffic_probe.xray_transfers(
-                args.payload_dir, args.ca, args.destination, workdir, timeout=90,
+                args.payload_dir, args.ca, args.destination, workdir, timeout=90, controls=controls,
                 match=lambda label: label.get("network") == "hysteria",
             )
             report["stage"] = "endpoint_diagnostics"
             diagnostics = traffic_probe.echo_diagnostics(args.destination)
+            report['control_attempts'] = len(controls)
+            if sum(item['delivered'] for item in controls) != len(transfers):
+                raise AssertionError('Нет подтверждения готовности каждого пути')
+            used = set()
+            for item in [*controls, *transfers]:
+                token = item['request_id']
+                hits = sum(event.get('request_id') == token for event in diagnostics['requests'])
+                denied = any(event.get('request_id') == token for event in diagnostics['denied'])
+                if token in used or denied or hits != int(item['delivered']):
+                    raise AssertionError('Несогласованные записи получателя')
+                used.add(token)
         except (SystemExit, Exception) as exc:
             report["elapsed_ms"] = round((time.monotonic() - started) * 1000)
             if isinstance(exc, traffic_probe.TransferFailure):
@@ -159,6 +171,7 @@ def traffic_command(args: argparse.Namespace) -> int:
     ]
     missing = sorted(item.get("request_id") for item in transfers if item.get("request_id") not in recorded)
     result = {
+        "control_attempts": len(controls),
         "profile_count": len(transfers),
         "delivered_count": len(delivered),
         "missing_request_ids": len(missing),

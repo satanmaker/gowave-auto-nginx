@@ -713,6 +713,7 @@ def xray_transfers(
     limit: Optional[int] = None,
     match: Optional[Callable[[Dict[str, str]], bool]] = None,
     body_bytes: int = 0,
+    controls: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """Run every served Xray profile and send a payload through each.
 
@@ -749,6 +750,9 @@ def xray_transfers(
                 proxy_port,
                 f"xray profile {index}",
             ):
+                if controls is not None:
+                    controls.extend(ready_path(proxy_port, destination, label, 'xray',
+                                               workdir / f'traffic-xray-{index}.log', use_socks=protocol != 'http'))
                 transfers.append(transfer(
                     proxy_port, destination, label, "xray",
                     workdir / f"traffic-xray-{index}.log",

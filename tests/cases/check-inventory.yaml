@@ -540,9 +540,9 @@ entries:
   path: tests/systemd/qemu_host_checks.py
   location: file
   kind: file
-  fingerprint: 3cba8fe0db4ff7b6ea6d7736e12a264ba67f0f5a68c12496916708b7147e5e73
+  fingerprint: 72d674aef7f9941c04c9e5a7e4c5899d7fcc493b7b5fb92e6b163109c57d74f3
   category: journey
-  behavior: Исполняемый компонент/скрипт стенда tests/systemd/qemu_host_checks.py.
+  behavior: Получение подписок и отдельная сверка готовности и однократной передачи Xray Hysteria2 по журналу получателя в QEMU.
   decision: keep
   rationale: Участвует в реальных интеграционных историях (Podman/QEMU/live); модульных тестов не содержит.
 - id: CHK-72b4df9988f9

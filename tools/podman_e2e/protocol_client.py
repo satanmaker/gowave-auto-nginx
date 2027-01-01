@@ -5,9 +5,13 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
-import subscription_probe as subscriptions
-import traffic_probe as traffic
-from protocol_udp import exchange
+if __package__:
+    from . import subscription_probe as subscriptions, traffic_probe as traffic
+    from .protocol_udp import exchange
+else:
+    import subscription_probe as subscriptions
+    import traffic_probe as traffic
+    from protocol_udp import exchange
 
 
 def xray(folder, ca, destination, work, udp, preset, bulk, result):
