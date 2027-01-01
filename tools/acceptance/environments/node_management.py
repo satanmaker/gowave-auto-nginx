@@ -59,7 +59,12 @@ def manage(product, key, facts):
                 operator = pair['panel' if node == 'panel' else 'remote-node-1']
                 listener = operator.run("ss -H -ltnp 'sport = :8443'", timeout=8)
                 sample[node] = listener.returncode == 0 and b'rw-core' in listener.stdout
-            if all(sample[node] for node in exits):
+                edge = operator.run("ss -H -ltnp 'sport = :443'", timeout=8)
+                sample[node + '_nginx'] = edge.returncode == 0 and b'nginx' in edge.stdout
+                route = operator.run(f'ip -j route get {host.plan.data_echo_ip}', timeout=8)
+                sample[node + '_route'] = (route.returncode == 0 and
+                                           json.loads(route.stdout)[0].get('prefsrc') == host.node_data_ip(node))
+            if all(sample[node + suffix] for node in exits for suffix in ('', '_nginx', '_route')):
                 surface = aio.panel_probe(product, key, 'surface')['surface']
                 sample['connected'] = surface['nodes']['connected_count']
                 if sample['connected'] == len(exits):
@@ -71,7 +76,17 @@ def manage(product, key, facts):
         with measure_phase(state, pair, phase, key):
             if phase == 'renewed-after-reboot':
                 fresh_install._refresh_subscriptions(product, key)
-            facts[phase] = {node: transfer(product, node, container) for node, container in exits.items()}
+            facts[phase] = {}
+            for node, container in exits.items():
+                try:
+                    facts[phase][node] = transfer(product, node, container)
+                except AssertionError:
+                    reply = json.loads(host.transfer_result.stdout)
+                    facts['delivery_failure'] = {'node': node, 'phase': phase, 'delivered': reply.get('delivered'),
+                                                 'status': reply.get('status'), 'markers': [marker for marker in (
+                                                     'timeout', 'refused', 'reset', 'EOF', 'dial', 'TLS', 'DNS')
+                                                     if marker in str(reply.get('reason', ''))]}
+                    raise
             if key == 'panel/first':
                 squad(product, facts.setdefault('permissions-after-reboot', {}))
             else:
