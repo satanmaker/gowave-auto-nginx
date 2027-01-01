@@ -367,7 +367,7 @@ entries:
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:QEMU remote exit
   kind: ci-step
-  fingerprint: c960346323f24faa21f019189d5b15b9a46e9e34226c4ec04181b267aa6138bd
+  fingerprint: d8ddf6fa21944cf0718b22d1e9c4c0bda80cc84fead6fa940de2fedb0c7afd3a
   category: ci-step
   behavior: Проверка выходов до и после перезагрузки, установок, управления нодами либо защиты HTTP-входа подписок.
   decision: keep

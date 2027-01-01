@@ -124,7 +124,7 @@ jobs:
         out="$RUNNER_TEMP/pilot"
         selection=pilot/remote-exit
         if [[ '${{ inputs.subscriptions }}' == edge ]]; then
-          selection=SUB-UA-ABSENT,SUB-UA-BLANK,SUB-EDGE,SUB-EDGE-BAD
+          selection=SUB-UA-ABSENT,SUB-UA-BLANK,SUB-EDGE,SUB-EDGE-BAD,SUB-COMPAT
         elif [[ '${{ inputs.management }}' == panel-only ]]; then
           selection=PO-UNREACHABLE,PO-SQUAD,PO-SQUAD-REFUSED
         elif [[ '${{ inputs.management }}' == expansion ]]; then
