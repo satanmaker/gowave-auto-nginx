@@ -452,8 +452,19 @@ def hook_journey(root, memory, tmpdir, hooks=None):
     for line in ('gh pr merge 1 --merge', 'git push --force-with-lease origin feature/x', 'rm -rf "$TARGET"'):
         command(line, 'ask')
     for line in ('git commit -m "block SECRET_KEY= and gh pr merge --merge"',
-                 'gh pr create --body "git push --force"', 'rg SECRET_KEY=', 'gh pr merge 1 --squash'):
+                 'gh pr create --body "git push --force"', 'rg SECRET_KEY='):
         command(line, 'allow')
+    command('gh pr merge 1 --squash', 'deny', 'match-head-commit')
+    git = ['git', '-C', root, '-c', 'user.name=sample', '-c', 'user.email=sample@users.noreply.github.com']
+    if hooks is None:
+        subprocess.run([*git, 'init', '-q', '-b', 'feature/revision'], check=True)
+        subprocess.run([*git, 'add', 'gowave-cleanup.sh'], check=True)
+        subprocess.run([*git, 'commit', '-qm', 'base'], check=True)
+    revision = subprocess.check_output([*git, 'rev-parse', 'HEAD'], text=True).strip()
+    merge = f'gh pr merge 1 --squash --match-head-commit {revision}'
+    command(merge, 'allow')
+    subprocess.run([*git, 'commit', '--allow-empty', '-qm', 'next'], check=True)
+    command(merge, 'deny', 'не совпадает с HEAD')
     privacy_repo = tmpdir / 'privacy-repo'
     subprocess.run(['git', 'init', '-q', '-b', 'feature/local', privacy_repo], check=True)
     subprocess.run(['git', '-C', str(privacy_repo), 'config', 'user.name', 'sample'], check=True)
