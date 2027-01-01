@@ -372,7 +372,7 @@ def observe(host, cell, archive, observed, fetch=None):
         if key.startswith('protocols/'):
             from .protocols import execute_variant
             facts['phase'] = 'protocols'
-            execute_variant(product, cell, facts)
+            observed[key]['measurements'] = execute_variant(product, cell, facts)
         elif standalone:
             from .rights import exercise
             facts['phase'] = 'subscriptions'

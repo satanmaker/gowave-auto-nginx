@@ -660,7 +660,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/acceptance_transitions.py
   baseline:
-    sha256: f6856bcad1376f176b868b7dee78cf5eab96c626eaa981b7b685ee6adaadeb22
+    sha256: fbeb8df8a7971b43f3f6a234f788376600838cee3b00e3958687da9dc22d10fd
     checks: []
   promise: Строить переходы по исходным наблюдениям.
   substitution: Граф зависимостей не подменяет результат установки.

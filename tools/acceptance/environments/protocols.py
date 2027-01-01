@@ -54,7 +54,7 @@ def execute_variant(product, cell, facts):
     if pair:
         expansion.expand(product, 'node-management/add-first', facts.setdefault('registration', {}))
     nodes = ('panel', 'node') if pair else ('',)
-    clients = protocol_identity.verify(product, facts.setdefault('identity', {}))
+    clients = protocol_identity.verify(product, facts.setdefault('identity', {}), cell['inputs']['matrix.yaml'])
     sources = controls(host, nodes, facts.setdefault('controls', {}))
     used = set()
     results = facts['exchanges'] = []
@@ -147,3 +147,21 @@ def execute_variant(product, cell, facts):
 
     key = 'node-one/sub-served' if pair else 'local-proven/sub-served'
     rights.exercise(product, key, facts.setdefault('subscriptions', {}), consume, protocols=True)
+    required = [row for row in cell['required_combinations'] if row['step_id'] == cell['steps'][0]['step_id']]
+    measurements = []
+    for sample in results:
+        fields = {field: sample[field] for field in ('node', 'network', 'security', 'engine', 'format', 'step', 'user')}
+        fields.update(panel_vision=bool(host.vision_domain), node_vision=bool(getattr(host, 'node_vision_domain', None)),
+                      protocol_pack=host.node_protocol_pack if sample['node'] == 'node' else host.protocol_pack)
+        for exchange in ('tcp', 'udp'):
+            if exchange not in sample:
+                continue
+            fields['exchange'] = exchange
+            matches = [row for row in required if fields.items() <= row.items()]
+            if len(matches) != 1:
+                raise AssertionError('Повтор или незапланированное сочетание')
+            required.remove(matches[0])
+            measurements.append({**matches[0], 'status': 'PASS', 'request_id': sample[exchange]['request_id']})
+    if required:
+        raise ValueError('Не выполнены все обязательства матрицы')
+    return measurements

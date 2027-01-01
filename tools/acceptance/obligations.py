@@ -40,6 +40,36 @@ def _combinations(matrix: dict, topology: dict, packs: dict, steps: dict):
                        'client_sha256': client['artifact']['sha256']}
 
 
+def protocol_combinations(matrix, topology, packs, key):
+    vision = next(item['packs'] for item in matrix['inbounds'] if item['id'] == 'VISION')
+    engines = [entry for entry in matrix['clients'] if entry.get('data_plane', True)]
+    for node, pack in packs.items():
+        for inbound in matrix['inbounds']:
+            if pack not in inbound['packs']:
+                continue
+            for client in engines:
+                name = client['id']
+                journey = topology['case_id_pattern'].format(node=node, inbound=inbound['id'], client=name)
+                formats = [(name, 'xray-json' if name == 'xray' else 'mihomo', ('tcp', 'udp'))]
+                if name == 'xray':
+                    formats.append((name, 'base64', ('tcp',)))
+                    if inbound['protocol'] in ('vless', 'trojan'):
+                        formats.append((name, 'json', ('tcp',)))
+                        legacy = matrix['compatibility_xray']
+                        formats.extend((legacy['id'], fmt, ('tcp',)) for fmt in legacy['consumes'])
+                for engine, fmt, exchanges in formats:
+                    for preset in ('create', 'split'):
+                        if preset == 'split' and fmt == 'base64':
+                            continue
+                        for user in ('subject', 'control') if inbound['id'] == 'REALITY' else ('subject',):
+                            for exchange in exchanges:
+                                yield {'step_id': key, 'journey_id': journey, 'node': node, 'protocol_pack': pack,
+                                       'panel_vision': packs.get('panel', packs.get('local')) in vision,
+                                       'node_vision': packs.get('node') in vision, 'inbound': inbound['id'],
+                                       'network': inbound['transport'], 'security': inbound['security'],
+                                       'engine': engine, 'format': fmt, 'step': preset, 'user': user, 'exchange': exchange}
+
+
 def _installations(cell: dict, matrix: dict, full: bool):
     steps = {step['step_id']: step for step in cell['steps']}
     bindings = {}
@@ -70,7 +100,9 @@ def _installations(cell: dict, matrix: dict, full: bool):
     for key, entry in steps.items():
         if key.startswith('protocols/'):
             variant = key.split('/')[1]
-            yield key, variant, ['aio', 'remote-node-1'] if '-' in variant else ['aio'], []
+            topology, _, packs = next(item for item in _variants(matrix) if item[1] == variant)
+            rows = list(protocol_combinations(matrix, topology, packs, key))
+            yield key, variant, ['aio', 'remote-node-1'] if '-' in variant else ['aio'], rows
         if key.startswith('subscriptions/pack-'):
             yield key, key.rsplit('-', 1)[1], ['aio'], []
         if key.startswith('installation/'):

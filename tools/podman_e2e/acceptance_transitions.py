@@ -166,7 +166,7 @@ def transitions(rows: list[dict]) -> list[dict]:
         if '-' in variant:
             roles.append('remote-node-1')
         add('protocols/' + variant, CLEAN['aio'], 'protocols-' + variant, 'install',
-            'Передача через наборы ' + variant, 'protocols', profiles=['diagnostic'],
+            'Передача через наборы ' + variant, 'protocols', profiles=['diagnostic', 'development', 'release'],
             requires=['fresh-target', 'product-cli', 'ssh', 'distinct-egress'], roles=roles)
     for pack in (2, 3, 4):
         add(f'subscriptions/pack-{pack}', CLEAN['aio'], f'subscriptions-{pack}', 'install',

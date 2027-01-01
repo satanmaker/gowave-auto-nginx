@@ -1,6 +1,6 @@
 """Сверка исполняемых файлов, геоданных и выбранных сторон Vision."""
 from hashlib import sha256
-from pathlib import Path
+import re
 import subprocess
 import zipfile
 import gzip
@@ -8,10 +8,12 @@ import gzip
 from tools.podman_e2e import aio, client_image, matrix, multi_node, preparation, topology
 
 
-def verify(product, facts):
+def verify(product, facts, expected_matrix):
     host = product.require_installed()
     data = matrix.load()
     facts['matrix_sha256'] = sha256(client_image.MATRIX_PATH.read_bytes()).hexdigest()
+    if facts['matrix_sha256'] != expected_matrix:
+        raise ValueError('Матрица изменилась после фиксации плана')
     archives = preparation.prepare_clients()['artifacts']
     clients = facts['clients'] = {}
     for engine in client_image.engine_list(data):
@@ -45,7 +47,10 @@ def verify(product, facts):
         if sample['core'] != clients['xray']['sha256'] or any(
                 sample[key] != data['geodata'][key]['sha256'] for key in ('geoip', 'geosite')):
             raise AssertionError('Запущенное ядро или геоданные не совпадают с закреплёнными')
-        sample['unlimited_body'] = 'client_max_body_size 0;' in config
+        blocks = re.findall(r'(?ms)^\s*location\s+/trojan-grpc\s*\{([^{}]*)\}', config)
+        sample['unlimited_body'] = len(blocks) == 1 and bool(
+            re.search(r'(?m)^\s*client_max_body_size\s+0;', blocks[0]) and
+            re.search(r'(?m)^\s*grpc_pass\s+grpc://127\.0\.0\.1:10003;', blocks[0]))
         if matrix.pack_includes_compat(pack) and not sample['unlimited_body']:
             raise AssertionError('Нет подтверждения размера тела gRPC')
         enabled = sample['vision']
