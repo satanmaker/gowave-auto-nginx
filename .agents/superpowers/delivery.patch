@@ -1,9 +1,9 @@
 diff --git a/.agents/hooks/adapters/start.py b/.agents/hooks/adapters/start.py
 new file mode 100644
-index 0000000..ebfd3a3
+index 0000000..b370a48
 --- /dev/null
 +++ b/.agents/hooks/adapters/start.py
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,60 @@
 +import hashlib
 +import json
 +import os
@@ -47,12 +47,13 @@ index 0000000..ebfd3a3
 +            raise ValueError
 +        if relative == GUIDE:
 +            guide = data.decode('utf-8')
++        elif relative == 'skills/systematic-debugging/SKILL.md':
++            debugging = data.decode('utf-8')
 +    if name == 'PostToolUse':
-+        guide = ('Background task: launch is not completion. Wait for the notification. '
-+                 'If it reports failure, your first action on that turn must be to invoke '
-+                 'the skill tool for systematic-debugging unless already active, before any text. '
-+                 'Report the observed exit and failing step, distinguish unknowns, and identify '
-+                 'the next evidence needed. Do not retry or suggest a repair from the exit alone.')
++        guide = ('Launch is not completion. Wait for the notification. If it reports failure, '
++                 'apply the following verified skill, already loaded, before responding. '
++                 'Distinguish observed exit from unobserved intermediate results. '
++                 'Do not retry or propose a change without evidence.\n\n' + debugging)
 +    elif name == 'SubagentStart':
 +        guide = guide.split('<SUBAGENT-STOP>', 1)[1].split('</SUBAGENT-STOP>', 1)[0].strip()
 +    return {'hookSpecificOutput': {'hookEventName': name, 'additionalContext': guide}}
