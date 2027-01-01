@@ -223,6 +223,14 @@ class EchoHandler(BaseHTTPRequestHandler):
             "expect_sha256": expected,
             "tls": tls_info,
         }
+        echo_size = self.headers.get('X-Echo-Bytes')
+        if echo_size is not None:
+            if echo_size not in ('524288', '2097152', '16777216') or int(echo_size) != len(body):
+                self._send_json(400, {'error': 'invalid-echo-size'})
+                return
+            response_body = (digest * ((len(body) + 63) // 64))[:len(body)]
+            event['echo_length'] = len(response_body)
+            event['echo_sha256'] = hashlib.sha256(response_body.encode('ascii')).hexdigest()
         log_event(event)
 
         if expected and expected != digest:
@@ -242,7 +250,9 @@ class EchoHandler(BaseHTTPRequestHandler):
             "match": True if expected else None,
             "headers": {key.lower(): value for key, value in self.headers.items()},
         }
-        if control.get("body") is not None:
+        if echo_size is not None:
+            payload['echo'] = response_body
+        elif control.get("body") is not None:
             payload["echo"] = control["body"]
         echo_bytes = int(control.get("echo_bytes") or 0)
         if echo_bytes > 0:

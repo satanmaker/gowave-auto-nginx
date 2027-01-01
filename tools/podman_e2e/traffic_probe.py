@@ -458,6 +458,7 @@ def transfer(
     body_bytes: int = 0,
     use_socks: bool = False,
     connected: Optional[Callable[[int, str], None]] = None,
+    bidirectional: bool = False,
 ) -> Dict[str, Any]:
     """POST one unique body through a local proxy, or directly when none is given.
 
@@ -513,6 +514,7 @@ def transfer(
                 "Host": destination,
                 "X-Request-Id": request_id,
                 "X-Expect-SHA256": digest,
+                **({'X-Echo-Bytes': str(body_bytes)} if bidirectional else {}),
                 "Content-Type": "text/plain",
                 "Connection": "close",
             },

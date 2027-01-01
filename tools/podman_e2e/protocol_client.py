@@ -61,9 +61,12 @@ def xray(folder, ca, destination, work, udp, preset, bulk, result):
                         sample['udp'] = exchange(socks, udp)
                         if bulk and label['network'] == 'grpc':
                             result['current']['phase'] = 'bulk'
-                            sample['bulk'] = [traffic.transfer(port, destination, label, binary, work / 'engine.log',
-                                              timeout=120, body_bytes=size, use_socks=protocol != 'http')
-                                              for size in (524288, 2097152, 16777216)]
+                            sample['bulk'] = []
+                            for size in (524288, 2097152, 16777216):
+                                result['current']['bytes'] = size
+                                sample['bulk'].append(traffic.transfer(
+                                    port, destination, label, binary, work / 'engine.log', timeout=120,
+                                    body_bytes=size, use_socks=protocol != 'http', bidirectional=True))
                     result['rows'].append(sample)
             path.unlink()
 

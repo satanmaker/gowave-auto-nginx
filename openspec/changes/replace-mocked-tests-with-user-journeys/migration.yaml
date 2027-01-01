@@ -29,7 +29,7 @@ sources:
   replacement: proven
 - path: tests/fixtures/echo_server.py
   baseline:
-    sha256: c95b6ffed22948ee5721f1dbd6e66bc1ef9945b78c54135b588e732a092e22aa
+    sha256: e9a3e3eed2c2619f72ec3177d77fdeafb34c383083ecbddacca7835bfb36f9fe
     checks: []
   promise: 'Опорный исполняемый компонент echo_server.py: HTTP/HTTPS receiver выдаёт marker и независимый счётчик доставки/source
     policy. Сохранить независимый receiver и его счётчики.'
@@ -1437,7 +1437,7 @@ sources:
     checks: []
 - path: tools/podman_e2e/protocol_client.py
   baseline:
-    sha256: 312a215dbeaed752f519297c65a789e2b8ada55c710d4310b236d3fc187417ee
+    sha256: e3dbbf40b4cbc8cdfd21a0383ef9b01b835953883d30fbb9940898fe141c4b4b
     checks: []
   promise: Передача двумя поколениями Xray через выданные выходы.
   substitution: Новая проверка реальными процессами.
@@ -1447,7 +1447,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/protocol_mihomo.py
   baseline:
-    sha256: 0924b45fc2344b2b0b75ff84a0da7548ec8312e43ab9b7a1bbe74b61674a85ca
+    sha256: 8c5505d2f1de2f0656fa351961e3ee184a097ac4f1ce0c54a420ab159e33eb15
     checks: []
   promise: Передача через исходные правила Mihomo.
   substitution: Новый запуск реального клиента.
@@ -1804,7 +1804,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/traffic_probe.py
   baseline:
-    sha256: 55759fa315359d8e876326834d4c447fb42a511b019ab903382c5d48e832ccf5
+    sha256: ef4e4dc70785f7881aa5a9310283c340a497782c94ecb84bb88472a090eb4ee1
     checks: []
   promise: 'Реализация tools/podman_e2e/traffic_probe.py: Настоящий Xray/Mihomo обменивается данными с receiver по выбранной
     записи. '

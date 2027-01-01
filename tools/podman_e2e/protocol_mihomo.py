@@ -427,6 +427,27 @@ def run(
                 raise SystemExit('Mihomo changed the served mode')
             if mode not in ('global', 'rule'):
                 raise SystemExit(f"the served Mihomo profile runs in mode {mode!r}, not rule")
+            import time
+            started = time.monotonic()
+            readiness = []
+            if mode == 'rule':
+                while True:
+                    api = http.client.HTTPConnection('127.0.0.1', controller_port, timeout=5)
+                    try:
+                        api.request('GET', '/providers/rules')
+                        providers = json.loads(api.getresponse().read())['providers']
+                    finally:
+                        api.close()
+                    missing = sum(not entry.get('ruleCount') for entry in providers.values())
+                    readiness.append({'seconds': round(time.monotonic() - started, 2),
+                                      'providers': len(providers), 'empty': missing})
+                    if providers and not missing:
+                        break
+                    if time.monotonic() - started >= 90:
+                        error = RuntimeError('rule-set not initialized')
+                        error.diagnostic = {'readiness': readiness}
+                        raise error
+                    time.sleep(1)
             for proxy in proxies:
                 label = traffic_probe.mihomo_label(proxy)
                 name = label["tag"]
@@ -507,6 +528,7 @@ def run(
                                         'lines': len(lines), 'truncated': len(events) > 40, 'events': events[-40:],
                                         'counts': {marker: sum(marker in event for event in events) for marker in markers}}
                     error.diagnostic['controller'] = samples
+                    error.diagnostic['readiness'] = readiness
                     raise
                 finally:
                     stop.set()
@@ -518,6 +540,7 @@ def run(
                     "tcp": tcp,
                     "udp": udp,
                     "binary_sha256": binary_sha256,
+                    "readiness": readiness,
                 })
     finally:
         config_path.unlink(missing_ok=True)

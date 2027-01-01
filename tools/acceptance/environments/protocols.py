@@ -112,6 +112,12 @@ def execute_variant(product, cell, facts):
             sample = {'step': step, 'user': role, 'node': node or 'local', 'engine': binary,
                       'format': row['format'], 'network': label['network'], 'security': label['security']}
             results.append(sample)
+            sizes = (524288, 2097152, 16777216) if (not pair and binary == 'xray' and
+                     row['format'] == 'xray-json' and label['network'] == 'grpc') else ()
+            if len(row.get('bulk', [])) != len(sizes):
+                raise AssertionError('Неполный набор двусторонних передач')
+            if binary == 'mihomo':
+                sample['readiness'] = row['readiness']
             for index, reply in enumerate([row['tcp'], *row.get('bulk', [])]):
                 token = reply['request_id']
                 if token in used or not reply['delivered'] or not reply['body_match'] or not reply['request_id_match']:
@@ -119,6 +125,14 @@ def execute_variant(product, cell, facts):
                 used.add(token)
                 receipt(lines, token, source, reply['sent_sha256'], reply['sent_bytes'],
                         sample.setdefault('tcp' if not index else 'bulk' + str(index), {}))
+                if index:
+                    event, = [entry for entry in map(json.loads, lines) if entry.get('request_id') == token]
+                    size = sizes[index - 1]
+                    if (reply['sent_bytes'] != size or reply['received_bytes'] != size
+                            or event['echo_length'] != size or reply['download_bytes'] != size
+                            or event['echo_sha256'] != reply['download_sha256']):
+                        raise AssertionError('Расхождение размеров или сумм двусторонней передачи')
+                    sample['bulk' + str(index)].update(download_bytes=size, download_sha256=reply['download_sha256'])
             if row['format'] in ('mihomo', 'xray-json') and binary != 'xray-old':
                 udp = row['udp']
                 token = udp['request_id']

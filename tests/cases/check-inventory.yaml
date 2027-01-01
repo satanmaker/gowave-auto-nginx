@@ -495,7 +495,7 @@ entries:
   path: tests/fixtures/echo_server.py
   location: file
   kind: file
-  fingerprint: fce93d1cf8c5d79e17cc430a3d5af9b08a3af87a6a6480561dd4f52dca64da19
+  fingerprint: 0f6a2fe797f54b1763a07cd958ce789fff5552a5926b9b2b36e58442f9366aa5
   category: journey
   behavior: Исполняемый компонент/скрипт стенда tests/fixtures/echo_server.py.
   decision: keep
