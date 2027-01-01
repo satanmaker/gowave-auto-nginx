@@ -33,7 +33,7 @@ def _withdraw_temporary_password(podman: Podman, container: str, case_id: str) -
         "passwd -l root >/dev/null\n"
         "sshd -t\n"
         "if systemctl is-active --quiet ssh.service; then\n"
-        "    systemctl reload ssh.service || systemctl restart ssh.service\n"
+        "    systemctl restart ssh.service\n"
         "elif ! systemctl is-active --quiet ssh.socket; then\n"
         "    echo 'SSH service and socket are not active' >&2\n"
         "    exit 1\n"
@@ -71,7 +71,7 @@ def _require_password_access_removed(podman: Podman, container: str, case_id: st
 
 def _withdraw_prepared_passwords(podman: Podman, host, case_id: str) -> None:
     containers = list(getattr(host, 'temporary_password_containers', ()))
-    host.temporary_password_containers = []
+    remaining = []
     first_error = None
     for container in containers:
         try:
@@ -79,6 +79,8 @@ def _withdraw_prepared_passwords(podman: Podman, host, case_id: str) -> None:
         except Exception as error:
             if first_error is None:
                 first_error = error
+            remaining.append(container)
+    host.temporary_password_containers = remaining
     if first_error is not None:
         raise first_error
 
@@ -88,18 +90,10 @@ def _withdraws_passwords(case_id: str, podman_index: int):
         @functools.wraps(function)
         def wrapper(*args, **kwargs):
             podman, host = args[podman_index], args[podman_index + 1]
-            failure = None
             try:
                 return function(*args, **kwargs)
-            except BaseException as error:
-                failure = error
-                raise
             finally:
-                try:
-                    _withdraw_prepared_passwords(podman, host, case_id)
-                except Exception:
-                    if failure is None:
-                        raise
+                _withdraw_prepared_passwords(podman, host, case_id)
         return wrapper
     return decorate
 

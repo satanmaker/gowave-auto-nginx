@@ -2155,11 +2155,11 @@ entries:
   requirement: Security and network isolation verification
 - id: CHK-32ac70c9863b
   path: tools/podman_e2e/fresh_install.py
-  location: _require_revocation:inline@986
+  location: _require_revocation:inline@980
   kind: embedded
   fingerprint: 5ac63a873baeaea12d47f179f3b0acbfd8c58b5ce0a68755b7e9d579eff95bf3
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт _require_revocation:inline@986 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт _require_revocation:inline@980 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
   requirement: Independent All-in-One acceptance topology; Independent Panel-only acceptance topology; Distributed Node VPS

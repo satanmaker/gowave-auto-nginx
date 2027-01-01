@@ -602,7 +602,7 @@ sources:
     6.3 podman-aio-20261220T140913-ebe801bf, 6.4 podman-aio-20261220T160506-bfda2cf3, а также статическими аудитами catalog/trace/gate/mock/harness_audit/source_syntax.'
   replacement: proven
   baseline:
-    sha256: 7af5b2284010777ff06d9c1161ac3318fd36f63c0564f205a18a6054c3d16f09
+    sha256: 7fe161da7f5b9aaa4c49e7f66c8c048d639b1b47e97f80d93b21e16474c37f87
     checks: []
 - path: tools/podman_e2e/cascade_probe.py
   baseline:
@@ -933,7 +933,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/fresh_install.py
   baseline:
-    sha256: aebf52a21f7a3ce1f50b7f4c5a88a1c3b0e130449e68e57f60d87b85f8e4ff1b
+    sha256: b727388d6af34aaf4888c4f9e441eb3bd81a00efb083b49198a51b7af247e517
     checks: []
   promise: Чистая установка из доставленного комплекта, трафик штатного пользователя при обоих состояниях Vision и отсутствие
     локальной ноды в Panel-only.
