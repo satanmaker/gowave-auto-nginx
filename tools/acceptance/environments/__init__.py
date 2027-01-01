@@ -5,6 +5,7 @@ def actions(environment, keys):
     supported = {'aio/install', 'panel/install', 'empty-panel/po-host', 'empty-panel/po-api',
                  'installation/mn-env-contract', 'installation/aio-install-wizard', 'installation/po-install-wizard',
                  'installation/mn-partial-success', 'installation/mn-wizard-flow'}
+    supported.add('local-proven/sub-compat')
     supported.update({'local/traffic', 'local-proven/sub-ua-absent', 'local-proven/sub-ua-blank',
                       'local-proven/sub-edge', 'local-proven/sub-edge-bad', 'empty-panel/mn-add-node-refused'})
     supported.update({'empty-panel/po-unreachable', 'panel/first', 'panel-one/po-squad', 'panel-one/po-squad-refused',

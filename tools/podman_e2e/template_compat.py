@@ -32,13 +32,12 @@ from modules import subscription_presets as presets  # noqa: E402
 from modules.api_client import GoWaveClient, GoWaveAPIError  # noqa: E402
 from tools.podman_e2e import panel_surface  # noqa: E402
 
-#: The endpoint each preset family is served by. Stash reads the Clash YAML, so
-#: its family is observed through the same endpoint as `clash`.
+#: The endpoint each preset family is served by.
 FAMILY_ENDPOINTS = {
     "xray-json": ("/api/sub/{uuid}/v2ray-json", panel_surface.XRAY_USER_AGENT),
     "mihomo": ("/api/sub/{uuid}/mihomo", panel_surface.MIHOMO_USER_AGENT),
     "singbox": ("/api/sub/{uuid}/singbox", panel_surface.SINGBOX_USER_AGENT),
-    "stash": ("/api/sub/{uuid}/clash", panel_surface.CLASH_USER_AGENT),
+    "stash": ("/api/sub/{uuid}/stash", "Stash"),
 }
 
 def before_image(row: dict) -> dict:
@@ -111,12 +110,61 @@ def parse_family(family: str, body: bytes) -> dict:
             for rule in rules
         )
         return {"parse_ok": True, "route_rules": len(rules), "has_exit": exits}
-    # Mihomo and Stash are YAML documents the Panel fills at `proxies:`.
-    return {
-        "parse_ok": "proxies:" in text and "rules:" in text,
-        "route_rules": text.count("\n  - ") if "rules:" in text else 0,
-        "has_exit": "proxy-groups:" in text or "proxies:" in text,
-    }
+    import yaml
+    try:
+        document = yaml.safe_load(text)
+    except yaml.YAMLError:
+        document = None
+    if not isinstance(document, dict) or not isinstance(document.get('rules'), list):
+        return {'parse_ok': False, 'route_rules': 0, 'has_exit': False}
+    rules = document['rules']
+    groups = {row['name']: row.get('proxies') or [] for row in document.get('proxy-groups') or []}
+    proxies = {row['name'] for row in document.get('proxies') or []
+               if row.get('type') not in ('direct', 'reject', None) and row.get('server') and row.get('port')}
+
+    def reachable(name, seen):
+        if name in seen or name in ('DIRECT', 'REJECT', 'REJECT-DROP', 'PASS'):
+            return False
+        if name in proxies:
+            return True
+        return any(reachable(member, seen | {name}) for member in groups.get(name, []))
+
+    def matches(kind, value):
+        domain = 'api.ip.sb'
+        if kind == 'DOMAIN':
+            return domain == value
+        if kind == 'DOMAIN-SUFFIX':
+            return domain == value or domain.endswith('.' + value)
+        if kind == 'DOMAIN-KEYWORD':
+            return value in domain
+        raise ValueError('Неизвестное условие маршрута')
+
+    target = ''
+    for rule in rules:
+        fields = [part.strip() for part in str(rule).split(',')]
+        if len(fields) == 2 and fields[0] in ('MATCH', 'FINAL'):
+            target = fields[1]
+            break
+        if len(fields) != 3:
+            break
+        kind, value, destination = fields
+        if kind == 'SCRIPT' and document.get('script', {}).get('shortcuts', {}).get(value) == "network == 'udp' and dst_port == 443":
+            continue
+        try:
+            if kind == 'RULE-SET':
+                provider = document.get('rule-providers', {}).get(value, {})
+                if provider.get('type') != 'inline' or provider.get('behavior') != 'classical':
+                    break
+                matched = any(matches(*item.split(',', 1)) for item in provider['payload'])
+            else:
+                matched = matches(kind, value)
+        except (TypeError, ValueError, KeyError):
+            break
+        if matched:
+            target = destination
+            break
+    return {'parse_ok': True, 'route_rules': len(rules), 'has_exit': reachable(target, set()),
+            'proxies': len(proxies), 'groups': len(groups), 'matched': bool(target)}
 
 
 def same_body(family: str, left: bytes, right: bytes) -> bool:

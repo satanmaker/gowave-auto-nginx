@@ -1710,7 +1710,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/template_compat.py
   baseline:
-    sha256: 3601e9549e8e1241b0124ade8affa23a455721eae1d54dcacfdd39767e2f21c8
+    sha256: 0ceede4f500fb352ad2c7cbca83006dc2f06b7106144adc79887969c9e4919ad
     checks: []
   promise: 'Реализация tools/podman_e2e/template_compat.py: Официальные clients принимают реальную подписку, шаблон восстанавливается
     после ошибки. '

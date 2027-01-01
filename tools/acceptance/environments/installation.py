@@ -385,6 +385,9 @@ def observe(host, cell, archive, observed, fetch=None):
                      'local-proven/sub-edge-bad': aio.case_subscription_edge_forgery}.get(name)
             if name == 'local/traffic':
                 sample.update({field: facts[field] for field in ('receiver', 'client_version', 'ingress')})
+            elif name == 'local-proven/sub-compat':
+                from .subscriptions import compatibility
+                compatibility(product, sample)
             elif probe:
                 sample.update(probe(product))
             else:
