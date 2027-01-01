@@ -367,9 +367,9 @@ entries:
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:QEMU remote exit
   kind: ci-step
-  fingerprint: 0ab882987c327aade6f602fa6a49ee05d481e9a51f2ed4feff5908ae653fae8a
+  fingerprint: b622ebe65467c7f5f4716c0be2f26a9f366a658b5df586710bd74cf91ab410f8
   category: ci-step
-  behavior: Проверка выхода через удалённую ноду до и после перезагрузки двух гостей.
+  behavior: Проверка выхода через удалённую ноду до и после перезагрузки двух ВМ либо двух чистых установок при ручном выборе.
   decision: keep
   rationale: Запускается общая команда с фактической передачей до независимого получателя.
 - id: CHK-17afd294c6b0
@@ -2153,13 +2153,24 @@ entries:
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Security and network isolation verification
-- id: CHK-1a1de42be8d6
+- id: CHK-32ac70c9863b
   path: tools/podman_e2e/fresh_install.py
-  location: _require_revocation:inline@852
+  location: _require_revocation:inline@980
   kind: embedded
   fingerprint: 5ac63a873baeaea12d47f179f3b0acbfd8c58b5ce0a68755b7e9d579eff95bf3
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт _require_revocation:inline@852 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт _require_revocation:inline@980 разобран статически (Python heredoc/shell).
+  decision: keep
+  rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
+  requirement: Independent All-in-One acceptance topology; Independent Panel-only acceptance topology; Distributed Node VPS
+    Deployment Verification; Independent Multi-Node acceptance topology
+- id: CHK-b3d950aa87ea
+  path: tools/podman_e2e/fresh_install.py
+  location: _require_password_access_removed:inline@60
+  kind: embedded
+  fingerprint: afa99a528b0b6bc00bcbf9cb326d34b95bc9bc1945ae975c9e70fbc82b2115ca
+  category: embedded-check
+  behavior: Встроенный исполняемый скрипт _require_password_access_removed:inline@60 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
   requirement: Independent All-in-One acceptance topology; Independent Panel-only acceptance topology; Distributed Node VPS

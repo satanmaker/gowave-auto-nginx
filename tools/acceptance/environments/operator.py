@@ -42,6 +42,25 @@ class Operator:
                         'cat > "$tmp"; sync "$tmp"; mv -T -- "$tmp" "$dst"; sync "$(dirname -- "$dst")"',
                         payload=data)
 
+    def inspect_cli(self, archive, delivery):
+        from hashlib import sha256
+        import json
+        import tarfile
+
+        with tarfile.open(archive, 'r:gz') as package:
+            manifest = package.extractfile('distribution.json').read()
+            if sha256(manifest).hexdigest() != delivery['runtime_manifest_sha256']:
+                raise ValueError('Манифест не совпадает с планом')
+            entry, = (item for item in json.loads(manifest)['files'] if item['path'] == 'gowave-auto.sh')
+            script = package.extractfile(entry['path']).read()
+        digest = sha256(script).hexdigest()
+        if digest != entry['sha256'] or not script:
+            raise ValueError('Команда установки не совпадает с манифестом')
+        result = self.run('set -eu; umask 077; cli=$(mktemp); trap \'rm -f -- "$cli"\' EXIT; '
+                          'cat > "$cli"; bash -n "$cli"; sha256sum < "$cli"', payload=script)
+        return {'sha256': digest, 'exit': result.returncode,
+                'verified': result.returncode == 0 and result.stdout.split() == [digest.encode(), b'-']}
+
     def login(self):
         result = self.run('id -u; test -t 0 && test -t 1', terminal=True)
         return {'exit': result.returncode, 'authenticated': result.returncode == 0 and result.stdout.splitlines()[-1:] == [b'0'],

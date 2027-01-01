@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import functools
 import json
 import re
 import secrets
@@ -21,6 +22,80 @@ LOCAL_NAME = 'Local Exit'
 # The wizard prints the protocol pack menu and closes it with the default in
 # brackets; the answer is the pack number.
 PACK_PROMPT = r'Select protocol pack[\s\S]*?Your choice \[[1-4]\]: '
+TEMP_PASSWORD_DROPIN = '/etc/ssh/sshd_config.d/00-e2e-password.conf'
+
+
+def _withdraw_temporary_password(podman: Podman, container: str, case_id: str) -> None:
+    result = podman.exec_bash(
+        container,
+        "set -Eeuo pipefail\n"
+        f"rm -f {TEMP_PASSWORD_DROPIN}\n"
+        "passwd -l root >/dev/null\n"
+        "sshd -t\n"
+        "if systemctl is-active --quiet ssh.service; then\n"
+        "    systemctl restart ssh.service\n"
+        "elif ! systemctl is-active --quiet ssh.socket; then\n"
+        "    echo 'SSH service and socket are not active' >&2\n"
+        "    exit 1\n"
+        "fi\n"
+        "port=$(sshd -T | awk '$1 == \"port\" && !seen { print $2; seen = 1 }')\n"
+        "[[ -n \"$port\" ]]\n"
+        "ready=0\n"
+        "for _ in {1..100}; do\n"
+        "    if (exec 3<>/dev/tcp/127.0.0.1/\"$port\") 2>/dev/null; then\n"
+        "        ready=1\n"
+        "        break\n"
+        "    fi\n"
+        "    sleep 0.1\n"
+        "done\n"
+        "(( ready ))\n",
+        check=False, timeout=60,
+    )
+    require(case_id, result.returncode == 0, 'temporary password access could not be withdrawn')
+
+
+def _require_password_access_removed(podman: Podman, container: str, case_id: str) -> None:
+    check = podman.exec_bash(
+        container,
+        "set -Eeuo pipefail\n"
+        f"[[ ! -e {TEMP_PASSWORD_DROPIN} ]]\n"
+        "[[ $(passwd -S root | awk '{print $2}') == L ]]\n"
+        "mode=$(sshd -T | awk 'tolower($1)==\"permitrootlogin\" {print tolower($2)}')\n"
+        "[[ -n \"$mode\" && \"$mode\" != yes ]]\n"
+        "systemctl is-active --quiet ssh.service || systemctl is-active --quiet ssh.socket\n",
+        check=False, timeout=30,
+    )
+    require(case_id, check.returncode == 0,
+            'temporary root password access remains usable after the wizard')
+
+
+def _withdraw_prepared_passwords(podman: Podman, host, case_id: str) -> None:
+    containers = list(getattr(host, 'temporary_password_containers', ()))
+    remaining = []
+    first_error = None
+    for container in containers:
+        try:
+            _withdraw_temporary_password(podman, container, case_id)
+        except Exception as error:
+            if first_error is None:
+                first_error = error
+            remaining.append(container)
+    host.temporary_password_containers = remaining
+    if first_error is not None:
+        raise first_error
+
+
+def _withdraws_passwords(case_id: str, podman_index: int):
+    def decorate(function):
+        @functools.wraps(function)
+        def wrapper(*args, **kwargs):
+            podman, host = args[podman_index], args[podman_index + 1]
+            try:
+                return function(*args, **kwargs)
+            finally:
+                _withdraw_prepared_passwords(podman, host, case_id)
+        return wrapper
+    return decorate
 
 
 class ComposedWizardTopology(topology.MultiNodeTopology):
@@ -161,6 +236,9 @@ def _read_core(podman: Podman, container: str, case_id: str) -> str:
 def _refresh_subscriptions(view, case_id: str) -> None:
     view._subscriptions = None
     view._subscription_error = ''
+    host = view.require_installed()
+    if hasattr(host, 'fetch_subscription'):
+        host.fetch_subscription(host, view)
     view.subscription_payloads(case_id)
     view.wait_tunnel_ready(case_id)
 
@@ -233,6 +311,11 @@ def _install_aio(product: aio.AioProduct) -> dict:
     ).create()
     product.host = host
     delivery = distribution_cases.deliver_candidate(host)
+    return wizard_aio(product, host, delivery)
+
+
+def wizard_aio(product, host, delivery, fetch=None):
+    case_id = product.install_case_id
     prompt = terminal_driver.Prompt
     prompts = [
         prompt('language', r'Select language / Выберите язык \[en/ru\]: ', 'en'),
@@ -283,6 +366,8 @@ def _install_aio(product: aio.AioProduct) -> dict:
             'the fresh node does not carry its required Hysteria2 record in state.json')
     versions = product.require_configured_versions()
     login = aio.case_panel_auth(product)
+    if fetch:
+        fetch(host, product)
     aio.case_subscriptions(product)
     product.wait_tunnel_ready(case_id)
     transfers = []
@@ -301,6 +386,13 @@ def _run_wizard(host, entrypoint, prompts, case_id, *, after_answer=None,
             '--env', f'GOWAVE_COUNTRY_LOOKUP_URL=http://{host.plan.echo_ip}:1/country',
             host.target_name, 'bash', entrypoint, *arguments]
     steps = []
+    if hasattr(host, 'operator'):
+        import shlex
+        command = shlex.join(['env', *(f'{k}={v}' for k, v in host.install_environment().items()), 'PAGER=cat',
+                              'PYTHONDONTWRITEBYTECODE=1', 'GOWAVE_REACHABILITY=never', f'GOWAVE_COUNTRY_LOOKUP_URL=http://{host.plan.echo_ip}:1/country',
+                              'bash', entrypoint, *arguments])
+        argv = [*host.operator.command(terminal=True), command]
+        host.wizard_steps = steps
     started = time.monotonic()
     with terminal_driver.TerminalDriver(argv, timeout=driver_timeout) as terminal:
         for prompt in prompts:
@@ -308,10 +400,12 @@ def _run_wizard(host, entrypoint, prompts, case_id, *, after_answer=None,
                 terminal.expect(prompt.pattern, timeout_seconds=prompt.timeout_seconds, name=prompt.name)
                 if before_send is not None:
                     before_send(prompt, terminal)
+                if hasattr(host, 'wizard_access'):
+                    host.wizard_access(prompt.name)
                 terminal.send(prompt.answer, secret=prompt.secret)
             except terminal_driver.TerminalDriverError as error:
                 host.context.evidence_text(
-                    f'{case_id.lower()}-wizard-failure.txt', terminal.transcript(),
+                    f'{case_id.lower()}-wizard-failure.txt', f'completed={steps!r}; expected={prompt.name}',
                 )
                 raise AssertionError(
                     f'{case_id}: wizard did not complete prompt {prompt.name}: {error}'
@@ -370,6 +464,13 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
     isolated, podman, host, product, delivery = _panel_only_stand(
         context, distribution, panel_version, 'panel-only-wizard',
     )
+    evidence = wizard_panel(podman, host, product, delivery)
+    require(PANEL_ONLY_CASE_ID, not isolated.run_cleanup(), 'could not clean up Panel-only target')
+    return evidence
+
+
+@_withdraws_passwords(PANEL_ONLY_CASE_ID, 0)
+def wizard_panel(podman, host, product, delivery):
     fingerprint, password = cascade_initial.prepare_ssh(host)
     prompt = terminal_driver.Prompt
     prompts = [
@@ -399,6 +500,7 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
     case_id = PANEL_ONLY_CASE_ID
     product.outcome, steps = _run_wizard(host, delivery['entrypoint'], prompts, case_id,
                                          expected_code=0)
+    _withdraw_prepared_passwords(podman, host, case_id)
     for question, count in (('Select deployment scheme', 1), ('Panel domain (', 1),
                             ('Node 1 primary domain (', 1), ('Node 1 REALITY domain (', 2)):
         require(case_id, product.outcome.stdout.count(question) == count,
@@ -427,6 +529,7 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
             'the Panel-only state did not record the remote node pack 1 against its UUID')
     host_shape = panel_only.case_host_shape(product)
     _require_revocation(podman, host.node_name, case_id)
+    _require_password_access_removed(podman, host.node_name, case_id)
     product.case_topology = matrix.MULTI_NODE
     _refresh_subscriptions(product, case_id)
     core = _read_core(podman, host.node_name, case_id)
@@ -434,7 +537,6 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
     for inbound, client in matrix.tuples(product.matrix, 1):
         facts = _matrix_transfer(product, inbound, client, node='node', deployed_core=core)
         transfers.append({key: facts[key] for key in ('client', 'inbound', 'status', 'source_ip')})
-    require(case_id, not isolated.run_cleanup(), 'could not clean up Panel-only target')
     return {'delivery': delivery, 'prompts': steps, 'versions': versions, 'login_status': login,
             'node_count': nodes['count'], 'node_uuid': node_uuid, 'resolved_ssh_endpoint': nodes['endpoints'][0],
             'traffic_listeners': host_shape['traffic_listeners'],
@@ -447,13 +549,25 @@ def partial_onboarding(context: RunContext, distribution: str, panel_version: st
     isolated, podman, host, product, delivery = _panel_only_stand(
         context, distribution, panel_version, 'partial-onboarding',
     )
+    evidence = wizard_partial(isolated, podman, host, product, delivery, distribution, panel_version)
+    require(case_id, not isolated.run_cleanup(), 'could not clean up partial installation stand')
+    return evidence
+
+
+@_withdraws_passwords(PARTIAL_SUCCESS_CASE_ID, 1)
+def wizard_partial(isolated, podman, host, product, delivery, distribution, panel_version):
+    case_id = PARTIAL_SUCCESS_CASE_ID
     fingerprint, password = cascade_initial.prepare_ssh(host)
     failed_container = isolated.resource_name('node-refused')
     failed_domains = (topology.NODE2_DOMAIN, topology.NODE2_REALITY_DOMAIN)
     failed_address = host.plan.second_node_ip
-    host.start_secondary_node(failed_container, failed_address, failed_domains)
-    target_image.assert_clean(podman, failed_container)
-    host.add_dns_records({domain: {'A': [failed_address]} for domain in failed_domains})
+    if not hasattr(host, 'remote2'):
+        host.start_secondary_node(failed_container, failed_address, failed_domains)
+        target_image.assert_clean(podman, failed_container)
+        host.add_dns_records({domain: {'A': [failed_address]} for domain in failed_domains})
+    else:
+        host.remote2.run('set -eu; test ! -e /opt/gowave; test ! -e /opt/gowave-node; '
+                         'test ! -e /etc/nginx; test ! -e /usr/local/bin/xray').check_returncode()
     wrong_fingerprint, _ = cascade_initial.prepare_ssh(host, container=failed_container)
     require(case_id, wrong_fingerprint != fingerprint,
             'duplicate host keys would not exercise the refusal')
@@ -493,6 +607,7 @@ def partial_onboarding(context: RunContext, distribution: str, panel_version: st
     ]
     product.outcome, steps = _run_wizard(host, delivery['entrypoint'], prompts, case_id,
                                          expected_code=2)
+    _withdraw_prepared_passwords(podman, host, case_id)
     output = product.outcome.stdout
     status = product.outcome.returncode
     failed_reason = f'The fingerprint does not match; refusing to authorise a key on {failed_domains[0]}.'
@@ -511,6 +626,7 @@ def partial_onboarding(context: RunContext, distribution: str, panel_version: st
     require(case_id, 'BEGIN OPENSSH PRIVATE KEY' not in output,
             'private key material leaked to the terminal transcript')
     _require_revocation(podman, failed_container, case_id)
+    _require_password_access_removed(podman, failed_container, case_id)
     _require_panel_temp_clean(podman, host, case_id)
     view = _panel_view(podman, distribution, panel_version, host, case_id, product.outcome)
     versions = view.require_panel_version()
@@ -518,8 +634,8 @@ def partial_onboarding(context: RunContext, distribution: str, panel_version: st
     node_uuid = nodes['uuids'][NODE1_NAME]
     require(case_id, nodes['connected'].get(NODE1_NAME) is True,
             'the successful sibling is not connected in the Panel')
-    require(case_id, f'registered and verified in the Panel (uuid {node_uuid})' in output,
-            'the successful UUID did not match the Panel')
+    require(case_id, NODE1_NAME in output and f'{host.node_domain}: registered and verified in the Panel (uuid {node_uuid})' in output,
+            'the successful name, SSH domain or UUID did not match the Panel')
     require(case_id, nodes['endpoints'] == [f'{host.plan.node_ip}:3002'],
             'Panel did not retain the resolved SSH address of the successful node')
     state = _state_document(podman, host, case_id)
@@ -535,13 +651,13 @@ def partial_onboarding(context: RunContext, distribution: str, panel_version: st
             and failed_domains[0] not in [entry.get('name') for entry in state_nodes],
             'the failed node was recorded as registered')
     _require_revocation(podman, host.node_name, case_id)
+    _require_password_access_removed(podman, host.node_name, case_id)
     core = _read_core(podman, host.node_name, case_id)
     _refresh_subscriptions(view, case_id)
     receipts = []
     for inbound, client in matrix.tuples(view.matrix, 1):
         fact = _matrix_transfer(view, inbound, client, node='node', deployed_core=core)
         receipts.append({key: fact[key] for key in ('client', 'inbound', 'status', 'source_ip')})
-    require(case_id, not isolated.run_cleanup(), 'could not clean up partial installation stand')
     return {'delivery': delivery, 'prompts': steps, 'versions': versions,
             'exit': status, 'partial_success_exit_code': status,
             'failed_node': failed_domains[0], 'failed_phase': 'confirm_fingerprint',
@@ -577,6 +693,14 @@ def composed_wizard(context: RunContext, distribution: str, panel_version: str |
     ).create()
     host.start_second_node()
     delivery = distribution_cases.deliver_candidate(host)
+    evidence = wizard_flow(podman, host, delivery, distribution, panel_version)
+    require(case_id, not isolated.run_cleanup(), 'could not clean up composed wizard stand')
+    return evidence
+
+
+@_withdraws_passwords(WIZARD_FLOW_CASE_ID, 0)
+def wizard_flow(podman, host, delivery, distribution, panel_version):
+    case_id = WIZARD_FLOW_CASE_ID
     fingerprint1, password1 = cascade_initial.prepare_ssh(host)
     fingerprint2, password2 = cascade_initial.prepare_ssh(host, container=host.node2_name)
     require(case_id, fingerprint1 != fingerprint2,
@@ -664,7 +788,7 @@ def composed_wizard(context: RunContext, distribution: str, panel_version: str |
                 'local_uuid': local_uuid,
                 'core_local': core_local,
                 'uuids_before': {LOCAL_NAME: local_uuid},
-                'previous_before': previous_before,
+                'previous_before': previous_before, 'saved_view': before_view,
             })
             return
         if current.name != 'retry-offer':
@@ -715,7 +839,8 @@ def composed_wizard(context: RunContext, distribution: str, panel_version: str |
 
         core_node1 = _read_core(podman, host.node_name, case_id)
         _refresh_subscriptions(partial_view, case_id)
-        previous_after_partial = [_reality_transfer(partial_view, 'xray', 'panel', core_local)]
+        previous_after_partial = [_reality_transfer(observed['saved_view'], 'xray', 'panel', core_local),
+                                  _reality_transfer(partial_view, 'xray', 'panel', core_local)]
         new_after_partial = [
             _reality_transfer(partial_view, 'xray', 'node', core_node1),
             _reality_transfer(partial_view, 'mihomo', 'node', core_node1),
@@ -737,6 +862,7 @@ def composed_wizard(context: RunContext, distribution: str, panel_version: str |
         host, delivery['entrypoint'], prompts, case_id,
         before_send=before_send, expected_code=0, arguments=(), driver_timeout=2400.0,
     )
+    _withdraw_prepared_passwords(podman, host, case_id)
     output = outcome.stdout
     require(case_id, outcome.returncode == 0,
             f'the composed wizard exited {outcome.returncode}, expected 0')
@@ -767,6 +893,8 @@ def composed_wizard(context: RunContext, distribution: str, panel_version: str |
             'a secret leaked to the terminal transcript')
     _require_revocation(podman, host.node_name, case_id)
     _require_revocation(podman, host.node2_name, case_id)
+    _require_password_access_removed(podman, host.node_name, case_id)
+    _require_password_access_removed(podman, host.node2_name, case_id)
     _require_panel_temp_clean(podman, host, case_id)
 
     local_uuid = observed['local_uuid']
@@ -808,15 +936,15 @@ def composed_wizard(context: RunContext, distribution: str, panel_version: str |
 
     core_node2 = _read_core(podman, host.node2_name, case_id)
     _refresh_subscriptions(final_view, case_id)
-    previous_after_retry = [_reality_transfer(final_view, 'xray', 'panel', core_local)]
+    previous_after_retry = [_reality_transfer(observed['saved_view'], 'xray', 'panel', core_local),
+                            _reality_transfer(final_view, 'xray', 'panel', core_local)]
     node1_after_retry = [_reality_transfer(final_view, 'xray', 'node', observed['core_node1'])]
     node2_after_retry = [
         _reality_transfer(final_view, 'xray', 'node2', core_node2),
         _reality_transfer(final_view, 'mihomo', 'node2', core_node2),
     ]
-    require(case_id, not isolated.run_cleanup(), 'could not clean up composed wizard stand')
     return {
-        'delivery': delivery, 'prompts': steps, 'versions': versions,
+        'delivery': delivery, 'prompts': steps, 'versions': versions, 'exit': outcome.returncode,
         'uuids_before': observed['uuids_before'],
         'uuids_after_partial': observed['uuids_after_partial'],
         'uuids_after_retry': {

@@ -597,7 +597,7 @@ def measure_phase(state, operators, phase, step_id):
 
     def capture(edge):
         for name, operator in operators.items():
-            role = 'aio' if name == 'panel' else name
+            role = 'aio' if name == 'panel' and 'aio' in initial else name
             guest = state['guests'][name]
             row = {'installation_id': initial[role]['installation_id'], 'role': role,
                    'phase': phase, 'edge': edge, 'step_id': step_id}
@@ -624,6 +624,15 @@ def preflight(cell, owner, journey=None):
     steps = cell['steps']
     network = journey is not None or steps[-1]['step_id'] == 'pilot/remote-exit'
     supported = {'panel', 'local-node', 'remote-node-1'}
+    single = not any('remote-node-1' in step['roles'] for step in steps)
+    roles = ('panel',) if single else ('panel', 'remote-node-1')
+    if any('remote-node-2' in step['roles'] for step in steps):
+        supported.add('remote-node-2')
+        roles += ('remote-node-2',)
+    inspect_cli = any('product-cli' in step['capabilities'] for step in steps)
+    if inspect_cli and 'verified_archive' in cell:
+        supported.add('operator')
+        capability.add('product-cli')
     if network:
         capability.add('distinct-egress')
         supported.update(('client', 'receiver'))
@@ -670,8 +679,8 @@ def preflight(cell, owner, journey=None):
         budget = facts['host_budget'] = {
             'cpus': sorted(os.sched_getaffinity(0)), 'available_bytes': available,
             'disk_free_bytes': shutil.disk_usage(workspace).free,
-            'required_memory_bytes': (2 * resources[1] + 2) * 2**30 + 512 * 2**20,
-            'required_disk_bytes': (14 + (10 if keep_hours else 0)) * 2**30,
+            'required_memory_bytes': (len(roles) * resources[1] + 2) * 2**30 + len(roles) * 256 * 2**20,
+            'required_disk_bytes': (4 + 5 * len(roles) * (2 if keep_hours else 1)) * 2**30,
         }
         if (len(budget['cpus']) < 2 or available < budget['required_memory_bytes']
                 or budget['disk_free_bytes'] < budget['required_disk_bytes']):
@@ -681,7 +690,8 @@ def preflight(cell, owner, journey=None):
         root = Path(tempfile.mkdtemp(prefix='gw-', dir=workspace))
         stack = ExitStack()
         with stack:
-            roles = ('panel', 'remote-node-1')
+            if (reuse_id or keep_hours) and len(roles) != 2:
+                raise ValueError('Диагностический снимок доступен только для пары ВМ')
             services = None
             operators = {}
             guests = []
@@ -727,6 +737,12 @@ def preflight(cell, owner, journey=None):
                     data['host_cpus'] = sorted(os.sched_getaffinity(data['pid']))
                     if data['host_cpus'] != budget['guest_cpus']:
                         raise ValueError('Нарушен резерв CPU хоста')
+                if inspect_cli and 'verified_archive' in cell:
+                    facts['cli'] = {role: operator.inspect_cli(cell['verified_archive'], cell['delivery'])
+                                    for role, operator in operators.items()}
+                    if not all(item['verified'] for item in facts['cli'].values()):
+                        missing.update({step['step_id']: 'Не подтверждено: product-cli' for step in steps
+                                        if 'product-cli' in step['capabilities']})
                 if services:
                     services.measure(operators, facts)
                 if journey is not None and not missing:
@@ -734,7 +750,7 @@ def preflight(cell, owner, journey=None):
                     installation, = cell['installations']
                     samples = facts.setdefault('resource_observations', [])
                     for guest, data in facts['guests'].items():
-                        role = 'aio' if guest == 'panel' else guest
+                        role = 'aio' if guest == 'panel' and 'aio' in installation['roles'] else guest
                         if role not in installation['roles']:
                             raise ValueError('Гость пилота отсутствует в плане установки')
                         samples.append({'installation_id': installation['installation_id'], 'role': role,

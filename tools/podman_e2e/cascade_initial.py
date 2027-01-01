@@ -47,6 +47,11 @@ def _direct_transports(protocol_pack: int) -> list[str]:
 
 def prepare_ssh(host: topology.MultiNodeTopology, *, container: str | None = None) -> tuple[str, str]:
     container = container or host.node_name
+    prepared = getattr(host, 'temporary_password_containers', None)
+    if prepared is None:
+        prepared = host.temporary_password_containers = []
+    if container not in prepared:
+        prepared.append(container)
     password = secrets.token_urlsafe(32)
     register_secret(password)
     host.podman.exec_bash(

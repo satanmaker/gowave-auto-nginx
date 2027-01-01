@@ -48,10 +48,10 @@ def main() -> int:
             context = preparation(plan, product, args.preparation)
             cells = freeze(plan, context, args.output_dir)
             from .acceptance.environments import actions
-            inspect, handlers = actions(plan['environment'])
+            inspect, _ = actions(plan['environment'], ())
             results = []
             for path, cell in cells:
-                inspection_cell = cell.copy()
+                inspection_cell = {**cell, 'verified_archive': archive}
                 if not args.preflight:
                     inspection_cell.pop('keep_hours', None)
                 results.append(inspect_cell(path, inspection_cell, inspect))
@@ -64,6 +64,7 @@ def main() -> int:
                 observed = {key: value for key, value in inspection['steps'].items() if value['status'] != 'READY'}
                 cleanup = inspection['cleanup']
                 keys = [step['step_id'] for step in cell['steps']]
+                _, handlers = actions(plan['environment'], tuple(keys))
                 resources = ()
                 if ready and plan['profile'] == 'diagnostic' and tuple(keys) in handlers:
                     observed, cleanup = handlers[tuple(keys)](path, cell, archive)

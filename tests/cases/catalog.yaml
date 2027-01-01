@@ -12242,6 +12242,7 @@ cases:
       - delivery
       - duplicate_cover_question_repeated
       - earlier_questions_unchanged
+      - exit
       - failed_phase
       - failed_reason
       - names_with_spaces

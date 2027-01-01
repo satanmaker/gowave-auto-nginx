@@ -9,6 +9,15 @@ on:
         type: choice
         options: ['1/1', '1/2', '2/3']
         default: '1/1'
+      installation:
+        description: Проверить чистую установку обоих вариантов в едином плане
+        type: boolean
+        default: false
+      wizard:
+        description: Сценарий мастера настройки или регистрация через переменные окружения
+        type: choice
+        options: ['none', 'MN-ENV-CONTRACT', 'AIO-INSTALL-WIZARD', 'PO-INSTALL-WIZARD', 'MN-PARTIAL-SUCCESS', 'MN-WIZARD-FLOW']
+        default: 'none'
       capacity:
         description: Измерить вместимость четырёх ВМ вместо одиночного запуска
         type: boolean
@@ -99,14 +108,21 @@ jobs:
       if: ${{ !inputs.capacity }}
       env:
         DISTRO: ${{ matrix.alias }}
+        WIZARD: ${{ inputs.wizard || 'none' }}
       run: |
         set -Eeuo pipefail
         out="$RUNNER_TEMP/pilot"
+        selection=pilot/remote-exit
+        if [[ "$WIZARD" != none ]]; then
+          selection="$WIZARD"
+        elif [[ '${{ inputs.installation }}' == true ]]; then
+          selection=AIO-INSTALL,PO-INSTALL,PO-HOST,PO-API
+        fi
         publish() {
           free -h
           df -h /tmp "$RUNNER_TEMP"
           mkdir -p "$RUNNER_TEMP/public"
-          for file in result.json junit.xml expected-execution.json pair-state.json; do
+          for file in result.json junit.xml expected-execution.json pair-state.json installation-state.json; do
             if sudo test -f "$out/$DISTRO/$file"; then
               sudo install -m 0644 "$out/$DISTRO/$file" "$RUNNER_TEMP/public/"
             fi
@@ -118,7 +134,7 @@ jobs:
           GOWAVE_E2E_CAMPAIGN_ID="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
           GOWAVE_QEMU_RESOURCES="${{ inputs.resources || '1/1' }}" \
           /usr/bin/python3 -m tools.run_acceptance --identity-source github --profile diagnostic \
-          --only pilot/remote-exit --environment qemu --distribution "$DISTRO" --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE" \
+          --only "$selection" --environment qemu --distribution "$DISTRO" --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE" \
           --preparation "$RUNNER_TEMP/preparation.json" --output-dir "$out"
         sudo jq -e '.status == "PASS" and (.resource_observations | length > 0)' "$out/$DISTRO/result.json"
         sudo test -f "$out/$DISTRO/junit.xml"

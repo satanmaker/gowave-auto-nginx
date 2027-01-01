@@ -19,7 +19,11 @@ from .qemu import preflight
 class Transport:
     def __init__(self, host):
         self.engine = host.podman
-        self.targets = {host.target_name: host.operator, host.node_name: host.remote}
+        self.targets = {host.target_name: host.operator}
+        if getattr(host, 'remote', None) is not None:
+            self.targets[host.node_name] = host.remote
+        if hasattr(host, 'remote2'):
+            self.targets[host.node2_name] = host.remote2
 
     def __getattr__(self, name):
         return getattr(self.engine, name)
@@ -33,6 +37,14 @@ class Transport:
                 raise ValueError(f'{self.targets[name].role}: curl exit={result.returncode}')
             raise RuntimeError('Не выполнена команда гостя')
         return subprocess.CompletedProcess([name], result.returncode, result.stdout.decode(), result.stderr.decode())
+
+    def copy(self, source, destination, timeout=120):
+        name, _, path = destination.partition(':')
+        if name not in self.targets:
+            return self.engine.copy(source, destination, timeout=timeout)
+        result = self.targets[name].upload(path, Path(source).read_bytes())
+        result.check_returncode()
+        return result
 
     def exec_bash(self, name, script, check=True, input_text=None, timeout=120):
         return self.exec(name, ['bash', '-lc', script], check, input_text, timeout)
@@ -51,12 +63,29 @@ def deliver(host, archive, *, operators=None):
     return digest
 
 
+def deliver_ingress_probe(support, operators):
+    probe = Path('/repo/tools/podman_e2e/ingress_probe.py')
+    data = (support / probe.relative_to('/repo')).read_bytes()
+    digest = sha256(data).hexdigest()
+    for role, operator in operators.items():
+        if role != 'panel':
+            operator.run(f'mkdir -p {probe.parent}').check_returncode()
+            operator.upload(probe, data).check_returncode()
+        operator.run(f'printf "%s  %s\\n" {digest} {probe} | sha256sum -c -').check_returncode()
+    return digest
+
+
 def fetch_subscription(host, panel):
     directory = topology.PAYLOAD_MOUNT
-    host.operator.run(f'mkdir -m 700 {directory}').check_returncode()
-    served = panel.collect_subscriptions('pilot/remote-exit')['representations']['xray-json']
-    name = 'xray-json.payload'
-    source = f'{directory}/{name}'
+    host.operator.run(f'mkdir -p -m 700 {directory}').check_returncode()
+    served = panel.collect_subscriptions('pilot/remote-exit')['representations']
+    from tools.podman_e2e.panel_surface import REPRESENTATIONS
+    for key, _, _ in REPRESENTATIONS:
+        save_payload(host, key + '.payload', served[key])
+
+
+def save_payload(host, name, served):
+    source = f'{topology.PAYLOAD_MOUNT}/{name}'
     result = host.operator.run(f'test ! -L {source} && test -f {source} && cat {source}')
     result.check_returncode()
     if not result.stdout or sha256(result.stdout).hexdigest() != served['sha256']:
@@ -187,14 +216,7 @@ def execute(path, cell, archive):
                 write_record(path / 'pair-steps.json', observed)
                 key = 'pilot/remote-exit'
                 observed[key] = {'status': 'INCOMPLETE', 'facts': {}}
-                probe = Path('/repo/tools/podman_e2e/ingress_probe.py')
-                data = (support / probe.relative_to('/repo')).read_bytes()
-                digest = sha256(data).hexdigest()
-                host.remote.run(f'mkdir -p {probe.parent}').check_returncode()
-                host.remote.upload(probe, data).check_returncode()
-                for operator in operators.values():
-                    operator.run(f'printf "%s  %s\\n" {digest} {probe} | sha256sum -c -').check_returncode()
-                state['ingress_probe_sha256'] = digest
+                state['ingress_probe_sha256'] = deliver_ingress_probe(support, operators)
                 fetch_subscription(host, product.panel)
                 with measure_phase(state, operators, 'transfer', key):
                     measured = remote_exit(product, path, cell, observed[key]['facts'])

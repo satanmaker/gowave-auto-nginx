@@ -602,7 +602,7 @@ sources:
     6.3 podman-aio-20261220T140913-ebe801bf, 6.4 podman-aio-20261220T160506-bfda2cf3, а также статическими аудитами catalog/trace/gate/mock/harness_audit/source_syntax.'
   replacement: proven
   baseline:
-    sha256: 6d23111465a24e40e7e529aff2fa427ceaac16cd9934101532f1fc8592c214bc
+    sha256: 7fe161da7f5b9aaa4c49e7f66c8c048d639b1b47e97f80d93b21e16474c37f87
     checks: []
 - path: tools/podman_e2e/cascade_probe.py
   baseline:
@@ -660,7 +660,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/acceptance_transitions.py
   baseline:
-    sha256: 0c26f46ebc30d5c6737c4cd754bedf680784853fbd267b7ce894275398f2a762
+    sha256: a9172aa0db03998cdcb1cc3e8cc2d1208d4d88f32c8ddb810f9c0ed32691d0bb
     checks: []
   promise: Строить переходы по исходным наблюдениям.
   substitution: Граф зависимостей не подменяет результат установки.
@@ -933,7 +933,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/fresh_install.py
   baseline:
-    sha256: fa03b5bd88ef21ee9e108a734f09ef39e89e6b88247e62196e0fd17378426d5d
+    sha256: b727388d6af34aaf4888c4f9e441eb3bd81a00efb083b49198a51b7af247e517
     checks: []
   promise: Чистая установка из доставленного комплекта, трафик штатного пользователя при обоих состояниях Vision и отсутствие
     локальной ноды в Panel-only.

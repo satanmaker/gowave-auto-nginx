@@ -62,7 +62,7 @@ def operator_access(engine, role, name, network, root, controller):
     return Operator(role, address, identity, known_hosts, transport=('nsenter', '-t', str(pid), '-n', '--'))
 
 
-def _access_control(engine, role, name, network, controller):
+def _access_control(engine, role, name, network, controller, cell):
     with TemporaryDirectory(dir=engine.context.secret_dir) as scratch:
         operator = operator_access(engine, role, name, network, Path(scratch), controller)
         keys = '/root/.ssh/authorized_keys'
@@ -72,6 +72,8 @@ def _access_control(engine, role, name, network, controller):
                 lambda: engine.exec(name, ['mv', keys, held]),
                 lambda: engine.exec(name, ['mv', held, keys]))
             if observation['status'] == 'PASS':
+                if any('product-cli' in step['capabilities'] for step in cell['steps']):
+                    observation['cli'] = operator.inspect_cli(cell['verified_archive'], cell['delivery'])
                 sample = uuid4().hex.encode()
                 path = '/root/.ssh/transfer-' + uuid4().hex
                 sent = operator.upload(path, sample)
@@ -134,7 +136,7 @@ def _probe(engine: Podman, cell: dict, result: dict) -> None:
             facts['egress'] = measure_sources(engine, names, data)
         for role, name in names.items():
             if role in ('panel', 'panel-only') or role.startswith('remote-node-'):
-                targets[role]['access'] = _access_control(engine, role, name, network, names['controller'])
+                targets[role]['access'] = _access_control(engine, role, name, network, names['controller'], cell)
             if role.startswith('remote-node-'):
                 address = engine.address(name, network)
                 scan = engine.exec(names['panel'], ['ssh-keyscan', '-T', '5', '-t', 'ed25519', address], check=False)
@@ -157,6 +159,9 @@ def _probe(engine: Podman, cell: dict, result: dict) -> None:
     if all(target['access']['status'] == 'PASS' and target.get('ssh_host_key_matches', True)
            for target in targets.values() if 'access' in target):
         verified.add('ssh')
+        servers_checked = [target['access'] for target in targets.values() if 'access' in target]
+        if servers_checked and all(access.get('cli', {}).get('verified') for access in servers_checked):
+            verified.add('product-cli')
     else:
         missing.update({step['step_id']: 'Не подтверждён независимый вход оператора'
                         for step in steps if 'fresh-target' in step['capabilities']})
