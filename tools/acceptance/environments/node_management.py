@@ -49,6 +49,24 @@ def manage(product, key, facts):
         exits['panel'] = host.target_name
     with measure_phase(state, pair, 'reboot', key):
         reboot_pair(pair, state, facts.setdefault('reboot', {}))
+        import time
+        started = time.monotonic()
+        samples = facts['recovery'] = []
+        while time.monotonic() - started < 90:
+            sample = {'seconds': round(time.monotonic() - started, 2)}
+            samples.append(sample)
+            for node in exits:
+                operator = pair['panel' if node == 'panel' else 'remote-node-1']
+                listener = operator.run("ss -H -ltnp 'sport = :8443'", timeout=8)
+                sample[node] = listener.returncode == 0 and b'rw-core' in listener.stdout
+            if all(sample[node] for node in exits):
+                surface = aio.panel_probe(product, key, 'surface')['surface']
+                sample['connected'] = surface['nodes']['connected_count']
+                if sample['connected'] == len(exits):
+                    break
+            time.sleep(2)
+        else:
+            raise AssertionError('После перезагрузки не восстановились входы и связь с Панелью')
     for phase in ('saved-after-reboot', 'renewed-after-reboot'):
         with measure_phase(state, pair, phase, key):
             if phase == 'renewed-after-reboot':
