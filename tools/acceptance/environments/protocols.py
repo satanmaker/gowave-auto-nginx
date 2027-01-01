@@ -82,12 +82,20 @@ def execute_variant(product, cell, facts):
             facts['client_exit'] = result.returncode
             if result.stdout.startswith('{'):
                 facts['client_failure'] = json.loads(result.stdout)
-                controller = facts['client_failure'].get('diagnostic', {}).get('controller', {})
+                diagnostic = facts['client_failure'].get('diagnostic', {})
+                controller = diagnostic.get('controller', {})
                 if controller.get('request_id'):
-                    events = (host.echo_dir / 'requests.jsonl').read_bytes().splitlines()
+                    events = [json.loads(line) for line in (host.echo_dir / 'requests.jsonl').read_bytes().splitlines()]
                     controller['receiver_lines'] = len(events)
-                    controller['receiver_matches'] = sum(json.loads(line).get('request_id') == controller['request_id']
-                                                         for line in events)
+                    for sample in [*diagnostic.get('history', []), controller]:
+                        sample['receiver_matches'] = sum(event.get('request_id') == sample['request_id'] for event in events)
+                    diagnostic['udp_listeners'] = {}
+                    for node in nodes:
+                        operator = host.remote if node == 'node' else host.operator
+                        probe = operator.run("ss -H -ulnp 'sport = :443'", timeout=10)
+                        diagnostic['udp_listeners'][node or 'local'] = {
+                            'exit': probe.returncode, 'listeners': len(probe.stdout.splitlines()),
+                            'core': b'rw-core' in probe.stdout}
             else:
                 facts['client_failure'] = [marker for marker in ('ImportError', 'ModuleNotFoundError', 'SyntaxError',
                     'NameError', 'PermissionError', 'FileNotFoundError') if marker in result.stderr]

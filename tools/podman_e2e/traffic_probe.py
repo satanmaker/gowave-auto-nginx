@@ -1154,12 +1154,12 @@ def wait_revocation_propagation(seconds: int = REVOCATION_ROUND_PAUSE_SECONDS) -
     time.sleep(seconds)
 
 
-def ready_path(port, destination, label, engine, log_path, *, use_socks=False):
+def ready_path(port, destination, label, engine, log_path, *, use_socks=False, connected=None):
     attempts = []
     deadline = time.monotonic() + 30
     while True:
         response = transfer(port, destination, label, engine, log_path, use_socks=use_socks,
-                            expect_refusal=True, timeout=8)
+                            expect_refusal=True, timeout=8, connected=connected)
         attempts.append({key: response.get(key) for key in ('request_id', 'status', 'delivered')})
         if response['delivered']:
             if not response['body_match'] or not response['request_id_match']:

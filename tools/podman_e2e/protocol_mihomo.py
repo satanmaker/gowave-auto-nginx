@@ -510,18 +510,28 @@ def run(
                         stop.wait(0.025)
 
                 threads = []
+                history = []
                 def connected(port, token):
+                    if threads:
+                        stop.set()
+                        threads.pop().join()
+                        history.append(samples.copy())
+                        samples.update(reads=0, errors=0, seen=0, flows=[])
+                        stop.clear()
                     thread = Thread(target=watch, args=(port, token))
                     thread.start()
                     threads.append(thread)
 
-                control = traffic_probe.ready_path(mixed_port, destination, label, 'mihomo', log_path)
                 offset = log_path.stat().st_size
+                phase = 'control'
                 try:
+                    control = traffic_probe.ready_path(mixed_port, destination, label, 'mihomo', log_path,
+                                                       connected=connected)
+                    phase = 'tcp'
                     tcp = traffic_probe.transfer(
                         mixed_port, destination, label, "mihomo", log_path, connected=connected,
                     )
-                except traffic_probe.TransferFailure as error:
+                except (traffic_probe.TransferFailure, RuntimeError) as error:
                     import time
                     time.sleep(0.5)
                     raw = log_path.read_bytes()
@@ -533,7 +543,8 @@ def run(
                                'proxy', 'udp', 'exchange', 'fake-ip', 'empty', '853', 'blocked', 'bad gateway',
                                'testbed.internal', 'api.ip.sb', 'ipv6', 'context canceled', 'unsupported')
                     events = [[marker for marker in markers if marker in line] for line in lines]
-                    error.diagnostic = {'mode': mode, 'network': label['network'], 'security': label['security'],
+                    error.diagnostic = {**getattr(error, 'diagnostic', {}), 'phase': phase, 'history': history,
+                                        'mode': mode, 'network': label['network'], 'security': label['security'],
                                         'proxy_index': len(results), 'before_bytes': offset, 'after_bytes': len(raw),
                                         'lines': len(lines), 'truncated': len(events) > 40, 'events': events[-40:],
                                         'counts': {marker: sum(marker in event for event in events) for marker in markers}}
