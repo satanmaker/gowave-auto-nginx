@@ -41,8 +41,14 @@ def continuity(panel, key, facts):
                 command = ('from modules.api_client import GoWaveClient\n'
                            'client = GoWaveClient.management("/var/lib/gowave-auto-nginx/state.json")\n'
                            f'node, = [n for n in client.list_nodes() if n["name"] == {topology.NODE_NODE_NAME!r}]\n'
-                           f'if node["uuid"] != {uid!r}: raise SystemExit(1)\n'
-                           f'for ident in {owned!r}: client.delete_host(ident)\n'
+                           'from tools.podman_e2e.panel_surface import identifier\n'
+                           f'if identifier(node["uuid"]) != {uid!r}: raise SystemExit(2)\n'
+                           'targets = []\n'
+                           'for row in client.list_hosts():\n'
+                           '    refs = [n["uuid"] if isinstance(n, dict) else n for n in row.get("nodes") or []]\n'
+                           '    if refs == [node["uuid"]]: targets.append(row["uuid"])\n'
+                           f'if sorted(map(identifier, targets)) != {sorted(owned)!r}: raise SystemExit(3)\n'
+                           'for ident in targets: client.delete_host(ident)\n'
                            'client.delete_node(node["uuid"])\n')
                 result = host.operator.run('cd /repo && python3 -', payload=command.encode())
                 facts['delete_exit'] = result.returncode
