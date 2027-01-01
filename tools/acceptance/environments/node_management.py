@@ -83,6 +83,13 @@ def manage(product, key, facts):
 def transition(product, key, facts):
     host = product.require_installed()
     if key in ('node-management/add-first', 'panel/first'):
+        from .installation import ExistingInstallation, require_clean
+        try:
+            require_clean(host.operator)
+        except ExistingInstallation:
+            facts['reuse_refused'] = True
+        else:
+            raise AssertionError('Установленная Панель принята за чистую цель')
         note = host.operator.run('stat -c "%u:%a:%F" /root/gowave-credentials.txt')
         note.check_returncode()
         if note.stdout.strip() != b'0:600:regular file':

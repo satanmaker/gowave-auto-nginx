@@ -65,11 +65,24 @@ def before_install(operator, archive, delivery):
     return {**ssh_snapshot(operator, login), 'manifest_sha256': digest, 'verified_files': len(files)}
 
 
+class ExistingInstallation(ValueError):
+    pass
+
+
+def require_clean(operator):
+    result = operator.run('set -eu; for path in /opt/gowave /opt/gowave-node '
+                          '/var/lib/gowave-auto-nginx/state.json /root/gowave-credentials.txt; do '
+                          'if test -e "$path" || test -L "$path"; then exit 42; fi; done')
+    if result.returncode == 42:
+        raise ExistingInstallation('Цель уже использовалась для установки')
+    result.check_returncode()
+
+
 def ssh_snapshot(operator, login):
     if not login['authenticated']:
         raise ValueError('Нет входа контроллера')
-    result = operator.run('set -eu; test ! -e /opt/gowave; test ! -e /opt/gowave-node; '
-                          'sha256sum /etc/ssh/sshd_config; /usr/sbin/sshd -T; echo ---; '
+    require_clean(operator)
+    result = operator.run('set -eu; sha256sum /etc/ssh/sshd_config; /usr/sbin/sshd -T; echo ---; '
                           'printf "%s\\n" "${SSH_CONNECTION##* }"; cat /proc/net/tcp; '
                           'if test -r /proc/net/tcp6; then cat /proc/net/tcp6; fi')
     result.check_returncode()
