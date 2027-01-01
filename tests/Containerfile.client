@@ -6,7 +6,9 @@
 # preparation stage downloads and verifies the pinned archives before the first
 # history and materializes them into this build context; the build re-verifies
 # every byte and the reported version, so a case can never report "the client
-# rejected this subscription" when the client was the wrong build.
+# rejected this subscription" when the client was the wrong build. The legacy
+# Xray build pinned under `compatibility_xray` is installed the same verified
+# way as `/usr/local/bin/xray-old`.
 #
 # No package manager is used: the base image already carries python3, which is
 # enough to verify and unpack the pinned artifacts.
@@ -15,6 +17,8 @@ FROM ${BASE_IMAGE}
 
 ARG XRAY_SHA256
 ARG XRAY_EXPECT
+ARG COMPAT_XRAY_SHA256
+ARG COMPAT_XRAY_EXPECT
 ARG MIHOMO_SHA256
 ARG MIHOMO_EXPECT
 ARG SINGBOX_SHA256
@@ -22,6 +26,7 @@ ARG SINGBOX_EXPECT
 
 COPY install_client_artifact.py /usr/local/lib/install_client_artifact.py
 COPY client-artifacts/xray.artifact /tmp/client-artifacts/xray.artifact
+COPY client-artifacts/xray-old.artifact /tmp/client-artifacts/xray-old.artifact
 COPY client-artifacts/mihomo.artifact /tmp/client-artifacts/mihomo.artifact
 COPY client-artifacts/singbox.artifact /tmp/client-artifacts/singbox.artifact
 
@@ -29,6 +34,14 @@ RUN python3 /usr/local/lib/install_client_artifact.py \
         --file /tmp/client-artifacts/xray.artifact --sha256 "${XRAY_SHA256}" --archive zip \
         --member xray --dest /usr/local/bin/xray \
         --version-arg version --expect "${XRAY_EXPECT}"
+
+# The legacy build is a separate pin, not a second copy of the current one: it
+# carries its own archive, digest and banner, and the build refuses a download
+# that does not answer with the pinned 26.11.9 version.
+RUN python3 /usr/local/lib/install_client_artifact.py \
+        --file /tmp/client-artifacts/xray-old.artifact --sha256 "${COMPAT_XRAY_SHA256}" --archive zip \
+        --member xray --dest /usr/local/bin/xray-old \
+        --version-arg version --expect "${COMPAT_XRAY_EXPECT}"
 
 RUN python3 /usr/local/lib/install_client_artifact.py \
         --file /tmp/client-artifacts/mihomo.artifact --sha256 "${MIHOMO_SHA256}" --archive gz \

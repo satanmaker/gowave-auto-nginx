@@ -459,7 +459,7 @@ entries:
   path: tests/Containerfile.client
   location: file
   kind: review
-  fingerprint: f5b1936ceab27737345dd432c0f21c297f9543e0f3ccab29108ef1b2f9b8c2c7
+  fingerprint: 2a09430ba8e8a1860260cf3c1b70054f7d59907a4c9fa1ff037e3f4f89ac1d9d
   category: reviewed-unparsed
   behavior: Формат tests/Containerfile.client не разбирается статически и явно направлен на проверку.
   decision: keep

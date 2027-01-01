@@ -212,6 +212,27 @@ clients:
       argument: version
       contains: "sing-box version 1.14.11"
 
+# The legacy Xray build is pinned separately from `clients`: it adds no
+# mandatory tuple and no positive case count, and the current engines stay the
+# ones every data-plane tuple is measured with. The client image installs it as
+# `/usr/local/bin/xray-old` through the same verifying installer, and cases use
+# it for the earlier subscription generation, because 26.12.22 refuses the
+# nested VLESS `vnext` and Trojan `servers` that `/json-old` still serves.
+compatibility_xray:
+  id: xray-old
+  binary: xray-old
+  version: "26.11.9"
+  consumes: [json, xray-json, json-old]
+  destination: /usr/local/bin/xray-old
+  artifact:
+    url: https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip
+    sha256: "b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82"
+    archive: zip
+    member: xray
+  version_check:
+    argument: version
+    contains: "Xray 26.11.9"
+
 representations:
   base64: "/api/sub/{shortUuid}"
   xray-json: "/api/sub/{shortUuid}/v2ray-json"

@@ -747,7 +747,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/client_image.py
   baseline:
-    sha256: 75d2b385aaa6041031a1e705c2b11653f31c835afeed9d2db08fe481912c0832
+    sha256: b955bf94d6cab055bc3f7d10b6b2160994d961858bf66c5d2ea53c87db1abbd1
     checks: []
   promise: 'Реализация tools/podman_e2e/client_image.py: Клиентский образ содержит проверенный закреплённый артефакт. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта.
@@ -1433,7 +1433,7 @@ sources:
     а также статическими аудитами catalog/trace/gate/mock/harness_audit/source_syntax.'
   replacement: proven
   baseline:
-    sha256: d5e6826849151760af76c79ec1de2b744220b89a26d46ddae38cd2c9f81671dd
+    sha256: 9eb8878d56f13f1f529ff035ec792b6c33c6ccf43ba64209dd3afa92ab0db0a1
     checks: []
 - path: tools/podman_e2e/privilege_scope.py
   baseline:
