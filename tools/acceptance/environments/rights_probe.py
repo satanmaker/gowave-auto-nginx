@@ -32,8 +32,22 @@ def main():
         result = request('GET', url)
         return result[key] if isinstance(result, dict) else result
 
+    def restore():
+        from modules.api_client import GoWaveClient
+        from tools.podman_e2e.template_compat import restore as restore_templates
+        client = GoWaveClient.management('/var/lib/gowave-auto-nginx/state.json')
+        if set(restore_templates(client, state['templates'])) != set(state['templates']):
+            raise AssertionError('restore')
+        del state['templates']
+        save()
+
     def cleanup():
         errors = []
+        if 'templates' in state:
+            try:
+                restore()
+            except Exception as error:
+                errors.append(type(error).__name__)
         for user in state['users'].values():
             try:
                 request('DELETE', '/api/users/' + user['id'], expected=(204,))
@@ -92,6 +106,19 @@ def main():
                 save()
         subject = state['users']['subject']
         endpoint = '/api/users/' + subject['id']
+        if step == 'split':
+            from modules import subscription_presets
+            from modules.api_client import GoWaveClient
+            from tools.podman_e2e.template_compat import snapshot_rows
+            client = GoWaveClient.management('/var/lib/gowave-auto-nginx/state.json')
+            state['templates'] = snapshot_rows(client.get_subscription_templates())
+            save()
+            changes = subscription_presets.apply_preset(client, subscription_presets.prepare('split-ru'))
+            facts['templates'] = len(changes)
+            if len(changes) != 4:
+                raise AssertionError('preset')
+        if step == 'restore':
+            restore()
         if step == 'patch':
             request('PATCH', endpoint, {'activeInternalSquads': [state['restricted']]})
             subject['group'] = 'restricted'

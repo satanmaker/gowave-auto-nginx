@@ -370,7 +370,7 @@ def observe(host, cell, archive, observed, fetch=None):
         facts.update(local_traffic(product, facts))
     facts['phase'] = 'installed'
     observed[key]['status'] = 'PASS'
-    for step in steps[1:]:
+    for step in sorted(steps[1:], key=lambda row: row['step_id'].startswith(('node-management/', 'node-one/', 'node-two/'))):
         name = step['step_id']
         blocked = [dep for dep in step['depends_on'] if observed[dep]['status'] != 'PASS']
         if blocked:
@@ -385,9 +385,15 @@ def observe(host, cell, archive, observed, fetch=None):
                      'local-proven/sub-edge-bad': aio.case_subscription_edge_forgery}.get(name)
             if name == 'local/traffic':
                 sample.update({field: facts[field] for field in ('receiver', 'client_version', 'ingress')})
-            elif name in ('local-proven/aio-revoke', 'node-one/mn-revoke'):
+            elif name in ('local-proven/aio-revoke', 'node-one/mn-revoke') or name.endswith('/sub-served'):
                 from .rights import exercise
                 exercise(product, name, sample)
+            elif name.endswith('/sub-b64'):
+                source = name.rsplit('/', 1)[0] + '/sub-served'
+                sample['source'] = source
+                for phase in ('create', 'split', 'restore'):
+                    measurement = observed[source]['facts'][phase]
+                    sample[phase] = {role: measurement[role]['import']['links'] for role in ('subject', 'control')}
             elif name == 'local-proven/sub-compat':
                 from .subscriptions import compatibility
                 compatibility(product, sample)

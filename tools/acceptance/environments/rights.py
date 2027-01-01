@@ -115,9 +115,9 @@ def send(host, folder, node, network, security, allowed, facts):
     receipt(rows, token, host.node_data_ip(node), response['sent_sha256'], response['sent_bytes'], facts)
 
 
-def exercise(product, key, facts):
+def exercise(product, key, facts, consume=None):
     host = product.require_installed()
-    nodes = ('panel', 'node') if key.startswith('node-one/') else ('',)
+    nodes = ('panel', 'node') if key.startswith('node-one/') else (('panel',) if hasattr(host, 'remote') else ('',))
     names = [host.node_names(node) for node in nodes]
     remote = '/run/sub-' + uuid4().hex[:10]
     program = Path(__file__).with_name('rights_probe.py').read_bytes()
@@ -136,8 +136,10 @@ def exercise(product, key, facts):
     with TemporaryDirectory(dir=host.payload_dir) as directory:
         profiles = {}
         try:
-            for step in ('create', 'patch', 'revoke'):
-                matrix = {role: expected(names, role == 'control' or step != 'create') for role in ('control', 'subject')}
+            serving = key.endswith('/sub-served')
+            for step in (('create', 'split', 'restore') if serving else ('create', 'patch', 'revoke')):
+                matrix = {role: expected(names, role == 'control' or step in ('patch', 'revoke'))
+                          for role in ('control', 'subject')}
                 info = operation(step)
                 for role, wanted in matrix.items():
                     folder = Path(directory) / (step + '-' + role)
@@ -152,6 +154,16 @@ def exercise(product, key, facts):
                             raise AssertionError('Неверный тип или изменены байты подписки')
                         panel_surface.write_payload(folder / (name + '.payload'), result.stdout)
                     validate(host, folder, wanted, info[role].setdefault('import', {}))
+                    if serving and step != 'create':
+                        original = profiles['create', role]
+                        for name, _, _ in panel_surface.REPRESENTATIONS:
+                            filename = name + '.payload'
+                            if (step == 'restore' or name == 'base64') and (folder / filename).read_bytes() != (original / filename).read_bytes():
+                                raise AssertionError('Не восстановлено исходное представление')
+                    if consume:
+                        consume(step, role, folder, info[role])
+                if serving:
+                    continue
                 for node in nodes:
                     sample = info.setdefault('transfers', {}).setdefault(node or 'local', {})
                     send(host, profiles['create', 'control'], node, 'tcp', 'reality', True, sample.setdefault('control', {}))

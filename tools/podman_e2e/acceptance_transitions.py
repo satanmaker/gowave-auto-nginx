@@ -95,6 +95,8 @@ def transitions(rows: list[dict]) -> list[dict]:
             state = 'local-proven'
         elif topology == 'multi-node':
             state = 'node-two' if journey in NODE_MANAGEMENT_CASES else 'expanded'
+            if journey in ('SUB-SERVED', 'SUB-B64'):
+                state = 'node-one'
         elif journey.startswith('PO-CASCADE'):
             state = 'panel-three' if 'FANOUT' in journey or 'SHARED' in journey else 'panel-pair'
         elif journey.startswith('PO-SQUAD'):
@@ -121,6 +123,8 @@ def transitions(rows: list[dict]) -> list[dict]:
                 raise ValueError(f"{key}: второй владелец: {source} и {row['source']}")
         if key not in steps:
             after = [f'{state}/{dep}' for dep in row.get('depends_on', [])]
+            if key in ('local-proven/sub-b64', 'node-one/sub-b64'):
+                after.append(f'{state}/sub-served')
             if key == 'local-proven/sub-edge-bad':
                 after.append('local-proven/sub-edge')
             if key in ('empty-panel/po-unreachable', 'empty-panel/mn-add-node-refused'):
