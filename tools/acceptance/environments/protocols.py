@@ -83,7 +83,7 @@ def execute_variant(product, cell, facts):
             if result.stdout.startswith('{'):
                 facts['client_failure'] = json.loads(result.stdout)
                 diagnostic = facts['client_failure'].get('diagnostic', {})
-                controller = diagnostic.get('controller', {})
+                controller = diagnostic.get('controller') or diagnostic.get('transfer', {})
                 if controller.get('request_id'):
                     events = [json.loads(line) for line in (host.echo_dir / 'requests.jsonl').read_bytes().splitlines()]
                     controller['receiver_lines'] = len(events)

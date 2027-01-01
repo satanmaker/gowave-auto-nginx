@@ -454,7 +454,13 @@ def run(
                         break
                     if time.monotonic() - started >= 90:
                         error = RuntimeError('rule-set not initialized')
-                        error.diagnostic = {'readiness': readiness}
+                        log = log_path.read_bytes().lower()
+                        markers = ('level=error', 'level=warning', 'initial rule provider', 'timeout',
+                                   'certificate', 'deadline exceeded', 'no such host', 'connection refused',
+                                   'network is unreachable', 'x509', 'lookup', 'dns', 'eof', '403', '429', '502', '503')
+                        error.diagnostic = {'readiness': readiness, 'log_bytes': len(log),
+                                            'counts': {marker: log.count(marker.encode()) for marker in markers},
+                                            'engine_alive': traffic_probe.process_alive(engine.process)}
                         raise error
                     time.sleep(1)
             for proxy in proxies:

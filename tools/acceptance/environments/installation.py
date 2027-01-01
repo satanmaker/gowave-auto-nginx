@@ -589,6 +589,8 @@ def qemu_target(path, cell, archive, observed, state):
 
     report = preflight(cell, state['owner'], journey)
     state.update(report)
+    if not report['missing'] and not report['facts'].get('resource_observations'):
+        report['missing'][key] = 'Не завершён сбор показаний QEMU'
     if report['missing']:
         if observed[key]['status'] != 'FAIL':
             observed[key].update(status='INCOMPLETE', reason=report['missing'].get(key, 'Нет наблюдения'))

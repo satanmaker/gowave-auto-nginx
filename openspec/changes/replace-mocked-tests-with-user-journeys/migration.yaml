@@ -1437,7 +1437,7 @@ sources:
     checks: []
 - path: tools/podman_e2e/protocol_client.py
   baseline:
-    sha256: 68e68c595af9e71dfe907cff66fe22f9b2f1c421e19deb134a3ad400c27d579d
+    sha256: 718ee7c3e55d955827f0979f1e86a08952d9ac410923b70ea902ba86c3568462
     checks: []
   promise: Передача двумя поколениями Xray через выданные выходы.
   substitution: Новая проверка реальными процессами.
@@ -1447,7 +1447,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/protocol_mihomo.py
   baseline:
-    sha256: 2973836025c6b69dc4bcf5f80de3cfafdfe2540ba0b0f47569e617c9942af758
+    sha256: 47d972987465d8eaf96ef47c03e0c72b402260fa317b2b835d02a304c6254121
     checks: []
   promise: Передача через исходные правила Mihomo.
   substitution: Новый запуск реального клиента.

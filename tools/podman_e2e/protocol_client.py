@@ -61,8 +61,14 @@ def xray(folder, ca, destination, work, udp, preset, bulk, result):
                     sample['control'] = traffic.ready_path(port, destination, label, binary, work / 'engine.log',
                                                            use_socks=protocol != 'http')
                     result['current']['phase'] = 'tcp'
-                    sample['tcp'] = traffic.transfer(port, destination, label, binary, work / 'engine.log',
-                                                     use_socks=protocol != 'http')
+                    try:
+                        sample['tcp'] = traffic.transfer(port, destination, label, binary, work / 'engine.log',
+                                                         use_socks=protocol != 'http')
+                    except traffic.TransferFailure as error:
+                        error.diagnostic = {'transfer': {'request_id': error.request_id, 'status': error.status},
+                                            'history': sample['control'], 'engine_alive': traffic.process_alive(engine.process),
+                                            'exception': type(error.__context__).__name__}
+                        raise
                     if binary == 'xray' and representation == 'xray-json':
                         result['current']['phase'] = 'udp'
                         sample['udp'] = exchange(socks, udp)
