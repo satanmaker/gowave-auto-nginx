@@ -411,7 +411,10 @@ def failure(error, facts):
             'No space left', 'Failed to fetch', 'Could not resolve', 'not found', 'Permission denied',
             'error:', 'Error:', 'curl:', 'HTTP 403', 'HTTP 502', 'HTTP 503', 'timed out', 'timeout',
             'xray', 'nginx', 'apt-get', 'dpkg', 'certificate', 'ACME', 'local-node-name', 'fingerprint',
-            'unreachable', 'skip this node', 'routing', 'pack', 'address', 'Country for the check') if marker in text]
+            'unreachable', 'skip this node', 'routing', 'pack', 'address', 'Country for the check',
+            'DNS', 'resolve', 'TLS', '443', 'already in use', 'renewal', 'failed running', 'GitHub',
+            'Could not', 'download', 'checksum', 'signature', '404', '429', '502', '503', 'unexpected',
+            'Failed to', 'No route', 'Connection', 'reset', 'temporary failure', 'denied') if marker in text]
     chain = [error]
     while chain[-1].__context__ is not None and not chain[-1].__suppress_context__:
         previous = chain[-1].__context__
