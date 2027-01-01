@@ -26,9 +26,8 @@ POLICY = {'minDiskFreeGiB': 4, 'warnPodmanFreeGiB': 8, 'minMemAvailableGiB': 2,
 COPIES = 'bash-change/scripts/payload_copies.py'
 SUMMARY = 'podman-triage/scripts/run_summary.py'
 COMPACT = {'acceptance-case', 'bash-change', 'podman-run', 'podman-triage', 'python-harness'}
-LEGACY = {'run-workflow', 'systematic-debugging', 'verification-before-completion',
-          'code-review', 'branch-finish'}
-MANIFEST_SHA = 'ff804f8e73b184ff6143485a9e7d10b65679a5485f1da1f67e00774b61e21206'
+MANIFEST_SHA = '46ff61262d121e97a62468dc6dd4e8309c0d388548d349ba4269da6357d6f4a2'
+START_SHA = '70dc84f6c659139c14001e1089811bc37d66965213e1ac97d0cc6c8ba02a7fb4'
 CLEANUP = re.compile(r'^## Cleanup[ \t]*$', re.M)
 PRESCRIPTION = re.compile(
     r'^#{1,6}\s+(?:модульн\w*\s+)?(?:TDD|test-driven development|unit tests?|модульн\w+ тест\w*)\b'
@@ -100,8 +99,10 @@ def hooks_contract(agents):
     version = config.get('$version', 4)
     require(type(version) is int and version == 4, f'{SETTINGS}: нужна $version 4')
     hooks = config['hooks']
-    delivery = (agents / 'hooks/adapters/start.py').is_file()
-    expected = set(EVENTS) | ({'SubagentStart'} if delivery else set())
+    start = agents / 'hooks/adapters/start.py'
+    require(start.is_file() and not start.is_symlink(), 'нет обработчика доставки start.py')
+    require(hashlib.sha256(start.read_bytes()).hexdigest() == START_SHA, 'start.py: неверная контрольная сумма')
+    expected = set(EVENTS) | {'SubagentStart'}
     require(isinstance(hooks, dict) and hooks.keys() == expected, f'{SETTINGS}: неверные события')
     for event, (matcher, timeout) in EVENTS.items():
         label = f'{SETTINGS}: hooks.{event}'
@@ -110,16 +111,14 @@ def hooks_contract(agents):
         if event == 'PreToolUse':
             handler['onFailure'] = 'block'
         group = {'hooks': [handler]}
-        if event == 'SessionStart' and delivery:
-            start = agents / 'hooks/adapters/start.py'
-            require(start.is_file() and not start.is_symlink(), 'нет обработчика доставки start.py')
+        if event == 'SessionStart':
             extra = {**handler, 'args': ['${QWEN_PROJECT_DIR}/.agents/hooks/adapters/start.py']}
             group['hooks'].append(extra)
             require(hooks['SubagentStart'] == [{'hooks': [extra]}], 'SubagentStart: неверная регистрация')
         if matcher:
             group['matcher'] = matcher
         groups = [group]
-        if event == 'PostToolUse' and delivery:
+        if event == 'PostToolUse':
             groups.append({'matcher': '^run_shell_command$', 'hooks': hooks['SubagentStart'][0]['hooks']})
         require(hooks[event] == groups, f'{label}: неверный matcher, command, args, timeout или onFailure')
         require(type(hooks[event][0]['hooks'][0]['timeout']) is int, f'{label}: timeout')
@@ -193,37 +192,28 @@ def audit(root):
     openspec = {name for name in names if name == 'openspec' or name.startswith('openspec-')}
     require('openspec' in openspec, 'нет навыка openspec')
     vendor = set(manifest['immutable'] + manifest['adaptable'])
-    legacy = names - openspec == COMPACT | LEGACY and manifest['stage'] == 'staging'
-    expected = COMPACT | openspec | (LEGACY if legacy else vendor)
+    require(manifest['stage'] == 'active', 'поставка не активирована')
+    expected = COMPACT | openspec | vendor
     require(names == expected, f'состав каталога: {sorted(names ^ expected)}')
     for relative in (COPIES, SUMMARY):
         require((skills / relative).is_file(), f'нет {relative}')
     for name in sorted(names):
-        skill_contract(skills / name, not legacy and name in vendor)
-    if not legacy:
-        files = {str(path.relative_to(agents)) for name in vendor
-                 for path in (skills / name).rglob('*') if not path.is_dir()}
-        entries = manifest['files']
-        require(files == set(entries), f'состав поставки: {sorted(files ^ set(entries))}')
-        for relative, entry in entries.items():
-            path = agents / relative
-            require(path.is_file() and path.stat().st_mode & 0o7777 == int(entry['mode'], 8) & 0o7777,
-                    f'{relative}: права')
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            require(digest == entry['target_sha256'], f'{relative}: SHA-256 текста или description')
-            if Path(relative).parts[1] in manifest['immutable']:
-                require(digest == entry['source_sha256'], f'{relative}: изменён оригинал')
-        details = (skills / 'using-superpowers/references/qwen-code-tools.md').read_text(encoding='utf-8')
-        require(all(token in details for token in ('Qwen', 'agent-delegation', '`agent`', 'send_message')),
-                'using-superpowers: неполный справочник Qwen Code')
-        return
-    workflow = skills / 'run-workflow'
-    guide = (workflow / 'SKILL.md').read_text(encoding='utf-8')
-    details = (workflow / 'references/primitives.md').read_text(encoding='utf-8')
-    require('references/primitives.md' in guide and not re.search(r'Qwen|agent-delegation|`agent`', guide, re.I),
-            'run-workflow: инструкции клиента нужны только в справочнике')
-    require(all(token in details for token in ('Qwen', '0.35.0', 'agent-delegation', '`agent`')),
-            'run-workflow: неполный справочник Qwen Code')
+        skill_contract(skills / name, name in vendor)
+    files = {str(path.relative_to(agents)) for name in vendor
+             for path in (skills / name).rglob('*') if not path.is_dir()}
+    entries = manifest['files']
+    require(files == set(entries), f'состав поставки: {sorted(files ^ set(entries))}')
+    for relative, entry in entries.items():
+        path = agents / relative
+        require(path.is_file() and path.stat().st_mode & 0o7777 == int(entry['mode'], 8) & 0o7777,
+                f'{relative}: права')
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        require(digest == entry['target_sha256'], f'{relative}: SHA-256 текста или description')
+        if Path(relative).parts[1] in manifest['immutable']:
+            require(digest == entry['source_sha256'], f'{relative}: изменён оригинал')
+    details = (skills / 'using-superpowers/references/qwen-code-tools.md').read_text(encoding='utf-8')
+    require(all(token in details for token in ('Qwen', 'agent-delegation', '`agent`', 'send_message')),
+            'using-superpowers: неполный справочник Qwen Code')
 
 
 def cli(*args, cwd=ROOT, failure=False):

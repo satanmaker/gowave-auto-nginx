@@ -3,7 +3,7 @@
   "revision": "522986dabe61efd8bee711a6ffe30df679cf6195",
   "license": "MIT",
   "license_sha256": "a37e0e9697144819e1d965176ac4ae5bc3fa02d11e7812036bbcadf6dafe2400",
-  "stage": "staging",
+  "stage": "active",
   "immutable": [
     "diagnosing-superpowers",
     "dispatching-parallel-agents",
