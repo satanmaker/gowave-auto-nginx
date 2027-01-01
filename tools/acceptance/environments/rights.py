@@ -49,7 +49,8 @@ def validate(host, folder, wanted, facts):
         address = row['server']
         network = 'hysteria' if protocol == 'hysteria2' else row.get('network', 'tcp')
         actual.append((protocol, address, str(row['port']), row.get('servername') or row.get('sni') or address,
-                       row.get('client-fingerprint', ''), 'reality' if 'reality-opts' in row else 'tls',
+                       '' if protocol == 'hysteria2' else row.get('client-fingerprint', ''),
+                       'reality' if 'reality-opts' in row else 'tls',
                        network, row.get('xhttp-opts', {}).get('path', ''), ''))
     if sorted(actual) != wanted:
         facts['mihomo_mismatch'] = [i for i in range(9) if sorted(row[i] for row in actual) != sorted(row[i] for row in wanted)]
