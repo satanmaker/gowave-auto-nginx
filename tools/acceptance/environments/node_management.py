@@ -116,7 +116,10 @@ def transition(product, key, facts):
                      tls13=positive['handshake_pass'], response=positive['response'])
         if index > 3:
             multi_node.case_mtls_verifier(cluster)
-            control = cluster.mtls_negatives()['control']
+            negative = cluster.mtls_negatives()
+            if negative['returncode'] or 'control' not in negative['report']:
+                raise ValueError('Не получен отчёт отрицательных проверок mTLS')
+            control = negative['report']['control']
             if control['outcome'] != 'HTTP_RESPONSE' or control['version'] != 'TLSv1.3':
                 raise ValueError('Не получен контрольный ответ через TLS 1.3')
             facts['control_http'] = int(control['status_line'].split()[1])
