@@ -384,6 +384,7 @@ def run(
             raise ValueError('Не допускается замена существующих записей hosts')
         hosts = {name: socket.gethostbyname(name) for name in servers}
         prepared += 'hosts: ' + json.dumps(hosts) + '\n'
+    prepared = traffic_probe.assign_top_level(prepared, {'log-level': 'debug'})
     config_path = workdir / "protocol-mihomo.yaml"
     log_path = workdir / "protocol-mihomo.log"
     pid_path = workdir / "protocol-mihomo.pid"
@@ -446,9 +447,28 @@ def run(
                                 "not a select group")
                     for group_name, member_name in reversed(chain):
                         _select_group_member(group_name, member_name, controller_port)
-                tcp = traffic_probe.transfer(
-                    mixed_port, destination, label, "mihomo", log_path,
-                )
+                offset = log_path.stat().st_size
+                try:
+                    tcp = traffic_probe.transfer(
+                        mixed_port, destination, label, "mihomo", log_path,
+                    )
+                except traffic_probe.TransferFailure as error:
+                    import time
+                    time.sleep(0.5)
+                    raw = log_path.read_bytes()
+                    lines = raw[offset:].decode(errors='replace').lower().splitlines()
+                    markers = ('[tcp]', '[dns]', 'level=warning', 'level=error', 'match', 'rule-set',
+                               'apps_ipcheck', 'dial', 'lookup', 'resolve', 'connection refused', 'failed',
+                               'certificate', 'tls', 'timeout', 'deadline exceeded', 'no such host', 'no ip',
+                               'reset', 'eof', 'unreachable', 'reject', 'direct', 'loop', 'handshake', 'x509',
+                               'proxy', 'udp', 'exchange', 'fake-ip', 'empty', '853', 'blocked', 'bad gateway',
+                               'testbed.internal', 'api.ip.sb', 'ipv6', 'context canceled', 'unsupported')
+                    events = [[marker for marker in markers if marker in line] for line in lines]
+                    error.diagnostic = {'mode': mode, 'network': label['network'], 'security': label['security'],
+                                        'proxy_index': len(results), 'before_bytes': offset, 'after_bytes': len(raw),
+                                        'lines': len(lines), 'truncated': len(events) > 40, 'events': events[-40:],
+                                        'counts': {marker: sum(marker in event for event in events) for marker in markers}}
+                    raise
                 udp = exchange(mixed_port, udp_destination)
                 results.append({
                     "label": label,

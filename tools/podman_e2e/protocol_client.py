@@ -88,6 +88,7 @@ def main():
             frames.append(f'{trace.tb_frame.f_code.co_name}:{trace.tb_lineno}')
             trace = trace.tb_next
         print(json.dumps({'error': type(error).__name__, 'frames': frames, 'completed': len(result['rows']),
+                          'diagnostic': getattr(error, 'diagnostic', {}),
                           'current': result['current'], 'markers': [marker for marker in (
                               'refused', 'timeout', 'failed', 'certificate', 'no such host', 'routing', 'unsupported',
                               'unknown field', 'TLS', 'EOF', 'denied', 'broken pipe', 'socks', 'shape', 'wrapper',
