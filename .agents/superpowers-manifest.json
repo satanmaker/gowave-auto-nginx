@@ -149,9 +149,9 @@
     "skills/finishing-a-development-branch/SKILL.md": {
       "mode": "100644",
       "source_sha256": "7824c297fbe22e14d21d7622c7ebdc24c23aac3e2887762586ab2de860a8f9b9",
-      "target_sha256": "d3fc6570f9e06c5a6d9018bbd96132aea1422fb1abc94a6d3ff5cc8362d68210",
+      "target_sha256": "0b4240a89a1f7ea38dea4bf9f64f72f7c1f4e35d73e6bb4b1ecee3f7f424b527",
       "change": {
-        "reason": "Проверять статусы фактической цели, принятие и сохранность служебных журналов перед уборкой",
+        "reason": "Проверять статусы цели, передавать проверенный SHA до раскрытия переменных, подтвердить принятие и сохранить журналы перед уборкой.",
         "patch": ".agents/superpowers/finishing-a-development-branch.patch"
       }
     },
@@ -380,9 +380,9 @@
     "skills/using-superpowers/SKILL.md": {
       "mode": "100644",
       "source_sha256": "82c5c8866ad7f5dd4440ce66bd7806ba48a2f13771beae5cf112e53f08fe36ba",
-      "target_sha256": "d32a731663f2579631d1f09f4a90ee2d519d6fa3b8e7a273674f53b7ecd9ab3f",
+      "target_sha256": "cd6c3b7641e9693d15575dc5941926a4fd49804c029a32435382f82a25ff88a0",
       "change": {
-        "reason": "Выбор OpenSpec, восстановление по журналу и Git, проверка инструкций на реальных агентах, допуск диагностики и правила Qwen.",
+        "reason": "Выбор применимых процедур без повторной загрузки, OpenSpec, восстановление по журналу и Git, проверка инструкций на реальных агентах, допуск диагностики и правила Qwen.",
         "patch": ".agents/superpowers/using-superpowers.patch"
       }
     },
@@ -511,7 +511,7 @@
       "source_sha256": null,
       "target_sha256": "4ac743f8b0a275a71c0120c3c7c3c08055c970063bae28b9c8c5b25c06921c64",
       "change": {
-        "reason": "Выбор OpenSpec, восстановление по журналу и Git, проверка инструкций на реальных агентах, допуск диагностики и правила Qwen.",
+        "reason": "Выбор применимых процедур без повторной загрузки, OpenSpec, восстановление по журналу и Git, проверка инструкций на реальных агентах, допуск диагностики и правила Qwen.",
         "patch": ".agents/superpowers/using-superpowers.patch"
       }
     }

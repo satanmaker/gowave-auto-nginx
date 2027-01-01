@@ -1,6 +1,6 @@
 diff --git a/.agents/hooks/adapters/start.py b/.agents/hooks/adapters/start.py
 new file mode 100644
-index 0000000..73f934a
+index 0000000..667d258
 --- /dev/null
 +++ b/.agents/hooks/adapters/start.py
 @@ -0,0 +1,48 @@
@@ -11,7 +11,7 @@ index 0000000..73f934a
 +from pathlib import Path
 +
 +
-+MANIFEST_SHA = 'cdec785af33b517668864ce1353708e1ca523fca8c71d7a59459536448da34bc'
++MANIFEST_SHA = '98be15769a65b7e44d8f6a0cbf0d9d98c2643093ad6973c499e0f182b0dc81c3'
 +GUIDE = 'skills/using-superpowers/SKILL.md'
 +
 +

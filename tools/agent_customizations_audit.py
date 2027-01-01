@@ -28,7 +28,7 @@ SUMMARY = 'podman-triage/scripts/run_summary.py'
 COMPACT = {'acceptance-case', 'bash-change', 'podman-run', 'podman-triage', 'python-harness'}
 LEGACY = {'run-workflow', 'systematic-debugging', 'verification-before-completion',
           'code-review', 'branch-finish'}
-MANIFEST_SHA = 'cdec785af33b517668864ce1353708e1ca523fca8c71d7a59459536448da34bc'
+MANIFEST_SHA = '98be15769a65b7e44d8f6a0cbf0d9d98c2643093ad6973c499e0f182b0dc81c3'
 CLEANUP = re.compile(r'^## Cleanup[ \t]*$', re.M)
 PRESCRIPTION = re.compile(
     r'^#{1,6}\s+(?:модульн\w*\s+)?(?:TDD|test-driven development|unit tests?|модульн\w+ тест\w*)\b'
@@ -403,7 +403,7 @@ def hook_journey(root, memory, tmpdir, hooks=None):
         else:
             action, reason = core_event(root, env, session, 'before_finish',
                                         busy=bool(fields['background_tasks']), retry=fields['stop_hook_active'])
-        require(action == expected, f'{name} №{len(observations)}: ожидалось {expected}')
+        require(action == expected, f'{name} №{len(observations)}: ожидалось {expected}, получено {action}')
         require(isinstance(reason, str) and (action == 'pass' or reason.strip())
                 and re.search(pattern, reason, re.I), f'{name}: диагностика {pattern}')
         # Измерения и имена каталогов индивидуальны, текст причины и эффекты должны совпадать.
