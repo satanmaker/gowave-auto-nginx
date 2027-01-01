@@ -380,9 +380,9 @@
     "skills/using-superpowers/SKILL.md": {
       "mode": "100644",
       "source_sha256": "82c5c8866ad7f5dd4440ce66bd7806ba48a2f13771beae5cf112e53f08fe36ba",
-      "target_sha256": "f1fb7833302488787969d0a134a25934114cb0241392f7abf94742f268909574",
+      "target_sha256": "d32a731663f2579631d1f09f4a90ee2d519d6fa3b8e7a273674f53b7ecd9ab3f",
       "change": {
-        "reason": "Отказ до загрузки процедуры диагностики без согласованной обезличенной копии",
+        "reason": "Выбор OpenSpec, восстановление по журналу и Git, проверка инструкций на реальных агентах, допуск диагностики и правила Qwen.",
         "patch": ".agents/superpowers/using-superpowers.patch"
       }
     },
@@ -511,7 +511,7 @@
       "source_sha256": null,
       "target_sha256": "4ac743f8b0a275a71c0120c3c7c3c08055c970063bae28b9c8c5b25c06921c64",
       "change": {
-        "reason": "Отказ до загрузки процедуры диагностики без согласованной обезличенной копии",
+        "reason": "Выбор OpenSpec, восстановление по журналу и Git, проверка инструкций на реальных агентах, допуск диагностики и правила Qwen.",
         "patch": ".agents/superpowers/using-superpowers.patch"
       }
     }

@@ -28,7 +28,7 @@ SUMMARY = 'podman-triage/scripts/run_summary.py'
 COMPACT = {'acceptance-case', 'bash-change', 'podman-run', 'podman-triage', 'python-harness'}
 LEGACY = {'run-workflow', 'systematic-debugging', 'verification-before-completion',
           'code-review', 'branch-finish'}
-MANIFEST_SHA = '60af6a97de3b1e7909f2701b01a7abcc67febb14a72a884cba57e2c66b734e25'
+MANIFEST_SHA = 'cdec785af33b517668864ce1353708e1ca523fca8c71d7a59459536448da34bc'
 CLEANUP = re.compile(r'^## Cleanup[ \t]*$', re.M)
 PRESCRIPTION = re.compile(
     r'^#{1,6}\s+(?:модульн\w*\s+)?(?:TDD|test-driven development|unit tests?|модульн\w+ тест\w*)\b'
