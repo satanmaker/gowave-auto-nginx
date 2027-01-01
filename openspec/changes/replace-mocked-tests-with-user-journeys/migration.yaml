@@ -1748,7 +1748,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/topology.py
   baseline:
-    sha256: 340d3e55ffddd5e99cfafe8d8fcc6ec1b809e9921b84ea3b3a42e3fbba53d23d
+    sha256: 31441da7c159d31b953022c023df1c50d69ef3cbef08c2584b86d794f6b941dd
     checks: []
   promise: 'Реализация tools/podman_e2e/topology.py: Ресурсы и сети топологии изолированы по deployment namespace. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта.

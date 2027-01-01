@@ -76,6 +76,9 @@ def transition(product, key, facts):
     if key in ('node-management/add-first', 'node-management/add-second'):
         from .expansion import expand
         expand(product, key, facts)
+    elif key in ('node-two/mn-dup-add', 'node-two/mn-add-node-refused'):
+        from .refusals import refuse
+        refuse(product, key, facts)
     elif key.startswith('node-two/mtls-'):
         from tools.podman_e2e import multi_node
         cluster = host.management

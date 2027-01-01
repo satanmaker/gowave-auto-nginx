@@ -1462,6 +1462,7 @@ class AioTopology:
             command=("sleep", "infinity"),
             systemd="false",
             extra_args=(
+                "--init",
                 "--ip", self.plan.engine_client_ip,
                 "--dns", self.plan.dns_ip,
                 *[
