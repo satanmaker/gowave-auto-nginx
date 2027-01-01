@@ -415,16 +415,16 @@ def run(
                 raise SystemExit("Mihomo started without a recorded process")
             binary_sha256 = _running_binary_sha256(engine.process)
             mode = _config_mode(controller_port, traffic_probe.REQUEST_TIMEOUT_SECONDS)
-            if mode == "global":
-                raise SystemExit(
-                    "the served Mihomo profile runs in global mode; the probe must not "
-                    "switch it to test the served rules")
-            if mode != "rule":
+            if mode != str(traffic_probe.top_level_scalars(text).get('mode', 'rule')).lower():
+                raise SystemExit('Mihomo changed the served mode')
+            if mode not in ('global', 'rule'):
                 raise SystemExit(f"the served Mihomo profile runs in mode {mode!r}, not rule")
             for proxy in proxies:
                 label = traffic_probe.mihomo_label(proxy)
                 name = label["tag"]
-                if target_kind == "proxy":
+                if mode == 'global':
+                    _select_group_member('GLOBAL', name, controller_port)
+                elif target_kind == "proxy":
                     if name != target:
                         raise SystemExit(
                             f"the served Mihomo rules name proxy {target!r} directly, so "
