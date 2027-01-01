@@ -2581,6 +2581,12 @@ else:
     node_uuid = node_uuid.strip()
     node_name = node_name.strip()
     node_address = node_address.strip()
+    for known in state.get("nodes") or []:
+        if isinstance(known, dict) and known.get("name") == node_name and known.get("address") != node_address:
+            raise SystemExit(
+                f"state.json already registers the name {node_name} for the node at "
+                f"{known.get('address')}; choose another name or remove that entry first."
+            )
 if not any((node_uuid, node_name, node_address)):
     raise SystemExit(0)
 try:

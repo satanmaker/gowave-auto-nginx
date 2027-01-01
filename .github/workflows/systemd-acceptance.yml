@@ -122,6 +122,7 @@ jobs:
           selection=PO-UNREACHABLE,PO-SQUAD,PO-SQUAD-REFUSED
         elif [[ '${{ inputs.management }}' == expansion ]]; then
           selection=MTLS-01,MTLS-02,MTLS-03,MTLS-04,MTLS-05,MTLS-06,MTLS-07,MTLS-08
+          selection+=,node-two/mn-sshkey,node-two/mn-dup-add,node-two/mn-add-node-refused
         elif [[ "$WIZARD" != none ]]; then
           selection="$WIZARD"
         elif [[ '${{ inputs.installation }}' == true ]]; then
