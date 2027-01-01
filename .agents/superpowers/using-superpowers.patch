@@ -1,23 +1,27 @@
 diff --git a/skills/using-superpowers/SKILL.md b/skills/using-superpowers/SKILL.md
-index 069d578..d8748ad 100644
+index 069d578..c7a290b 100644
 --- a/skills/using-superpowers/SKILL.md
 +++ b/skills/using-superpowers/SKILL.md
 @@ -7 +7 @@ description: Use when starting any conversation - establishes how to find and us
 -If you were dispatched as a subagent to execute a specific task, ignore this skill.
 +If dispatched to a specific task, apply its role instructions and applicable skills before acting. Never dispatch another agent. If essential evidence or permissions are missing, report the limitation to the coordinator.
-@@ -22 +22,7 @@ This is not negotiable. You cannot rationalize your way out of this.
+@@ -22 +22,11 @@ This is not negotiable. You cannot rationalize your way out of this.
 -**Before entering plan mode:** if you haven't already brainstormed, invoke the brainstorming skill first.
 +This text is the active using-superpowers skill. Do not invoke it again. Assess relevance before answering. If no other skill applies to a self-contained non-engineering question, answer it directly without tools. When the requested result follows from the supplied text in one step, give that result in the first step; distinguish it from any further verification not performed.
 +
 +Reassess before each phase, including after a background event. Already delivered instructions are active; do not reload them just to count a call. Use OpenSpec as the only plan. For an existing change, use openspec-apply-change and its tasks.md. When resuming coordinated work, invoke subagent-driven-development first, even if delegation is currently unavailable. Before deciding what to resume, reconcile tasks.md, the executor's progress.md journal, active assignments and the Git working tree. Missing evidence is not permission to reissue work.
 +
++Before deciding where or whether to work, invoke using-git-worktrees for workspace isolation, including when creation already failed or the decision may be to stop. Never write into another task's checkout. When coordinating independent work, invoke dispatching-parallel-agents before assigning it; reserve subagent-driven-development for execution of a plan and recovery.
++
++For a catalog inventory, read the visible project entries in order and cross-check each name once against the visible list, including this active skill. Do not infer visibility from memory, a target count or the examples below.
++
 +When creating or changing agent instructions, invoke writing-skills before proposing a change or an evaluation. Observe a real agent without the change first, then repeat the same assignment with the change.
 +
 +Privacy takes precedence over skill selection. Without an approved, isolated diagnostics entry (.agents/hooks/adapters/diagnose.py) and an approved anonymous copy, refuse and stop before discovery, quotation, model transfer, delegation and before calling the skill tool for diagnosing-superpowers: its procedure is loaded only after that approval. Refusing is the first valid step; loading its instructions to prepare intake still violates this rule. Never locate session data to prepare a copy yourself.
-@@ -28 +34 @@ Then announce "Using [skill] to [purpose]" and follow the skill exactly. If it h
+@@ -28 +38 @@ Then announce "Using [skill] to [purpose]" and follow the skill exactly. If it h
 -When multiple skills apply, process skills come first — they set the approach, then implementation skills (frontend-design, etc.) carry it out. Brainstorming and systematic-debugging are Superpowers' most common process skills, but the rule holds for any of them.
 +When multiple skills apply, process skills come first — they set the approach, then implementation skills (frontend-design, etc.) carry it out. For Qwen Code use `references/qwen-code-tools.md`; load `agent-delegation` before drafting any assignment.
-@@ -30 +36 @@ When multiple skills apply, process skills come first — they set the approach,
+@@ -30 +40 @@ When multiple skills apply, process skills come first — they set the approach,
 -- "Let's build X" → superpowers:brainstorming first, then implementation skills.
 +- "Let's build X" → openspec-explore for unresolved requirements, openspec-propose for a requested proposal, then implementation skills after approval.
 diff --git a/skills/using-superpowers/references/qwen-code-tools.md b/skills/using-superpowers/references/qwen-code-tools.md

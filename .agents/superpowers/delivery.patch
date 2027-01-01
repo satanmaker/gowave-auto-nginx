@@ -1,9 +1,9 @@
 diff --git a/.agents/hooks/adapters/start.py b/.agents/hooks/adapters/start.py
 new file mode 100644
-index 0000000..667d258
+index 0000000..ebfd3a3
 --- /dev/null
 +++ b/.agents/hooks/adapters/start.py
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,59 @@
 +import hashlib
 +import json
 +import os
@@ -11,7 +11,7 @@ index 0000000..667d258
 +from pathlib import Path
 +
 +
-+MANIFEST_SHA = '98be15769a65b7e44d8f6a0cbf0d9d98c2643093ad6973c499e0f182b0dc81c3'
++MANIFEST_SHA = 'ff804f8e73b184ff6143485a9e7d10b65679a5485f1da1f67e00774b61e21206'
 +GUIDE = 'skills/using-superpowers/SKILL.md'
 +
 +
@@ -23,6 +23,11 @@ index 0000000..667d258
 +    if name == 'SubagentStart':
 +        if not event['agent_id'] or not event['agent_type']:
 +            raise ValueError
++    elif name == 'PostToolUse':
++        if event['tool_name'] != 'run_shell_command' or not isinstance(event['tool_input'], dict):
++            raise ValueError
++        if event['tool_input'].get('is_background') is not True:
++            return {}
 +    elif name != 'SessionStart' or event['source'] not in ('startup', 'resume', 'clear', 'compact'):
 +        raise ValueError
 +    agents = root / '.agents'
@@ -42,7 +47,13 @@ index 0000000..667d258
 +            raise ValueError
 +        if relative == GUIDE:
 +            guide = data.decode('utf-8')
-+    if name == 'SubagentStart':
++    if name == 'PostToolUse':
++        guide = ('Background task: launch is not completion. Wait for the notification. '
++                 'If it reports failure, your first action on that turn must be to invoke '
++                 'the skill tool for systematic-debugging unless already active, before any text. '
++                 'Report the observed exit and failing step, distinguish unknowns, and identify '
++                 'the next evidence needed. Do not retry or suggest a repair from the exit alone.')
++    elif name == 'SubagentStart':
 +        guide = guide.split('<SUBAGENT-STOP>', 1)[1].split('</SUBAGENT-STOP>', 1)[0].strip()
 +    return {'hookSpecificOutput': {'hookEventName': name, 'additionalContext': guide}}
 +
@@ -53,7 +64,7 @@ index 0000000..667d258
 +    except (OSError, RuntimeError, ValueError, TypeError, KeyError):
 +        sys.exit('Доставка правил не подтверждена: проверьте событие и поставку проекта.')
 diff --git a/.qwen/settings.json b/.qwen/settings.json
-index 71646d0..41d6292 100644
+index 71646d0..25dd350 100644
 --- a/.qwen/settings.json
 +++ b/.qwen/settings.json
 @@ -8,0 +9,13 @@
@@ -70,3 +81,12 @@ index 71646d0..41d6292 100644
 +        "command": "python3",
 +        "args": ["${QWEN_PROJECT_DIR}/.agents/hooks/adapters/start.py"],
 +        "timeout": 5
+@@ -28,0 +42,8 @@
++    }, {
++      "matcher": "^run_shell_command$",
++      "hooks": [{
++        "type": "command",
++        "command": "python3",
++        "args": ["${QWEN_PROJECT_DIR}/.agents/hooks/adapters/start.py"],
++        "timeout": 5
++      }]

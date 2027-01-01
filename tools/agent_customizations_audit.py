@@ -28,7 +28,7 @@ SUMMARY = 'podman-triage/scripts/run_summary.py'
 COMPACT = {'acceptance-case', 'bash-change', 'podman-run', 'podman-triage', 'python-harness'}
 LEGACY = {'run-workflow', 'systematic-debugging', 'verification-before-completion',
           'code-review', 'branch-finish'}
-MANIFEST_SHA = '98be15769a65b7e44d8f6a0cbf0d9d98c2643093ad6973c499e0f182b0dc81c3'
+MANIFEST_SHA = 'ff804f8e73b184ff6143485a9e7d10b65679a5485f1da1f67e00774b61e21206'
 CLEANUP = re.compile(r'^## Cleanup[ \t]*$', re.M)
 PRESCRIPTION = re.compile(
     r'^#{1,6}\s+(?:модульн\w*\s+)?(?:TDD|test-driven development|unit tests?|модульн\w+ тест\w*)\b'
@@ -118,7 +118,10 @@ def hooks_contract(agents):
             require(hooks['SubagentStart'] == [{'hooks': [extra]}], 'SubagentStart: неверная регистрация')
         if matcher:
             group['matcher'] = matcher
-        require(hooks[event] == [group], f'{label}: неверный matcher, command, args, timeout или onFailure')
+        groups = [group]
+        if event == 'PostToolUse' and delivery:
+            groups.append({'matcher': '^run_shell_command$', 'hooks': hooks['SubagentStart'][0]['hooks']})
+        require(hooks[event] == groups, f'{label}: неверный matcher, command, args, timeout или onFailure')
         require(type(hooks[event][0]['hooks'][0]['timeout']) is int, f'{label}: timeout')
     require((agents.parent / ADAPTER).is_file(), f'нет {ADAPTER}')
     core_contract(agents.parent / CORE)
