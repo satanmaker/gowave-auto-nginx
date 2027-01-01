@@ -81,6 +81,12 @@ def execute_variant(product, cell, facts):
             facts['client_exit'] = result.returncode
             if result.stdout.startswith('{'):
                 facts['client_failure'] = json.loads(result.stdout)
+                controller = facts['client_failure'].get('diagnostic', {}).get('controller', {})
+                if controller.get('request_id'):
+                    events = (host.echo_dir / 'requests.jsonl').read_bytes().splitlines()
+                    controller['receiver_lines'] = len(events)
+                    controller['receiver_matches'] = sum(json.loads(line).get('request_id') == controller['request_id']
+                                                         for line in events)
             else:
                 facts['client_failure'] = [marker for marker in ('ImportError', 'ModuleNotFoundError', 'SyntaxError',
                     'NameError', 'PermissionError', 'FileNotFoundError') if marker in result.stderr]

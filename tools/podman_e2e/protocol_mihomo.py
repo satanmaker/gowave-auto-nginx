@@ -447,10 +447,48 @@ def run(
                                 "not a select group")
                     for group_name, member_name in reversed(chain):
                         _select_group_member(group_name, member_name, controller_port)
+                from threading import Event, Thread
+                samples = {'reads': 0, 'errors': 0, 'seen': 0, 'flows': []}
+                stop = Event()
+
+                def watch(port, token):
+                    samples['request_id'] = token
+                    samples['source_port'] = port
+                    while not stop.is_set():
+                        api = http.client.HTTPConnection('127.0.0.1', controller_port, timeout=1)
+                        try:
+                            api.request('GET', '/connections')
+                            rows = json.loads(api.getresponse().read()).get('connections') or []
+                            samples['reads'] += 1
+                            samples['seen'] += len(rows)
+                            for row in rows:
+                                meta = row.get('metadata', {})
+                                source = str(meta.get('sourcePort')) == str(port)
+                                if not source and meta.get('host') != ROUTE_DOMAIN:
+                                    continue
+                                hops = row.get('chains') or []
+                                flow = {'source': source, 'host': meta.get('host') == ROUTE_DOMAIN,
+                                        'selected': name in hops, 'direct': 'DIRECT' in hops,
+                                        'group': target in hops, 'ipcheck': row.get('rulePayload') == 'apps_ipcheck',
+                                        'reject': 'REJECT' in hops, 'hops': len(hops)}
+                                if flow not in samples['flows']:
+                                    samples['flows'].append(flow)
+                        except (OSError, ValueError, http.client.HTTPException):
+                            samples['errors'] += 1
+                        finally:
+                            api.close()
+                        stop.wait(0.025)
+
+                threads = []
+                def connected(port, token):
+                    thread = Thread(target=watch, args=(port, token))
+                    thread.start()
+                    threads.append(thread)
+
                 offset = log_path.stat().st_size
                 try:
                     tcp = traffic_probe.transfer(
-                        mixed_port, destination, label, "mihomo", log_path,
+                        mixed_port, destination, label, "mihomo", log_path, connected=connected,
                     )
                 except traffic_probe.TransferFailure as error:
                     import time
@@ -468,7 +506,12 @@ def run(
                                         'proxy_index': len(results), 'before_bytes': offset, 'after_bytes': len(raw),
                                         'lines': len(lines), 'truncated': len(events) > 40, 'events': events[-40:],
                                         'counts': {marker: sum(marker in event for event in events) for marker in markers}}
+                    error.diagnostic['controller'] = samples
                     raise
+                finally:
+                    stop.set()
+                    for thread in threads:
+                        thread.join()
                 udp = exchange(mixed_port, udp_destination)
                 results.append({
                     "label": label,

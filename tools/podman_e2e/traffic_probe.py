@@ -457,6 +457,7 @@ def transfer(
     timeout: int = REQUEST_TIMEOUT_SECONDS,
     body_bytes: int = 0,
     use_socks: bool = False,
+    connected: Optional[Callable[[int, str], None]] = None,
 ) -> Dict[str, Any]:
     """POST one unique body through a local proxy, or directly when none is given.
 
@@ -496,6 +497,8 @@ def transfer(
         # The handshake is part of what a refusal is observed on: an endpoint
         # that refuses the connection is a result here, not a crash.
         connection = dial(dial_host, dial_port, timeout)
+        if connected:
+            connected(connection.sock.getsockname()[1], request_id)
         if use_socks:
             try:
                 connect_socks(connection.sock, host, int(port or ECHO_HTTP_PORT))
