@@ -535,7 +535,7 @@ def run(
                     control = traffic_probe.ready_path(mixed_port, destination, label, 'mihomo', log_path,
                                                        connected=connected)
                     phase = 'tcp'
-                    tcp = traffic_probe.transfer(
+                    tcp = traffic_probe.measured_transfer(
                         mixed_port, destination, label, "mihomo", log_path, connected=connected,
                     )
                 except (traffic_probe.TransferFailure, RuntimeError) as error:
@@ -559,7 +559,6 @@ def run(
                     if threads:
                         threads.pop().join()
                     if isinstance(error, traffic_probe.TransferFailure):
-                        error.diagnostic['transfer'] = {'request_id': error.request_id, 'status': error.status}
                         error.diagnostic['attempts'] = control
                         failed_id = error.request_id
                     else:

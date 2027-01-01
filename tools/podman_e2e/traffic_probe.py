@@ -445,6 +445,7 @@ class TransferFailure(SystemExit):
         super().__init__(message)
         self.request_id = request_id
         self.status = status
+        self.diagnostic = {'transfer': {'request_id': request_id, 'status': status}}
 
 
 def transfer(
@@ -1154,6 +1155,15 @@ def wait_revocation_propagation(seconds: int = REVOCATION_ROUND_PAUSE_SECONDS) -
     time.sleep(seconds)
 
 
+def measured_transfer(port, destination, label, engine, log_path, **options):
+    reply = transfer(port, destination, label, engine, log_path, **options)
+    if not reply['delivered'] or not reply['body_match'] or not reply['request_id_match']:
+        error = TransferFailure('Не подтверждён ответ получателя', reply['request_id'], reply['status'])
+        error.diagnostic['transfer'].update({key: reply.get(key) for key in ('delivered', 'body_match', 'request_id_match')})
+        raise error
+    return reply
+
+
 def ready_path(port, destination, label, engine, log_path, *, use_socks=False, connected=None):
     attempts = []
     deadline = time.monotonic() + 30
@@ -1163,7 +1173,10 @@ def ready_path(port, destination, label, engine, log_path, *, use_socks=False, c
         attempts.append({key: response.get(key) for key in ('request_id', 'status', 'delivered')})
         if response['delivered']:
             if not response['body_match'] or not response['request_id_match']:
-                raise AssertionError('Ошибка контрольного ответа')
+                attempts[-1].update(body_match=response['body_match'], request_id_match=response['request_id_match'])
+                error = RuntimeError('Ошибка контрольного ответа')
+                error.diagnostic = {'attempts': attempts}
+                raise error
             return attempts
         if response.get('status') not in (None, 502, 503) or time.monotonic() >= deadline:
             error = RuntimeError('Не подтверждена готовность пути')

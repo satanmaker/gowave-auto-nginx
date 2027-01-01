@@ -62,12 +62,11 @@ def xray(folder, ca, destination, work, udp, preset, bulk, result):
                                                            use_socks=protocol != 'http')
                     result['current']['phase'] = 'tcp'
                     try:
-                        sample['tcp'] = traffic.transfer(port, destination, label, binary, work / 'engine.log',
+                        sample['tcp'] = traffic.measured_transfer(port, destination, label, binary, work / 'engine.log',
                                                          use_socks=protocol != 'http')
                     except traffic.TransferFailure as error:
-                        error.diagnostic = {'transfer': {'request_id': error.request_id, 'status': error.status},
-                                            'history': sample['control'], 'engine_alive': traffic.process_alive(engine.process),
-                                            'exception': type(error.__context__).__name__}
+                        error.diagnostic.update(history=sample['control'], engine_alive=traffic.process_alive(engine.process),
+                                                exception=type(error.__context__).__name__)
                         raise
                     if binary == 'xray' and representation == 'xray-json':
                         result['current']['phase'] = 'udp'
@@ -77,7 +76,7 @@ def xray(folder, ca, destination, work, udp, preset, bulk, result):
                             sample['bulk'] = []
                             for size in (524288, 2097152, 16777216):
                                 result['current']['bytes'] = size
-                                sample['bulk'].append(traffic.transfer(
+                                sample['bulk'].append(traffic.measured_transfer(
                                     port, destination, label, binary, work / 'engine.log', timeout=120,
                                     body_bytes=size, use_socks=protocol != 'http', bidirectional=True))
                     result['rows'].append(sample)
