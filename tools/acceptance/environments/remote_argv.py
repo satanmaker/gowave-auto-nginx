@@ -1,6 +1,5 @@
 """Выборка аргументов на ноде через отдельный закреплённый сеанс оператора."""
 from contextlib import contextmanager
-import hashlib
 import json
 import selectors
 import shlex
@@ -8,7 +7,11 @@ import subprocess
 
 
 _OBSERVER = r'''set -Eeuo pipefail
-read -r size digest
+set +x
+trap 'unset needle arg args' EXIT HUP INT TERM
+IFS= read -r needle
+size=${#needle}
+(( size > 0 )) || exit 1
 samples=0 processes=0 shells=0 found=false
 printf 'ready\n'
 while true; do
@@ -22,11 +25,7 @@ while true; do
         if [[ ${args[0]##*/} == bash && ${args[1]:-} == -s ]]; then (( ++shells )); fi
         for arg in "${args[@]}"; do
             (( ${#arg} >= size )) || continue
-            for part in "$arg" "${arg#*=}"; do
-                (( ${#part} == size )) || continue
-                actual=$(printf %s "$part" | sha256sum)
-                if [[ ${actual%% *} == "$digest" ]]; then found=true; fi
-            done
+            if [[ "$arg" == *"$needle"* ]]; then found=true; fi
         done
     done
 done
@@ -40,7 +39,7 @@ def observe(remote, secret, facts):
     with subprocess.Popen([*remote.command(), 'bash -c ' + shlex.quote(_OBSERVER)],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
         try:
-            process.stdin.write(f'{len(value)} {hashlib.sha256(value).hexdigest()}\n'.encode())
+            process.stdin.write(value + b'\n')
             process.stdin.flush()
             with selectors.DefaultSelector() as selector:
                 selector.register(process.stdout, selectors.EVENT_READ)

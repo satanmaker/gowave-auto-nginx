@@ -2533,7 +2533,7 @@ entries:
   path: tools/acceptance/environments/remote_argv.py
   location: module:_OBSERVER
   kind: embedded
-  fingerprint: cb6d7973c545a0b2549c4f21c22ecea8f674942cacdb6eb9faf8fa79a500e8eb
+  fingerprint: c4bf6a2f6618947d647dceeae7ca9c7b3ac5e7ccd573e310f5f22a0f0c115c94
   category: embedded-check
   behavior: Наблюдает аргументы процессов во время развёртывания ноды по SSH.
   decision: keep

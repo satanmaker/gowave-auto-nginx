@@ -114,7 +114,7 @@ def transition(product, key, facts):
         positive = cluster.mtls_positive()
         facts.update(verifier_exit=positive['returncode'], payload_first=positive['payload_verified_before_socket'],
                      tls13=positive['handshake_pass'], response=positive['response'])
-        if index > 3:
+        if index == 2 or index > 3:
             multi_node.case_mtls_verifier(cluster)
             negative = cluster.mtls_negatives()
             if negative['returncode'] or 'control' not in negative['report']:
@@ -123,8 +123,8 @@ def transition(product, key, facts):
             if control['outcome'] != 'HTTP_RESPONSE' or control['version'] != 'TLSv1.3':
                 raise ValueError('Не получен контрольный ответ через TLS 1.3')
             facts['control_http'] = int(control['status_line'].split()[1])
-            if facts['control_http'] not in (200, 401):
-                raise AssertionError('Неожиданный контрольный ответ ноды')
+            if facts['control_http'] != 401:
+                raise AssertionError('Без JWT нода не подтвердила отказ HTTP 401')
         if index == 8:
             from .edge_route import observe
             observe(host, facts.setdefault('edge', {}))
