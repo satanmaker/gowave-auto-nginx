@@ -1,8 +1,26 @@
 diff --git a/tests/cases/check-inventory.yaml b/tests/cases/check-inventory.yaml
-index cf6da6c..651f8b7 100644
+index cf6da6c..cf5739e 100644
 --- a/tests/cases/check-inventory.yaml
 +++ b/tests/cases/check-inventory.yaml
-@@ -3,0 +4,36 @@ entries:
+@@ -3,0 +4,54 @@ entries:
++- id: CHK-df8f61a24098
++  path: .agents/skills/systematic-debugging/condition-based-waiting-example.ts
++  location: file
++  kind: review
++  fingerprint: 7ac74c0604e706a2e3398066f6cf60b74aaf990ea9e8f877733f526cce35e6d4
++  category: reviewed-unparsed
++  behavior: Показать ожидание события вместо задержки.
++  decision: keep
++  rationale: Справочный пример поставщика экспортирует функции ожидания, утверждения приведены в комментариях и не исполняются.
++- id: CHK-5605b723a65e
++  path: .agents/skills/writing-skills/render-graphs.js
++  location: file
++  kind: review
++  fingerprint: 2469be20e6d82c0361f48c95bb57f49b770931f059d3df5663477b2bb2da881a
++  category: reviewed-unparsed
++  behavior: Преобразовать диаграммы из инструкции в SVG.
++  decision: keep
++  rationale: Помощник читает Markdown и запускает Graphviz без имитации компонентов или проверок продукта.
 +- id: CHK-628167ce69f5
 +  path: .agents/skills/subagent-driven-development/scripts/review-package
 +  location: file

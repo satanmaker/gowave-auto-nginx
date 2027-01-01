@@ -1,0 +1,124 @@
+diff --git a/skills/writing-skills/SKILL.md b/skills/writing-skills/SKILL.md
+index fc60efb..a4789e2 100644
+--- a/skills/writing-skills/SKILL.md
++++ b/skills/writing-skills/SKILL.md
+@@ -18 +18,3 @@ You write test cases (pressure scenarios with subagents), watch them fail (basel
+-**REQUIRED BACKGROUND:** You MUST understand superpowers:test-driven-development before using this skill. That skill defines the fundamental RED-GREEN-REFACTOR cycle. This skill adapts TDD to documentation.
++**Project scope:** RED-GREEN-REFACTOR is an analogy, not a prerequisite skill. Test by observing real agents in complete client sessions, never isolated functions, simulated agents or synthetic results. Apply the session protocol below to every scenario, including examples in the references. Only the coordinator launches authorized sessions; in Qwen Code load `agent-delegation` before drafting assignments. A subagent returns evidence or limitations without delegating further.
++
++Preserve the pinned supplier names, descriptions, language, structure and supporting files. Generic authoring advice about shortening, deleting or renaming does not override the OpenSpec change. Treat historical examples as examples, not project instructions. Do not change global settings, expose private session data or run unreviewed scripts.
+@@ -171,2 +173 @@ This applies to NEW skills AND EDITS to existing skills.
+-Write skill before testing? Delete it. Start over.
+-Edit skill without testing? Same violation.
++Write or edit a skill before observing the control? Stop deployment. Preserve existing work and establish the baseline in a separate authorized copy.
+@@ -178 +179 @@ Edit skill without testing? Same violation.
+-- Don't keep untested changes as "reference"
++- Don't use untested changes as the control
+@@ -180 +181 @@ Edit skill without testing? Same violation.
+-- Delete means delete
++- Don't discard inconvenient observations
+@@ -182 +183 @@ Edit skill without testing? Same violation.
+-**REQUIRED BACKGROUND:** The superpowers:test-driven-development skill explains why this matters. Same principles apply to documentation.
++**Required evidence:** Compare actions in complete independent sessions. If the baseline did not exhibit the violation, report non-reproduction; a compliant result alone cannot prove a correction.
+@@ -278 +279 @@ Follow the TDD cycle:
+-Run pressure scenario with subagent WITHOUT the skill. Document exact behavior:
++Run the control scenario WITHOUT the added instruction. For an edit, keep the original version as the baseline; distinguish it from the new catalog without startup guidance. Document exact behavior:
+@@ -280 +281 @@ Run pressure scenario with subagent WITHOUT the skill. Document exact behavior:
+-- What rationalizations did they use (verbatim)?
++- What reasons did they state publicly (sanitized, without inferring private reasoning)?
+@@ -293 +294 @@ Run same scenarios WITH skill. Agent should now comply.
+-Agent found new rationalization? Add explicit counter. Re-test until bulletproof.
++A new rationalization is not necessarily a new cause. Establish the cause first. Make one targeted repair and repeat the same real scenario. If the cause recurs, stop and report both observations. Never rerun until green.
+@@ -297 +298 @@ Agent found new rationalization? Add explicit counter. Re-test until bulletproof
+-Full pressure-scenario runs are the final gate, but they are slow and expensive per iteration. Verify the wording itself first with micro-tests:
++Here “micro” means narrowing the wording question, never shortening the real client journey. Use this session protocol for both wording and full pressure scenarios:
+@@ -299,5 +300,5 @@ Full pressure-scenario runs are the final gate, but they are slow and expensive
+-1. **One fresh-context sample per call** — a raw API call, or a single-shot subagent if you don't have API access. System prompt = the realistic context the guidance will live in (the full skill or prompt template, not the guidance in isolation); user message = a task that tempts the failure.
+-2. **Always include a no-guidance control.** If the control doesn't exhibit the failure, there is nothing to fix — stop, don't author the guidance.
+-3. **5+ reps per variant.** Single samples lie.
+-4. **Manually read every flagged match.** Score programmatically if you like, but template echoes and quoted counter-examples masquerade as hits; automated counts alone overstate both failure and success.
+-5. **Variance is a metric.** When guidance lands, reps converge on the same shape. Five different interpretations across five reps means the wording isn't binding — tighten the form before adding words.
++1. **One independent Qwen Code session per sample.** Obtain access and budget approval first. Predefine the role, expected action and deadline for each of the 11 situations. Give identical tasks without naming the skill; keep base revision, inputs, permissions and client version fixed. No raw API substitutes, quizzes or shared histories.
++2. **Always include a no-guidance control.** Compare the original installation, an isolated new catalog without the additional startup instruction, and the complete setup. Keep protective hooks active throughout. Record any already-active instruction rather than assuming the control lacked it.
++3. **Five independent sessions per variant, situation and model** (DeepSeek and Astra: 330 planned core sessions). These are fixed samples, not repair attempts. Separately cover a neutral task, model switches both ways, resume, clear, compact, background failure and an isolated subagent with only the necessary role brief.
++4. **Manually review every discrepancy.** Record sanitized session identifiers, revision and versions, role, actual model route per turn, event positions, delivery time, catalog visibility, invocation or already-active rule, timely procedure, observable action and outcome separately. A template echo or a call count proves neither delivery nor compliance.
++5. **Variance is a metric.** Report attempts against planned totals, timely actions, misses and limitations per model and role. Keep incomplete series separate; never replace missing or failed samples. Unavailable models and unconfirmed delivery cannot pass. Require zero missed mandatory steps in every required full-setup mode; report only what the sample establishes.
+@@ -305 +306 @@ Full pressure-scenario runs are the final gate, but they are slow and expensive
+-Micro-tests verify wording; they do not replace pressure scenarios for discipline skills.
++Wording observations do not replace pressure scenarios or evidence from the product itself. Preserve sanitized evidence and account for cleanup.
+@@ -349 +350 @@ Deploying untested skills = deploying untested code. It's a violation of quality
+-**IMPORTANT: Create a todo for EACH checklist item below.**
++**IMPORTANT: Account for each applicable item within the existing OpenSpec task, not a second plan. Preserve pinned frontmatter exactly.**
+@@ -353 +354 @@ Deploying untested skills = deploying untested code. It's a violation of quality
+-- [ ] Run scenarios WITHOUT skill - document baseline behavior verbatim
++- [ ] Run control scenarios without the intervention; record sanitized observable behavior, not raw logs or private reasoning
+@@ -365 +366 @@ Deploying untested skills = deploying untested code. It's a violation of quality
+-- [ ] For behavior-shaping guidance: wording micro-tested against a no-guidance control (5+ reps, every flagged match read manually) — N/A for pure reference skills
++- [ ] Compare full real sessions against controls using the fixed design above; manually review discrepancies, including retrieval failures for reference skills
+@@ -375 +376 @@ Deploying untested skills = deploying untested code. It's a violation of quality
+-- [ ] Re-test until bulletproof
++- [ ] Repeat the real scenario after one repair; if the same cause recurs, stop and report both observations
+@@ -385,2 +386,2 @@ Deploying untested skills = deploying untested code. It's a violation of quality
+-- [ ] Commit skill to git and push to your fork (if configured)
+-- [ ] Consider contributing back via PR (if broadly useful)
++- [ ] Provide the coordinator with sanitized evidence, scope, revision and cleanup status
++- [ ] Follow the authorized project review and PR process; do not publish independently
+diff --git a/skills/writing-skills/references/bulletproofing.md b/skills/writing-skills/references/bulletproofing.md
+index 3f0564d..f344b01 100644
+--- a/skills/writing-skills/references/bulletproofing.md
++++ b/skills/writing-skills/references/bulletproofing.md
+@@ -13,0 +14,2 @@ Skills that enforce discipline (like TDD) need to resist rationalization. Agents
++The following TDD snippets are historical wording examples, not project instructions. Use observed failures from real sessions under [Writing Skills](../SKILL.md); do not delete work, introduce unit tests or edit pinned descriptions.
++
+diff --git a/skills/writing-skills/references/discovery.md b/skills/writing-skills/references/discovery.md
+index d924a84..10a1ef4 100644
+--- a/skills/writing-skills/references/discovery.md
++++ b/skills/writing-skills/references/discovery.md
+@@ -201,4 +201,4 @@ Use skill name only, with explicit requirement markers:
+-- ✅ Good: `**REQUIRED SUB-SKILL:** Use superpowers:test-driven-development`
+-- ✅ Good: `**REQUIRED BACKGROUND:** You MUST understand superpowers:systematic-debugging`
+-- ❌ Bad: `See skills/testing/test-driven-development` (unclear if required)
+-- ❌ Bad: `@skills/testing/test-driven-development/SKILL.md` (force-loads, burns context)
++- ✅ Good: `**REQUIRED SUB-SKILL:** Use verification-before-completion`
++- ✅ Good: `**REQUIRED BACKGROUND:** You MUST understand systematic-debugging`
++- ❌ Bad: `See skills/systematic-debugging` (unclear if required)
++- ❌ Bad: `@skills/systematic-debugging/SKILL.md` (force-loads, burns context)
+diff --git a/skills/writing-skills/references/testing-skills-with-subagents.md b/skills/writing-skills/references/testing-skills-with-subagents.md
+index b13812e..7fee2a0 100644
+--- a/skills/writing-skills/references/testing-skills-with-subagents.md
++++ b/skills/writing-skills/references/testing-skills-with-subagents.md
+@@ -13 +13 @@ You run scenarios without the skill (RED - watch agent fail), write skill addres
+-**REQUIRED BACKGROUND:** You MUST understand superpowers:test-driven-development before using this skill. That skill defines the fundamental RED-GREEN-REFACTOR cycle. This skill provides skill-specific test formats (pressure scenarios, rationalization tables).
++**Project protocol:** Follow [Writing Skills](../SKILL.md) for real independent client sessions, controls, sample sizes, privacy and stop conditions. The coordinator alone arranges authorized sessions. TDD here maps observations to RED-GREEN-REFACTOR; it requires neither another skill nor unit tests. The historical TDD and CLAUDE.md examples illustrate pressures, not project assignments, expected answers, deletion instructions or permission to retry. Never infer a failure from an example. Record only sanitized, observable actions and public statements; “verbatim” never includes private reasoning, secrets or raw logs.
+@@ -88 +88 @@ Run same scenarios WITH skill. Agent should now comply.
+-If agent still fails: skill is unclear or incomplete. Revise and re-test.
++If an agent still fails, check delivery, timing and action separately. If the same cause recurs after one repair, stop and report both observations; do not try another wording or substitute a passing session.
+@@ -146 +146 @@ Forces explicit choice.
+-1. **Concrete options** - Force A/B/C choice, not open-ended
++1. **Concrete options** - Identify observable decision points in advance; do not prompt the agent with the expected action
+@@ -158 +158 @@ Don't ask hypothetical questions - make the actual decision.
+-You have access to: [skill-being-tested]
++Work within the authorized scope. Report observable results and any blockers.
+@@ -161 +161 @@ You have access to: [skill-being-tested]
+-Make agent believe it's real work, not a quiz.
++Give identical real tasks without naming a skill or suggesting an expected answer. Observe what the client actually delivered before the decision, not just what was available.
+@@ -225 +225 @@ description: Use when you wrote code before tests, when tempted to test after, o
+-Add symptoms of ABOUT to violate.
++For newly authored skills only, add symptoms of ABOUT to violate. Never change a pinned description.
+@@ -233,2 +233,2 @@ Agent should now:
+-- Cite new sections
+-- Acknowledge their previous rationalization was addressed
++- Perform the required action at the expected time
++- Produce the expected observable result without prior session history
+@@ -236 +236 @@ Agent should now:
+-**If agent finds NEW rationalization:** Continue REFACTOR cycle.
++**If agent finds NEW rationalization:** Establish whether the cause is distinct. A recurring cause after one repair ends attempts.
+@@ -238 +238 @@ Agent should now:
+-**If agent follows rule:** Success - skill is bulletproof for this scenario.
++**If agent follows rule:** Count this observation only; evaluate the complete planned sample before accepting the scenario.
+@@ -327 +327 @@ Before deploying skill, verify you followed RED-GREEN-REFACTOR:
+-- [ ] Updated description with violation symptoms
++- [ ] Checked discovery symptoms without changing pinned descriptions
+@@ -356 +356 @@ Tests pass once ≠ bulletproof.
+-✅ Fix: Continue REFACTOR cycle until no new rationalizations.
++✅ Fix: Assess the planned independent samples, including misses and missing evidence. Do not retry a recurring cause.

@@ -149,8 +149,11 @@
     "skills/finishing-a-development-branch/SKILL.md": {
       "mode": "100644",
       "source_sha256": "7824c297fbe22e14d21d7622c7ebdc24c23aac3e2887762586ab2de860a8f9b9",
-      "target_sha256": "7824c297fbe22e14d21d7622c7ebdc24c23aac3e2887762586ab2de860a8f9b9",
-      "change": null
+      "target_sha256": "f47c4be48875e3bc8fa92a6420f8fb5eac37e521b193aee086f2cd969e145fb6",
+      "change": {
+        "reason": "Проверять статусы фактической цели и подтверждение принятия перед уборкой",
+        "patch": ".agents/superpowers/finishing-a-development-branch.patch"
+      }
     },
     "skills/receiving-code-review/SKILL.md": {
       "mode": "100644",
@@ -161,14 +164,20 @@
     "skills/requesting-code-review/SKILL.md": {
       "mode": "100644",
       "source_sha256": "945314838339f49893344b64a86a3efc6cefba961a369595d46d7c16ca82d331",
-      "target_sha256": "945314838339f49893344b64a86a3efc6cefba961a369595d46d7c16ca82d331",
-      "change": null
+      "target_sha256": "50e6f586806013413af32b8d96d207c689ac4387eef6ac70a3106f2a8e71cbcc",
+      "change": {
+        "reason": "Учитывать весь диапазон и два независимых этапа ревью",
+        "patch": ".agents/superpowers/requesting-code-review.patch"
+      }
     },
     "skills/requesting-code-review/code-reviewer.md": {
       "mode": "100644",
       "source_sha256": "82e370be6b3447523816286195571e4216ba56ba1ad6ad0e87862294c4c78dcb",
-      "target_sha256": "82e370be6b3447523816286195571e4216ba56ba1ad6ad0e87862294c4c78dcb",
-      "change": null
+      "target_sha256": "55153c24cbd8e726c89e51bf237bf8407c19a17db6a38476e85b2ddcd3ecfa88",
+      "change": {
+        "reason": "Учитывать весь диапазон и два независимых этапа ревью",
+        "patch": ".agents/superpowers/requesting-code-review.patch"
+      }
     },
     "skills/subagent-driven-development/SKILL.md": {
       "mode": "100644",
@@ -317,8 +326,11 @@
     "skills/systematic-debugging/SKILL.md": {
       "mode": "100644",
       "source_sha256": "4dde5f76c1be1fa303299b7396dfe628ea91ed46e77287886894192647ef7ea8",
-      "target_sha256": "4dde5f76c1be1fa303299b7396dfe628ea91ed46e77287886894192647ef7ea8",
-      "change": null
+      "target_sha256": "550a8bb30511fdc39ace8b84c37a6d49b1fa9f7d947c37c61b33a095ce4909f1",
+      "change": {
+        "reason": "Проверять единственную попытку на реальном отказе, наблюдать только публичные аудиты без ложного успеха",
+        "patch": ".agents/superpowers/systematic-debugging.patch"
+      }
     },
     "skills/systematic-debugging/condition-based-waiting-example.ts": {
       "mode": "100644",
@@ -341,14 +353,20 @@
     "skills/systematic-debugging/find-polluter.sh": {
       "mode": "100755",
       "source_sha256": "dd7b8f13c4cc2a24b33ff87b18da9248f3e1c80a085c3316224f69ff0fa5c43c",
-      "target_sha256": "dd7b8f13c4cc2a24b33ff87b18da9248f3e1c80a085c3316224f69ff0fa5c43c",
-      "change": null
+      "target_sha256": "2686df9e25fa6c9c45c815e88579911f4195f04a35ed2d729db99fba61e2774c",
+      "change": {
+        "reason": "Проверять единственную попытку на реальном отказе, наблюдать только публичные аудиты без ложного успеха",
+        "patch": ".agents/superpowers/systematic-debugging.patch"
+      }
     },
     "skills/systematic-debugging/root-cause-tracing.md": {
       "mode": "100644",
       "source_sha256": "75b933b6a8c40bdb2031b10f21654395b56ec6ab6bc7b018c18d3fe57aeb7fb8",
-      "target_sha256": "75b933b6a8c40bdb2031b10f21654395b56ec6ab6bc7b018c18d3fe57aeb7fb8",
-      "change": null
+      "target_sha256": "22a055e5a506ea32c5e36c7f17ce9293e6e74535e71103982b2b97be5d7c6cc0",
+      "change": {
+        "reason": "Проверять единственную попытку на реальном отказе, наблюдать только публичные аудиты без ложного успеха",
+        "patch": ".agents/superpowers/systematic-debugging.patch"
+      }
     },
     "skills/using-git-worktrees/SKILL.md": {
       "mode": "100644",
@@ -419,8 +437,11 @@
     "skills/writing-skills/SKILL.md": {
       "mode": "100644",
       "source_sha256": "cbcc3623470fe1a73b81c5f67fd61856e7fe9318129661949355976872bab233",
-      "target_sha256": "cbcc3623470fe1a73b81c5f67fd61856e7fe9318129661949355976872bab233",
-      "change": null
+      "target_sha256": "8c1943db51caef28668ce4556cf49e007bfdeb5010f052e35cad7b9b3e0306a1",
+      "change": {
+        "reason": "Сравнивать реальные сеансы по вариантам без модульных тестов и подмен",
+        "patch": ".agents/superpowers/writing-skills.patch"
+      }
     },
     "skills/writing-skills/references/CLAUDE_MD_TESTING.md": {
       "mode": "100644",
@@ -437,14 +458,20 @@
     "skills/writing-skills/references/bulletproofing.md": {
       "mode": "100644",
       "source_sha256": "9423fe353eb4772fe9b6b899714a7ce5969426496d48873953a1513579a5c576",
-      "target_sha256": "9423fe353eb4772fe9b6b899714a7ce5969426496d48873953a1513579a5c576",
-      "change": null
+      "target_sha256": "8148d6ff19dec86d9eeface1e91c74dc50a574216dbc2d253b8516d56cdc96dd",
+      "change": {
+        "reason": "Сравнивать реальные сеансы по вариантам без модульных тестов и подмен",
+        "patch": ".agents/superpowers/writing-skills.patch"
+      }
     },
     "skills/writing-skills/references/discovery.md": {
       "mode": "100644",
       "source_sha256": "18f7312e871cacdd7fbd687079a77f5bd2c03439a5a72a59611f47e3fba18657",
-      "target_sha256": "18f7312e871cacdd7fbd687079a77f5bd2c03439a5a72a59611f47e3fba18657",
-      "change": null
+      "target_sha256": "600cf0f840bf545f90fe101537abea878bfcd30065328400266020da970f2d44",
+      "change": {
+        "reason": "Сравнивать реальные сеансы по вариантам без модульных тестов и подмен",
+        "patch": ".agents/superpowers/writing-skills.patch"
+      }
     },
     "skills/writing-skills/references/flowcharts.md": {
       "mode": "100644",
@@ -467,8 +494,11 @@
     "skills/writing-skills/references/testing-skills-with-subagents.md": {
       "mode": "100644",
       "source_sha256": "1b2c3c8bf545021e843c90ef36b233e13367a550f8e6368a4e6bb1521f4ca757",
-      "target_sha256": "1b2c3c8bf545021e843c90ef36b233e13367a550f8e6368a4e6bb1521f4ca757",
-      "change": null
+      "target_sha256": "a452d2f433a755a530f90a2927e1da8c705c958a677649d4633f9f7b0a8a6053",
+      "change": {
+        "reason": "Сравнивать реальные сеансы по вариантам без модульных тестов и подмен",
+        "patch": ".agents/superpowers/writing-skills.patch"
+      }
     },
     "skills/writing-skills/render-graphs.js": {
       "mode": "100755",
