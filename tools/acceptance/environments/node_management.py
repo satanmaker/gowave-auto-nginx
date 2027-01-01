@@ -34,7 +34,59 @@ def squad(product, facts):
 
 def manage(product, key, facts):
     host = product.require_installed()
-    if key == 'panel/first':
+    if not hasattr(host, 'qemu_state'):
+        return transition(product, key, facts)
+    from .qemu import measure_phase
+    from .qemu_pair import reboot_pair
+    state, operators = host.qemu_state, host.operators
+    with measure_phase(state, operators, key, key):
+        transition(product, key, facts)
+    if key not in ('panel/first', 'node-management/add-first'):
+        return
+    pair = {role: operators[role] for role in ('panel', 'remote-node-1')}
+    exits = {'node': host.node_name}
+    if key == 'node-management/add-first':
+        exits['panel'] = host.target_name
+    with measure_phase(state, pair, 'reboot', key):
+        reboot_pair(pair, state, facts.setdefault('reboot', {}))
+    for phase in ('saved-after-reboot', 'renewed-after-reboot'):
+        with measure_phase(state, pair, phase, key):
+            if phase == 'renewed-after-reboot':
+                fresh_install._refresh_subscriptions(product, key)
+            facts[phase] = {node: transfer(product, node, container) for node, container in exits.items()}
+            if key == 'panel/first':
+                squad(product, facts.setdefault('permissions-after-reboot', {}))
+            else:
+                from .expansion import inventory
+                from tools.podman_e2e import topology
+                inventory(host.management, ['local-node', topology.NODE_NODE_NAME])
+
+
+def transition(product, key, facts):
+    host = product.require_installed()
+    if key in ('node-management/add-first', 'node-management/add-second'):
+        from .expansion import expand
+        expand(product, key, facts)
+    elif key.startswith('node-two/mtls-'):
+        from tools.podman_e2e import multi_node
+        cluster = host.management
+        checks = (multi_node.case_mtls_verifier, multi_node.case_mtls_http_classification,
+                  multi_node.case_mtls_panel_auth, multi_node.case_mtls_untrusted_client,
+                  multi_node.case_mtls_absent_client, multi_node.case_mtls_mismatched_pair,
+                  multi_node.case_mtls_untrusted_ca, multi_node.case_mtls_wrong_sni)
+        index = int(key[-2:])
+        positive = cluster.mtls_positive()
+        facts.update(verifier_exit=positive['returncode'], payload_first=positive['payload_verified_before_socket'],
+                     tls13=positive['handshake_pass'], response=positive['response'])
+        if index > 3:
+            multi_node.case_mtls_verifier(cluster)
+        evidence = checks[index - 1](cluster)
+        for field, value in evidence.items():
+            if isinstance(value, (bool, int)):
+                facts[field] = value
+            elif isinstance(value, dict) and 'outcome' in value:
+                facts[field] = {k: value[k] for k in ('outcome', 'version', 'error') if k in value}
+    elif key == 'panel/first':
         facts['phase'] = 'registration'
         panel_only.case_squad(product)
         facts['exit'] = product.node_add_outcome.returncode

@@ -270,7 +270,8 @@ def start(stack, root, cell, facts, *, panel_only=False):
     engine = PairEngine(context)
     stack.callback(_cleanup, engine, facts)
     services = PanelServices if panel_only else Services
-    if key == 'installation/mn-wizard-flow':
+    if key == 'installation/mn-wizard-flow' or any(
+            isinstance(step, dict) and step['step_id'] == 'node-management/add-first' for step in cell['steps']):
         services = WizardServices
     elif cell.get('single_target'):
         services = EmptyServices if key == 'panel/install' else SingleServices

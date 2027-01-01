@@ -385,7 +385,8 @@ def podman_target(path, cell, archive, observed, state):
         root = Path(scratch)
         composed = cell['steps'][0]['step_id'] == 'installation/mn-wizard-flow'
         environment_add = cell['steps'][0]['step_id'] == 'installation/mn-env-contract'
-        mode = 'multi-node' if composed or environment_add else 'panel-only' if panel else 'aio'
+        expansion = any(step['step_id'] == 'node-management/add-first' for step in cell['steps'])
+        mode = 'multi-node' if composed or environment_add or expansion else 'panel-only' if panel else 'aio'
         context = RunContext(mode, path / 'target', 6300,
                              run_id=state['owner'], keep=True, secret_dir=root, distribution=cell['distribution'],
                              selection_mode='selected', filters=cell['only'], campaign_id=cell['campaign_id'])
@@ -401,9 +402,15 @@ def podman_target(path, cell, archive, observed, state):
             cls = EmptyPanel if panel else SingleTarget
             if panel and any('remote-node-1' in step['roles'] for step in cell['steps']):
                 cls = PanelPair
-            if environment_add:
-                host = Pair(engine, distribution=cell['distribution'], vision_domain=None, node_vision_domain=None,
+            if environment_add or expansion:
+                from .expansion import Expansion
+                pair = Expansion if expansion else Pair
+                host = pair(engine, distribution=cell['distribution'], vision_domain=None, node_vision_domain=None,
                             protocol_pack=1, node_protocol_pack=1).create()
+                if expansion and any('remote-node-2' in step['roles'] for step in cell['steps']):
+                    host.start_second_node()
+                    host.remote2 = operator_access(engine, 'remote-node-2', host.node2_name, host.network,
+                                                   context.secret_dir, host.client_name)
             elif composed:
                 from tools.podman_e2e.fresh_install import ComposedWizardTopology
                 host = ComposedWizardTopology(engine, distribution=cell['distribution']).create()
@@ -457,6 +464,8 @@ def qemu_target(path, cell, archive, observed, state):
             if key == 'installation/mn-partial-success':
                 host.node2_name = host.context.resource_name('node-refused')
         host.fetch_subscription = fetch_subscription
+        host.qemu_state = facts
+        host.operators = operators
         host.podman = Transport(host)
         context = host.context
         context.artifact_dir = path / 'target'
