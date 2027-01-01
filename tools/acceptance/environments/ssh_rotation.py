@@ -53,9 +53,18 @@ def rotate(product, facts):
         raise AssertionError('Ключ хоста не сменился')
     dest = remote.address if remote.port == 22 else f'[{remote.address}]:{remote.port}'
     write_text(remote.known_hosts, ' '.join([dest, *new]))
-    if not remote.login()['authenticated']:
-        raise ValueError('Новый ключ не подтверждён независимым входом')
+    import time
+    deadline = time.monotonic() + 30
+    facts['new_connections'] = []
     try:
+        while True:
+            login = remote.login()
+            facts['new_connections'].append(login)
+            if login['authenticated']:
+                break
+            if login['key_rejected'] or time.monotonic() >= deadline:
+                raise ValueError('Новый ключ не подтверждён независимым входом')
+            time.sleep(1)
         attempt('stale', False)
     finally:
         pin(new)

@@ -50,7 +50,7 @@ def continuity(panel, key, facts):
                            f'if sorted(map(identifier, targets)) != {sorted(owned)!r}: raise SystemExit(3)\n'
                            'for ident in targets: client.delete_host(ident)\n'
                            'client.delete_node(node["uuid"])\n')
-                result = host.operator.run('cd /repo && python3 -', payload=command.encode())
+                result = host.operator.run('cd /repo && PYTHONPATH=/harness python3 -', payload=command.encode())
                 facts['delete_exit'] = result.returncode
                 result.check_returncode()
                 remaining = product.cluster_facts(key)['nodes']
