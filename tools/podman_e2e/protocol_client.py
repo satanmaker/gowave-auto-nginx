@@ -11,6 +11,9 @@ from protocol_udp import exchange
 
 
 def xray(folder, ca, destination, work, udp, preset, bulk, result):
+    if preset == 'split':
+        destination = 'receiver.gstatic.com:' + destination.split(':')[1]
+        udp = 'receiver.gstatic.com:' + udp.split(':')[1]
     for representation in ('xray-json', 'json', 'json-old', 'base64'):
         if representation == 'base64' and preset == 'split':
             continue

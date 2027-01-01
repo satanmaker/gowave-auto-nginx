@@ -16,8 +16,8 @@ DOMAIN = 'api.ip.sb'
 
 def controls(host, nodes, facts):
     address = host.plan.data_echo_ip
-    host.add_dns_records({DOMAIN: {'A': [address]}})
-    host.podman.exec_bash(host.engine_client_name, f'printf "\\n{address} {DOMAIN}\\n" >> /etc/hosts')
+    host.add_dns_records({name: {'A': [address]} for name in (DOMAIN, 'receiver.gstatic.com')})
+    host.podman.exec_bash(host.engine_client_name, f'printf "\\n{address} {DOMAIN} receiver.gstatic.com\\n" >> /etc/hosts')
     resolved = host.podman.exec(host.engine_client_name, ['getent', 'ahostsv4', DOMAIN])
     if {line.split()[0] for line in resolved.stdout.splitlines()} != {address}:
         raise ValueError('Клиент не разрешил имя в адрес получателя')
@@ -25,8 +25,8 @@ def controls(host, nodes, facts):
     for node in nodes:
         operator = host.remote if node == 'node' else host.operator
         token = uuid4().hex
-        probe = operator.run(f'set -eu; printf "\\n{address} {DOMAIN}\\n" >> /etc/hosts; '
-                             f'getent ahostsv4 {DOMAIN}; curl -fsS --noproxy "*" -H "X-Request-Id: {token}" '
+        probe = operator.run(f'set -eu; printf "\\n{address} {DOMAIN} receiver.gstatic.com\\n" >> /etc/hosts; '
+                             f'getent ahostsv4 {DOMAIN} receiver.gstatic.com; curl -fsS --noproxy "*" -H "X-Request-Id: {token}" '
                              f'--data {token} http://{address}:{topology.ECHO_HTTP_PORT}/measure >/dev/null')
         probe.check_returncode()
         if {line.split()[0].decode() for line in probe.stdout.splitlines()} != {address}:
