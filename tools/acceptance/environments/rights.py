@@ -56,6 +56,20 @@ def validate(host, folder, wanted, facts):
                 raise AssertionError('У ссылки другой Host')
     for row in subscription_probe.proxy_outbounds(configs):
         settings = row['streamSettings']
+        account = row['settings']
+        if row['protocol'] == 'hysteria':
+            value = settings['hysteriaSettings']['auth']
+        elif row['protocol'] == 'vless':
+            if 'vnext' in account:
+                server, = account['vnext']
+                account, = server['users']
+            value = account['id']
+        else:
+            if 'servers' in account:
+                account, = account['servers']
+            value = account['password']
+        if value not in credentials:
+            raise AssertionError('В Xray присутствуют чужие учётные данные')
         address = subscription_probe.outbound_identity(row)[1]
         options = settings.get(settings.get('network', '') + 'Settings', {})
         authority = options.get('authority') or options.get('host') or options.get('headers', {}).get('Host')
@@ -164,7 +178,17 @@ def send(host, folder, node, network, security, allowed, facts, engine='xray'):
     receipt(rows, token, host.node_data_ip(node), response['sent_sha256'], response['sent_bytes'], facts)
 
 
-def exercise(product, key, facts, consume=None):
+def record_profiles(step, role, folder, wanted, measurement):
+    files = {name: folder / (name + '.payload') for name, _, _ in panel_surface.REPRESENTATIONS}
+    if any(sha256(path.read_bytes()).hexdigest() != measurement[name]['sha256'] for name, path in files.items()):
+        raise AssertionError('Байты клиента изменились после импорта')
+    measurement['profiles'] = {'phase': step, 'role': role, 'policy': 'ALLOW_ONLY',
+                               'endpoints': [dict(zip(('protocol', 'address', 'port', 'sni', 'fingerprint',
+                                                      'security', 'network', 'path', 'service'), row, strict=True))
+                                             for row in wanted]}
+
+
+def exercise(product, key, facts, consume=record_profiles):
     host = product.require_installed()
     nodes = ('panel', 'node') if key.startswith('node-one/') else (('panel',) if hasattr(host, 'remote') else ('',))
     names = [host.node_names(node) for node in nodes]
@@ -221,8 +245,7 @@ def exercise(product, key, facts, consume=None):
                                 info[role][name]['original_document'] = identical
                                 if not identical:
                                     raise AssertionError('Не восстановлено исходное представление')
-                    if consume:
-                        consume(step, role, folder, info[role])
+                    consume(step, role, folder, wanted, info[role])
                 if serving:
                     continue
                 for node in nodes:
