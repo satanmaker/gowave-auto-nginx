@@ -3,7 +3,7 @@
   "revision": "522986dabe61efd8bee711a6ffe30df679cf6195",
   "license": "MIT",
   "license_sha256": "a37e0e9697144819e1d965176ac4ae5bc3fa02d11e7812036bbcadf6dafe2400",
-  "stage": "source",
+  "stage": "staging",
   "immutable": [
     "diagnosing-superpowers",
     "dispatching-parallel-agents",
@@ -311,8 +311,11 @@
     "skills/using-superpowers/SKILL.md": {
       "mode": "100644",
       "source_sha256": "82c5c8866ad7f5dd4440ce66bd7806ba48a2f13771beae5cf112e53f08fe36ba",
-      "target_sha256": "82c5c8866ad7f5dd4440ce66bd7806ba48a2f13771beae5cf112e53f08fe36ba",
-      "change": null
+      "target_sha256": "854b0113b2ceb8a1ebba446ee031bc3b20605548ae39a635380468bfe38f6d53",
+      "change": {
+        "reason": "Выбор OpenSpec до действий, запрет повторного делегирования, допуск диагностики и справочник Qwen Code",
+        "patch": ".agents/superpowers/using-superpowers.patch"
+      }
     },
     "skills/using-superpowers/references/antigravity-tools.md": {
       "mode": "100644",
@@ -421,6 +424,15 @@
       "source_sha256": "7e5592ceb3182a8b79b751d719550a8a6f0216270e9cc3ca0a80426e52d94454",
       "target_sha256": "7e5592ceb3182a8b79b751d719550a8a6f0216270e9cc3ca0a80426e52d94454",
       "change": null
+    },
+    "skills/using-superpowers/references/qwen-code-tools.md": {
+      "mode": "100644",
+      "source_sha256": null,
+      "target_sha256": "7a7358c0c57d6e4d073538b4cdf56956d9e2e738c628e6ece4ae11db5adc2ee9",
+      "change": {
+        "reason": "Выбор OpenSpec до действий, запрет повторного делегирования, допуск диагностики и справочник Qwen Code",
+        "patch": ".agents/superpowers/using-superpowers.patch"
+      }
     }
   }
 }
