@@ -1447,7 +1447,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/protocol_mihomo.py
   baseline:
-    sha256: 8d7ea1c8e0399f675793d4eb9ce11dfaa15a80e1e4e08344dd5612916a28cdde
+    sha256: 8a3a6a9fabcb06bdb32e1386d7e7acdfbe0975feb2f64739b5adce28cc6bc935
     checks: []
   promise: Передача через исходные правила Mihomo.
   substitution: Новый запуск реального клиента.

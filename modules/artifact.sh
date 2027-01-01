@@ -59,7 +59,10 @@ fetch_verified_artifact() {
             echo "Error: could not install the verified download of $name at $dest." >&2
             return 1
         fi
-        sync "$(dirname -- "$dest")" 2>/dev/null || true
+        if ! sync "$(dirname -- "$dest")" 2>/dev/null; then
+            echo "Error: could not flush the destination directory for $name." >&2
+            return 1
+        fi
         return 0
     done
     rm -f -- "$tmp"

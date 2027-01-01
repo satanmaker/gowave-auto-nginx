@@ -6,8 +6,8 @@ replacement of the served outbounds or rule set. Listener ports and the fixture
 trust anchor are prepared by ``traffic_probe`` exactly as the data-plane probe
 does. Because the served profile routes traffic through groups rather than the
 GLOBAL selector, the probe selects each proxy inside the group that routes
-``api.ip.sb`` (falling back to the MATCH target when that rule names no usable
-group) and reads the selection back from the controller.
+``api.ip.sb`` (using MATCH only if no specific rule applies) and reads the
+selection back from the controller. A served global profile uses GLOBAL.
 
 The client container carries no YAML library, so the host may place the group
 topology next to the payloads in ``folder/groups.json``:
@@ -247,12 +247,13 @@ def _routing_target(
     groups: Dict[str, Dict[str, Any]],
     proxy_names: set,
 ) -> Tuple[str, str]:
-    for target in (api_target, match_target):
-        if target in groups:
-            return target, "group"
-    for target in (api_target, match_target):
-        if target in proxy_names:
-            return target, "proxy"
+    target = api_target or match_target
+    if target in NON_PROXY_TARGETS:
+        raise SystemExit('Mihomo routes the receiver outside the intended proxy')
+    if target in groups:
+        return target, "group"
+    if target in proxy_names:
+        return target, "proxy"
     raise SystemExit(
         "the served Mihomo rules route api.ip.sb to "
         f"{api_target or 'no target'!r} and MATCH to {match_target or 'no target'!r}; "
@@ -374,7 +375,9 @@ def run(
     rules = topology["rules"] or _yaml_rules(text)
     api_target = topology["api"] or _rule_target(rules, ROUTE_DOMAIN)
     match_target = topology["match"] or _match_target(rules)
-    target, target_kind = _routing_target(api_target, match_target, groups, set(names))
+    served_mode = str(traffic_probe.top_level_scalars(text).get('mode', 'rule')).lower()
+    target, target_kind = ('GLOBAL', 'group') if served_mode == 'global' else _routing_target(
+        api_target, match_target, groups, set(names))
 
     prepared, planned = traffic_probe.mihomo_config(text, ca)
     if 'dns:' in text and 'proxy-server-nameserver:' in text:
@@ -423,19 +426,25 @@ def run(
                 raise SystemExit("Mihomo started without a recorded process")
             binary_sha256 = _running_binary_sha256(engine.process)
             mode = _config_mode(controller_port, traffic_probe.REQUEST_TIMEOUT_SECONDS)
-            if mode != str(traffic_probe.top_level_scalars(text).get('mode', 'rule')).lower():
+            if mode != served_mode:
                 raise SystemExit('Mihomo changed the served mode')
             if mode not in ('global', 'rule'):
                 raise SystemExit(f"the served Mihomo profile runs in mode {mode!r}, not rule")
             import time
             started = time.monotonic()
             readiness = []
-            if mode == 'rule':
+            if mode == 'rule' and any(rule.startswith('RULE-SET,') for rule in rules):
                 while True:
                     api = http.client.HTTPConnection('127.0.0.1', controller_port, timeout=5)
                     try:
                         api.request('GET', '/providers/rules')
-                        providers = json.loads(api.getresponse().read())['providers']
+                        response = api.getresponse()
+                        if response.status != 200:
+                            raise OSError('Mihomo providers unavailable')
+                        providers = json.loads(response.read())['providers']
+                    except (OSError, http.client.HTTPException, ValueError, KeyError) as error:
+                        readiness.append({'seconds': round(time.monotonic() - started, 2), 'error': type(error).__name__})
+                        providers = {}
                     finally:
                         api.close()
                     missing = sum(not entry.get('ruleCount') for entry in providers.values())
