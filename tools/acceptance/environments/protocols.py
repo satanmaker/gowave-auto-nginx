@@ -1,0 +1,116 @@
+"""Измерения клиентов в пределах одной установки и одного пресета."""
+from hashlib import sha256
+import json
+from pathlib import Path
+from uuid import uuid4
+
+import yaml
+
+from tools.podman_e2e import topology
+from ..pilot import receipt
+from . import expansion, protocol_identity, rights
+
+
+DOMAIN = 'api.ip.sb'
+
+
+def controls(host, nodes, facts):
+    address = host.plan.data_echo_ip
+    host.add_dns_records({DOMAIN: {'A': [address]}})
+    observed = {}
+    for node in nodes:
+        operator = host.remote if node == 'node' else host.operator
+        token = uuid4().hex
+        probe = operator.run(f'set -eu; printf "\\n{address} {DOMAIN}\\n" >> /etc/hosts; '
+                             f'getent ahostsv4 {DOMAIN}; curl -fsS --noproxy "*" -H "X-Request-Id: {token}" '
+                             f'--data {token} http://{address}:{topology.ECHO_HTTP_PORT}/measure >/dev/null')
+        probe.check_returncode()
+        if {line.split()[0].decode() for line in probe.stdout.splitlines()} != {address}:
+            raise ValueError('Имя получателя не изолировано')
+        expected = host.node_data_ip(node)
+        receipt((host.echo_dir / 'requests.jsonl').read_bytes().splitlines(), token, expected,
+                sha256(token.encode()).hexdigest(), len(token), facts.setdefault(node or 'local', {}))
+        observed[node] = expected
+    if len(set(observed.values())) != len(nodes):
+        raise ValueError('Выходы неразличимы')
+    return observed
+
+
+def execute_variant(product, cell, facts):
+    host = product.require_installed()
+    pair = bool(cell.get('node_pack'))
+    if pair:
+        expansion.expand(product, 'node-management/add-first', facts.setdefault('registration', {}))
+    nodes = ('panel', 'node') if pair else ('',)
+    clients = protocol_identity.verify(product, facts.setdefault('identity', {}))
+    sources = controls(host, nodes, facts.setdefault('controls', {}))
+    used = set()
+    results = facts['exchanges'] = []
+
+    def consume(step, role, folder, wanted, info):
+        rights.record_profiles(step, role, folder, wanted, info)
+        if step == 'restore':
+            return
+        facts['client_phase'] = [step, role]
+        yaml_doc = yaml.safe_load((folder / 'mihomo.payload').read_bytes())
+        rules = yaml_doc['rules']
+        target = next((rule.split(',')[2] for rule in rules if rule.startswith(('RULE-SET,apps_ipcheck,', 'DOMAIN,api.ip.sb,'))), '')
+        mapping = {'api.ip.sb': target, 'proxy-groups': yaml_doc['proxy-groups'], 'rules': rules}
+        group_file = folder / 'groups.json'
+        group_file.touch(mode=0o600)
+        group_file.write_text(json.dumps(mapping))
+        directory = Path(topology.SECRETS_MOUNT) / folder.relative_to(host.payload_dir)
+        program = str(Path(topology.TRAFFIC_PROBE_SCRIPT).with_name('protocol_client.py'))
+        result = host.podman.exec(host.engine_client_name, ['python3', program, str(directory),
+            f'{topology.CA_MOUNT}/{topology.ISSUED_ROOT_NAME}', f'{DOMAIN}:{topology.ECHO_HTTP_PORT}',
+            f'{DOMAIN}:{topology.ECHO_UDP_PROBE_PORT}', step, 'no' if pair else 'yes'], check=False, timeout=1200)
+        if result.returncode:
+            facts['client_exit'] = result.returncode
+            if result.stdout.startswith('{'):
+                facts['client_failure'] = json.loads(result.stdout)
+            else:
+                facts['client_failure'] = [marker for marker in ('ImportError', 'ModuleNotFoundError', 'SyntaxError',
+                    'NameError', 'PermissionError', 'FileNotFoundError') if marker in result.stderr]
+            raise AssertionError('Клиент не завершил обмен')
+        lines = (host.echo_dir / 'requests.jsonl').read_bytes().splitlines()
+        expected = set()
+        for protocol, address, _, _, _, security, network, _, _ in wanted:
+            formats = [('xray', 'xray-json'), ('mihomo', 'mihomo')]
+            if protocol != 'hysteria2':
+                formats += [('xray', 'json'), ('xray-old', 'json'), ('xray-old', 'xray-json'), ('xray-old', 'json-old')]
+            if step == 'create':
+                formats.append(('xray', 'base64'))
+            expected.update((binary, form, address, network, security) for binary, form in formats)
+        for row in json.loads(result.stdout)['rows']:
+            label = row['label']
+            binary = row['binary']
+            key = (binary, row['format'], label['server'], label['network'], label['security'])
+            if key not in expected or clients[binary]['sha256'] != row['binary_sha256']:
+                raise AssertionError('Подмена или повтор сочетания')
+            expected.remove(key)
+            node, = [name for name in nodes if label['server'] in host.node_names(name).values()]
+            source = sources[node]
+            sample = {'step': step, 'user': role, 'node': node or 'local', 'engine': binary,
+                      'format': row['format'], 'network': label['network'], 'security': label['security']}
+            results.append(sample)
+            for index, reply in enumerate([row['tcp'], *row.get('bulk', [])]):
+                token = reply['request_id']
+                if token in used or not reply['delivered'] or not reply['body_match'] or not reply['request_id_match']:
+                    raise AssertionError('Нет уникального ответа TCP')
+                used.add(token)
+                receipt(lines, token, source, reply['sent_sha256'], reply['sent_bytes'],
+                        sample.setdefault('tcp' if not index else 'bulk' + str(index), {}))
+            if row['format'] in ('mihomo', 'xray-json') and binary != 'xray-old':
+                udp = row['udp']
+                token = udp['request_id']
+                hits = [event for event in map(json.loads, lines) if event.get('payload_sha256') == udp['sent_sha256']]
+                sample['udp'] = {'request_id': token, 'matches': len(hits), 'delivered': udp['delivered']}
+                if (token in used or len(hits) != 1 or hits[0].get('denied') or not udp['delivered']
+                        or hits[0]['source_ip'] != source or udp['source_ip'] != source or hits[0]['payload_text'] != token):
+                    raise AssertionError('Не подтверждён выход UDP')
+                used.add(token)
+        if expected:
+            raise ValueError('Нет всех обязательных сочетаний')
+
+    key = 'node-one/sub-served' if pair else 'local-proven/sub-served'
+    rights.exercise(product, key, facts.setdefault('subscriptions', {}), consume, protocols=True)

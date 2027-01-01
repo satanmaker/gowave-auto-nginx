@@ -1,0 +1,454 @@
+#!/usr/bin/env python3
+"""Run the served Mihomo profile as issued and probe every proxy it declares.
+
+The document is launched with its own rules and proxies: no global mode and no
+replacement of the served outbounds or rule set. Listener ports and the fixture
+trust anchor are prepared by ``traffic_probe`` exactly as the data-plane probe
+does. Because the served profile routes traffic through groups rather than the
+GLOBAL selector, the probe selects each proxy inside the group that routes
+``api.ip.sb`` (falling back to the MATCH target when that rule names no usable
+group) and reads the selection back from the controller.
+
+The client container carries no YAML library, so the host may place the group
+topology next to the payloads in ``folder/groups.json``:
+
+    {
+      "rules": {"api.ip.sb": "<target>", "MATCH": "<target>"},
+      "groups": {
+        "<group name>": {"type": "select", "proxies": ["<member>", "..."]}
+      }
+    }
+
+When the file is absent the probe reads simple top-level ``proxy-groups`` and
+``rules`` blocks from the YAML itself.
+"""
+from __future__ import annotations
+
+import hashlib
+import http.client
+import json
+import sys
+import urllib.parse
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT_DIR = Path(__file__).resolve().parent
+for _path in (REPO_ROOT, SCRIPT_DIR):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+
+from tools.podman_e2e import subscription_probe  # noqa: E402
+from tools.podman_e2e import traffic_probe  # noqa: E402
+try:  # noqa: E402
+    from protocol_udp import exchange
+except ModuleNotFoundError:  # imported as a package from the repository root
+    from tools.podman_e2e.protocol_udp import exchange
+
+ROUTE_DOMAIN = "api.ip.sb"
+NON_PROXY_TARGETS = ("DIRECT", "REJECT", "REJECT-DROP", "PASS")
+SELECT_GROUP = "select"
+
+
+def _unquote(value: str) -> str:
+    text = value.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
+        return text[1:-1]
+    if " #" in text:
+        text = text.split(" #", 1)[0].rstrip()
+    return text
+
+
+def _json_groups(data: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    raw = data.get("groups")
+    if raw is None:
+        raw = data.get("proxy-groups")
+    if raw is None:
+        return {}
+    entries: Dict[str, Any] = {}
+    if isinstance(raw, dict):
+        entries = {str(name): value for name, value in raw.items()}
+    elif isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, dict) and item.get("name"):
+                entries[str(item["name"])] = item
+    else:
+        raise SystemExit("groups.json 'groups' must be an object or a list")
+    groups: Dict[str, Dict[str, Any]] = {}
+    for name, value in entries.items():
+        members: List[str] = []
+        group_type = SELECT_GROUP
+        if isinstance(value, list):
+            members = [str(member) for member in value if isinstance(member, str)]
+        elif isinstance(value, dict):
+            group_type = str(value.get("type") or SELECT_GROUP)
+            for key in ("proxies", "members", "group_members"):
+                candidate = value.get(key)
+                if isinstance(candidate, list):
+                    members = [str(member) for member in candidate if isinstance(member, str)]
+                    break
+        else:
+            raise SystemExit(f"groups.json entry {name!r} must be an object or a list")
+        groups[str(name)] = {"type": group_type, "members": members}
+    return groups
+
+
+def _yaml_groups(text: str) -> Dict[str, Dict[str, Any]]:
+    groups: Dict[str, Dict[str, Any]] = {}
+    section = ""
+    item_prefix: Optional[str] = None
+    key_prefix: Optional[str] = None
+    current: Optional[Dict[str, Any]] = None
+    in_members = False
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = line[: len(line) - len(line.lstrip())]
+        stripped = line.strip()
+        if not indent:
+            section = line.partition(":")[0].strip()
+            item_prefix = None
+            key_prefix = None
+            current = None
+            in_members = False
+            continue
+        if section != "proxy-groups":
+            continue
+        if stripped.startswith("- "):
+            if item_prefix is None:
+                item_prefix = indent
+            if indent == item_prefix:
+                header = stripped[2:].strip()
+                in_members = False
+                key_prefix = None
+                if header.partition(":")[0].strip() == "name":
+                    name = _unquote(header.partition(":")[2])
+                    current = {"type": SELECT_GROUP, "members": []}
+                    groups[name] = current
+                else:
+                    current = None
+                continue
+            if current is not None and in_members and indent > (key_prefix or item_prefix):
+                current["members"].append(_unquote(stripped[2:].strip()))
+            continue
+        if current is None:
+            continue
+        if key_prefix is None:
+            key_prefix = indent
+        if indent != key_prefix:
+            continue
+        key, separator, value = stripped.partition(":")
+        if not separator:
+            continue
+        key = key.strip()
+        value = value.strip()
+        if key == "proxies":
+            in_members = True
+            continue
+        in_members = False
+        if key == "type" and value:
+            current["type"] = _unquote(value)
+    return {name: entry for name, entry in groups.items() if name}
+
+
+def _yaml_rules(text: str) -> List[str]:
+    rules: List[str] = []
+    section = ""
+    item_prefix: Optional[str] = None
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = line[: len(line) - len(line.lstrip())]
+        stripped = line.strip()
+        if not indent:
+            section = line.partition(":")[0].strip()
+            item_prefix = None
+            continue
+        if section != "rules" or not stripped.startswith("- "):
+            continue
+        if item_prefix is None:
+            item_prefix = indent
+        if indent == item_prefix:
+            rules.append(_unquote(stripped[2:].strip()))
+    return rules
+
+
+def _load_topology(folder: Path) -> Dict[str, Any]:
+    path = folder / "groups.json"
+    if not path.is_file():
+        return {"api": "", "match": "", "groups": {}, "rules": []}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"cannot read groups.json: {type(exc).__name__}") from exc
+    if not isinstance(data, dict):
+        raise SystemExit("groups.json must hold a JSON object")
+    groups = _json_groups(data)
+    rules: List[Any] = []
+    resolved: Dict[str, str] = {}
+    raw_rules = data.get("rules")
+    if isinstance(raw_rules, list):
+        rules = list(raw_rules)
+    elif isinstance(raw_rules, dict):
+        for key, value in raw_rules.items():
+            if isinstance(value, str):
+                resolved[str(key).strip().lower()] = value.strip()
+    for key in ("api.ip.sb", "api_ip_sb", "api"):
+        value = data.get(key)
+        if isinstance(value, str) and "api.ip.sb" not in resolved:
+            resolved["api.ip.sb"] = value.strip()
+    for key in ("MATCH", "match", "FINAL", "final"):
+        value = data.get(key)
+        if isinstance(value, str) and "match" not in resolved:
+            resolved["match"] = value.strip()
+    api = resolved.get("api.ip.sb") or resolved.get("api") or _rule_target(rules, ROUTE_DOMAIN)
+    match = resolved.get("match") or resolved.get("final") or _match_target(rules)
+    return {"api": api, "match": match, "groups": groups, "rules": rules}
+
+
+def _match_target(rules: Sequence[Any]) -> str:
+    for raw in rules:
+        fields = [part.strip() for part in str(raw).split(",")]
+        if fields and fields[0].upper() in ("MATCH", "FINAL") and len(fields) >= 2:
+            return _unquote(fields[1])
+    return ""
+
+
+def _rule_target(rules: Sequence[Any], domain: str) -> str:
+    domain = domain.lower()
+    for raw in rules:
+        fields = [part.strip() for part in str(raw).split(",")]
+        kind = fields[0].upper() if fields else ""
+        if kind in ("MATCH", "FINAL") and len(fields) >= 2:
+            return _unquote(fields[1])
+        if len(fields) < 3:
+            continue
+        value = _unquote(fields[1])
+        destination = _unquote(fields[2])
+        if kind == "DOMAIN":
+            matched = domain == value.lower()
+        elif kind == "DOMAIN-SUFFIX":
+            suffix = value.lstrip(".").lower()
+            matched = bool(suffix) and (domain == suffix or domain.endswith("." + suffix))
+        elif kind == "DOMAIN-KEYWORD":
+            matched = bool(value) and value.lower() in domain
+        else:
+            continue
+        if matched:
+            return destination
+    return ""
+
+
+def _routing_target(
+    api_target: str,
+    match_target: str,
+    groups: Dict[str, Dict[str, Any]],
+    proxy_names: set,
+) -> Tuple[str, str]:
+    for target in (api_target, match_target):
+        if target in groups:
+            return target, "group"
+    for target in (api_target, match_target):
+        if target in proxy_names:
+            return target, "proxy"
+    raise SystemExit(
+        "the served Mihomo rules route api.ip.sb to "
+        f"{api_target or 'no target'!r} and MATCH to {match_target or 'no target'!r}; "
+        "no proxy group is available for the controller to select a proxy in "
+        "(provide folder/groups.json with rules and proxy-groups)"
+    )
+
+
+def _selection_chain(
+    groups: Dict[str, Dict[str, Any]], target: str, proxy_name: str,
+) -> List[Tuple[str, str]]:
+    if target == proxy_name:
+        return []
+
+    def walk(name: str, seen: set) -> Optional[List[Tuple[str, str]]]:
+        group = groups.get(name)
+        if group is None or name in seen:
+            return None
+        for member in group["members"]:
+            if member == proxy_name:
+                return [(name, member)]
+            deeper = walk(member, seen | {name})
+            if deeper is not None:
+                return [(name, member), *deeper]
+        return None
+
+    chain = walk(target, set())
+    if chain is None:
+        raise SystemExit(
+            f"the Mihomo routing group {target!r} does not reach proxy {proxy_name!r}")
+    return chain
+
+
+def _config_mode(controller_port: int, timeout: int) -> str:
+    connection = http.client.HTTPConnection("127.0.0.1", controller_port, timeout=timeout)
+    try:
+        connection.request("GET", "/configs")
+        response = connection.getresponse()
+        payload = response.read()
+        if response.status != 200:
+            raise SystemExit(f"Mihomo did not answer its config: HTTP {response.status}")
+        return str(json.loads(payload.decode("utf-8") or "{}").get("mode") or "")
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        raise SystemExit(f"cannot read the Mihomo config: {exc}") from exc
+    finally:
+        connection.close()
+
+
+def _select_group_member(
+    group_name: str,
+    member_name: str,
+    controller_port: int,
+    timeout: int = traffic_probe.REQUEST_TIMEOUT_SECONDS,
+) -> None:
+    path = "/proxies/" + urllib.parse.quote(group_name, safe="")
+    traffic_probe._mihomo_put(controller_port, path, {"name": member_name}, timeout)
+    connection = http.client.HTTPConnection("127.0.0.1", controller_port, timeout=timeout)
+    try:
+        connection.request("GET", path)
+        response = connection.getresponse()
+        payload = response.read()
+        if response.status != 200:
+            raise SystemExit(
+                f"Mihomo did not report the group {group_name!r}: HTTP {response.status}")
+        observed = json.loads(payload.decode("utf-8") or "{}").get("now")
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        raise SystemExit(f"cannot read the Mihomo group selection: {exc}") from exc
+    finally:
+        connection.close()
+    if observed != member_name:
+        raise SystemExit(
+            f"Mihomo reports {observed!r} selected in {group_name!r}, not {member_name!r}")
+
+
+def _running_binary_sha256(process: traffic_probe.EngineProcess) -> str:
+    if not traffic_probe.process_alive(process):
+        raise SystemExit("Mihomo exited before its executable could be read")
+    digest = hashlib.sha256()
+    try:
+        with open(f"/proc/{process.pid}/exe", "rb") as handle:
+            while True:
+                chunk = handle.read(1 << 20)
+                if not chunk:
+                    break
+                digest.update(chunk)
+    except OSError as exc:
+        raise SystemExit(
+            f"cannot read /proc/{process.pid}/exe: {type(exc).__name__}") from exc
+    if not traffic_probe.process_alive(process):
+        raise SystemExit("Mihomo exited while its executable was read")
+    return digest.hexdigest()
+
+
+def run(
+    folder: Path,
+    ca: str,
+    destination: str,
+    workdir: Path,
+    udp_destination: str,
+) -> List[Dict[str, Any]]:
+    folder = Path(folder)
+    workdir = Path(workdir)
+    if not destination:
+        raise SystemExit("a TCP destination address is required")
+    if not udp_destination:
+        raise SystemExit("a UDP destination address is required")
+
+    text = subscription_probe.read_payload(str(folder), "mihomo")
+    served = subscription_probe.scan_mihomo(text)
+    proxies = served.get("proxy_endpoints") or []
+    if not proxies:
+        raise SystemExit("the served Mihomo YAML declares no proxy to send a payload through")
+    names = [str(proxy.get("name") or "") for proxy in proxies]
+    if any(not name for name in names) or len(set(names)) != len(names):
+        raise SystemExit("the served Mihomo YAML declares an unnamed or duplicate proxy")
+
+    topology = _load_topology(folder)
+    groups = topology["groups"] or _yaml_groups(text)
+    rules = topology["rules"] or _yaml_rules(text)
+    api_target = topology["api"] or _rule_target(rules, ROUTE_DOMAIN)
+    match_target = topology["match"] or _match_target(rules)
+    target, target_kind = _routing_target(api_target, match_target, groups, set(names))
+
+    prepared, planned = traffic_probe.mihomo_config(text, ca)
+    config_path = workdir / "protocol-mihomo.yaml"
+    log_path = workdir / "protocol-mihomo.log"
+    pid_path = workdir / "protocol-mihomo.pid"
+    home = workdir / "protocol-mihomo-home"
+    results: List[Dict[str, Any]] = []
+    try:
+        traffic_probe.write_private(config_path, prepared)
+        bound = traffic_probe.read_mihomo_config(config_path, served)
+        if not bound.get("preserved"):
+            raise SystemExit(
+                "the prepared Mihomo document no longer carries the served proxies, groups "
+                "and rules unchanged")
+        if (bound["mixed_port"], bound["controller_port"]) != (
+                planned["mixed_port"], planned["controller_port"]):
+            raise SystemExit(
+                f"the launched Mihomo config binds {bound['mixed_port']}/{bound['controller']} "
+                f"where the preparation assigned {planned['mixed_port']}/"
+                f"127.0.0.1:{planned['controller_port']}")
+        mixed_port = int(bound["mixed_port"] or 0)
+        controller_port = int(bound["controller_port"] or 0)
+        if mixed_port <= 0 or controller_port <= 0:
+            raise SystemExit("the prepared Mihomo document has no loopback listener port")
+        home.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with traffic_probe.Engine(
+            [traffic_probe.MIHOMO_BINARY, "-f", str(config_path), "-d", str(home)],
+            log_path,
+            pid_path,
+            mixed_port,
+            "mihomo",
+        ) as engine:
+            traffic_probe.wait_port(
+                controller_port, traffic_probe.STARTUP_SECONDS,
+                "the Mihomo controller", log_path,
+            )
+            if engine.process is None:
+                raise SystemExit("Mihomo started without a recorded process")
+            binary_sha256 = _running_binary_sha256(engine.process)
+            mode = _config_mode(controller_port, traffic_probe.REQUEST_TIMEOUT_SECONDS)
+            if mode == "global":
+                raise SystemExit(
+                    "the served Mihomo profile runs in global mode; the probe must not "
+                    "switch it to test the served rules")
+            if mode != "rule":
+                raise SystemExit(f"the served Mihomo profile runs in mode {mode!r}, not rule")
+            for proxy in proxies:
+                label = traffic_probe.mihomo_label(proxy)
+                name = label["tag"]
+                if target_kind == "proxy":
+                    if name != target:
+                        raise SystemExit(
+                            f"the served Mihomo rules name proxy {target!r} directly, so "
+                            f"{name!r} cannot be selected through a group")
+                else:
+                    chain = _selection_chain(groups, target, name)
+                    for group_name, _member in chain:
+                        group_type = str((groups.get(group_name) or {}).get("type") or SELECT_GROUP)
+                        if group_type != SELECT_GROUP:
+                            raise SystemExit(
+                                f"the Mihomo routing group {group_name!r} is {group_type!r}, "
+                                "not a select group")
+                    for group_name, member_name in reversed(chain):
+                        _select_group_member(group_name, member_name, controller_port)
+                tcp = traffic_probe.transfer(
+                    mixed_port, destination, label, "mihomo", log_path,
+                )
+                udp = exchange(mixed_port, udp_destination)
+                results.append({
+                    "label": label,
+                    "tcp": tcp,
+                    "udp": udp,
+                    "binary_sha256": binary_sha256,
+                })
+    finally:
+        config_path.unlink(missing_ok=True)
+    return results

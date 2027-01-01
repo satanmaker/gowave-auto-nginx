@@ -68,6 +68,9 @@ def _installations(cell: dict, matrix: dict, full: bool):
     if covered != bindings.keys():
         raise ValueError(f'Нет набора для историй: {sorted(bindings.keys() - covered)}')
     for key, entry in steps.items():
+        if key.startswith('protocols/'):
+            variant = key.split('/')[1]
+            yield key, variant, ['aio', 'remote-node-1'] if '-' in variant else ['aio'], []
         if key.startswith('subscriptions/pack-'):
             yield key, key.rsplit('-', 1)[1], ['aio'], []
         if key.startswith('installation/'):

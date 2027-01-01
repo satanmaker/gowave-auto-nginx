@@ -188,7 +188,7 @@ def record_profiles(step, role, folder, wanted, measurement):
                                              for row in wanted]}
 
 
-def exercise(product, key, facts, consume=record_profiles):
+def exercise(product, key, facts, consume=record_profiles, *, protocols=False):
     host = product.require_installed()
     nodes = ('panel', 'node') if key.startswith('node-one/') else (('panel',) if hasattr(host, 'remote') else ('',))
     names = [host.node_names(node) for node in nodes]
@@ -199,6 +199,8 @@ def exercise(product, key, facts, consume=record_profiles):
     def operation(step):
         argv = ['python3', '-', step, remote, 'https://' + host.panel_domain,
                 f'{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}', *[row['reality'] for row in names]]
+        if protocols:
+            argv.insert(6, '--protocols')
         result = host.operator.run('cd /repo && PYTHONPATH=/harness ' + shlex.join(argv), payload=program, timeout=180)
         info = json.loads(result.stdout)
         facts[step] = info
@@ -212,18 +214,23 @@ def exercise(product, key, facts, consume=record_profiles):
         try:
             serving = key.endswith('/sub-served') or key.startswith('subscriptions/pack-')
             for step in (('create', 'split', 'restore') if serving else ('create', 'patch', 'revoke')):
-                matrix = {role: expected(names, role == 'control' or step in ('patch', 'revoke'), product.protocol_pack)
+                matrix = {role: sorted(row for node, name in zip(nodes, names, strict=True)
+                                       for row in expected([name], role == 'control' or step in ('patch', 'revoke'),
+                                                           host.node_protocol_pack if node == 'node' else product.protocol_pack))
                           for role in ('control', 'subject')}
                 info = operation(step)
                 for role, wanted in matrix.items():
                     folder = Path(directory) / (step + '-' + role)
                     folder.mkdir(mode=0o700)
                     profiles[step, role] = folder
-                    for name, _, _ in panel_surface.REPRESENTATIONS:
+                    formats = [name for name, _, _ in panel_surface.REPRESENTATIONS]
+                    if protocols:
+                        formats.extend(('json', 'json-old'))
+                    for name in formats:
                         metadata = info[role][name]
                         result = host.operator.run(f'cat {remote}/{role}-{name}')
                         result.check_returncode()
-                        if (metadata['type'] != aio.REPRESENTATION_MEDIA_TYPES[name]
+                        if (metadata['type'] != aio.REPRESENTATION_MEDIA_TYPES.get(name, 'application/json')
                                 or sha256(result.stdout).hexdigest() != metadata['sha256']):
                             raise AssertionError('Неверный тип или изменены байты подписки')
                         panel_surface.write_payload(folder / (name + '.payload'), result.stdout)

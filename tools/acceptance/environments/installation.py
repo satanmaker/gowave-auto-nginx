@@ -328,7 +328,7 @@ def observe(host, cell, archive, observed, fetch=None):
                           '/bin/false; systemctl is-active --quiet acceptance-port.socket').check_returncode()
         facts['conflict'] = {'port': 3000, 'active_before': True}
     facts['phase'] = 'install'
-    standalone = key.startswith('subscriptions/pack-')
+    standalone = key.startswith(('subscriptions/pack-', 'protocols/'))
     if key == 'aio/install' or standalone:
         product = aio.AioProduct(host.podman, cell['distribution'], protocol_pack=cell['pack'])
     else:
@@ -369,7 +369,11 @@ def observe(host, cell, archive, observed, fetch=None):
         if fetch:
             fetch(host, product)
         facts.update(local_traffic(product, facts))
-        if standalone:
+        if key.startswith('protocols/'):
+            from .protocols import execute_variant
+            facts['phase'] = 'protocols'
+            execute_variant(product, cell, facts)
+        elif standalone:
             from .rights import exercise
             facts['phase'] = 'subscriptions'
             exercise(product, key, facts.setdefault('subscriptions', {}))
@@ -465,7 +469,7 @@ def podman_target(path, cell, archive, observed, state):
         root = Path(scratch)
         composed = cell['steps'][0]['step_id'] == 'installation/mn-wizard-flow'
         environment_add = cell['steps'][0]['step_id'] == 'installation/mn-env-contract'
-        expansion = any(step['step_id'] == 'node-management/add-first' for step in cell['steps'])
+        expansion = cell.get('node_pack') or any(step['step_id'] == 'node-management/add-first' for step in cell['steps'])
         mode = 'multi-node' if composed or environment_add or expansion else 'panel-only' if panel else 'aio'
         context = RunContext(mode, path / 'target', 6300,
                              run_id=state['owner'], keep=True, secret_dir=root, distribution=cell['distribution'],
@@ -485,8 +489,11 @@ def podman_target(path, cell, archive, observed, state):
             if environment_add or expansion:
                 from .expansion import Expansion
                 pair = Expansion if expansion else Pair
-                host = pair(engine, distribution=cell['distribution'], vision_domain=None, node_vision_domain=None,
-                            protocol_pack=1, node_protocol_pack=1).create()
+                pack, remote = cell['pack'], cell.get('node_pack') or 1
+                host = pair(engine, distribution=cell['distribution'],
+                            vision_domain=topology.VISION_DOMAIN if matrix.pack_includes_vision(pack) else None,
+                            node_vision_domain=topology.NODE_VISION_DOMAIN if matrix.pack_includes_vision(remote) else None,
+                            protocol_pack=pack, node_protocol_pack=remote).create()
                 if expansion and any('remote-node-2' in step['roles'] for step in cell['steps']):
                     host.start_second_node()
                     host.remote2 = operator_access(engine, 'remote-node-2', host.node2_name, host.network,
@@ -599,6 +606,11 @@ def execute(path, cell, archive):
                 selected.add(step['step_id'])
         packs = {}
         default_pack = int(key.rsplit('-', 1)[1]) if key.startswith('subscriptions/pack-') else 1
+        node_pack = None
+        if key.startswith('protocols/'):
+            local, _, remote = key.split('/')[1].partition('-')
+            default_pack = int(local)
+            node_pack = int(remote) if remote else None
         for pack in matrix.PROTOCOL_PACKS if key == wizard else (default_pack,):
             tag = f'pack-{pack}' if key == wizard else key
             stage = path / tag.replace('/', '-')
@@ -607,7 +619,7 @@ def execute(path, cell, archive):
             facts = {'owner': state['owner'], 'phase': 'preparation'}
             result = {key: {'status': 'INCOMPLETE', 'facts': facts}}
             try:
-                target(stage, {**cell, 'steps': steps, 'pack': pack}, archive, result, state)
+                target(stage, {**cell, 'steps': steps, 'pack': pack, 'node_pack': node_pack}, archive, result, state)
             except Exception as error:
                 result[key] = failure(error, facts)
                 for child in steps[1:]:

@@ -48,7 +48,8 @@ def expand(panel, key, facts):
     host = panel.require_installed()
     second = key == 'node-management/add-second'
     if not second:
-        product = multi_node.MultiNodeProduct(host.podman, host.distribution, panel_pack=1, node_pack=1)
+        product = multi_node.MultiNodeProduct(host.podman, host.distribution, panel_pack=panel.protocol_pack,
+                                              node_pack=host.node_protocol_pack)
         product.panel = panel
         product.topology = host
         panel.case_topology = matrix.MULTI_NODE

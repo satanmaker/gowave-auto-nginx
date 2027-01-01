@@ -660,7 +660,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/acceptance_transitions.py
   baseline:
-    sha256: aeaedfb93f7a20bce3568698b9d34a6aa9b70be23bb64bb4d38fb81a63b59665
+    sha256: f6856bcad1376f176b868b7dee78cf5eab96c626eaa981b7b685ee6adaadeb22
     checks: []
   promise: Строить переходы по исходным наблюдениям.
   substitution: Граф зависимостей не подменяет результат установки.
@@ -1435,6 +1435,36 @@ sources:
   baseline:
     sha256: 9eb8878d56f13f1f529ff035ec792b6c33c6ccf43ba64209dd3afa92ab0db0a1
     checks: []
+- path: tools/podman_e2e/protocol_client.py
+  baseline:
+    sha256: 99a6c972239f0242dd3641f4c95d9a5c2231b55a7df3a14a1d291c146563e17d
+    checks: []
+  promise: Передача двумя поколениями Xray через выданные выходы.
+  substitution: Новая проверка реальными процессами.
+  decision: journey
+  successor: Этап H единой приёмки.
+  evidence: Ожидается сверка TCP и UDP по записям получателя.
+  replacement: pending
+- path: tools/podman_e2e/protocol_mihomo.py
+  baseline:
+    sha256: 70133a0def10da605d2e58975eabe6436588f9fa62e2c9ff41ad1d4921b53403
+    checks: []
+  promise: Передача через исходные правила Mihomo.
+  substitution: Новый запуск реального клиента.
+  decision: journey
+  successor: Этап H единой приёмки.
+  evidence: Ожидается сверка групп, выхода и меток.
+  replacement: pending
+- path: tools/podman_e2e/protocol_udp.py
+  baseline:
+    sha256: 529702436c802c5d74a44500b138d011526927aa959ea600996999739ed5f2b4
+    checks: []
+  promise: Подтверждение доставки датаграммы SOCKS5.
+  substitution: Реальный обмен с получателем.
+  decision: journey
+  successor: Этап H единой приёмки.
+  evidence: Ожидается сверка меток и источников UDP.
+  replacement: pending
 - path: tools/podman_e2e/privilege_scope.py
   baseline:
     sha256: 2afe6993b8055afb072f0d73dcd323fef21f514026cc811a5a88593f2848e491
