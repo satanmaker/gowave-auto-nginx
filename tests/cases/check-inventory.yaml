@@ -2533,7 +2533,7 @@ entries:
   path: tools/podman_e2e/mtls.py
   location: module:_NEGATIVE_SCRIPT
   kind: embedded
-  fingerprint: 2f5612cb88d0be5f43e3a6e149db57dffd97b32bdfcda4a347f80294769d730a
+  fingerprint: a604b85e68963f5eee78724c5cb79f5eb05350083b9945257a5f6fbc8ff8ed83
   category: embedded-check
   behavior: Встроенный исполняемый скрипт module:_NEGATIVE_SCRIPT разобран статически (Python heredoc/shell).
   decision: keep

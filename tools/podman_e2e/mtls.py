@@ -103,10 +103,14 @@ with tempfile.TemporaryDirectory() as td:
     untrusted_crt = td + "/untrusted.crt"
     with open(ca_file, "w") as handle:
         handle.write(ca_pem)
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect('file:/opt/gowave/gowave.db?mode=ro', uri=True)) as db:
+        client_cert, client_key = db.execute('SELECT client_cert, client_key FROM keygen LIMIT 1').fetchone()
     with open(cert_file, "w") as handle:
-        handle.write(node_cert_pem)
-    with open(key_file, "w") as handle:
-        handle.write(node_key_pem)
+        handle.write(client_cert)
+    with open(os.open(key_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w') as handle:
+        handle.write(client_key)
     os.chmod(key_file, 0o600)
     subprocess.run(
         ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
