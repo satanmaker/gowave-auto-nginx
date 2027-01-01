@@ -2529,6 +2529,15 @@ entries:
   behavior: The stable case id the matrix declares for one tuple.
   decision: keep
   rationale: Вспомогательная функция реального сценария; отдельных изолированных утверждений не добавляет.
+- id: CHK-cb6d7973c545
+  path: tools/acceptance/environments/remote_argv.py
+  location: module:_OBSERVER
+  kind: embedded
+  fingerprint: cb6d7973c545a0b2549c4f21c22ecea8f674942cacdb6eb9faf8fa79a500e8eb
+  category: embedded-check
+  behavior: Наблюдает аргументы процессов во время развёртывания ноды по SSH.
+  decision: keep
+  rationale: Отдельный сеанс читает /proc на целевой ноде и возвращает только счётчики и результат сравнения.
 - id: CHK-85806ca08ad0
   path: tools/podman_e2e/mtls.py
   location: module:_NEGATIVE_SCRIPT
