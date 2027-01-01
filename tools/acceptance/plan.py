@@ -43,7 +43,7 @@ def build_plan(load_registry, args):
     excluded = []
     for item in registry['transitions']:
         profiles = item['profiles']
-        if profiles == ['static'] or (profiles == ['diagnostic'] and not pilot):
+        if profiles == ['static'] or (profiles == ['diagnostic'] and not pilot and item['id'] not in selected):
             continue
         if profiles == ['live-vps'] and environment != 'live-vps':
             reason = 'Нужна публичная сеть собственных VPS'

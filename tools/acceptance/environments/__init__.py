@@ -14,6 +14,7 @@ def actions(environment, keys):
                       'node-two/mn-dup-add', 'node-two/mn-add-node-refused', 'node-two/mn-sshkey',
                       'node-two/outage', 'node-two/remove-and-return'})
     supported.update(f'node-two/mtls-{index:02d}' for index in range(1, 9))
+    supported.update(f'subscriptions/pack-{pack}' for pack in (2, 3, 4))
     if environment == 'podman':
         from .podman import preflight
         from .podman_pair import execute

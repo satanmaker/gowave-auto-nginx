@@ -247,6 +247,7 @@ def main(argv=None) -> int:
     share = panel_surface.fetch(
         options.base, f"/api/sub/{short_uuid}", panel_surface.MOBILE_USER_AGENT)
     baseline_share = share.get("body") or b""
+    baseline_share_status = int(share.get("status") or 0)
 
     templates = client.get_subscription_templates()
     snapshot = snapshot_rows(templates)
@@ -269,8 +270,14 @@ def main(argv=None) -> int:
         share_after = panel_surface.fetch(
             options.base, f"/api/sub/{short_uuid}", panel_surface.MOBILE_USER_AGENT)
         share_applied = share_after.get("body") or b""
+        applied_share_status = int(share_after.get("status") or 0)
     finally:
         restored_families = restore(client, snapshot)
+
+    share_restored = panel_surface.fetch(
+        options.base, f"/api/sub/{short_uuid}", panel_surface.MOBILE_USER_AGENT)
+    share_restored_body = share_restored.get("body") or b""
+    restored_share_status = int(share_restored.get("status") or 0)
 
     after_baseline = {}
     for family in FAMILY_ENDPOINTS:
@@ -282,6 +289,10 @@ def main(argv=None) -> int:
                 family, answer["body"], baseline_bodies[family]),
         }
 
+    changed_families = sorted(
+        family for family in FAMILY_ENDPOINTS
+        if applied.get(family, {}).get("differs_from_baseline") is True
+    )
     classification = {
         family: classify(baseline[family], applied[family])
         for family in FAMILY_ENDPOINTS
@@ -292,6 +303,8 @@ def main(argv=None) -> int:
         "families": sorted(FAMILY_ENDPOINTS),
         "baseline": baseline,
         "applied": applied,
+        "changed_families": changed_families,
+        "all_families_changed": len(changed_families) == len(FAMILY_ENDPOINTS),
         "applied_rows": [
             {"family": row.get("family"), "template_type": row.get("template_type")}
             for row in applied_rows
@@ -300,9 +313,15 @@ def main(argv=None) -> int:
         "after_restore": after_baseline,
         "classification": classification,
         "share_links": {
+            "baseline_status": baseline_share_status,
             "baseline_bytes": len(baseline_share),
+            "applied_status": applied_share_status,
             "applied_bytes": len(share_applied),
+            "restored_status": restored_share_status,
+            "restored_bytes": len(share_restored_body),
             "identical": share_applied == baseline_share,
+            "identical_before_after_change": share_applied == baseline_share,
+            "identical_after_restore": share_restored_body == baseline_share,
         },
         "credentials_printed": False,
     }, sort_keys=True))

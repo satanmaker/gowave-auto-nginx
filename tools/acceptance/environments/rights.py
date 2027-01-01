@@ -13,7 +13,7 @@ from tools.podman_e2e import aio, panel_surface, subscription_probe, topology
 from ..pilot import receipt
 
 
-def expected(names, restricted):
+def expected(names, restricted, pack):
     result = []
     for node in names:
         domain = node['dial']
@@ -21,6 +21,11 @@ def expected(names, restricted):
         if not restricted:
             result.append(('vless', domain, '443', domain, 'firefox', 'tls', 'xhttp', '/xhttp-down/', ''))
             result.append(('hysteria2', domain, '443', domain, '', 'tls', 'hysteria', '', ''))
+            if pack in (2, 4):
+                result.append(('vless', node['vision'], '443', node['vision'], 'firefox', 'tls', 'tcp', '', ''))
+            if pack in (3, 4):
+                result.append(('vless', domain, '443', domain, 'firefox', 'tls', 'ws', '/ws', ''))
+                result.append(('trojan', domain, '443', domain, 'firefox', 'tls', 'grpc', '', 'trojan-grpc'))
     return sorted(result)
 
 
@@ -39,8 +44,11 @@ def validate(host, folder, wanted, facts):
                                   != sorted(row[i] for row in wanted)] for key, rows in (('xray', xray), ('base64', imported))}
         raise AssertionError('Состав Xray или ссылок не соответствует правам')
     clash = yaml.safe_load(body('clash'))
-    if 'proxies' not in clash or clash['proxies'] not in ([], None):
-        raise AssertionError('В наборе 1 нет Trojan для Clash')
+    trojan = [row for row in wanted if row[0] == 'trojan']
+    clash_rows = clash['proxies'] or []
+    facts['clash'] = len(clash_rows)
+    if sorted((row['type'], row['server'], str(row['port'])) for row in clash_rows) != sorted(row[:3] for row in trojan):
+        raise AssertionError('Состав Clash не соответствует разрешённым Trojan')
     mihomo = yaml.safe_load(body('mihomo'))['proxies']
     facts['mihomo'] = len(mihomo)
     actual = []
@@ -51,7 +59,8 @@ def validate(host, folder, wanted, facts):
         actual.append((protocol, address, str(row['port']), row.get('servername') or row.get('sni') or address,
                        '' if protocol == 'hysteria2' else row.get('client-fingerprint', ''),
                        'reality' if 'reality-opts' in row else 'tls',
-                       network, row.get('xhttp-opts', {}).get('path', ''), ''))
+                       network, row.get(network + '-opts', {}).get('path', ''),
+                       row.get('grpc-opts', {}).get('grpc-service-name', '')))
     if sorted(actual) != wanted:
         facts['mihomo_mismatch'] = [i for i in range(9) if sorted(row[i] for row in actual) != sorted(row[i] for row in wanted)]
         raise AssertionError('Состав Mihomo не соответствует правам')
@@ -65,7 +74,7 @@ def validate(host, folder, wanted, facts):
         actual.append((row['type'], row['server'], str(row['server_port']), tls.get('server_name', ''),
                        tls.get('utls', {}).get('fingerprint', ''), 'reality' if tls.get('reality', {}).get('enabled') else 'tls',
                        'hysteria' if row['type'] == 'hysteria2' else transport.get('type', 'tcp'),
-                       transport.get('path', ''), ''))
+                       transport.get('path', ''), transport.get('service_name', '')))
     supported = [row for row in wanted if row[6] != 'xhttp']
     if sorted(actual) != supported:
         facts['singbox_mismatch'] = [i for i in range(9) if sorted(row[i] for row in actual) != sorted(row[i] for row in supported)]
@@ -81,7 +90,10 @@ def validate(host, folder, wanted, facts):
         loaded = json.loads(result.stdout)
         if scope == 'representations':
             facts['checks'] = [loaded['mihomo']['exit'], loaded['singbox']['check_exit'], loaded['xray_json']['wrapped']]
-            if any(facts['checks']) or loaded['mihomo']['duplicate_names']:
+            facts['clash_exit'] = loaded['clash']['exit']
+            if any(item.get('private_keys') for item in loaded.values()):
+                raise AssertionError('В профиле обнаружено поле закрытого ключа')
+            if any(facts['checks']) or loaded['mihomo']['duplicate_names'] or (trojan and facts['clash_exit']):
                 raise AssertionError('Не загружены исходные профили')
         elif loaded['json_body_links'] or loaded['cross_representation_matches'] != len(wanted):
             raise AssertionError('Неверный результат импорта ссылок')
@@ -136,9 +148,9 @@ def exercise(product, key, facts, consume=None):
     with TemporaryDirectory(dir=host.payload_dir) as directory:
         profiles = {}
         try:
-            serving = key.endswith('/sub-served')
+            serving = key.endswith('/sub-served') or key.startswith('subscriptions/pack-')
             for step in (('create', 'split', 'restore') if serving else ('create', 'patch', 'revoke')):
-                matrix = {role: expected(names, role == 'control' or step in ('patch', 'revoke'))
+                matrix = {role: expected(names, role == 'control' or step in ('patch', 'revoke'), product.protocol_pack)
                           for role in ('control', 'subject')}
                 info = operation(step)
                 for role, wanted in matrix.items():

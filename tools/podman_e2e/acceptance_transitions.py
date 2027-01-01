@@ -158,6 +158,11 @@ def transitions(rows: list[dict]) -> list[dict]:
         'subscriptions', requires=['ssh', 'distinct-egress'],
         roles=['panel', 'local-node', 'remote-node-1', 'client', 'receiver'])
     steps['node-one/mn-revoke']['diagnostic_journey'] = 'MN-REVOKE'
+    for pack in (2, 3, 4):
+        add(f'subscriptions/pack-{pack}', CLEAN['aio'], f'subscriptions-{pack}', 'install',
+            f'Подписки двух пользователей для набора {pack}', 'subscriptions', profiles=['diagnostic'],
+            requires=['fresh-target', 'product-cli', 'distinct-egress'],
+            roles=['operator', 'panel', 'local-node', 'client', 'receiver'])
     add('pilot/register', 'local', 'pilot-pair', 'node add', 'Доступ и регистрация пары на чистой установке',
         'node-management', profiles=['diagnostic'], requires=['ssh'], roles=['panel', 'remote-node-1'])
     add('pilot/remote-exit', 'pilot-pair', 'pilot-observed', 'subscribe-and-transfer',

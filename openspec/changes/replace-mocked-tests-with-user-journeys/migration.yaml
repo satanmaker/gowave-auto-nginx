@@ -660,7 +660,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/acceptance_transitions.py
   baseline:
-    sha256: 7ad63280f0f02e41bd042d3be05d3e4a50a443b5b505a617ea3550e768768f3b
+    sha256: aeaedfb93f7a20bce3568698b9d34a6aa9b70be23bb64bb4d38fb81a63b59665
     checks: []
   promise: Строить переходы по исходным наблюдениям.
   substitution: Граф зависимостей не подменяет результат установки.
@@ -1358,7 +1358,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/panel_surface.py
   baseline:
-    sha256: cd2aa830fe5cf7ef598e2fcac28ee290b93c61278866222e628be2fe0cf500a8
+    sha256: f84d54c9aee6ed660f7acfa7ada67d584f3d581d6dbaaa9430c518ef309dc616
     checks: []
   promise: 'Реализация tools/podman_e2e/panel_surface.py: Credentials и актуальный Panel API surface читаются с установленной
     стороны. '
@@ -1710,7 +1710,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/template_compat.py
   baseline:
-    sha256: 0ceede4f500fb352ad2c7cbca83006dc2f06b7106144adc79887969c9e4919ad
+    sha256: 49dcce691381a070463cb5ba5f7e46f53628e58781bae967a9b07808d30eab02
     checks: []
   promise: 'Реализация tools/podman_e2e/template_compat.py: Официальные clients принимают реальную подписку, шаблон восстанавливается
     после ошибки. '

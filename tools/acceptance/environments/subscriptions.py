@@ -28,6 +28,10 @@ def compatibility(product, facts):
     touched = {row['template_type'] for row in report['applied_rows']}
     if len(touched) != 4 or not touched.issubset(report['restored']):
         raise AssertionError('Не восстановлены все изменённые шаблоны')
-    if not report['share_links']['baseline_bytes'] or not report['share_links']['identical']:
+    links = report['share_links']
+    if not report['all_families_changed']:
+        raise AssertionError('Шаблон не изменил выдачу одного из семейств')
+    if (not links['baseline_bytes'] or not links['identical'] or not links['identical_after_restore']
+            or any(links[phase + '_status'] != 200 for phase in ('baseline', 'applied', 'restored'))):
         raise AssertionError('Смена шаблона изменила ссылки')
     facts['phase'] = 'restored'
