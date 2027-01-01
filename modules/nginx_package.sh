@@ -38,7 +38,7 @@ install_pinned_nginx() (
     mkdir -m 0700 "$scratch/gnupg" || return 1
     mkdir -m 0755 "$scratch/lists" || return 1
     curl --proto '=https' --fail --silent --show-error --location --max-time 60 \
-        --retry 3 --retry-delay 2 --retry-connrefused --connect-timeout 15 \
+        --retry 3 --retry-delay 2 --retry-all-errors --retry-max-time 90 --connect-timeout 15 \
         https://nginx.org/keys/nginx_signing.key -o "$scratch/vendor.asc" || return 1
     gpg --batch --homedir "$scratch/gnupg" --import "$scratch/vendor.asc" || return 1
     gpg --batch --homedir "$scratch/gnupg" --export "$fingerprint" > "$scratch/vendor.gpg" || return 1
