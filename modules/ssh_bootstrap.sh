@@ -656,7 +656,7 @@ ssh_bootstrap_onboard_one() {
     local probe_rc=0 decision=0
     reachability_probe pre "$host" "$ip" >&2 || probe_rc=$?
     if (( probe_rc == 4 )); then
-        reachability_decide "$host" "${GOWAVE_REACHABILITY_COUNTRY:-}" || decision=$?
+        reachability_decide "$host" "${GOWAVE_REACHABILITY_COUNTRY:-}" 2>>"$GOWAVE_SSH_PROMPT_OUT" || decision=$?
         case "$decision" in
             2)
                 printf '%s\n' "$(tf wizard.ssh.skipped "$host")" >&2

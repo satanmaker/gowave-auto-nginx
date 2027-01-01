@@ -64,6 +64,15 @@ def manage(product, key, facts):
 
 def transition(product, key, facts):
     host = product.require_installed()
+    if key in ('node-management/add-first', 'panel/first'):
+        note = host.operator.run('stat -c "%u:%a:%F" /root/gowave-credentials.txt')
+        note.check_returncode()
+        if note.stdout.strip() != b'0:600:regular file':
+            raise AssertionError('Памятка администратора должна принадлежать root и иметь права 0600')
+        login = aio.panel_probe(product, key, 'surface')['login']
+        facts['admin'] = {'uid': 0, 'mode': '0600', 'status': login['status'], 'authenticated': login['token_present']}
+        if login['status'] != 200 or not login['token_present']:
+            raise AssertionError('Не подтверждён вход по памятке администратора')
     if key in ('node-management/add-first', 'node-management/add-second'):
         from .expansion import expand
         expand(product, key, facts)
