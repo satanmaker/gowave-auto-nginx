@@ -269,11 +269,11 @@ def _selection_chain(
 
     def walk(name: str, seen: set) -> Optional[List[Tuple[str, str]]]:
         group = groups.get(name)
-        if group is None or name in seen:
+        if group is None or name in seen or group['type'] != SELECT_GROUP:
             return None
+        if proxy_name in group['members']:
+            return [(name, proxy_name)]
         for member in group["members"]:
-            if member == proxy_name:
-                return [(name, member)]
             deeper = walk(member, seen | {name})
             if deeper is not None:
                 return [(name, member), *deeper]
