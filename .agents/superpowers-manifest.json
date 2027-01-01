@@ -1,0 +1,426 @@
+{
+  "source": "https://github.com/obra/superpowers",
+  "revision": "522986dabe61efd8bee711a6ffe30df679cf6195",
+  "license": "MIT",
+  "license_sha256": "a37e0e9697144819e1d965176ac4ae5bc3fa02d11e7812036bbcadf6dafe2400",
+  "stage": "source",
+  "immutable": [
+    "diagnosing-superpowers",
+    "dispatching-parallel-agents",
+    "verification-before-completion",
+    "receiving-code-review"
+  ],
+  "adaptable": [
+    "using-superpowers",
+    "subagent-driven-development",
+    "using-git-worktrees",
+    "systematic-debugging",
+    "requesting-code-review",
+    "finishing-a-development-branch",
+    "writing-skills"
+  ],
+  "files": {
+    "skills/diagnosing-superpowers/SKILL.md": {
+      "mode": "100644",
+      "source_sha256": "ab305a571efeeaf0273c2401328e8ab87caf99747664360da4b420846260b601",
+      "target_sha256": "ab305a571efeeaf0273c2401328e8ab87caf99747664360da4b420846260b601",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/prompts/analyst-common.md": {
+      "mode": "100644",
+      "source_sha256": "ea5f9019161fc53b4aa13678e708d871d67371f0cd0dedc0410cadf7501c981f",
+      "target_sha256": "ea5f9019161fc53b4aa13678e708d871d67371f0cd0dedc0410cadf7501c981f",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/prompts/cost-and-time.md": {
+      "mode": "100644",
+      "source_sha256": "fe97a66d4db3b436816ef82694bda413b522b3a862dd41978da01e358fffecc4",
+      "target_sha256": "fe97a66d4db3b436816ef82694bda413b522b3a862dd41978da01e358fffecc4",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/prompts/plan-adherence.md": {
+      "mode": "100644",
+      "source_sha256": "1dcbab82033598a2e9c9ee42e950d4b1822d2c871c02cef9e102cdd5cbbda113",
+      "target_sha256": "1dcbab82033598a2e9c9ee42e950d4b1822d2c871c02cef9e102cdd5cbbda113",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/prompts/quality-evidence.md": {
+      "mode": "100644",
+      "source_sha256": "749d11cf678f379ed77a29274cad456634e0284aa523639a1a214a9f2b986eb1",
+      "target_sha256": "749d11cf678f379ed77a29274cad456634e0284aa523639a1a214a9f2b986eb1",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/prompts/repeated-work.md": {
+      "mode": "100644",
+      "source_sha256": "895027f2dfa4b1b8bcdb7ac9aec8d45a80bff212fad6ec6cad5ab38fa68322f5",
+      "target_sha256": "895027f2dfa4b1b8bcdb7ac9aec8d45a80bff212fad6ec6cad5ab38fa68322f5",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/prompts/request-conflicts.md": {
+      "mode": "100644",
+      "source_sha256": "e800e38d8b7752c212c76c5c3ed75cd78b749684263ea0c313586f26af6f4b5c",
+      "target_sha256": "e800e38d8b7752c212c76c5c3ed75cd78b749684263ea0c313586f26af6f4b5c",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/prompts/scrub-audit.md": {
+      "mode": "100644",
+      "source_sha256": "ad8a8d26d3b3140a97147bc5533a057679dcefd0f430a699bdcf1bd80da553e4",
+      "target_sha256": "ad8a8d26d3b3140a97147bc5533a057679dcefd0f430a699bdcf1bd80da553e4",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/prompts/scrub.md": {
+      "mode": "100644",
+      "source_sha256": "8d5d10ca00740d4694dfd525a674c087620bbabc305f932ab470b50f9ebaef94",
+      "target_sha256": "8d5d10ca00740d4694dfd525a674c087620bbabc305f932ab470b50f9ebaef94",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/prompts/similar-session.md": {
+      "mode": "100644",
+      "source_sha256": "96b144a84af96bb154c052133aa40c8827450aef182a3f8420a826f11308d205",
+      "target_sha256": "96b144a84af96bb154c052133aa40c8827450aef182a3f8420a826f11308d205",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/prompts/skill-timeline.md": {
+      "mode": "100644",
+      "source_sha256": "45d604d583b57a77b9033eced8eb875ef342af70fcd66cf7d15c6dc89964890f",
+      "target_sha256": "45d604d583b57a77b9033eced8eb875ef342af70fcd66cf7d15c6dc89964890f",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/prompts/stumbles.md": {
+      "mode": "100644",
+      "source_sha256": "1f2d1f048aff7b8b400006301f1ce8c232ecc7e9d5f705af27a849b2c03ea2e7",
+      "target_sha256": "1f2d1f048aff7b8b400006301f1ce8c232ecc7e9d5f705af27a849b2c03ea2e7",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/references/context-safety.md": {
+      "mode": "100644",
+      "source_sha256": "10e18ebff744536d5f1eef5b98a4fe142560a47e2402d944b7786c5378e3b8b8",
+      "target_sha256": "10e18ebff744536d5f1eef5b98a4fe142560a47e2402d944b7786c5378e3b8b8",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/references/github-issues.md": {
+      "mode": "100644",
+      "source_sha256": "63b2b837ab29d54259cde4da4abbb9923d18154db2088809c288930355062946",
+      "target_sha256": "63b2b837ab29d54259cde4da4abbb9923d18154db2088809c288930355062946",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/references/redaction-policy.md": {
+      "mode": "100644",
+      "source_sha256": "2a5f1b52b8eba457a840daf979fbd6bc6793e2b27544f7e3799d26760ee77e21",
+      "target_sha256": "2a5f1b52b8eba457a840daf979fbd6bc6793e2b27544f7e3799d26760ee77e21",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/references/session-discovery.md": {
+      "mode": "100644",
+      "source_sha256": "6d1dced083e5d978448a78df298cf515531b0eb39b2854a4a2afbffeb69a7435",
+      "target_sha256": "6d1dced083e5d978448a78df298cf515531b0eb39b2854a4a2afbffeb69a7435",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/templates/bundle-README.md": {
+      "mode": "100644",
+      "source_sha256": "2e6ddc6b106028d5ebd00a50ad93a77111d675c219ee1273cd0857869e8d51ec",
+      "target_sha256": "2e6ddc6b106028d5ebd00a50ad93a77111d675c219ee1273cd0857869e8d51ec",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/templates/case.md": {
+      "mode": "100644",
+      "source_sha256": "597892462be83bc478536ec91f7c285f6dd25d119c560734a3a180fe8471301d",
+      "target_sha256": "597892462be83bc478536ec91f7c285f6dd25d119c560734a3a180fe8471301d",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/templates/issue.md": {
+      "mode": "100644",
+      "source_sha256": "594b1076a739d174027f8ac59cc85f06164f717d356543f965ffc14564f8e539",
+      "target_sha256": "594b1076a739d174027f8ac59cc85f06164f717d356543f965ffc14564f8e539",
+      "change": null
+    },
+    "skills/diagnosing-superpowers/templates/report.md": {
+      "mode": "100644",
+      "source_sha256": "38295d0fd785e8608f330815c59ebd7047942002ec7085aecbed54681f56b0c1",
+      "target_sha256": "38295d0fd785e8608f330815c59ebd7047942002ec7085aecbed54681f56b0c1",
+      "change": null
+    },
+    "skills/dispatching-parallel-agents/SKILL.md": {
+      "mode": "100644",
+      "source_sha256": "1968923066f3b707eb01d1992cdf4c42284c3855f70253b9cd5000ff45fca13c",
+      "target_sha256": "1968923066f3b707eb01d1992cdf4c42284c3855f70253b9cd5000ff45fca13c",
+      "change": null
+    },
+    "skills/finishing-a-development-branch/SKILL.md": {
+      "mode": "100644",
+      "source_sha256": "7824c297fbe22e14d21d7622c7ebdc24c23aac3e2887762586ab2de860a8f9b9",
+      "target_sha256": "7824c297fbe22e14d21d7622c7ebdc24c23aac3e2887762586ab2de860a8f9b9",
+      "change": null
+    },
+    "skills/receiving-code-review/SKILL.md": {
+      "mode": "100644",
+      "source_sha256": "091df1629510af1b92fc4abd6f96732ebedb4cb2c0f3457e8f2740b0504a2438",
+      "target_sha256": "091df1629510af1b92fc4abd6f96732ebedb4cb2c0f3457e8f2740b0504a2438",
+      "change": null
+    },
+    "skills/requesting-code-review/SKILL.md": {
+      "mode": "100644",
+      "source_sha256": "945314838339f49893344b64a86a3efc6cefba961a369595d46d7c16ca82d331",
+      "target_sha256": "945314838339f49893344b64a86a3efc6cefba961a369595d46d7c16ca82d331",
+      "change": null
+    },
+    "skills/requesting-code-review/code-reviewer.md": {
+      "mode": "100644",
+      "source_sha256": "82e370be6b3447523816286195571e4216ba56ba1ad6ad0e87862294c4c78dcb",
+      "target_sha256": "82e370be6b3447523816286195571e4216ba56ba1ad6ad0e87862294c4c78dcb",
+      "change": null
+    },
+    "skills/subagent-driven-development/SKILL.md": {
+      "mode": "100644",
+      "source_sha256": "f1fb1d55d7d3b98b35c6991851fbdcb8183ea9c72fa95e87513e3e643eb6d25c",
+      "target_sha256": "f1fb1d55d7d3b98b35c6991851fbdcb8183ea9c72fa95e87513e3e643eb6d25c",
+      "change": null
+    },
+    "skills/subagent-driven-development/implementer-prompt.md": {
+      "mode": "100644",
+      "source_sha256": "b8ddb561a3a0e881be025f89f96978d9bacd9c07e117a4f75104362534f8b2f0",
+      "target_sha256": "b8ddb561a3a0e881be025f89f96978d9bacd9c07e117a4f75104362534f8b2f0",
+      "change": null
+    },
+    "skills/subagent-driven-development/re-review-prompt.md": {
+      "mode": "100644",
+      "source_sha256": "ad54d0a10f1c2c8e656456e0a46e654af5dfe5ee6bcef63428cfd69b8dcd9311",
+      "target_sha256": "ad54d0a10f1c2c8e656456e0a46e654af5dfe5ee6bcef63428cfd69b8dcd9311",
+      "change": null
+    },
+    "skills/subagent-driven-development/references/batching.md": {
+      "mode": "100644",
+      "source_sha256": "b54dc7e23dbfb90db89bcb2fb3af591aabf6a271a165fbc0da4c6f9439980eac",
+      "target_sha256": "b54dc7e23dbfb90db89bcb2fb3af591aabf6a271a165fbc0da4c6f9439980eac",
+      "change": null
+    },
+    "skills/subagent-driven-development/references/branch-guard.md": {
+      "mode": "100644",
+      "source_sha256": "e411798d30dbc55beda46011ed4100e578b823d304d3804f66648b08ceeddffc",
+      "target_sha256": "e411798d30dbc55beda46011ed4100e578b823d304d3804f66648b08ceeddffc",
+      "change": null
+    },
+    "skills/subagent-driven-development/references/cannot-verify.md": {
+      "mode": "100644",
+      "source_sha256": "e698713a15e0eabf1a2ab26ffe1bb04bf70c9d6d2e2060d44a0f9a1bdd4408bf",
+      "target_sha256": "e698713a15e0eabf1a2ab26ffe1bb04bf70c9d6d2e2060d44a0f9a1bdd4408bf",
+      "change": null
+    },
+    "skills/subagent-driven-development/references/final-review.md": {
+      "mode": "100644",
+      "source_sha256": "800f8f406660c859b2d5d2a24e5100d5f567e2e32f0a1063da92489d568184cb",
+      "target_sha256": "800f8f406660c859b2d5d2a24e5100d5f567e2e32f0a1063da92489d568184cb",
+      "change": null
+    },
+    "skills/subagent-driven-development/references/fix-loop.md": {
+      "mode": "100644",
+      "source_sha256": "1938ce707915efc44021e563ebc29666329e20ad861b6c50b89f305b8f4e8d8b",
+      "target_sha256": "1938ce707915efc44021e563ebc29666329e20ad861b6c50b89f305b8f4e8d8b",
+      "change": null
+    },
+    "skills/subagent-driven-development/references/handling-reports.md": {
+      "mode": "100644",
+      "source_sha256": "8f759cdd4936220c38aab05b6d6c48c6df8ac8f146b0f37a6d2facbf87133c67",
+      "target_sha256": "8f759cdd4936220c38aab05b6d6c48c6df8ac8f146b0f37a6d2facbf87133c67",
+      "change": null
+    },
+    "skills/subagent-driven-development/references/preflight.md": {
+      "mode": "100644",
+      "source_sha256": "3ea21c5fc1af1a190ac8a9d19ceb0849b47bf2ffe27b87dffcc21b6a0539776c",
+      "target_sha256": "3ea21c5fc1af1a190ac8a9d19ceb0849b47bf2ffe27b87dffcc21b6a0539776c",
+      "change": null
+    },
+    "skills/subagent-driven-development/references/resuming.md": {
+      "mode": "100644",
+      "source_sha256": "ff6e38bde2276faa2a7e93513086caded0ea10edbf2ec7f349a7e3b0d7c668c4",
+      "target_sha256": "ff6e38bde2276faa2a7e93513086caded0ea10edbf2ec7f349a7e3b0d7c668c4",
+      "change": null
+    },
+    "skills/subagent-driven-development/scripts/review-package": {
+      "mode": "100755",
+      "source_sha256": "de0843ce7daa96ef261240557771a86c39a9356d42f1548939c50c6fbc29cbae",
+      "target_sha256": "de0843ce7daa96ef261240557771a86c39a9356d42f1548939c50c6fbc29cbae",
+      "change": null
+    },
+    "skills/subagent-driven-development/scripts/sdd-repo": {
+      "mode": "100755",
+      "source_sha256": "6f8256a776968d394bae679572e41ce572fd45c72074b98f9a8eb8b4f160e06f",
+      "target_sha256": "6f8256a776968d394bae679572e41ce572fd45c72074b98f9a8eb8b4f160e06f",
+      "change": null
+    },
+    "skills/subagent-driven-development/scripts/sdd-workspace": {
+      "mode": "100755",
+      "source_sha256": "3cfcc391e7239daa7818c234f524ef076b8a588a9805cb297d52ae4f5fb3b8d6",
+      "target_sha256": "3cfcc391e7239daa7818c234f524ef076b8a588a9805cb297d52ae4f5fb3b8d6",
+      "change": null
+    },
+    "skills/subagent-driven-development/scripts/task-brief": {
+      "mode": "100755",
+      "source_sha256": "bb37c1394cbe6509b0cdcacc775fe1cb7e854405892f36c4be1b17025094961b",
+      "target_sha256": "bb37c1394cbe6509b0cdcacc775fe1cb7e854405892f36c4be1b17025094961b",
+      "change": null
+    },
+    "skills/subagent-driven-development/task-reviewer-prompt.md": {
+      "mode": "100644",
+      "source_sha256": "61a04c2fb29907887d8babee1594f5e35ae26d461e7e584f5b7c283215165e08",
+      "target_sha256": "61a04c2fb29907887d8babee1594f5e35ae26d461e7e584f5b7c283215165e08",
+      "change": null
+    },
+    "skills/systematic-debugging/SKILL.md": {
+      "mode": "100644",
+      "source_sha256": "4dde5f76c1be1fa303299b7396dfe628ea91ed46e77287886894192647ef7ea8",
+      "target_sha256": "4dde5f76c1be1fa303299b7396dfe628ea91ed46e77287886894192647ef7ea8",
+      "change": null
+    },
+    "skills/systematic-debugging/condition-based-waiting-example.ts": {
+      "mode": "100644",
+      "source_sha256": "40ae5ebe497fdf310200e43fe986552546d0a22837c0d39e855db1cfd33eb88e",
+      "target_sha256": "40ae5ebe497fdf310200e43fe986552546d0a22837c0d39e855db1cfd33eb88e",
+      "change": null
+    },
+    "skills/systematic-debugging/condition-based-waiting.md": {
+      "mode": "100644",
+      "source_sha256": "e8318032f57e4c93727f426a4a54c7ece688b5e5303061f8bf987d0c926918bd",
+      "target_sha256": "e8318032f57e4c93727f426a4a54c7ece688b5e5303061f8bf987d0c926918bd",
+      "change": null
+    },
+    "skills/systematic-debugging/defense-in-depth.md": {
+      "mode": "100644",
+      "source_sha256": "09859b8ddde6fc68802c82565308403f9e19dbd8014c9760be6160dcf25f6f41",
+      "target_sha256": "09859b8ddde6fc68802c82565308403f9e19dbd8014c9760be6160dcf25f6f41",
+      "change": null
+    },
+    "skills/systematic-debugging/find-polluter.sh": {
+      "mode": "100755",
+      "source_sha256": "dd7b8f13c4cc2a24b33ff87b18da9248f3e1c80a085c3316224f69ff0fa5c43c",
+      "target_sha256": "dd7b8f13c4cc2a24b33ff87b18da9248f3e1c80a085c3316224f69ff0fa5c43c",
+      "change": null
+    },
+    "skills/systematic-debugging/root-cause-tracing.md": {
+      "mode": "100644",
+      "source_sha256": "75b933b6a8c40bdb2031b10f21654395b56ec6ab6bc7b018c18d3fe57aeb7fb8",
+      "target_sha256": "75b933b6a8c40bdb2031b10f21654395b56ec6ab6bc7b018c18d3fe57aeb7fb8",
+      "change": null
+    },
+    "skills/using-git-worktrees/SKILL.md": {
+      "mode": "100644",
+      "source_sha256": "6bbbcfc3efe0babb016239d0a9faa487a5dc4714e4a20f45994c19950a3ecdd0",
+      "target_sha256": "6bbbcfc3efe0babb016239d0a9faa487a5dc4714e4a20f45994c19950a3ecdd0",
+      "change": null
+    },
+    "skills/using-superpowers/SKILL.md": {
+      "mode": "100644",
+      "source_sha256": "82c5c8866ad7f5dd4440ce66bd7806ba48a2f13771beae5cf112e53f08fe36ba",
+      "target_sha256": "82c5c8866ad7f5dd4440ce66bd7806ba48a2f13771beae5cf112e53f08fe36ba",
+      "change": null
+    },
+    "skills/using-superpowers/references/antigravity-tools.md": {
+      "mode": "100644",
+      "source_sha256": "4880f6de3da4e32f9659ebe7a72b9e0ebfff04e028c2ed96173f86d0387a04c0",
+      "target_sha256": "4880f6de3da4e32f9659ebe7a72b9e0ebfff04e028c2ed96173f86d0387a04c0",
+      "change": null
+    },
+    "skills/using-superpowers/references/claude-code-tools.md": {
+      "mode": "100644",
+      "source_sha256": "5a7c8f2c9581525601cdbb572cec33fe318ff74f7bdc21c93eed33204462713e",
+      "target_sha256": "5a7c8f2c9581525601cdbb572cec33fe318ff74f7bdc21c93eed33204462713e",
+      "change": null
+    },
+    "skills/using-superpowers/references/codex-tools.md": {
+      "mode": "100644",
+      "source_sha256": "43985d1b0920c09da26abceba33497721ba588949924d5f8a3ef658463e299a3",
+      "target_sha256": "43985d1b0920c09da26abceba33497721ba588949924d5f8a3ef658463e299a3",
+      "change": null
+    },
+    "skills/using-superpowers/references/gemini-tools.md": {
+      "mode": "100644",
+      "source_sha256": "3bfd8e6e168458f2d1096f293c4b62d2ae445d4130f7de58c6327b2625fba0b9",
+      "target_sha256": "3bfd8e6e168458f2d1096f293c4b62d2ae445d4130f7de58c6327b2625fba0b9",
+      "change": null
+    },
+    "skills/using-superpowers/references/hermes-tools.md": {
+      "mode": "100644",
+      "source_sha256": "994ba908f7555ddae085188612348790049d1b44d0e43243ee9fbfb6ffd62956",
+      "target_sha256": "994ba908f7555ddae085188612348790049d1b44d0e43243ee9fbfb6ffd62956",
+      "change": null
+    },
+    "skills/using-superpowers/references/muse-tools.md": {
+      "mode": "100644",
+      "source_sha256": "388630c08b649d79b1e16c49ba6a9a9f7716a55f8f5672be03c043d51c358916",
+      "target_sha256": "388630c08b649d79b1e16c49ba6a9a9f7716a55f8f5672be03c043d51c358916",
+      "change": null
+    },
+    "skills/using-superpowers/references/pi-tools.md": {
+      "mode": "100644",
+      "source_sha256": "703dbc83d23ecab9c6f388460c38abc482e9dee2fe6772a8c7a255152ad3a4d5",
+      "target_sha256": "703dbc83d23ecab9c6f388460c38abc482e9dee2fe6772a8c7a255152ad3a4d5",
+      "change": null
+    },
+    "skills/verification-before-completion/SKILL.md": {
+      "mode": "100644",
+      "source_sha256": "2befe7fc55bcadaa3d97dd9e8efeb633d2561c0ebe74c5a8b17c4d9e7e4520b3",
+      "target_sha256": "2befe7fc55bcadaa3d97dd9e8efeb633d2561c0ebe74c5a8b17c4d9e7e4520b3",
+      "change": null
+    },
+    "skills/writing-skills/SKILL.md": {
+      "mode": "100644",
+      "source_sha256": "cbcc3623470fe1a73b81c5f67fd61856e7fe9318129661949355976872bab233",
+      "target_sha256": "cbcc3623470fe1a73b81c5f67fd61856e7fe9318129661949355976872bab233",
+      "change": null
+    },
+    "skills/writing-skills/references/CLAUDE_MD_TESTING.md": {
+      "mode": "100644",
+      "source_sha256": "0b379a3415e185d3c434b3ad283d8aa132f3022c2a4f210f168865b5986bcef0",
+      "target_sha256": "0b379a3415e185d3c434b3ad283d8aa132f3022c2a4f210f168865b5986bcef0",
+      "change": null
+    },
+    "skills/writing-skills/references/anthropic-best-practices.md": {
+      "mode": "100644",
+      "source_sha256": "217629b356c09c9bd11017c9788e8fc654ca1b32c92d4a51cd490e16dd65e59a",
+      "target_sha256": "217629b356c09c9bd11017c9788e8fc654ca1b32c92d4a51cd490e16dd65e59a",
+      "change": null
+    },
+    "skills/writing-skills/references/bulletproofing.md": {
+      "mode": "100644",
+      "source_sha256": "9423fe353eb4772fe9b6b899714a7ce5969426496d48873953a1513579a5c576",
+      "target_sha256": "9423fe353eb4772fe9b6b899714a7ce5969426496d48873953a1513579a5c576",
+      "change": null
+    },
+    "skills/writing-skills/references/discovery.md": {
+      "mode": "100644",
+      "source_sha256": "18f7312e871cacdd7fbd687079a77f5bd2c03439a5a72a59611f47e3fba18657",
+      "target_sha256": "18f7312e871cacdd7fbd687079a77f5bd2c03439a5a72a59611f47e3fba18657",
+      "change": null
+    },
+    "skills/writing-skills/references/flowcharts.md": {
+      "mode": "100644",
+      "source_sha256": "8b1f542391f274f0d33f3457ac099a3d317d6877eaa3b8d3b1ebef151b55fda7",
+      "target_sha256": "8b1f542391f274f0d33f3457ac099a3d317d6877eaa3b8d3b1ebef151b55fda7",
+      "change": null
+    },
+    "skills/writing-skills/references/graphviz-conventions.dot": {
+      "mode": "100644",
+      "source_sha256": "e2890a593c91370e384b42f2f67b1a6232c9e69dddea7891a0c1c46d7b20b694",
+      "target_sha256": "e2890a593c91370e384b42f2f67b1a6232c9e69dddea7891a0c1c46d7b20b694",
+      "change": null
+    },
+    "skills/writing-skills/references/persuasion-principles.md": {
+      "mode": "100644",
+      "source_sha256": "a51bc9bf75189ea73a27b3fb504a2fdfdb966fb1f7f1cdf03203230a216ccc03",
+      "target_sha256": "a51bc9bf75189ea73a27b3fb504a2fdfdb966fb1f7f1cdf03203230a216ccc03",
+      "change": null
+    },
+    "skills/writing-skills/references/testing-skills-with-subagents.md": {
+      "mode": "100644",
+      "source_sha256": "1b2c3c8bf545021e843c90ef36b233e13367a550f8e6368a4e6bb1521f4ca757",
+      "target_sha256": "1b2c3c8bf545021e843c90ef36b233e13367a550f8e6368a4e6bb1521f4ca757",
+      "change": null
+    },
+    "skills/writing-skills/render-graphs.js": {
+      "mode": "100755",
+      "source_sha256": "7e5592ceb3182a8b79b751d719550a8a6f0216270e9cc3ca0a80426e52d94454",
+      "target_sha256": "7e5592ceb3182a8b79b751d719550a8a6f0216270e9cc3ca0a80426e52d94454",
+      "change": null
+    }
+  }
+}
