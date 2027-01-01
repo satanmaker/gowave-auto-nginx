@@ -396,7 +396,9 @@ def observe(host, cell, archive, observed, fetch=None):
                 sample['source'] = source
                 for phase in ('create', 'split', 'restore'):
                     measurement = observed[source]['facts'][phase]
-                    sample[phase] = {role: measurement[role]['import']['links'] for role in ('subject', 'control')}
+                    sample[phase] = {role: {'https': measurement[role]['base64'],
+                                            'client': measurement[role]['import']}
+                                     for role in ('subject', 'control')}
             elif name == 'local-proven/sub-compat':
                 from .subscriptions import compatibility
                 compatibility(product, sample)

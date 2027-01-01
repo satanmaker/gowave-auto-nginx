@@ -5,6 +5,7 @@ from pathlib import Path
 import shlex
 from tempfile import TemporaryDirectory
 import time
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import yaml
@@ -43,6 +44,23 @@ def validate(host, folder, wanted, facts):
         facts['mismatch'] = {key: [i for i in range(9) if sorted(row[i] for row in rows if row)
                                   != sorted(row[i] for row in wanted)] for key, rows in (('xray', xray), ('base64', imported))}
         raise AssertionError('Состав Xray или ссылок не соответствует правам')
+    credentials = set()
+    for link in links:
+        parsed = urlsplit(link)
+        account = parsed.username
+        if not account:
+            raise AssertionError('У ссылки нет учётных данных')
+        credentials.add(account)
+        for value in parse_qs(parsed.query).get('host', []):
+            if value != parsed.hostname:
+                raise AssertionError('У ссылки другой Host')
+    for row in subscription_probe.proxy_outbounds(configs):
+        settings = row['streamSettings']
+        address = subscription_probe.outbound_identity(row)[1]
+        options = settings.get(settings.get('network', '') + 'Settings', {})
+        authority = options.get('host') or options.get('headers', {}).get('Host')
+        if authority and authority != address:
+            raise AssertionError('Неверный Host Xray')
     clash = yaml.safe_load(body('clash'))
     trojan = [row for row in wanted if row[0] == 'trojan']
     clash_rows = clash['proxies'] or []
@@ -51,6 +69,13 @@ def validate(host, folder, wanted, facts):
         raise AssertionError('Состав Clash не соответствует разрешённым Trojan')
     mihomo = yaml.safe_load(body('mihomo'))['proxies']
     facts['mihomo'] = len(mihomo)
+    for row in mihomo + clash_rows:
+        if (row.get('uuid') or row.get('password')) not in credentials:
+            raise AssertionError('В YAML присутствуют чужие учётные данные')
+        options = row.get(row.get('network', '') + '-opts', {})
+        authority = options.get('host') or options.get('headers', {}).get('Host')
+        if authority and authority != row['server']:
+            raise AssertionError('Неверный Host YAML')
     actual = []
     for row in mihomo:
         protocol = row['type']
@@ -71,6 +96,11 @@ def validate(host, folder, wanted, facts):
     for row in sing:
         tls = row.get('tls', {})
         transport = row.get('transport', {})
+        if (row.get('uuid') or row.get('password')) not in credentials:
+            raise AssertionError('В sing-box присутствуют чужие учётные данные')
+        authority = transport.get('headers', {}).get('Host')
+        if authority and authority not in (row['server'], [row['server']]):
+            raise AssertionError('Неверный Host sing-box')
         actual.append((row['type'], row['server'], str(row['server_port']), tls.get('server_name', ''),
                        tls.get('utls', {}).get('fingerprint', ''), 'reality' if tls.get('reality', {}).get('enabled') else 'tls',
                        'hysteria' if row['type'] == 'hysteria2' else transport.get('type', 'tcp'),
@@ -97,6 +127,7 @@ def validate(host, folder, wanted, facts):
                 raise AssertionError('Не загружены исходные профили')
         elif loaded['json_body_links'] or loaded['cross_representation_matches'] != len(wanted):
             raise AssertionError('Неверный результат импорта ссылок')
+    return credentials
 
 
 def send(host, folder, node, network, security, allowed, facts, engine='xray'):
@@ -147,6 +178,7 @@ def exercise(product, key, facts, consume=None):
 
     with TemporaryDirectory(dir=host.payload_dir) as directory:
         profiles = {}
+        credentials = {}
         try:
             serving = key.endswith('/sub-served') or key.startswith('subscriptions/pack-')
             for step in (('create', 'split', 'restore') if serving else ('create', 'patch', 'revoke')):
@@ -165,7 +197,14 @@ def exercise(product, key, facts, consume=None):
                                 or sha256(result.stdout).hexdigest() != metadata['sha256']):
                             raise AssertionError('Неверный тип или изменены байты подписки')
                         panel_surface.write_payload(folder / (name + '.payload'), result.stdout)
-                    validate(host, folder, wanted, info[role].setdefault('import', {}))
+                    values = validate(host, folder, wanted, info[role].setdefault('import', {}))
+                    if role == 'subject' and values & credentials[step, 'control']:
+                        raise AssertionError('Пользователи получили общие учётные данные')
+                    if role == 'control' and step != 'create' and values != credentials['create', role]:
+                        raise AssertionError('Изменились учётные данные контрольного пользователя')
+                    if role == 'subject' and step == 'revoke' and values & credentials['patch', role]:
+                        raise AssertionError('Сохранились отозванные учётные данные')
+                    credentials[step, role] = values
                     if serving and step != 'create':
                         original = profiles['create', role]
                         for name, _, _ in panel_surface.REPRESENTATIONS:
