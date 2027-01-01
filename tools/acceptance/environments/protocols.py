@@ -17,6 +17,10 @@ DOMAIN = 'api.ip.sb'
 def controls(host, nodes, facts):
     address = host.plan.data_echo_ip
     host.add_dns_records({DOMAIN: {'A': [address]}})
+    host.podman.exec_bash(host.engine_client_name, f'printf "\\n{address} {DOMAIN}\\n" >> /etc/hosts')
+    resolved = host.podman.exec(host.engine_client_name, ['getent', 'ahostsv4', DOMAIN])
+    if {line.split()[0] for line in resolved.stdout.splitlines()} != {address}:
+        raise ValueError('Клиент не разрешил имя в адрес получателя')
     observed = {}
     for node in nodes:
         operator = host.remote if node == 'node' else host.operator
@@ -30,6 +34,14 @@ def controls(host, nodes, facts):
         expected = host.node_data_ip(node)
         receipt((host.echo_dir / 'requests.jsonl').read_bytes().splitlines(), token, expected,
                 sha256(token.encode()).hexdigest(), len(token), facts.setdefault(node or 'local', {}))
+        udp = operator.run("python3 -c 'import json,socket; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); "
+                           f's.settimeout(5); s.sendto(b"{token}", ("{address}", {topology.ECHO_UDP_PROBE_PORT})); '
+                           "print(s.recv(4096).decode())'")
+        udp.check_returncode()
+        reply = json.loads(udp.stdout)
+        if reply.get('marker') != token or reply.get('source_ip') != expected:
+            raise ValueError('Не подтверждён контроль UDP')
+        facts[node or 'local']['udp'] = reply['sha256']
         observed[node] = expected
     if len(set(observed.values())) != len(nodes):
         raise ValueError('Выходы неразличимы')
@@ -63,7 +75,8 @@ def execute_variant(product, cell, facts):
         program = str(Path(topology.TRAFFIC_PROBE_SCRIPT).with_name('protocol_client.py'))
         result = host.podman.exec(host.engine_client_name, ['python3', program, str(directory),
             f'{topology.CA_MOUNT}/{topology.ISSUED_ROOT_NAME}', f'{DOMAIN}:{topology.ECHO_HTTP_PORT}',
-            f'{DOMAIN}:{topology.ECHO_UDP_PROBE_PORT}', step, 'no' if pair else 'yes'], check=False, timeout=1200)
+            f'{DOMAIN if step == "split" else host.plan.data_echo_ip}:{topology.ECHO_UDP_PROBE_PORT}',
+            step, 'no' if pair else 'yes'], check=False, timeout=1200)
         if result.returncode:
             facts['client_exit'] = result.returncode
             if result.stdout.startswith('{'):
