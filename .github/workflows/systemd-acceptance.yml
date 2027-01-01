@@ -28,6 +28,11 @@ on:
         type: choice
         options: ['none', 'edge', 'rights', 'packs']
         default: 'none'
+      protocols:
+        description: Наборы клиентских протоколов
+        type: choice
+        options: ['none', 'aio', '1-x', '2-x', '3-x', '4-x']
+        default: 'none'
       capacity:
         description: Измерить вместимость четырёх ВМ вместо одиночного запуска
         type: boolean
@@ -123,7 +128,17 @@ jobs:
         set -Eeuo pipefail
         out="$RUNNER_TEMP/pilot"
         selection=pilot/remote-exit
-        if [[ '${{ inputs.subscriptions }}' == edge ]]; then
+        if [[ '${{ inputs.protocols }}' == aio ]]; then
+          selection=protocols/1,protocols/2,protocols/3,protocols/4
+        elif [[ '${{ inputs.protocols }}' == 1-x ]]; then
+          selection=protocols/1-1,protocols/1-2
+        elif [[ '${{ inputs.protocols }}' == 2-x ]]; then
+          selection=protocols/2-1,protocols/2-2
+        elif [[ '${{ inputs.protocols }}' == 3-x ]]; then
+          selection=protocols/3-3,protocols/3-4
+        elif [[ '${{ inputs.protocols }}' == 4-x ]]; then
+          selection=protocols/4-3,protocols/4-4
+        elif [[ '${{ inputs.subscriptions }}' == edge ]]; then
           selection=SUB-UA-ABSENT,SUB-UA-BLANK,SUB-EDGE,SUB-EDGE-BAD,SUB-COMPAT
         elif [[ '${{ inputs.subscriptions }}' == packs ]]; then
           selection=subscriptions/pack-2,subscriptions/pack-3,subscriptions/pack-4
