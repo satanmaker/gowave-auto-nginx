@@ -390,6 +390,15 @@ def failure(error, facts):
             'error:', 'Error:', 'curl:', 'HTTP 403', 'HTTP 502', 'HTTP 503', 'timed out', 'timeout',
             'xray', 'nginx', 'apt-get', 'dpkg', 'certificate', 'ACME', 'local-node-name', 'fingerprint',
             'unreachable', 'skip this node', 'routing', 'pack', 'address', 'Country for the check') if marker in text]
+    chain = [error]
+    while chain[-1].__context__ is not None and not chain[-1].__suppress_context__:
+        previous = chain[-1].__context__
+        if previous in chain:
+            break
+        chain.append(previous)
+    if len(chain) > 1:
+        facts['secondary_errors'] = [type(item).__name__ for item in reversed(chain[:-1])]
+        error = chain[-1]
     trace = error.__traceback__
     facts['failure_path'] = []
     while trace:

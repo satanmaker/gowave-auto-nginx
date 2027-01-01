@@ -77,7 +77,7 @@ def skip(product, facts):
         finally:
             host.write_dns_zone(zone)
             operator.run('cat > /etc/hosts && rm -f /run/acceptance-reach.pem', payload=original.stdout).check_returncode()
-            engine._run(['rm', '-f', name])
+            engine._run(['rm', '--ignore', '-f', name])
     if before != aio.panel_probe(product, 'PO-UNREACHABLE', 'cluster')['cluster']:
         raise AssertionError('Пропуск изменил состав объектов Панели')
     facts['inventory_unchanged'] = True

@@ -391,8 +391,7 @@ ssh_bootstrap_prepare_password() {
         return 1
     fi
     printf '\n' > "$GOWAVE_SSH_PROMPT_OUT"
-    printf '%s' "$password" > "$secret"
-    chmod 600 "$secret"
+    (umask 077; printf '%s' "$password" > "$secret") || { unset password; return 1; }
     unset password
     printf '%s' "$secret"
 }
