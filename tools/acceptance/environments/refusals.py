@@ -20,6 +20,24 @@ def state(host):
     return document
 
 
+def refuse_api(host, facts):
+    rule = 'OUTPUT -d 127.0.0.1 -p tcp --dport 3000 -j REJECT'
+    host.operator.run('iptables -I ' + rule).check_returncode()
+    try:
+        result = host.operator.run('cd /repo && source ./gowave-auto.sh && wizard_add_node_to_panel',
+                                   terminal=True, timeout=60)
+        text = (result.stdout + result.stderr).decode(errors='replace')
+        facts['exit'] = result.returncode
+        facts['api_refused'] = any(marker in text for marker in (
+            'Panel API did not answer on the loopback', 'Panel API unavailable or invalid response',
+            'CredentialError: check Panel domain, loopback'))
+        if (not facts['api_refused'] or result.returncode in (0, 255)
+                or any(marker in text.lower() for marker in ('node primary domain:', 'password:', 'fingerprint'))):
+            raise AssertionError('Нет отказа до запроса доступа к ноде')
+    finally:
+        host.operator.run('iptables -D ' + rule).check_returncode()
+
+
 def refuse(panel, key, facts):
     host = panel.require_installed()
     names = [multi_node.LOCAL_NODE_NAME, topology.NODE_NODE_NAME, multi_node.SECOND_NODE_NODE_NAME]
@@ -50,19 +68,7 @@ def refuse(panel, key, facts):
                 if outcome.ok or not facts['named_existing'] or 'Traceback' in outcome.stdout:
                     raise AssertionError('Нет явного отказа из-за конфликта имени')
             else:
-                rule_api = 'OUTPUT -d 127.0.0.1 -p tcp --dport 3000 -j REJECT'
-                host.operator.run('iptables -I ' + rule_api).check_returncode()
-                cleanup.callback(lambda: host.operator.run('iptables -D ' + rule_api).check_returncode())
-                result = host.operator.run('cd /repo && source ./gowave-auto.sh && wizard_add_node_to_panel',
-                                           terminal=True, timeout=60)
-                text = (result.stdout + result.stderr).decode(errors='replace')
-                facts['exit'] = result.returncode
-                facts['api_refused'] = any(marker in text for marker in (
-                    'Panel API did not answer on the loopback', 'Panel API unavailable or invalid response',
-                    'CredentialError: check Panel domain, loopback'))
-                if (not facts['api_refused'] or result.returncode in (0, 255)
-                        or any(marker in text.lower() for marker in ('node primary domain:', 'password:', 'fingerprint'))):
-                    raise AssertionError('Нет отказа до запроса доступа к ноде')
+                refuse_api(host, facts)
             for remote in (host.remote, host.remote2):
                 result = remote.run('iptables -nvxL INPUT 1')
                 result.check_returncode()
@@ -78,3 +84,15 @@ def refuse(panel, key, facts):
         facts['saved'] = {node: transfer(panel, node, container) for node, container in exits.items()}
         fresh_install._refresh_subscriptions(panel, key)
         facts['renewed'] = {node: transfer(panel, node, container) for node, container in exits.items()}
+        if duplicate:
+            outcome = host.node_add(observe=True, evidence_prefix='same-name-and-address')
+            facts['retry_exit'] = outcome.returncode
+            facts['argv'] = host.dispatch_observation
+            if not outcome.ok:
+                raise AssertionError('Отказ при повторении прежнего имени и адреса')
+            host.management.wait_for_nodes(key, expected=3)
+            if inventory(host.management, names) != json.loads((root / 'objects.json').read_bytes()):
+                raise AssertionError('Повторная регистрация изменила прежние объекты')
+            facts['retry_saved'] = {node: transfer(panel, node, container) for node, container in exits.items()}
+            fresh_install._refresh_subscriptions(panel, key)
+            facts['retry_renewed'] = {node: transfer(panel, node, container) for node, container in exits.items()}

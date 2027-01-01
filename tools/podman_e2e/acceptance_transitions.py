@@ -43,7 +43,8 @@ def transitions(rows: list[dict]) -> list[dict]:
         'Пустая Панель, нет локальной ноды и её трафика', 'installation', requires=['fresh-target'], roles=['panel'])
     add('panel/first', 'empty-panel', 'panel-one', 'node add', 'Первая регистрация и удалённый выход',
         'node-management', requires=['ssh', 'distinct-egress'], roles=['panel', 'remote-node-1', 'client', 'receiver'],
-        after=['empty-panel/po-host', 'empty-panel/po-api'])
+        after=['empty-panel/po-host', 'empty-panel/po-api', 'empty-panel/po-unreachable',
+               'empty-panel/mn-add-node-refused'])
     add('panel/second', 'panel-one', 'panel-pair', 'node add', 'Работает вторая удалённая нода',
         'node-management', requires=['ssh'], roles=['panel', 'remote-node-2'])
     add('panel/third', 'panel-pair', 'panel-three', 'node add', 'Три ноды при отдельной Панели',
@@ -93,7 +94,7 @@ def transitions(rows: list[dict]) -> list[dict]:
         elif topology == 'aio':
             state = 'local-proven'
         elif topology == 'multi-node':
-            state = 'node-two' if row['id'] in NODE_MANAGEMENT_CASES else 'expanded'
+            state = 'node-two' if journey in NODE_MANAGEMENT_CASES else 'expanded'
         elif journey.startswith('PO-CASCADE'):
             state = 'panel-three' if 'FANOUT' in journey or 'SHARED' in journey else 'panel-pair'
         elif journey.startswith('PO-SQUAD'):
@@ -120,6 +121,8 @@ def transitions(rows: list[dict]) -> list[dict]:
                 raise ValueError(f"{key}: второй владелец: {source} и {row['source']}")
         if key not in steps:
             after = [f'{state}/{dep}' for dep in row.get('depends_on', [])]
+            if key in ('empty-panel/po-unreachable', 'empty-panel/mn-add-node-refused'):
+                after.extend(['empty-panel/po-host', 'empty-panel/po-api'])
             end = state
             if env == 'qemu':
                 after.extend(previous_disk_step)

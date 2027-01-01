@@ -79,7 +79,8 @@ def continuity(panel, key, facts):
                     raise AssertionError('Новый профиль провёл трафик через остановленную ноду')
         finally:
             if removing and facts.get('delete_exit') == 0:
-                outcome = host.node_add(evidence_prefix='return-first')
+                outcome = host.node_add(observe=True, evidence_prefix='return-first')
+                facts['argv'] = host.dispatch_observation
                 facts['return_exit'] = outcome.returncode
                 if not outcome.ok:
                     raise AssertionError('Не выполнена повторная регистрация')

@@ -139,12 +139,24 @@ def transition(product, key, facts):
                 facts[field] = value
             elif isinstance(value, dict) and 'outcome' in value:
                 facts[field] = {k: value[k] for k in ('outcome', 'version', 'error') if k in value}
+    elif key == 'empty-panel/mn-add-node-refused':
+        from .refusals import refuse_api
+        before = aio.panel_probe(product, key, 'cluster')['cluster']
+        refuse_api(host, facts)
+        if before != aio.panel_probe(product, key, 'cluster')['cluster']:
+            raise AssertionError('После отказа изменились объекты пустой Панели')
+        facts['unchanged'] = True
     elif key == 'empty-panel/po-unreachable':
         from .unreachable import skip
         skip(product, facts)
     elif key == 'panel/first':
         facts['phase'] = 'registration'
-        panel_only.case_squad(product)
+        host.observe_registration = True
+        try:
+            panel_only.case_squad(product)
+        finally:
+            host.observe_registration = False
+        facts['argv'] = host.dispatch_observation
         facts['exit'] = product.node_add_outcome.returncode
         facts['phase'] = 'subscription'
         product.case_topology = matrix.MULTI_NODE

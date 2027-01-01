@@ -69,7 +69,7 @@ class Pair(topology.MultiNodeTopology):
     def node_add(self, name=topology.NODE_NODE_NAME, *, observe=False, evidence_prefix=None, **options):
         script = self.node_add_script(name, **options)
         prefix = evidence_prefix or 'mn-node-add'
-        if not observe:
+        if not observe and not getattr(self, 'observe_registration', False):
             return self.dispatch(script, topology.NODE_ADD_TIMEOUT_SECONDS, prefix)
         from tools.podman_e2e import argv_probe
         engine, panel = self.podman, self.target_name
@@ -79,13 +79,18 @@ class Pair(topology.MultiNodeTopology):
         engine.exec_bash(panel, argv_probe.trace_reset_script())
         command = argv_probe.strace_prefix(argv_probe.TRACE_PATH, observer['limit']) + script
         try:
-            outcome = self.dispatch('umask 077; ' + command, topology.NODE_ADD_TIMEOUT_SECONDS, prefix)
+            from .remote_argv import observe as observe_remote
             secret, error = argv_probe.extract_secret(engine, panel)
             if error or not secret:
                 raise topology.TopologyError('Не получен материал для сверки аргументов')
+            remote = self.remote2 if options.get('address') == self.plan.second_node_ip else self.remote
+            remote_facts = {}
+            with observe_remote(remote, secret, remote_facts):
+                outcome = self.dispatch('umask 077; ' + command, topology.NODE_ADD_TIMEOUT_SECONDS, prefix)
             verdict = argv_probe.scan(engine, panel, secret, observer['client'])
             self.dispatch_observation = {key: verdict[key] for key in (
                 'status', 'exec_count', 'ssh_execs', 'secret_found', 'truncated', 'abbreviated', 'trace_removed')}
+            self.dispatch_observation['remote'] = remote_facts
             if verdict['secret_found']:
                 raise AssertionError('Секрет в аргументах процесса Панели')
             if verdict['status'] != 'PASS' or not verdict['ssh_execs'] or not verdict['trace_removed']:
