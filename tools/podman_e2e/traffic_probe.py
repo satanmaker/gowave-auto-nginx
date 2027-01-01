@@ -441,11 +441,16 @@ def dial(host: str, port: int, timeout: int = REQUEST_TIMEOUT_SECONDS) -> http.c
 
 
 class TransferFailure(SystemExit):
-    def __init__(self, message: str, request_id: str, status: Optional[int]):
+    def __init__(self, message: str, request_id: str, status: Optional[int],
+                 label: Optional[Dict[str, str]] = None, source_ip: str = ''):
         super().__init__(message)
         self.request_id = request_id
         self.status = status
         self.diagnostic = {'transfer': {'request_id': request_id, 'status': status}}
+        if label is not None:
+            self.diagnostic['transfer']['server'] = label.get('server')
+        if source_ip:
+            self.diagnostic['transfer']['source_sha256'] = hashlib.sha256(source_ip.encode('utf-8')).hexdigest()
 
 
 def transfer(
@@ -532,7 +537,7 @@ def transfer(
         raise TransferFailure(
             f"the {engine} transfer through {label['network']} did not reach the endpoint: "
             f"{type(exc).__name__}: {sanitize(str(exc), 300)}{engine_detail(log_path)}",
-            request_id, None,
+            request_id, None, label=label,
         )
     finally:
         if connection is not None:
@@ -550,7 +555,7 @@ def transfer(
             f"the {engine} transfer through {label['network']} returned HTTP {status} without an "
             f"endpoint report: {sanitize(raw.decode('utf-8', errors='replace'), 300)}"
             f"{engine_detail(log_path)}",
-            request_id, status,
+            request_id, status, label=label,
         )
     echo_value = recorded.get("echo")
     download_bytes = None
@@ -1158,7 +1163,8 @@ def wait_revocation_propagation(seconds: int = REVOCATION_ROUND_PAUSE_SECONDS) -
 def measured_transfer(port, destination, label, engine, log_path, **options):
     reply = transfer(port, destination, label, engine, log_path, **options)
     if not reply['delivered'] or not reply['body_match'] or not reply['request_id_match']:
-        error = TransferFailure('Не подтверждён ответ получателя', reply['request_id'], reply['status'])
+        error = TransferFailure('Не подтверждён ответ получателя', reply['request_id'], reply['status'],
+                                label=label, source_ip=str(reply.get('source_ip') or ''))
         error.diagnostic['transfer'].update({key: reply.get(key) for key in ('delivered', 'body_match', 'request_id_match')})
         raise error
     return reply
@@ -1170,7 +1176,11 @@ def ready_path(port, destination, label, engine, log_path, *, use_socks=False, c
     while True:
         response = transfer(port, destination, label, engine, log_path, use_socks=use_socks,
                             expect_refusal=True, timeout=8, connected=connected)
-        attempts.append({key: response.get(key) for key in ('request_id', 'status', 'delivered')})
+        attempt = {key: response.get(key) for key in ('request_id', 'status', 'delivered')}
+        attempt['server'] = response.get('server')
+        source = str(response.get('source_ip') or '')
+        attempt['source_sha256'] = hashlib.sha256(source.encode('utf-8')).hexdigest() if source else None
+        attempts.append(attempt)
         if response['delivered']:
             if not response['body_match'] or not response['request_id_match']:
                 attempts[-1].update(body_match=response['body_match'], request_id_match=response['request_id_match'])

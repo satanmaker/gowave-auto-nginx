@@ -57,6 +57,14 @@ def execute_variant(product, cell, facts):
     clients = protocol_identity.verify(product, facts.setdefault('identity', {}), cell['inputs']['matrix.yaml'],
                                        facts['controller'])
     sources = controls(host, nodes, facts.setdefault('controls', {}))
+    server_sources = {}
+    for node in nodes:
+        for name in host.node_names(node).values():
+            if not name:
+                continue
+            if name in server_sources and server_sources[name] != sources[node]:
+                raise AssertionError('Имя сервера указывает на разные стороны')
+            server_sources[name] = sources[node]
     used = set()
     results = facts['exchanges'] = []
 
@@ -87,9 +95,31 @@ def execute_variant(product, cell, facts):
                 samples.extend(diagnostic[key] for key in ('transfer', 'controller') if key in diagnostic)
                 if samples:
                     events = [json.loads(line) for line in (host.echo_dir / 'requests.jsonl').read_bytes().splitlines()]
+                    violations = []
                     for sample in samples:
+                        token = sample.get('request_id')
+                        seen = [event for event in events if token and event.get('request_id') == token]
+                        expected = server_sources.get(sample.get('server'))
                         sample['receiver_lines'] = len(events)
-                        sample['receiver_matches'] = sum(event.get('request_id') == sample['request_id'] for event in events)
+                        sample['receiver_matches'] = len(seen)
+                        sample['reused'] = bool(token and token in used)
+                        sample['expected_source'] = (all(event.get('source_ip') == expected for event in seen)
+                                                     if seen and expected is not None else None)
+                        sample['denied'] = any(event.get('denied') for event in seen)
+                        sample['intact'] = (all(event.get('body_sha256') == event.get('expect_sha256')
+                                                and event.get('expect_sha256') for event in seen)
+                                            if seen else None)
+                        sample['source_matches'] = (
+                            sample['source_sha256'] == sha256(expected.encode()).hexdigest()
+                            if sample.get('source_sha256') and expected is not None else None)
+                        if expected is None:
+                            violations.append('Сторона сэмпла не определена')
+                        if sample['reused'] or sample['receiver_matches'] > 1:
+                            violations.append('Повтор метки при отказе')
+                        if sample.get('expected_source') is False or sample.get('source_matches') is False:
+                            violations.append('Источник при отказе не совпал со стороной')
+                        if sample['denied']:
+                            violations.append('Получатель отказал запросу при отказе')
                     diagnostic['udp_listeners'] = {}
                     for node in nodes:
                         operator = host.remote if node == 'node' else host.operator
@@ -97,6 +127,8 @@ def execute_variant(product, cell, facts):
                         diagnostic['udp_listeners'][node or 'local'] = {
                             'exit': probe.returncode, 'listeners': len(probe.stdout.splitlines()),
                             'core': b'rw-core' in probe.stdout}
+                    if violations:
+                        raise AssertionError(violations[0])
             else:
                 facts['client_failure'] = [marker for marker in ('ImportError', 'ModuleNotFoundError', 'SyntaxError',
                     'NameError', 'PermissionError', 'FileNotFoundError') if marker in result.stderr]

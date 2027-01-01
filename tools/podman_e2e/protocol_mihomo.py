@@ -484,7 +484,7 @@ def run(
                     for group_name, member_name in reversed(chain):
                         _select_group_member(group_name, member_name, controller_port)
                 from threading import Event, Thread
-                samples = {'reads': 0, 'errors': 0, 'seen': 0, 'flows': []}
+                samples = {'reads': 0, 'errors': 0, 'seen': 0, 'flows': [], 'server': label['server']}
                 stop = Event()
 
                 def watch(port, token):
