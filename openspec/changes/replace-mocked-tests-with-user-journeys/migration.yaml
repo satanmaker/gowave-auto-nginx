@@ -1602,7 +1602,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/runtime_distribution.py
   baseline:
-    sha256: ec4a5578c989438c1069213ebb0a94b2a8893d3238b77c5ef54479e9c0d3cf26
+    sha256: d4278b91430940b598df512b9dd2ad6707fc2ce2daefad8143b01d418e315497
     checks: []
   promise: 'Реализация tools/podman_e2e/runtime_distribution.py: Runtime archive изолирован от source tree и /harness не даёт
     fallback. '
