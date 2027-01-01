@@ -66,6 +66,17 @@ sudo python3 -m tools.run_acceptance --profile diagnostic --environment podman -
 
 Рядом с архивом нужен его файл `.sha256`. До установки проверяются состав, суммы и соответствие сборке из указанной ревизии. В каталоге `/repo` на цели находится только содержимое поставки. `/harness` содержит средства наблюдения, а не запасную копию продукта. Для перехода `aio/install` в `legacy_observations` перечислены установка, ответ Панели с отдельного клиента и сверка файлов и суммы исходных байтов `distribution.json` на цели. `installation.json` ссылается на прежний отчёт. Это не исполнение `install.sh`: для будущей поставки установщика потребуются его собственные байты, контрольная сумма и независимая запись сборки.
 
+## Управление нодами на чистой установке
+
+Для каждого запуска укажите новый каталог. Первая команда проверяет отдельную Панель до и после первой регистрации. Вторая расширяет All-in-One двумя удалёнными нодами той же ОС. Клиент и получатель работают отдельно от трёх серверов.
+
+```bash
+sudo python3 -m tools.run_acceptance --profile diagnostic --environment podman --distribution debian-13 --identity-source local --only PO-SQUAD,PO-SQUAD-REFUSED --output-dir artifacts/panel-first
+sudo python3 -m tools.run_acceptance --profile diagnostic --environment podman --distribution debian-13 --identity-source local --only MTLS-01,MTLS-02,MTLS-03,MTLS-04,MTLS-05,MTLS-06,MTLS-07,MTLS-08,MN-SSHKEY,MN-DUP-ADD,node-two/mn-add-node-refused,MN-OUTAGE,node-two/remove-and-return --output-dir artifacts/node-management
+```
+
+В GitHub Actions выберите `systemd-acceptance.yml` → `management` → `panel-only` или `expansion`. В `result.json` проверьте `saved` и `renewed` у каждого изменения состава, `control` при остановке, а у `MTLS-02` — здоровье с авторизацией и отдельный `control_http=401` без неё. `argv.remote.samples` — число выборок на ноде, а не число уникальных процессов; кратковременный запуск между выборками можно пропустить. На Панели отдельно учитываются вызовы `execve`. В `installation-state.json` проверьте уборку для каждой установки, в `preflight.json` — для осмотра. Эти проверки не заменяют матрицу клиентских протоколов.
+
 ## Чтение результатов единой приёмки
 
 `result.json` в каталоге ОС связывает шаг с `journey_id`, `step_id`, исходным и ожидаемым состояниями. Выходное состояние не достигнуто при отказе. Сочетания без измерений помечаются `NOT_RUN`. Сверяйте `expected_sha256` с исходным `expected-execution.json`, а `source_tree` и `harness_tree` — с деревьями соответствующих коммитов. `resource_observations` предназначены для измерений QEMU при установке, перезагрузках и изменении ресурсов; пустой список не доказывает минимум. Подробный результат Podman остаётся в `legacy/<run_id>/result.json` в закрытом формате v2. В JUnit `FAIL` — нарушение, `INCOMPLETE` — ошибка условий, `BLOCKED` и `NOT_RUN` — пропуски.
