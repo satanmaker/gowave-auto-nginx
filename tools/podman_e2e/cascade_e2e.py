@@ -663,6 +663,7 @@ def _split_preset_records() -> List[Dict[str, Any]]:
 _SPLIT_PANEL_CODE = """
 import base64, json, sys
 sys.path.insert(0, "/repo")
+sys.path.insert(0, "/harness")
 from modules.api_client import GoWaveClient
 from modules import subscription_presets
 from tools.podman_e2e import template_compat
@@ -684,8 +685,13 @@ def _panel_json_python(product: Any, code: str, payload: Any, timeout: int = 120
     host = _host(product)
     proc = host.podman.exec(
         host.target_name, ["python3", "-c", code],
-        input_text=json.dumps(payload), check=True, timeout=timeout,
+        input_text=json.dumps(payload), check=False, timeout=timeout,
     )
+    if proc.returncode != 0:
+        raise AssertionError(
+            f"Panel script failed with exit {proc.returncode}: "
+            f"{((proc.stderr or '') + (proc.stdout or ''))[-3000:]}"
+        )
     return json.loads((proc.stdout or "{}").strip().splitlines()[-1])
 
 
