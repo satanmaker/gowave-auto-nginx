@@ -50,6 +50,14 @@ NON_PROXY_TARGETS = ("DIRECT", "REJECT", "REJECT-DROP", "PASS")
 SELECT_GROUP = "select"
 
 
+def _diagnostic_line(line: str) -> str:
+    """A log line with addresses, tokens and numbers removed for the failure report."""
+    import re
+    cleaned = re.sub(r"[A-Za-z0-9+/=_.:-]{16,}", "<x>", line)
+    cleaned = re.sub(r"\d+", "<n>", cleaned)
+    return cleaned[:200]
+
+
 def _unquote(value: str) -> str:
     text = value.strip()
     if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
@@ -548,12 +556,15 @@ def run(
                                'certificate', 'tls', 'timeout', 'deadline exceeded', 'no such host', 'no ip',
                                'reset', 'eof', 'unreachable', 'reject', 'direct', 'loop', 'handshake', 'x509',
                                'proxy', 'udp', 'exchange', 'fake-ip', 'empty', '853', 'blocked', 'bad gateway',
-                               'testbed.internal', 'api.ip.sb', 'ipv6', 'context canceled', 'unsupported')
+                               'testbed.internal', 'api.ip.sb', 'ipv6', 'context canceled', 'unsupported',
+                               'hysteria', 'quic', 'connect', 'using', 'error', 'panic', 'fatal')
                     events = [[marker for marker in markers if marker in line] for line in lines]
+                    tail = [_diagnostic_line(line) for line in lines[-8:]]
                     error.diagnostic = {**getattr(error, 'diagnostic', {}), 'phase': phase, 'history': history,
                                         'mode': mode, 'network': label['network'], 'security': label['security'],
                                         'proxy_index': len(results), 'before_bytes': offset, 'after_bytes': len(raw),
                                         'lines': len(lines), 'truncated': len(events) > 40, 'events': events[-40:],
+                                        'tail': tail,
                                         'counts': {marker: sum(marker in event for event in events) for marker in markers}}
                     stop.set()
                     if threads:

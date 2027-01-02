@@ -459,6 +459,21 @@ class TransferFailure(SystemExit):
             self.diagnostic['transfer']['source_sha256'] = hashlib.sha256(source_ip.encode('utf-8')).hexdigest()
 
 
+def response_observation(response: http.client.HTTPResponse, raw: bytes) -> Dict[str, Any]:
+    """What a non-report response looked like: length, hash and safe header/body marks."""
+    body_text = raw.decode('utf-8', errors='replace').lower()
+    return {
+        'response_bytes': len(raw),
+        'response_sha256': hashlib.sha256(raw).hexdigest(),
+        'content_type': sanitize(str(response.getheader('Content-Type') or ''), 80),
+        'http_server': sanitize(str(response.getheader('Server') or ''), 80),
+        'body_markers': [marker for marker in (
+            'service unavailable', 'bad gateway', 'gateway', 'nginx', 'xray', 'mihomo', 'eof',
+            'denied', 'blocked', 'error', 'forbidden', 'unavailable', 'source-not-allowed')
+            if marker in body_text],
+    }
+
+
 def transfer(
     proxy_port: Optional[int],
     destination: str,
@@ -555,7 +570,8 @@ def transfer(
         if expect_refusal:
             return refusal(
                 engine, label, request_id, status=status,
-                reason=f"HTTP {status} without an endpoint report", extra=budgets,
+                reason=f"HTTP {status} without an endpoint report",
+                extra={**budgets, **response_observation(response, raw)},
             )
         failure = TransferFailure(
             f"the {engine} transfer through {label['network']} returned HTTP {status} without an "
@@ -563,15 +579,7 @@ def transfer(
             f"{engine_detail(log_path)}",
             request_id, status, label=label,
         )
-        body_text = raw.decode('utf-8', errors='replace').lower()
-        failure.diagnostic['transfer'].update(
-            response_bytes=len(raw), response_sha256=hashlib.sha256(raw).hexdigest(),
-            content_type=sanitize(str(response.getheader('Content-Type') or ''), 80),
-            server=sanitize(str(response.getheader('Server') or ''), 80),
-            body_markers=[marker for marker in (
-                'service unavailable', 'bad gateway', 'gateway', 'nginx', 'xray', 'mihomo', 'eof',
-                'denied', 'blocked', 'error', 'forbidden', 'unavailable') if marker in body_text],
-        )
+        failure.diagnostic['transfer'].update(response_observation(response, raw))
         raise failure
     echo_value = recorded.get("echo")
     download_bytes = None
@@ -589,7 +597,7 @@ def transfer(
             engine, label, request_id, status=status,
             reason=f"HTTP {status} {recorded.get('error') or ''}".strip(),
             source_ip=str(recorded.get("source_ip") or ""),
-            extra=budgets,
+            extra={**budgets, **response_observation(response, raw)},
         )
     if expect_refusal:
         # A delivered payload is a fact for the case to judge, not a crash: the
@@ -1192,7 +1200,9 @@ def ready_path(port, destination, label, engine, log_path, *, use_socks=False, c
     while True:
         response = transfer(port, destination, label, engine, log_path, use_socks=use_socks,
                             expect_refusal=True, timeout=8, connected=connected)
-        attempt = {key: response.get(key) for key in ('request_id', 'status', 'delivered')}
+        attempt = {key: response.get(key) for key in (
+            'request_id', 'status', 'delivered', 'reason', 'response_bytes', 'response_sha256',
+            'content_type', 'http_server', 'body_markers')}
         attempt.update({key: response.get(key) for key in ('server', 'network', 'security')})
         source = str(response.get('source_ip') or '')
         attempt['source_sha256'] = hashlib.sha256(source.encode('utf-8')).hexdigest() if source else None
