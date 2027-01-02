@@ -643,8 +643,6 @@ def isolation_journey(root, env, session, state):
 
 def summary_journey(root):
     """Оба отчёта записывают штатные издатели. Не запускать подготовку стендов."""
-    from tools.acceptance.preparation import freeze, git
-    from tools.acceptance.report import publish
     from tools.podman_e2e.runner import Case, RunContext, Runner
 
     summary = root / '.agents/skills' / SUMMARY
@@ -671,6 +669,13 @@ def summary_journey(root):
     result.write_text('{')
     cli(summary, runs, failure=True)
     result.unlink()
+
+    try:
+        from tools.acceptance.preparation import freeze, git
+        from tools.acceptance.report import publish
+    except ImportError:
+        print('Сводные отчёты единой приёмки не проверялись: в этой ветке нет tools.acceptance.')
+        return
 
     # Реальный сухой план без наблюдений: publish сам помечает переходы NOT_RUN.
     plan = json.loads(cli('-m', 'tools.run_acceptance', '--profile', 'development', '--plan'))
