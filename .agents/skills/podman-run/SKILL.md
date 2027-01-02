@@ -1,193 +1,81 @@
 ---
 name: podman-run
-description: Launch and supervise the rootful Podman acceptance suites in this repository - aio, multi-node or panel-only on one or four distributions - and read their verdicts without mistaking a running cell, a hidden rootful store or a harness timeout for a product defect. Use when an acceptance run has to be started or restarted, when a fix needs a live cell, or when someone asks whether all four distributions are running.
+description: 'Запускает и контролирует приёмку Podman от root для aio, multi-node и panel-only. Запросы: запустить матрицу, проверить четыре дистрибутива, run E2E, live cell, cleanup.'
 ---
 
-Run the suites; do not hand the operator a command. This skill is the launch
-side of the pair: `podman-triage` reads a finished run, this one starts one and
-keeps it honest while it runs.
+## До старта
 
-## When to use
-
-- An acceptance run has to be started or restarted after a fix.
-- A live cell is needed to prove one case (a pin, a transport, a log).
-- Someone asks "are all four running?" or "what is it doing now?".
-- A stale or half-dead run has to be stopped and its resources reclaimed.
-
-## Standing rule: four distributions, not one
-
-All four pinned distributions run **in parallel** — Debian 12, Debian 13,
-Ubuntu 24.04, Ubuntu 26.04 — locally and in CI. A launch counts as parallel only
-when all four cells are alive; a cell that died at start is a coverage gap to
-report, not a pass. One cell at a time is acceptable only while bisecting a
-single question, and that has to be said out loud.
-
-## Standing rule: one matrix at a time
-
-The harness hands each cell one `/24` out of a pool of four, so a matrix of four
-cells consumes the pool completely. A second run started while the first is
-alive refuses to install with `no free /24` — that message is the pool, not a
-product defect, and it costs a full install's wait to discover. Start the next
-matrix only after `ps` shows no `tools[.]run_podman_e2e` process and
-`live_status` prints no `up=` line. Two single-cell runs (one distribution each)
-may share the pool; two four-cell matrices may not.
-
-## Procedure
-
-1. **One privileged launch for all cells.** `sudo -n` is unavailable on this
-   host, so the password reaches `sudo` on stdin of the very call that uses it
-   and never through a GUI agent (`pkexec` opens a dialog and times out).
-   Prefer the wrapper, which carries the password from `~/.config/gowave/sudo_pass`
-   (mode 0600) into that one `sudo`:
-
-   ```bash
-   gsudo env PYTHONPATH=. python3 -u -m tools.run_podman_e2e --topology aio
-   ```
-
-   A `printf … | sudo -S …` works in the foreground. In a backgrounded call the
-   pipe is not attached, so a redirect of the same file (`< ~/.config/gowave/sudo_pass`)
-   is required — `gsudo` already does it, and a launch that answered
-   `sudo: no password was provided` is that mistake, not a credential problem.
-   The inline form, when a password is only in the message:
-
-   ```bash
-   printf '%s\n' "$PW" | sudo -S -p '' bash -c '
-     for d in debian-12 debian-13 ubuntu-24.04 ubuntu-26.04; do
-       PYTHONPATH=. /usr/bin/python3 -u -m tools.run_podman_e2e \
-         --topology multi-node --distribution "$d" \
-         --artifact-root "$PWD/artifacts/podman-e2e" > "/tmp/mn_$d.log" 2>&1 &
-     done; wait'
-   ```
-
-   `--all-distributions` does the same in one process and adds a per-cell
-   `result.json` check; use it unless you need per-cell logs on the host.
-
-2. **Confirm liveness where root keeps it.** A rootful run lives in root's
-   Podman store, so an unprivileged `podman ps` lists nothing and the run looks
-   dead. Read the process tree instead:
-
-   ```bash
-   ps -eo pid,ppid,etime,args= | grep 'tools[.]run_podman_e2e' | grep -v grep
-   tr '\0' ' ' < /proc/<pid>/cmdline   # the exact step inside the container
-   ```
-
-   Nine matching processes for four cells is normal: each run contributes
-   `bash -c`, `sudo`, `python`, plus the transient `podman exec`.
-
-3. **Read the phase from the child, not from the log.** A non-TTY run
-   block-buffers stdout, so an empty `/tmp` log is normal. The child's command
-   line names the step (`gowave-auto.sh install`, `node add`, `node reapply`, a
-   case's command); `etime` says how long that step has been running.
-
-4. **Find artifacts at the right depth.** A single run writes
-   `artifacts/podman-e2e/podman-<topology>-<stamp>-<id>/result.json`; a matrix
-   writes `artifacts/podman-e2e/matrix-<uuid>/<distribution>/podman-…/result.json`.
-   `find -maxdepth 2` misses the matrix cells — use `-maxdepth 4`.
-
-   ```bash
-   python3 - <<'PY'
-   import json, glob, collections
-   for p in sorted(glob.glob("artifacts/podman-e2e/**/result.json", recursive=True)):
-       d = json.load(open(p)); cs = d["cases"]
-       print(p.split("/")[-3], d.get("overall"),
-             dict(collections.Counter(c.get("status") for c in cs)))
-   PY
-   ```
-
-   `result.json` is written once, at the end: no file means no verdict yet.
-
-5. **Do not edit while cells run.** The repositories are mounted into the
-   containers and the bash payloads are read step by step, so a product script
-   edited mid-run mixes two versions into one verdict. Host-side harness modules
-   are imported once by the launcher, but anything a cell *executes from the
-   mount* is read at case time and is **not** safe: `tools/podman_e2e/*.py`
-   probes run inside the container (`python3 /repo/tools/podman_e2e/<probe>.py`),
-   so editing one between two cells of the same run yields a verdict that mixes
-   two versions of the case. `tests/cases/*.yaml`, `catalog.yaml`,
-   `behaviors.yaml`, `traceability.yaml` are likewise audited by the `GATE-*`
-   cases inside the run. Documentation and `.agents/skills/**` are safe, and so
-   is a `git commit` — it changes no working-tree file.
-
-6. **Wait on a named timer, not on a poll loop.** Arm a background sleep, say
-   when it fires, and read the run only then. A chained `sleep 90; tail ...` is
-   refused by the harness; a standalone `sleep N` in the background is not.
-
-7. **Judge before rerunning.** Absence of `evidence/diagnostics/<CASE-ID>/` means
-   the case did not produce a bundle: `RED-01`/`RED-02` appear in green runs too.
-   A FAIL whose message is `… did not finish within Ns` is the harness's own
-   budget, not the product. One cause, one repair attempt.
-
-8. **Clean up only what the run owns.** Stop a stale run by explicit PID from a
-   clean `ps` listing, then remove its labelled leftovers:
-
-   ```bash
-   podman ps -a --filter label=gowave.e2e.run --format '{{.Names}}'
-   podman volume ls --format '{{.Name}}' | grep '^backups-'
-   podman network ls --format '{{.Name}}' | grep '^e2e-'
-   ```
-
-   Never `pgrep -f`/`pkill -f` a pattern that also appears in the command line
-   running the kill: the loop matches its own wrapper and kills the caller.
-   Never `chmod`/`chown` `/run/lock/gowave-podman-e2e-networks.lock`; isolate it
-   in a fixture instead.
-
-## Commands
+Сними [исходные показатели](#cleanup). Назначь ответственного за фоновое задание до его запуска. Здесь `gsudo` — местная обёртка для `sudo` с защищённым вводом. Без неё используй штатный `sudo` по AGENTS.md §4.
 
 ```bash
-# environment preflight (rootful podman, cgroup v2, images pinned)
-printf '%s\n' "$PW" | sudo -S -p '' env PYTHONPATH=. python3 -m tools.podman_e2e.environment
-
-# one topology, one distribution, foreground budget
-printf '%s\n' "$PW" | sudo -S -p '' env PYTHONPATH=. python3 -u -m tools.run_podman_e2e \
-  --topology aio --distribution debian-13 --artifact-root "$PWD/artifacts/podman-e2e"
-
-# the same suite on all four, concurrently, one exit status
-printf '%s\n' "$PW" | sudo -S -p '' env PYTHONPATH=. python3 -u -m tools.run_podman_e2e \
-  --topology multi-node --all-distributions --artifact-root "$PWD/artifacts/podman-e2e"
-
-# what is running now: one line per cell, no root, no podman
-PYTHONPATH=. python3 -m tools.podman_e2e.live_status [--json]
-
-# a named subset on one cell, and keeping the hosts for inspection
-printf '%s\n' "$PW" | sudo -S -p '' env PYTHONPATH=. python3 -m tools.run_podman_e2e \
-  --topology multi-node --distribution debian-13 \
-  --only MN-DP-panel-XHTTP-xray,MN-DP-node-XHTTP-xray --keep
+python3 -m tools.podman_e2e.live_status
+gsudo env PYTHONPATH=. python3 -m tools.podman_e2e.environment
 ```
 
-`live_status` is the cheapest look: it prints `topology distribution up=…
-step=… diag=… verdict=…` and answers `diag=?` when a rootful cell's evidence
-directory cannot be read. A finished run also leaves `summary.json` (0644) beside
-`result.json` — counts, executed cases and one bounded entry per non-PASS case —
-which is what to read instead of parsing the full result.
+Сверь процессы исполнителей и строки `up=`. Пул из четырёх `/24` нужен целиком одной матрице. Пока занят хотя бы один диапазон, матрицу не запускай. `no free /24` означает занятый пул, а не отказ установки продукта.
 
-`--budget-seconds` may only tighten the deadline the matrix declares
-(`tests/cases/matrix.yaml`); a larger value is refused before anything runs.
+## Запуск одной топологии
 
-## Traps that cost a real rerun
+Выбери `aio`, `multi-node` или `panel-only`. Запусти все четыре ячейки параллельно:
 
-- `podman ps` as an unprivileged user proves nothing about a rootful run.
-- `find -maxdepth 2` finds no `result.json` under a matrix directory.
-- `GATE-PREPUSH-PROBE aio FAIL` in the log is the gate's own self-test proving a
-  red run is caught; it is not a case failure.
-- `dpkg-query -W -f='${Version}'` nested through `sudo -S bash -c` and
-  `podman exec … sh -c` loses the escapes and prints nothing; read the version as
-  `dpkg-query -W nginx | tr '\t' '='`.
-- A cell at `node add` with no `node-*` nginx yet is progressing, not broken:
-  the Node is provisioned by that step.
-- An empty `evidence/diagnostics/` is not a green verdict either; the verdict is
-  `result.json`.
-- `no free /24` at install is the address pool held by another live matrix, not
-  a product failure: check for a competing run before reading it as one.
-- A run directory is root-owned; `ls` as an ordinary user fails with
-  `Permission denied` while the run is still writing there. Read it through
-  `gsudo`.
-- A run started before the last edit to a probe or a payload proves the earlier
-  version. Either freeze the tree first, or say which files changed after the
-  cells began.
+```bash
+gsudo env PYTHONPATH=. python3 -u -m tools.run_podman_e2e \
+  --topology multi-node --all-distributions --artifact-root "$PWD/artifacts/podman-e2e"
+```
 
-## Reporting
+- Подтверди по `live_status`, что одновременно работают Debian 12, Debian 13, Ubuntu 24.04 и Ubuntu 26.04. Пропавшую ячейку отметь отдельно. Для разбора одного вопроса замени `--all-distributions` на `--distribution debian-13`, при необходимости добавь `--only` со списком идентификаторов через запятую. Укажи сокращённый охват.
+- `--budget-seconds` только сокращает срок из `tests/cases/matrix.yaml`. Сообщение `did not finish within Ns` требует сначала проверить срок исполнителя.
+- Не меняй смонтированное дерево: скрипты, проверки Python и каталоги читаются на разных шагах. Сверяй шаг и длительность по дочернему процессу и `live_status`, а не по пустому журналу. `diag=?` может означать недоступную диагностику, а обычный `podman ps` не видит хранилища root.
+- Для завершившихся ячеек прочти [сводку](../podman-triage/scripts/run_summary.py) из корня проекта:
 
-State per cell: distribution, elapsed, the step it is on, and — when the run is
-finished — `overall`, the PASS/FAIL/INCOMPLETE counts, the distinct non-PASS case
-ids and the run directory. Name what was not run (a distribution, a topology, a
-group) instead of letting four cells imply the whole matrix.
+```bash
+python3 .agents/skills/podman-triage/scripts/run_summary.py "$run_or_matrix_dir"
+```
+
+В матрице результаты вложены в `matrix-<uuid>/<distribution>/<run_id>/`. Сверь состав с четырьмя ожидаемыми дистрибутивами. До записи отчёта вердикта нет. По каждой ячейке укажи путь, длительность, статусы и отличные от `PASS` идентификаторы; разбор — `podman-triage`.
+
+## Cleanup
+
+До запуска, при контроле долгого прогона и после уборки:
+
+```bash
+store=$(gsudo podman info --format '{{.Store.GraphRoot}}')
+gsudo df -h /tmp "$PWD" "$store"
+free -h
+swapon --show
+ps -eo pid,ppid,stat,etime,comm
+```
+
+Запиши номер задания, PID, время старта, временные пути и полные `run_id` ячеек, включая вложенные. При росте числа зомби `conmon` приостанови очередь и проверь родителя: сигнал зомби не поможет.
+
+1. При любом исходе сохрани отчёты и обезличенную диагностику вне временного каталога. При отмене отключи зависимые запуски, останови своё задание и дождись штатной уборки. Сверь PID и время старта потомков: остановка оболочки не останавливает все процессы `sudo`.
+2. Для каждой завершённой ячейки запроси ресурсы по её точной метке, не по префиксу или идентификатору матрицы:
+
+```bash
+label="gowave.e2e.run=${run_id:?нужен полный run_id ячейки}"
+gsudo podman ps -a --filter "label=$label" --format '{{.ID}} {{.Names}}'
+gsudo podman volume ls --filter "label=$label" --format '{{.Name}}'
+gsudo podman network ls --filter "label=$label" --format '{{.Name}}'
+```
+
+3. Проверь метки и подключения через `inspect`. Не трогай чужие ресурсы и стенды, сохранённые для `--keep` или `--reuse`. Удали только подтверждённые остатки своей ячейки по точным идентификаторам, сначала контейнеры, затем свободные тома и сети:
+
+```bash
+gsudo podman rm "${container_id:?}"
+gsudo podman volume rm "${volume_name:?}"
+gsudo podman network rm "${network_name:?}"
+```
+
+4. После любого исхода проверь образы сборок GoWave каждой ячейки, включая промежуточные и потерявшие тег (`<none>`). Фильтра `dangling=true` недостаточно. Сопоставь метки и историю каждого кандидата с полным `run_id` и записями сборки. Не публикуй необезличенную историю.
+
+```bash
+gsudo podman images -a --no-trunc
+gsudo podman image inspect --format '{{.Id}} {{.Parent}} {{.RepoTags}} {{index .Labels "gowave.e2e.run"}}' "${full_image_id:?}"
+gsudo podman history --no-trunc --format '{{.ID}}' "${full_image_id:?}"
+gsudo podman ps -a --no-trunc --filter "ancestor=${full_image_id:?}"
+```
+
+5. Перед удалением исключи ссылки от любых контейнеров, дочерних образов, чужих тегов, параллельных сборок и сохранённых стендов `--keep`/`--reuse`. Не трогай общий кэш и именованные основы. Общий тег может уже указывать на другую сборку. Удаляй только свои подтверждённые ненужные образы по полному ID, без `--force` и без удаления родителей: `gsudo podman rmi --no-prune "${full_image_id:?}"`. При сомнении оставь образ и укажи причину.
+6. Повтори три запроса из шага 2 (для удалённых стендов нужен успешный пустой вывод) и полный список образов: проверь отсутствие удалённых ID. Сверь процессы, временные каталоги, свои SSH-агенты и ключи по AGENTS.md §5. До следующего запуска и перед PR повтори замеры и сообщи, что освобождено, какие `run_id` и ID остались, почему, кто отвечает за них и когда завершит уборку. После осмотра сохранённых стендов повтори уборку.
+
+Не применяй глобальный `prune`, массовый `pkill` и не меняй права `/run/lock/gowave-podman-e2e-networks.lock`.
