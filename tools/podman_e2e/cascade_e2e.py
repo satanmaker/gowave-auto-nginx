@@ -676,8 +676,20 @@ if payload["mode"] == "apply":
     applied = subscription_presets.apply_preset(client, records)
     print(json.dumps({"snapshot": snapshot, "applied": len(applied)}))
 else:
-    restored = template_compat.restore(client, payload["snapshot"])
-    print(json.dumps({"restored": sorted(restored)}))
+    restored, failed = [], {}
+    for template_type, entry in payload["snapshot"].items():
+        before = dict(entry["before"])
+        text = before.get("templateJson")
+        if isinstance(text, str) and text.lstrip()[:1] in ("{", "["):
+            before["templateJson"] = json.loads(text)
+        try:
+            client.request("PATCH", "/api/subscription-templates",
+                           {"uuid": entry["uuid"], **before})
+            restored.append(template_type)
+        except Exception as exc:
+            failed[template_type] = type(exc).__name__ + ": " + str(exc)[:500]
+    print(json.dumps({"restored": sorted(restored), "failed": failed,
+                      "snapshot_types": sorted(payload["snapshot"])}))
 """
 
 
@@ -709,7 +721,10 @@ def _with_split_preset(product: Any):
             {"mode": "restore", "snapshot": applied["snapshot"]},
         )
         if len(restored.get("restored") or []) != 4:
-            raise AssertionError(f"split-ru preset restored {restored.get('restored')!r}, expected 4 templates")
+            raise AssertionError(
+                f"split-ru preset restored {restored.get('restored')!r}, expected 4 templates: "
+                f"failed={restored.get('failed')!r} types={restored.get('snapshot_types')!r}"
+            )
 
 
 def _preserve_hosts_files(host: Any, containers: List[str], line: str):
