@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+main() {
+  local here plan task dir target
+  tmp=''
+  here=$(cd -- "$(dirname -- "$0")" && pwd -P)
+  if [[ ${1:-} == -C ]]; then
+    cd -- "$2"
+    shift 2
+  fi
+  [[ $# == 2 ]] || { echo 'usage: task-brief [-C DIR] PLAN_FILE TASK_ID' >&2; return 2; }
+  plan=$1
+  task=$2
+  dir=$(bash "$here/sdd-workspace" "$plan" "$task")
+  target="$dir/task-$task-brief.md"
+  umask 077
+  trap 'if [[ -n ${tmp:-} ]]; then rm -f -- "$tmp"; fi' EXIT
+  tmp=$(mktemp "$dir/.brief.XXXXXXXX")
+  awk -v id="$task" '
+    /^- \[[ xX]\] / {
+      selected = ("id:" substr($0, 7, length(id)+1) == "id:" id " ")
+      if (selected) {
+        matches++
+        if (substr($0,4,1) != " ") closed=1
+      }
+    }
+    /^#/ {selected=0}
+    selected {print}
+    END {if (matches != 1 || closed) {print "Task missing, duplicate or complete; do not dispatch" > "/dev/stderr"; exit 3}}
+  ' "$plan" > "$tmp"
+  sync "$tmp"
+  mv -T -- "$tmp" "$target"
+  trap - EXIT
+  sync "$dir"
+  printf '%s\n' "$target"
+}
+main "$@"
