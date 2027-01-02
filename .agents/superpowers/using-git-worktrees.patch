@@ -1,0 +1,137 @@
+diff --git a/skills/using-git-worktrees/SKILL.md b/skills/using-git-worktrees/SKILL.md
+index 6c58217..9d47d21 100644
+--- a/skills/using-git-worktrees/SKILL.md
++++ b/skills/using-git-worktrees/SKILL.md
+@@ -12 +12 @@ Ensure work happens in an isolated workspace. Prefer your platform's native work
+-**Core principle:** Detect existing isolation first. Then use native tools. Then fall back to git. Never fight the harness.
++**Core principle:** Detect existing isolation first. Then use native tools. Then fall back to git. Never fight the harness. A separate directory does not establish ownership. If isolation fails, stop; never fall back to writing in the starting checkout.
+@@ -19,0 +20,2 @@ Ensure work happens in an isolated workspace. Prefer your platform's native work
++Read the active OpenSpec change, requirements, design and `tasks.md` as the sole plan. Identify the assigned task, owner, allowed paths and resources, intended branch and actual PR target under AGENTS.md §7. Check the coordinator's assignment and per-task, per-worktree `progress.md` against Git, including after resuming. Never infer ownership from a branch name or a clean status. Inspect locally; don't publish personal paths, file contents or raw logs.
++
+@@ -25,0 +28,3 @@ printf 'GIT_DIR=%s\nGIT_COMMON=%s\nBRANCH=%s\nSTART_HEAD=%s\n' "$GIT_DIR" "$GIT_
++git rev-parse --show-toplevel
++git worktree list --porcelain
++git --no-optional-locks status --porcelain=v1 --untracked-files=all --ignored
+@@ -28 +33 @@ printf 'GIT_DIR=%s\nGIT_COMMON=%s\nBRANCH=%s\nSTART_HEAD=%s\n' "$GIT_DIR" "$GIT_
+-Keep the printed `START_HEAD` (`<START_HEAD>`) visible in case a native tool creates a new worktree in Step 1a.
++Keep `START_HEAD` for comparison, **not as the default base**. Stop on inspection errors or an unborn HEAD. Account for staged, unstaged, untracked and ignored files. Never switch, stash, reset, clean, change ignore rules, run setup or write a journal in someone else's checkout. If ownership or changes are unclear, leave it untouched. Reconcile any journal mismatch with the coordinator before reissuing work.
+@@ -33,2 +38,8 @@ Keep the printed `START_HEAD` (`<START_HEAD>`) visible in case a native tool cre
+-# If this returns a path, you're in a submodule, not a worktree — treat as normal repo
+-git rev-parse --show-superproject-working-tree 2>/dev/null
++# If this returns a path, check the submodule's own assignment separately
++git rev-parse --show-superproject-working-tree
++```
++
++**Resolve the base before reuse or creation.** For a standalone or umbrella branch, `TARGET=develop`; for a stage, use the actual umbrella `feature/<topic>` after predecessor PRs and required gates are confirmed. From an authorized control repository, refresh the trusted remote (here `origin`), not a possibly stale local branch. Coordinate shared Git metadata writes. Stop on any failure or unknown target.
++
++```bash
++git fetch origin && BASE=$(git rev-parse --verify "refs/remotes/origin/${TARGET:?}^{commit}")
+@@ -37 +48 @@ git rev-parse --show-superproject-working-tree 2>/dev/null
+-**If `GIT_DIR != GIT_COMMON` (and not a submodule):** You are already in a linked worktree. Skip to Step 2 (Project Setup). Do NOT create another worktree.
++**If `GIT_DIR != GIT_COMMON` (and not a submodule):** You are in a linked worktree. Skip creation only if the registered path, owner, task, branch, base, HEAD and file state all match the assignment. For a fresh task require HEAD exactly at `BASE` and a clean start. On resume require `git merge-base --is-ancestor "$BASE" HEAD`, review the entire `git log "$BASE..HEAD"` and reconcile all local changes and prior evidence. An ancestor check alone does not prove ownership. Stop on stale base or unexplained differences; don't discard work.
+@@ -40,2 +51,2 @@ Report with branch state:
+-- On a branch: "Already in isolated workspace at `<path>` on branch `<name>`."
+-- Detached HEAD: "Already in isolated workspace at `<path>` (detached HEAD, externally managed). Branch creation needed at finish time."
++- On the assigned branch: "Verified isolated workspace `<id>` on branch `<name>` at `<sha>`."
++- Detached HEAD: require explicit assignment of this exact isolated revision and scope by the coordinator, with the owning feature branch verified against its current target. Otherwise stop; don't invent a branch at finish time.
+@@ -43 +54 @@ Report with branch state:
+-**If `GIT_DIR == GIT_COMMON` (or in a submodule):** You are in a normal repo checkout.
++**If `GIT_DIR == GIT_COMMON` (or in a submodule):** Don't infer isolation. If the current workspace is occupied, use only a separately authorized new worktree via a trusted control repository, or stop without writing there.
+@@ -49 +60 @@ Has the user already indicated their worktree preference in your instructions? I
+-Honor any existing declared preference without asking. If the user declines consent, work in place and skip to Step 2.
++Honor any existing declared preference without asking. If the user declines and isolation is required, stop before writing.
+@@ -57 +68 @@ Honor any existing declared preference without asking. If the user declines cons
+-The user has asked for an isolated workspace (Step 0 consent). Do you already have a way to create a worktree? It might be a tool with a name like `EnterWorktree` or `create_worktree`, a `/worktree` command, or a `--worktree` flag. If you do, use it (passing `<START_HEAD>` if the tool accepts a base ref or revision), then verify the base commit before Step 2.
++The user has asked for an isolated workspace (Step 0 consent). Do you already have a way to create a worktree? It might be a tool with a name like `EnterWorktree` or `create_worktree`, a `/worktree` command, or a `--worktree` flag. If you do, use it (passing the verified `BASE` and assigned feature branch), then verify the base commit before Step 2.
+@@ -63 +74 @@ Native tools handle directory placement, branch creation, and cleanup automatica
+-**Verify the base commit before Step 2.** Skip this check if `<START_HEAD>` is `unborn`. A native tool may start the new worktree from the remote default branch instead of `<START_HEAD>`, leaving behind unpushed local commits such as a just-written plan. Run this in the new worktree:
++**Verify the base commit before Step 2.** A native tool may start from the remote default branch or the caller's HEAD. For either creation mechanism repeat Step 0 in the new path and require the following to succeed with the recorded values:
+@@ -66,7 +77,2 @@ Native tools handle directory placement, branch creation, and cleanup automatica
+-if [ "$(git rev-parse HEAD)" != "<START_HEAD>" ]; then
+-    if git merge-base --is-ancestor HEAD "<START_HEAD>"; then
+-        git merge --ff-only "<START_HEAD>"
+-    elif ! git merge-base --is-ancestor "<START_HEAD>" HEAD; then
+-        echo "DIVERGED: worktree=$(git rev-parse --short HEAD) start=<START_HEAD>"
+-    fi
+-fi
++test "$(git rev-parse --verify HEAD)" = "${BASE:?}" &&
++test "$(git branch --show-current)" = "${BRANCH_NAME:?}"
+@@ -75 +81 @@ fi
+-If it prints `DIVERGED:` (or `git merge --ff-only` fails), stop and ask your human partner which commit to build on before resetting anything. Otherwise continue to Step 2.
++If the target moved, creation failed, or any check fails, stop and report the discrepancy. Don't repair by merging, resetting, forcing a checkout or switching to another mechanism.
+@@ -85 +91 @@ Only proceed to Step 1b if you have no native worktree tool available.
+-Follow this priority order. Explicit user preference always beats observed filesystem state.
++Follow this priority order within authorized locations. Never nest a new worktree inside an occupied checkout. Verify the resolved destination is unused and under the approved directory, including through symlinks.
+@@ -108 +114 @@ git check-ignore -q "<project-local-worktree-dir>/"
+-**If NOT ignored (exit 1):** Add to `.gitignore`, commit the change, then proceed.
++**If NOT ignored (exit 1):** Use a separately approved external location or stop. Don't change `.gitignore` or commit as part of setup. Stop on inspection errors.
+@@ -115,5 +121,3 @@ git check-ignore -q "<project-local-worktree-dir>/"
+-# Determine path based on chosen location
+-worktree_path="$LOCATION/$BRANCH_NAME"
+-
+-git worktree add "$worktree_path" -b "$BRANCH_NAME"
+-cd "$worktree_path"
++# Use an absolute approved location and a new assigned feature branch
++worktree_path="${LOCATION:?}/${BRANCH_NAME:?}"
++git worktree add -b "$BRANCH_NAME" "$worktree_path" "${BASE:?}" && cd "$worktree_path"
+@@ -122 +126 @@ cd "$worktree_path"
+-**Sandbox fallback:** If `git worktree add` fails with a permission error (sandbox denial), tell the user the sandbox blocked worktree creation and you're working in the current directory instead. Then run setup and baseline tests in place.
++**Sandbox denial or any other failure:** Stop, report the failure and account for partial resources. Never run setup or baseline checks in the starting checkout instead. On success apply the Step 1a verification before setup.
+@@ -126 +130 @@ cd "$worktree_path"
+-Auto-detect and run appropriate setup:
++Auto-detect appropriate setup **inside the verified workspace only**. Follow the project's documented prerequisites; inspect scripts and dependencies before execution. Don't install globally, change tracked files or share writable caches, stands or output directories with another task. Check memory, swap and storage before starting. Examples for projects that explicitly authorize these steps, not a batch to run in GoWave:
+@@ -145 +149 @@ if [ -f go.mod ]; then go mod download; fi
+-Run tests to ensure workspace starts clean:
++Run the project's applicable public commands on real files before edits. For GoWave, include the relevant integration journey or documented audits; for OpenSpec validation use:
+@@ -148,2 +152 @@ Run tests to ensure workspace starts clean:
+-# Use project-appropriate command
+-npm test / cargo test / pytest / go test ./...
++openspec validate --all --strict
+@@ -152 +155 @@ npm test / cargo test / pytest / go test ./...
+-**If tests fail:** Report failures, ask whether to proceed or investigate.
++Recheck HEAD, branch and file state after setup and checks. Record task ID, workspace ID, owner, target, base SHA, HEAD, command, exit status, observed result and limitations in the assigned execution journal via its designated writer. Static validation is not runtime proof.
+@@ -154 +157,3 @@ npm test / cargo test / pytest / go test ./...
+-**If tests pass:** Report ready.
++**If checks fail or cannot run:** Report failures or missing evidence and stop before implementation. Don't hide pre-existing failures or retry the same cause repeatedly.
++
++**If checks pass:** Report ready for the verified scope only.
+@@ -159,2 +164,2 @@ npm test / cargo test / pytest / go test ./...
+-Worktree ready at <full-path>
+-Tests passing (<N> tests, 0 failures)
++Worktree <id>, task <id>, owner <role>, branch <name>, target <ref>, base <sha>, HEAD <sha>
++Baseline <commands and observations>; not run <limitations>
+@@ -163,0 +169,2 @@ Ready to implement <feature-name>
++On success, failure or interruption, account for resources created. Before releasing a temporary worktree, verify ownership, registration, revision, no active users and no unsaved changes (including untracked and ignored files). Inspect both `superpowers-sdd/` and `merge-gate/` under `$(git -C "$WORKTREE_PATH" rev-parse --absolute-git-dir)` separately: status cannot see private journals or reports. Stop on inspection failure or until the coordinator has preserved and verified all records outside both the checkout and its Git directory. Use the owning mechanism without force; retain and report anything uncertain. Never prune unrelated registrations or delete a working branch here. Follow `finishing-a-development-branch` for acceptance and branch cleanup.
++
+@@ -168,2 +175,2 @@ Ready to implement <feature-name>
+-| Already in linked worktree | Skip creation (Step 0) |
+-| In a submodule | Treat as normal repo (Step 0 guard) |
++| Already in linked worktree | Verify assignment, Git state and current target before reuse |
++| In a submodule | Check its own assignment (Step 0 guard) |
+@@ -172,9 +179,9 @@ Ready to implement <feature-name>
+-| `.worktrees/` exists | Use it (verify ignored) |
+-| `worktrees/` exists | Use it (verify ignored) |
+-| Both exist | Use `.worktrees/` |
+-| Neither exists | Check instruction file, then default `.worktrees/` |
+-| Directory not ignored | Add to .gitignore + commit |
+-| Permission error on create | Sandbox fallback, work in place |
+-| Tests fail during baseline | Report failures + ask |
+-| No package.json/Cargo.toml | Skip dependency install |
+-| Plan touches multiple repos | Create a matching worktree in each repo, same branch name |
++| `.worktrees/` exists | Use it if authorized and ignored |
++| `worktrees/` exists | Use it if authorized and ignored |
++| Both exist | Prefer `.worktrees/` within authorized locations |
++| Neither exists | Check instructions, then verify default `.worktrees/` |
++| Directory not ignored | Approved external location or stop |
++| Permission error on create | Stop without in-place work |
++| Tests fail during baseline | Report failures and stop |
++| No package.json/Cargo.toml | Check actual project prerequisites |
++| Plan touches multiple repos | Verify assignment and target separately in each repo |
+@@ -186 +193 @@ Ready to implement <feature-name>
+-| "I'm obviously not in a worktree — no need to check" | Run Step 0. Harness-created isolation and submodules both fool eyeballing; the detection commands settle it. |
++| "I'm obviously not in a worktree — no need to check" | Run Step 0. Harness-created isolation and submodules both fool eyeballing; detection alone doesn't establish ownership. |
+@@ -189,2 +196,2 @@ Ready to implement <feature-name>
+-| "Any directory name works" | Explicit instructions beat an existing project-local directory, which beats the `.worktrees/` default. |
+-| "The workspace is fresh — baseline tests can wait" | A dirty baseline makes every later failure ambiguous. Run the tests now; proceeding past failures is your human partner's call. |
++| "Any directory name works" | Explicit instructions beat an existing project-local directory, which beats the `.worktrees/` default. None override isolation. |
++| "The workspace is fresh — baseline tests can wait" | A dirty baseline makes every later failure ambiguous. Run the checks now; report failures before editing. |
