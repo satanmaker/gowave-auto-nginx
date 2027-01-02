@@ -1,6 +1,60 @@
 schema: gowave-check-inventory/v1
 base: fa3b57c
 entries:
+- id: CHK-df8f61a24098
+  path: .agents/skills/systematic-debugging/condition-based-waiting-example.ts
+  location: file
+  kind: review
+  fingerprint: 7ac74c0604e706a2e3398066f6cf60b74aaf990ea9e8f877733f526cce35e6d4
+  category: reviewed-unparsed
+  behavior: Показать ожидание события вместо задержки.
+  decision: keep
+  rationale: Справочный пример поставщика экспортирует функции ожидания, утверждения приведены в комментариях и не исполняются.
+- id: CHK-5605b723a65e
+  path: .agents/skills/writing-skills/render-graphs.js
+  location: file
+  kind: review
+  fingerprint: 2469be20e6d82c0361f48c95bb57f49b770931f059d3df5663477b2bb2da881a
+  category: reviewed-unparsed
+  behavior: Преобразовать диаграммы из инструкции в SVG.
+  decision: keep
+  rationale: Помощник читает Markdown и запускает Graphviz без имитации компонентов или проверок продукта.
+- id: CHK-628167ce69f5
+  path: .agents/skills/subagent-driven-development/scripts/review-package
+  location: file
+  kind: review
+  fingerprint: 02b076025ba43ec856ebac2c3e9e145ab05a14cd3d72cf3d5a6197a7860474c0
+  category: reviewed-unparsed
+  behavior: Подготовить пакет ревью диапазона коммитов.
+  decision: keep
+  rationale: Bash читает историю и разницу реального дерева Git без подмен.
+- id: CHK-a8589110ae45
+  path: .agents/skills/subagent-driven-development/scripts/sdd-repo
+  location: file
+  kind: review
+  fingerprint: c3d9029763175e342943776b6c4edfb64ede8834a76445dcdf3a8230ac03585a
+  category: reviewed-unparsed
+  behavior: Определить корень рабочей копии.
+  decision: keep
+  rationale: Bash запрашивает реальный корень и ревизию у Git.
+- id: CHK-a491fa0d0e71
+  path: .agents/skills/subagent-driven-development/scripts/sdd-workspace
+  location: file
+  kind: review
+  fingerprint: 7b3a5d2387dd083618df8292e468f75150d843230e273b2abf69751b4f7911ae
+  category: reviewed-unparsed
+  behavior: Выделить каталог задачи в данной рабочей копии.
+  decision: keep
+  rationale: Bash сверяет отслеживаемый файл и создаёт каталог в служебном разделе Git конкретной копии.
+- id: CHK-bf638c632baa
+  path: .agents/skills/subagent-driven-development/scripts/task-brief
+  location: file
+  kind: review
+  fingerprint: 4a2a4ff68d088af212e000d355018c2e01d41bf229f7ca82c56312a7973d9e5d
+  category: reviewed-unparsed
+  behavior: Извлечь одно открытое поручение OpenSpec.
+  decision: keep
+  rationale: Bash и awk читают настоящий tasks.md и записывают поручение без вызова внутренних функций продукта.
 - id: CHK-080f8ce2559b
   path: .github/actions/podman-acceptance-cell/action.yml
   location: runs:Execute acceptance suite
@@ -4323,6 +4377,42 @@ entries:
   decision: keep
   rationale: Самопроверка запускает штатную команду отдельным процессом на реальных временных файлах и сверяет код выхода
     и диагностику.
+- id: CHK-bc95c8b1a426
+  path: tools/agent_customizations_audit.py
+  location: audit
+  kind: function
+  fingerprint: afc31650a9d42451cb64ce7da01fa518af8f4faef09034d40c3629607dc1df1e
+  category: static-audit
+  behavior: Проверка независимости ядра, заголовков, бюджетов и ссылок навыков, конфигурации событий и порогов.
+  decision: keep
+  rationale: Статические ограничения проверяются по файлам дерева без утверждений о выполнении команд.
+- id: CHK-f7eeafd32230
+  path: tools/agent_customizations_audit.py
+  location: self_check
+  kind: function
+  fingerprint: 525510ba6b2dc7145cd2bad08ef5d4eb32855a1b9c91510fb7f31c627b726c2f
+  category: self-check
+  behavior: Проверка команд аудита и помощников, сопоставление решений ядра и адаптера на реальных файлах.
+  decision: keep
+  rationale: Отдельные процессы читают временные копии, отчёты и показатели хоста; проверяются вывод, состояние и код выхода.
+- id: CHK-7ff400105458
+  path: tools/privacy_guard.py
+  location: audit
+  kind: function
+  fingerprint: aba0d3824d92a0e40e358816beda5a9405ba56701714623e5ac4373f98240ff4
+  category: static-audit
+  behavior: Проверка дерева и индекса Git на личные пути, учётные записи и почтовую адресацию без раскрытия значений.
+  decision: keep
+  rationale: Команда читает реальные файлы и индекс Git через ядро правил; подмены поведения не выполняет.
+- id: CHK-3e610e911c1d
+  path: tools/privacy_guard.py
+  location: self_check
+  kind: function
+  fingerprint: d18579c701f7ab4f212f9659c1e07b6b4f9afbdaabe7338fb41e78f0f9fba748
+  category: self-check
+  behavior: Самопроверка экрана личных данных на реальных файлах и индексе Git.
+  decision: keep
+  rationale: Отдельные процессы запускают штатную команду на временных файлах и репозитории, сверяя код выхода и безопасную диагностику.
 baseline_violations: []
 resolved_violations:
 - id: CHK-db907de44d09
