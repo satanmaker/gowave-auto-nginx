@@ -82,10 +82,80 @@ def _withdraw_prepared_passwords(podman: Podman, host, case_id: str) -> None:
         raise first_error
 
 
-def _with_password_withdrawal(function, podman, host, case_id, *args):
+def wizard_panel(podman, host, product, delivery):
+    case_id = PANEL_ONLY_CASE_ID
     failure = None
     try:
-        return function(*args)
+        fingerprint, password = cascade_initial.prepare_ssh(host)
+        prompt = terminal_driver.Prompt
+        prompts = [
+            prompt('language', r'Select language / Выберите язык \[en/ru\]: ', 'en'),
+            prompt('deployment', r'Select deployment scheme[^\n]*\n(?:[^\n]*\n)+?> ', '2'),
+            prompt('panel', r'Panel domain \([^\n]*\): ', host.panel_domain),
+            prompt('cover-sni', r'REALITY domain \(SNI;[^\n]*\): ', host.reality_domain),
+            prompt('email', r"Email for Let's Encrypt notices \(not the Panel login\): ", host.admin_email),
+            prompt('remote-count', r'How many remote nodes should be onboarded\? ', '1'),
+            prompt('remote', r'Node 1 primary domain \([^\n]*\): ', host.node_domain),
+            prompt('duplicate-remote-reality', r'Node 1 REALITY domain \(the REALITY SNI\): ', host.reality_domain),
+            prompt('correct-remote-reality',
+                   rf'{re.escape(host.reality_domain)} is already used by [^\n]+ in this plan\.\s*'
+                   r'Node 1 REALITY domain \(the REALITY SNI\): ', host.node_reality_domain),
+            prompt('node1-protocol-pack', PACK_PROMPT, '1'),
+            prompt('remote-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
+            prompt('shared-domain', r'Do all servers share one registered domain\? \[y/N\]: ', 'n'),
+            prompt('client-routing', r'Choose 1-3 \[1\]: ', '1'),
+            prompt('apply', r'Choose an action: ', '1'),
+            prompt('ssh-fingerprint', r'Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ',
+                   fingerprint, timeout_seconds=600),
+            prompt('ssh-password', r'SSH password for [^\n]*: ', password, secret=True),
+            prompt('remote-country', r'(?:Enter the two-letter code of its exit country|Press Enter to confirm, or type a two-letter country code): ',
+                   'DE', timeout_seconds=180),
+            prompt('remote-name', r'Node name in the Panel and subscriptions \([^\n]*\): ', NODE1_NAME),
+        ]
+        case_id = PANEL_ONLY_CASE_ID
+        product.outcome, steps = _run_wizard(host, delivery['entrypoint'], prompts, case_id,
+                                             expected_code=0)
+        for question, count in (('Select deployment scheme', 1), ('Panel domain (', 1),
+                                ('Node 1 primary domain (', 1), ('Node 1 REALITY domain (', 2)):
+            require(case_id, product.outcome.stdout.count(question) == count,
+                    f'correcting the duplicate domain changed the number of questions for {question}')
+        versions = product.require_panel_version()
+        surface = aio.panel_probe(product, case_id, 'surface')
+        login = surface['login']['status']
+        inventory = surface['surface']
+        nodes = inventory['nodes']
+        require(case_id, login == 200 and nodes['status'] == 200 and nodes['count'] == 1,
+                'administrator login did not expose exactly one registered remote node')
+        node_uuid = nodes['uuids'].get(NODE1_NAME)
+        require(case_id, bool(node_uuid) and nodes['endpoints'] == [f'{host.plan.node_ip}:3002'],
+                'Panel did not retain the node name with spaces and the resolved SSH address')
+        require(case_id, f'registered and verified in the Panel (uuid {node_uuid})' in product.outcome.stdout,
+                'the wizard did not report the same node UUID as the Panel')
+        require(case_id, inventory['default_user']['status'] == 200,
+                'the default-user was not returned by the real Panel')
+        require(case_id, 'local-protocol-pack' not in steps,
+                'the Panel-only wizard asked a local protocol-pack question')
+        state = _state_document(podman, host, case_id)
+        state_nodes = [entry for entry in (state.get('nodes') or []) if isinstance(entry, dict)]
+        require(case_id, len(state_nodes) == 1
+                and state_nodes[0].get('protocolPack') == 1
+                and state_nodes[0].get('uuid') == node_uuid,
+                'the Panel-only state did not record the remote node pack 1 against its UUID')
+        host_shape = panel_only.case_host_shape(product)
+        _require_revocation(podman, host.node_name, case_id)
+        _require_password_access_removed(podman, host.node_name, case_id)
+        product.case_topology = matrix.MULTI_NODE
+        _refresh_subscriptions(product, case_id)
+        core = _read_core(podman, host.node_name, case_id)
+        transfers = []
+        for inbound, client in matrix.tuples(product.matrix, 1):
+            facts = _matrix_transfer(product, inbound, client, node='node', deployed_core=core)
+            transfers.append({key: facts[key] for key in ('client', 'inbound', 'status', 'source_ip')})
+        return {'delivery': delivery, 'prompts': steps, 'versions': versions, 'login_status': login,
+                'node_count': nodes['count'], 'node_uuid': node_uuid, 'resolved_ssh_endpoint': nodes['endpoints'][0],
+                'traffic_listeners': host_shape['traffic_listeners'],
+                'udp_443_listeners': host_shape['udp_443_listeners'], 'temporary_access_revoked': True,
+                'transfers': transfers}
     except BaseException as error:
         failure = error
         raise
@@ -97,19 +167,415 @@ def _with_password_withdrawal(function, podman, host, case_id, *args):
                 raise
 
 
-def wizard_panel(podman, host, product, delivery):
-    return _with_password_withdrawal(_wizard_panel_body, podman, host, PANEL_ONLY_CASE_ID,
-                                     podman, host, product, delivery)
-
-
 def wizard_partial(isolated, podman, host, product, delivery, distribution, panel_version):
-    return _with_password_withdrawal(_wizard_partial_body, podman, host, PARTIAL_SUCCESS_CASE_ID,
-                                     isolated, podman, host, product, delivery, distribution, panel_version)
+    case_id = PARTIAL_SUCCESS_CASE_ID
+    failure = None
+    try:
+        fingerprint, password = cascade_initial.prepare_ssh(host)
+        failed_container = isolated.resource_name('node-refused')
+        failed_domains = (topology.NODE2_DOMAIN, topology.NODE2_REALITY_DOMAIN)
+        failed_address = host.plan.second_node_ip
+        if not hasattr(host, 'remote2'):
+            host.start_secondary_node(failed_container, failed_address, failed_domains)
+            target_image.assert_clean(podman, failed_container)
+            host.add_dns_records({domain: {'A': [failed_address]} for domain in failed_domains})
+        else:
+            host.remote2.run('set -eu; test ! -e /opt/gowave; test ! -e /opt/gowave-node; '
+                             'test ! -e /etc/nginx; test ! -e /usr/local/bin/xray').check_returncode()
+        wrong_fingerprint, _ = cascade_initial.prepare_ssh(host, container=failed_container)
+        require(case_id, wrong_fingerprint != fingerprint,
+                'duplicate host keys would not exercise the refusal')
+        prompt = terminal_driver.Prompt
+        prompts = [
+            prompt('language', r'Select language / Выберите язык \[en/ru\]: ', 'en'),
+            prompt('deployment', r'Select deployment scheme[^\n]*\n(?:[^\n]*\n)+?> ', '2'),
+            prompt('panel', r'Panel domain \([^\n]*\): ', host.panel_domain),
+            prompt('cover-sni', r'REALITY domain \(SNI;[^\n]*\): ', host.reality_domain),
+            prompt('email', r"Email for Let's Encrypt notices \(not the Panel login\): ", host.admin_email),
+            prompt('remote-count', r'How many remote nodes should be onboarded\? ', '2'),
+            prompt('remote', r'Node 1 primary domain \([^\n]*\): ', host.node_domain),
+            prompt('duplicate-remote-reality', r'Node 1 REALITY domain \(the REALITY SNI\): ', host.reality_domain),
+            prompt('correct-remote-reality',
+                   rf'{re.escape(host.reality_domain)} is already used by [^\n]+ in this plan\.\s*'
+                   r'Node 1 REALITY domain \(the REALITY SNI\): ', host.node_reality_domain),
+            prompt('node1-protocol-pack', PACK_PROMPT, '1'),
+            prompt('remote-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
+            prompt('second-domain', r'Node 2 primary domain \([^\n]*\): ', failed_domains[0]),
+            prompt('second-reality', r'Node 2 REALITY domain \(the REALITY SNI\): ', failed_domains[1]),
+            prompt('node2-protocol-pack', PACK_PROMPT, '1'),
+            prompt('second-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
+            prompt('shared-domain', r'Do all servers share one registered domain\? \[y/N\]: ', 'n'),
+            prompt('client-routing', r'Choose 1-3 \[1\]: ', '1'),
+            prompt('cascade', r'Configure Cascade routing between nodes now\? \[y/N\]: ', 'n'),
+            prompt('apply', r'Choose an action: ', '1'),
+            prompt('ssh-fingerprint', r'Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ',
+                   fingerprint, timeout_seconds=600),
+            prompt('ssh-password', r'SSH password for [^\n]*: ', password, secret=True),
+            prompt('remote-country', r'(?:Enter the two-letter code of its exit country|Press Enter to confirm, or type a two-letter country code): ',
+                   'DE', timeout_seconds=180),
+            prompt('remote-name', r'Node name in the Panel and subscriptions \([^\n]*\): ', NODE1_NAME),
+            prompt('refused-fingerprint', r'Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ',
+                   fingerprint, timeout_seconds=600),
+            prompt('skip-retry', r'Some nodes failed\. Select a node to retry, or skip:\s*'
+                   rf'1\) {re.escape(failed_domains[0])}\s*2\) Skip retry for all failed nodes\s*Choice: ', '2'),
+        ]
+        product.outcome, steps = _run_wizard(host, delivery['entrypoint'], prompts, case_id,
+                                             expected_code=2)
+        output = product.outcome.stdout
+        status = product.outcome.returncode
+        failed_reason = f'The fingerprint does not match; refusing to authorise a key on {failed_domains[0]}.'
+        require(case_id, status == 2, f'the partial install exited {status}, expected the partial-success code 2')
+        require(case_id, failed_reason in output,
+                'the declined fingerprint did not stop authorization on the second host')
+        require(case_id, '=== Node Onboarding Summary ===' in output,
+                'the partial run did not print the per-node summary')
+        require(case_id, f'{failed_domains[0]}: failed (phase: confirm_fingerprint, reason: {failed_reason}' in output,
+                'the failed node summary did not carry its target, phase and reason')
+        require(case_id, 'Registered and verified in the Panel: 1 of 2.' in output,
+                'the batch did not disclose exactly one successful registration')
+        require(case_id, output.count('SSH password for ') == 1,
+                'password was requested for a host whose fingerprint was declined')
+        require(case_id, password not in output, 'password leaked to the terminal transcript')
+        require(case_id, 'BEGIN OPENSSH PRIVATE KEY' not in output,
+                'private key material leaked to the terminal transcript')
+        _require_revocation(podman, failed_container, case_id)
+        _require_password_access_removed(podman, failed_container, case_id)
+        _require_panel_temp_clean(podman, host, case_id)
+        view = _panel_view(podman, distribution, panel_version, host, case_id, product.outcome)
+        versions = view.require_panel_version()
+        surface, nodes = _panel_nodes(view, case_id, [NODE1_NAME], 'after partial success')
+        node_uuid = nodes['uuids'][NODE1_NAME]
+        require(case_id, nodes['connected'].get(NODE1_NAME) is True,
+                'the successful sibling is not connected in the Panel')
+        require(case_id, NODE1_NAME in output and f'{host.node_domain}: registered and verified in the Panel (uuid {node_uuid})' in output,
+                'the successful name, SSH domain or UUID did not match the Panel')
+        require(case_id, nodes['endpoints'] == [f'{host.plan.node_ip}:3002'],
+                'Panel did not retain the resolved SSH address of the successful node')
+        state = _state_document(podman, host, case_id)
+        state_nodes = [entry for entry in (state.get('nodes') or []) if isinstance(entry, dict)]
+        require(case_id, len(state_nodes) == 1
+                and state_nodes[0].get('name') == NODE1_NAME
+                and state_nodes[0].get('uuid') == node_uuid
+                and state_nodes[0].get('nodeDomain') == host.node_domain
+                and state_nodes[0].get('realityDomain') == host.node_reality_domain
+                and state_nodes[0].get('protocolPack') == 1,
+                'the deployment state did not retain the successful node, its name, pack and SSH domain')
+        require(case_id, failed_domains[0] not in nodes['names']
+                and failed_domains[0] not in [entry.get('name') for entry in state_nodes],
+                'the failed node was recorded as registered')
+        _require_revocation(podman, host.node_name, case_id)
+        _require_password_access_removed(podman, host.node_name, case_id)
+        core = _read_core(podman, host.node_name, case_id)
+        _refresh_subscriptions(view, case_id)
+        receipts = []
+        for inbound, client in matrix.tuples(view.matrix, 1):
+            fact = _matrix_transfer(view, inbound, client, node='node', deployed_core=core)
+            receipts.append({key: fact[key] for key in ('client', 'inbound', 'status', 'source_ip')})
+        return {'delivery': delivery, 'prompts': steps, 'versions': versions,
+                'exit': status, 'partial_success_exit_code': status,
+                'failed_node': failed_domains[0], 'failed_phase': 'confirm_fingerprint',
+                'failed_reason': failed_reason,
+                'summary': 'Registered and verified in the Panel: 1 of 2.',
+                'successful_sibling': NODE1_NAME, 'successful_sibling_connected': True,
+                'panel_node_names': list(nodes['names']), 'node_uuid': node_uuid,
+                'uuids_after_partial': {NODE1_NAME: node_uuid}, 'ssh_domain': host.node_domain,
+                'selective_retry_named_only_the_failed_node': True,
+                'temporary_access_revoked': True, 'no_secret_leak': True,
+                'transfers': receipts}
+    except BaseException as error:
+        failure = error
+        raise
+    finally:
+        try:
+            _withdraw_prepared_passwords(podman, host, case_id)
+        except Exception:
+            if failure is None:
+                raise
 
 
 def wizard_flow(podman, host, delivery, distribution, panel_version):
-    return _with_password_withdrawal(_wizard_flow_body, podman, host, WIZARD_FLOW_CASE_ID,
-                                     podman, host, delivery, distribution, panel_version)
+    case_id = WIZARD_FLOW_CASE_ID
+    failure = None
+    try:
+        fingerprint1, password1 = cascade_initial.prepare_ssh(host)
+        fingerprint2, password2 = cascade_initial.prepare_ssh(host, container=host.node2_name)
+        require(case_id, fingerprint1 != fingerprint2,
+                'the two planned hosts share a host key, so their fingerprints do not tell them apart')
+        broken_password = secrets.token_urlsafe(32)
+        podman.exec_bash(
+            host.node2_name, 'chpasswd', input_text=f'root:{broken_password}\n', timeout=30,
+        )
+
+        prompt = terminal_driver.Prompt
+        country = (
+            r'(?:Enter the two-letter code of its exit country|'
+            r'Press Enter to confirm, or type a two-letter country code): '
+        )
+        prompts = [
+            prompt('language', r'Select language / Выберите язык \[en/ru\]: ', 'en'),
+            prompt('menu-install', r'Select option \[0-9/i/r/d/c/n/x\]: ', '2'),
+            prompt('deployment', r'Select deployment scheme[^\n]*\n(?:[^\n]*\n)+?> ', '3'),
+            prompt('panel', r'Panel domain \([^\n]*\): ', host.panel_domain),
+            prompt('local-reality', r'REALITY domain \(SNI;[^\n]*\): ', host.reality_domain),
+            prompt('local-protocol-pack', PACK_PROMPT, '1'),
+            prompt('cover', r'Cover domain (?:\[[^\n]*\]|\([^\n]*\)): ', topology.COVER_DOMAIN),
+            prompt('email', r"Email for Let's Encrypt notices \(not the Panel login\): ", host.admin_email),
+            prompt('local-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
+            prompt('remote-count', r'How many remote nodes should be onboarded\? ', '2'),
+            prompt('node1-domain', r'Node 1 primary domain \([^\n]*\): ', host.node_domain),
+            prompt('node1-reality', r'Node 1 REALITY domain \(the REALITY SNI\): ', host.node_reality_domain),
+            prompt('node1-protocol-pack', PACK_PROMPT, '3'),
+            prompt('node1-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
+            prompt('node2-domain', r'Node 2 primary domain \([^\n]*\): ', host.node2_domain),
+            prompt('node2-duplicate-reality', r'Node 2 REALITY domain \(the REALITY SNI\): ',
+                   host.node_reality_domain),
+            prompt('node2-correct-reality',
+                   rf'{re.escape(host.node_reality_domain)} is already used by [^\n]+ in this plan\.\s*'
+                   r'Node 2 REALITY domain \(the REALITY SNI\): ', host.node2_reality_domain),
+            prompt('node2-protocol-pack', PACK_PROMPT, '1'),
+            prompt('node2-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
+            prompt('shared-domain', r'Do all servers share one registered domain\? \[y/N\]: ', 'n'),
+            prompt('client-routing', r'Choose 1-3 \[1\]: ', '1'),
+            prompt('cascade', r'Configure Cascade routing between nodes now\? \[y/N\]: ', 'n'),
+            prompt('apply', r'Choose an action: ', '1'),
+            prompt('local-country', country, 'NL', timeout_seconds=600),
+            prompt('local-name', r'Node name in the Panel and subscriptions \([^\n]*\): ', LOCAL_NAME),
+            prompt('node1-fingerprint', r'Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ',
+                   fingerprint1, timeout_seconds=600),
+            prompt('node1-password', r'SSH password for [^\n]*: ', password1, secret=True),
+            prompt('node1-country', country, 'DE', timeout_seconds=180),
+            prompt('node1-name', r'Node name in the Panel and subscriptions \([^\n]*\): ', NODE1_NAME),
+            prompt('node2-fingerprint', r'Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ',
+                   fingerprint2, timeout_seconds=600),
+            prompt('node2-password', r'SSH password for [^\n]*: ', password2, secret=True),
+            prompt('retry-offer', r'Some nodes failed\. Select a node to retry, or skip:\s*'
+                   rf'1\) {re.escape(host.node2_domain)}\s*2\) Skip retry for all failed nodes\s*Choice: ',
+                   '1', timeout_seconds=600),
+            prompt('retry-confirm', rf'Retry onboarding for {re.escape(host.node2_domain)} now\? \[y/N\]: ', 'y'),
+            prompt('retry-fingerprint', r'Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ',
+                   fingerprint2, timeout_seconds=600),
+            prompt('retry-password', r'SSH password for [^\n]*: ', password2, secret=True),
+            prompt('retry-country', country, 'DE', timeout_seconds=180),
+            prompt('retry-name', r'Node name in the Panel and subscriptions \([^\n]*\): ', NODE2_NAME),
+            prompt('menu-return', r'Press Enter to return to the menu: ', '', timeout_seconds=1800),
+            prompt('menu-exit', r'Select option \[0-9/i/r/d/c/n/x\]: ', '0', timeout_seconds=300),
+        ]
+        observed = {}
+
+        def before_send(current, terminal):
+            if current.name == 'node1-fingerprint':
+                before_view = _panel_view(podman, distribution, panel_version, host, case_id)
+                surface_before, nodes_before = _panel_nodes(
+                    before_view, case_id, [LOCAL_NAME], 'before remote onboarding',
+                )
+                local_uuid = nodes_before['uuids'][LOCAL_NAME]
+                state_before = _state_document(podman, host, case_id)
+                state_before_nodes = [
+                    entry for entry in (state_before.get('nodes') or []) if isinstance(entry, dict)
+                ]
+                require(case_id, len(state_before_nodes) == 1
+                        and state_before_nodes[0].get('name') == LOCAL_NAME
+                        and state_before_nodes[0].get('uuid') == local_uuid,
+                        'the deployment state before remote onboarding does not match the Panel')
+                core_local = _read_core(podman, host.target_name, case_id)
+                _refresh_subscriptions(before_view, case_id)
+                previous_before = [_reality_transfer(before_view, 'xray', 'panel', core_local)]
+                observed.update({
+                    'local_uuid': local_uuid,
+                    'core_local': core_local,
+                    'uuids_before': {LOCAL_NAME: local_uuid},
+                    'previous_before': previous_before, 'saved_view': before_view,
+                })
+                return
+            if current.name != 'retry-offer':
+                return
+            transcript = terminal.transcript()
+            failed_reason = (
+                f'Could not install the expiry timer on {host.plan.second_node_ip}; no key was authorised.'
+            )
+            require(case_id, 'Registered and verified in the Panel: 1 of 2.' in transcript,
+                    'the first pass did not disclose the partial-success tally')
+            require(case_id,
+                    f'{host.node2_domain}: failed (phase: authorise, reason: {failed_reason})' in transcript,
+                    'the failed node summary did not carry its target, phase and reason')
+            require(case_id, f'1) {host.node2_domain}' in transcript
+                    and f'1) {host.node_domain}' not in transcript,
+                    'the retry list did not contain only the failed node')
+            observed['failed_reason'] = failed_reason
+
+            local_uuid = observed['local_uuid']
+            core_local = observed['core_local']
+            partial_view = _panel_view(podman, distribution, panel_version, host, case_id)
+            surface_partial, nodes_partial = _panel_nodes(
+                partial_view, case_id, [LOCAL_NAME, NODE1_NAME], 'after partial success',
+            )
+            host.ingress_roles.add('node')
+            require(case_id, nodes_partial['uuids'][LOCAL_NAME] == local_uuid,
+                    'the previously registered node changed UUID after the partial batch')
+            node1_uuid = nodes_partial['uuids'][NODE1_NAME]
+            require(case_id, host.node2_domain not in nodes_partial['names'],
+                    'the failed node was already listed in the Panel after partial success')
+            state_partial = _state_document(podman, host, case_id)
+            state_partial_nodes = {
+                entry.get('name'): entry for entry in (state_partial.get('nodes') or [])
+                if isinstance(entry, dict)
+            }
+            require(case_id, set(state_partial_nodes) == {LOCAL_NAME, NODE1_NAME},
+                    f'the state after partial success holds {sorted(state_partial_nodes)!r}')
+            node1_entry = state_partial_nodes[NODE1_NAME]
+            require(case_id, node1_entry.get('uuid') == node1_uuid
+                    and node1_entry.get('nodeDomain') == host.node_domain
+                    and node1_entry.get('realityDomain') == host.node_reality_domain,
+                    'the successful new node did not keep its UUID and SSH domain in state')
+            require(case_id, state_partial_nodes[LOCAL_NAME].get('uuid') == local_uuid,
+                    'the previously registered node changed UUID in state after the partial batch')
+            _require_revocation(podman, host.node_name, case_id)
+            _require_revocation(podman, host.node2_name, case_id)
+            _require_panel_temp_clean(podman, host, case_id)
+
+            core_node1 = _read_core(podman, host.node_name, case_id)
+            _refresh_subscriptions(partial_view, case_id)
+            previous_after_partial = [_reality_transfer(observed['saved_view'], 'xray', 'panel', core_local),
+                                      _reality_transfer(partial_view, 'xray', 'panel', core_local)]
+            new_after_partial = [
+                _reality_transfer(partial_view, 'xray', 'node', core_node1),
+                _reality_transfer(partial_view, 'mihomo', 'node', core_node1),
+            ]
+            observed.update({
+                'uuids_after_partial': {LOCAL_NAME: local_uuid, NODE1_NAME: node1_uuid},
+                'node1_uuid': node1_uuid,
+                'core_node1': core_node1,
+                'panel_names_after_partial': list(nodes_partial['names']),
+                'previous_after_partial': previous_after_partial,
+                'new_after_partial': new_after_partial,
+            })
+            # The external cause is fixed while the retry offer waits for its answer.
+            podman.exec_bash(
+                host.node2_name, 'chpasswd', input_text=f'root:{password2}\n', timeout=30,
+            )
+
+        outcome, steps = _run_wizard(
+            host, delivery['entrypoint'], prompts, case_id,
+            before_send=before_send, expected_code=0, arguments=(), driver_timeout=2400.0,
+        )
+        output = outcome.stdout
+        require(case_id, outcome.returncode == 0,
+                f'the composed wizard exited {outcome.returncode}, expected 0')
+        require(case_id, 'GoWave Auto NGINX Installation Complete' in output,
+                'the composed wizard did not finish with the completion banner')
+        require(case_id, f'Retry succeeded: {host.node2_domain}' in output,
+                'the retry of the failed node did not succeed')
+        require(case_id, 'Registered and verified in the Panel: 2 of 2.' in output,
+                'the final summary did not count both new nodes')
+        require(case_id, 'The action exited with status' not in output,
+                'the menu reported a failed action after the retry')
+        require(case_id, 'Select option [0-9/i/r/d/c/n/x]: ' in output
+                and 'GoWave Auto NGINX Manager' in output,
+                'the wizard did not return to the menu after the retry')
+        for question, expected in (
+            ('Select deployment scheme', 1), ('Panel domain (', 1),
+            ('REALITY domain (SNI;', 1), ('Cover domain', 1),
+            ('Node 1 primary domain (', 1), ('Node 1 REALITY domain (', 1),
+            ('Node 2 primary domain (', 1), ('Node 2 REALITY domain (', 2),
+        ):
+            require(case_id, output.count(question) == expected,
+                    f'the duplicate cover-domain correction changed the count of {question!r} to '
+                    f'{output.count(question)} instead of {expected}')
+        require(case_id, output.count('SSH password for ') == 3,
+                'the two new nodes did not each authenticate over SSH exactly as expected')
+        require(case_id, password1 not in output and password2 not in output
+                and 'BEGIN OPENSSH PRIVATE KEY' not in output,
+                'a secret leaked to the terminal transcript')
+        _require_revocation(podman, host.node_name, case_id)
+        _require_revocation(podman, host.node2_name, case_id)
+        _require_password_access_removed(podman, host.node_name, case_id)
+        _require_password_access_removed(podman, host.node2_name, case_id)
+        _require_panel_temp_clean(podman, host, case_id)
+
+        local_uuid = observed['local_uuid']
+        core_local = observed['core_local']
+        final_view = _panel_view(podman, distribution, panel_version, host, case_id, outcome)
+        versions = final_view.require_panel_version()
+        surface_after, nodes_after = _panel_nodes(
+            final_view, case_id, [LOCAL_NAME, NODE1_NAME, NODE2_NAME], 'after retry',
+        )
+        host.ingress_roles.add('node2')
+        require(case_id, nodes_after['uuids'][LOCAL_NAME] == local_uuid,
+                'the previously registered node changed UUID after the retry')
+        require(case_id, nodes_after['uuids'][NODE1_NAME] == observed['node1_uuid'],
+                'the successful new node changed UUID after the retry')
+        node2_uuid = nodes_after['uuids'][NODE2_NAME]
+        require(case_id, bool(node2_uuid),
+                'the retried node has no UUID in the Panel')
+        require(case_id, len(set(nodes_after['uuids'].values())) == 3,
+                'the Panel node list contains duplicate UUIDs')
+        state_after = _state_document(podman, host, case_id)
+        state_after_nodes = [entry for entry in (state_after.get('nodes') or []) if isinstance(entry, dict)]
+        state_after_by_name = {entry.get('name'): entry for entry in state_after_nodes}
+        require(case_id, len(state_after_nodes) == 3 and set(state_after_by_name) ==
+                {LOCAL_NAME, NODE1_NAME, NODE2_NAME},
+                f'the final state holds {sorted(state_after_by_name)!r}')
+        node2_entry = state_after_by_name[NODE2_NAME]
+        require(case_id, node2_entry.get('uuid') == node2_uuid
+                and node2_entry.get('nodeDomain') == host.node2_domain
+                and node2_entry.get('realityDomain') == host.node2_reality_domain,
+                'the retried node did not keep its UUID and SSH domain in state')
+        require(case_id, state_after_by_name[LOCAL_NAME].get('uuid') == local_uuid
+                and state_after_by_name[NODE1_NAME].get('uuid') == observed['node1_uuid'],
+                'an earlier node changed UUID in state after the retry')
+        require(case_id, state_after_by_name[LOCAL_NAME].get('protocolPack') == 1
+                and state_after_by_name[NODE1_NAME].get('protocolPack') == 3
+                and state_after_by_name[NODE2_NAME].get('protocolPack') == 1,
+                'the state did not keep each planned node protocol pack (1, 3, 1): '
+                + repr({name: entry.get('protocolPack') for name, entry in state_after_by_name.items()}))
+
+        core_node2 = _read_core(podman, host.node2_name, case_id)
+        _refresh_subscriptions(final_view, case_id)
+        previous_after_retry = [_reality_transfer(observed['saved_view'], 'xray', 'panel', core_local),
+                                _reality_transfer(final_view, 'xray', 'panel', core_local)]
+        node1_after_retry = [_reality_transfer(final_view, 'xray', 'node', observed['core_node1'])]
+        node2_after_retry = [
+            _reality_transfer(final_view, 'xray', 'node2', core_node2),
+            _reality_transfer(final_view, 'mihomo', 'node2', core_node2),
+        ]
+        return {
+            'delivery': delivery, 'prompts': steps, 'versions': versions, 'exit': outcome.returncode,
+            'uuids_before': observed['uuids_before'],
+            'uuids_after_partial': observed['uuids_after_partial'],
+            'uuids_after_retry': {
+                LOCAL_NAME: local_uuid, NODE1_NAME: observed['node1_uuid'], NODE2_NAME: node2_uuid,
+            },
+            'previous_node': LOCAL_NAME, 'previous_uuid_preserved': True,
+            'node1_name': NODE1_NAME, 'node1_uuid': observed['node1_uuid'],
+            'node2_name': NODE2_NAME, 'node2_uuid': node2_uuid,
+            'duplicate_cover_question_repeated': output.count('Node 2 REALITY domain ('),
+            'earlier_questions_unchanged': True,
+            'partial_summary': 'Registered and verified in the Panel: 1 of 2.',
+            'failed_phase': 'authorise', 'failed_reason': observed['failed_reason'],
+            'retry_only_failed_node': True, 'retry_succeeded': True,
+            'returned_to_menu': True,
+            'panel_names_after_partial': observed['panel_names_after_partial'],
+            'panel_names_after_retry': list(nodes_after['names']),
+            'no_duplicate_nodes': True,
+            'ssh_domains': [host.node_domain, host.node2_domain],
+            'names_with_spaces': [NODE1_NAME, NODE2_NAME],
+            'previous_traffic_before': observed['previous_before'],
+            'previous_traffic_after_partial': observed['previous_after_partial'],
+            'new_traffic_after_partial': observed['new_after_partial'],
+            'previous_traffic_after_retry': previous_after_retry,
+            'node1_traffic_after_retry': node1_after_retry,
+            'node2_traffic_after_retry': node2_after_retry,
+            'temporary_access_revoked': True, 'no_secret_leak': True,
+        }
+    except BaseException as error:
+        failure = error
+        raise
+    finally:
+        try:
+            _withdraw_prepared_passwords(podman, host, case_id)
+        except Exception:
+            if failure is None:
+                raise
 
 
 class ComposedWizardTopology(topology.MultiNodeTopology):
@@ -483,79 +949,6 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
     return evidence
 
 
-def _wizard_panel_body(podman, host, product, delivery):
-    fingerprint, password = cascade_initial.prepare_ssh(host)
-    prompt = terminal_driver.Prompt
-    prompts = [
-        prompt('language', r'Select language / Выберите язык \[en/ru\]: ', 'en'),
-        prompt('deployment', r'Select deployment scheme[^\n]*\n(?:[^\n]*\n)+?> ', '2'),
-        prompt('panel', r'Panel domain \([^\n]*\): ', host.panel_domain),
-        prompt('cover-sni', r'REALITY domain \(SNI;[^\n]*\): ', host.reality_domain),
-        prompt('email', r"Email for Let's Encrypt notices \(not the Panel login\): ", host.admin_email),
-        prompt('remote-count', r'How many remote nodes should be onboarded\? ', '1'),
-        prompt('remote', r'Node 1 primary domain \([^\n]*\): ', host.node_domain),
-        prompt('duplicate-remote-reality', r'Node 1 REALITY domain \(the REALITY SNI\): ', host.reality_domain),
-        prompt('correct-remote-reality',
-               rf'{re.escape(host.reality_domain)} is already used by [^\n]+ in this plan\.\s*'
-               r'Node 1 REALITY domain \(the REALITY SNI\): ', host.node_reality_domain),
-        prompt('node1-protocol-pack', PACK_PROMPT, '1'),
-        prompt('remote-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
-        prompt('shared-domain', r'Do all servers share one registered domain\? \[y/N\]: ', 'n'),
-        prompt('client-routing', r'Choose 1-3 \[1\]: ', '1'),
-        prompt('apply', r'Choose an action: ', '1'),
-        prompt('ssh-fingerprint', r'Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ',
-               fingerprint, timeout_seconds=600),
-        prompt('ssh-password', r'SSH password for [^\n]*: ', password, secret=True),
-        prompt('remote-country', r'(?:Enter the two-letter code of its exit country|Press Enter to confirm, or type a two-letter country code): ',
-               'DE', timeout_seconds=180),
-        prompt('remote-name', r'Node name in the Panel and subscriptions \([^\n]*\): ', NODE1_NAME),
-    ]
-    case_id = PANEL_ONLY_CASE_ID
-    product.outcome, steps = _run_wizard(host, delivery['entrypoint'], prompts, case_id,
-                                         expected_code=0)
-    for question, count in (('Select deployment scheme', 1), ('Panel domain (', 1),
-                            ('Node 1 primary domain (', 1), ('Node 1 REALITY domain (', 2)):
-        require(case_id, product.outcome.stdout.count(question) == count,
-                f'correcting the duplicate domain changed the number of questions for {question}')
-    versions = product.require_panel_version()
-    surface = aio.panel_probe(product, case_id, 'surface')
-    login = surface['login']['status']
-    inventory = surface['surface']
-    nodes = inventory['nodes']
-    require(case_id, login == 200 and nodes['status'] == 200 and nodes['count'] == 1,
-            'administrator login did not expose exactly one registered remote node')
-    node_uuid = nodes['uuids'].get(NODE1_NAME)
-    require(case_id, bool(node_uuid) and nodes['endpoints'] == [f'{host.plan.node_ip}:3002'],
-            'Panel did not retain the node name with spaces and the resolved SSH address')
-    require(case_id, f'registered and verified in the Panel (uuid {node_uuid})' in product.outcome.stdout,
-            'the wizard did not report the same node UUID as the Panel')
-    require(case_id, inventory['default_user']['status'] == 200,
-            'the default-user was not returned by the real Panel')
-    require(case_id, 'local-protocol-pack' not in steps,
-            'the Panel-only wizard asked a local protocol-pack question')
-    state = _state_document(podman, host, case_id)
-    state_nodes = [entry for entry in (state.get('nodes') or []) if isinstance(entry, dict)]
-    require(case_id, len(state_nodes) == 1
-            and state_nodes[0].get('protocolPack') == 1
-            and state_nodes[0].get('uuid') == node_uuid,
-            'the Panel-only state did not record the remote node pack 1 against its UUID')
-    host_shape = panel_only.case_host_shape(product)
-    _require_revocation(podman, host.node_name, case_id)
-    _require_password_access_removed(podman, host.node_name, case_id)
-    product.case_topology = matrix.MULTI_NODE
-    _refresh_subscriptions(product, case_id)
-    core = _read_core(podman, host.node_name, case_id)
-    transfers = []
-    for inbound, client in matrix.tuples(product.matrix, 1):
-        facts = _matrix_transfer(product, inbound, client, node='node', deployed_core=core)
-        transfers.append({key: facts[key] for key in ('client', 'inbound', 'status', 'source_ip')})
-    return {'delivery': delivery, 'prompts': steps, 'versions': versions, 'login_status': login,
-            'node_count': nodes['count'], 'node_uuid': node_uuid, 'resolved_ssh_endpoint': nodes['endpoints'][0],
-            'traffic_listeners': host_shape['traffic_listeners'],
-            'udp_443_listeners': host_shape['udp_443_listeners'], 'temporary_access_revoked': True,
-            'transfers': transfers}
-
-
 def partial_onboarding(context: RunContext, distribution: str, panel_version: str | None) -> dict:
     case_id = PARTIAL_SUCCESS_CASE_ID
     isolated, podman, host, product, delivery = _panel_only_stand(
@@ -564,121 +957,6 @@ def partial_onboarding(context: RunContext, distribution: str, panel_version: st
     evidence = wizard_partial(isolated, podman, host, product, delivery, distribution, panel_version)
     require(case_id, not isolated.run_cleanup(), 'could not clean up partial installation stand')
     return evidence
-
-
-def _wizard_partial_body(isolated, podman, host, product, delivery, distribution, panel_version):
-    case_id = PARTIAL_SUCCESS_CASE_ID
-    fingerprint, password = cascade_initial.prepare_ssh(host)
-    failed_container = isolated.resource_name('node-refused')
-    failed_domains = (topology.NODE2_DOMAIN, topology.NODE2_REALITY_DOMAIN)
-    failed_address = host.plan.second_node_ip
-    if not hasattr(host, 'remote2'):
-        host.start_secondary_node(failed_container, failed_address, failed_domains)
-        target_image.assert_clean(podman, failed_container)
-        host.add_dns_records({domain: {'A': [failed_address]} for domain in failed_domains})
-    else:
-        host.remote2.run('set -eu; test ! -e /opt/gowave; test ! -e /opt/gowave-node; '
-                         'test ! -e /etc/nginx; test ! -e /usr/local/bin/xray').check_returncode()
-    wrong_fingerprint, _ = cascade_initial.prepare_ssh(host, container=failed_container)
-    require(case_id, wrong_fingerprint != fingerprint,
-            'duplicate host keys would not exercise the refusal')
-    prompt = terminal_driver.Prompt
-    prompts = [
-        prompt('language', r'Select language / Выберите язык \[en/ru\]: ', 'en'),
-        prompt('deployment', r'Select deployment scheme[^\n]*\n(?:[^\n]*\n)+?> ', '2'),
-        prompt('panel', r'Panel domain \([^\n]*\): ', host.panel_domain),
-        prompt('cover-sni', r'REALITY domain \(SNI;[^\n]*\): ', host.reality_domain),
-        prompt('email', r"Email for Let's Encrypt notices \(not the Panel login\): ", host.admin_email),
-        prompt('remote-count', r'How many remote nodes should be onboarded\? ', '2'),
-        prompt('remote', r'Node 1 primary domain \([^\n]*\): ', host.node_domain),
-        prompt('duplicate-remote-reality', r'Node 1 REALITY domain \(the REALITY SNI\): ', host.reality_domain),
-        prompt('correct-remote-reality',
-               rf'{re.escape(host.reality_domain)} is already used by [^\n]+ in this plan\.\s*'
-               r'Node 1 REALITY domain \(the REALITY SNI\): ', host.node_reality_domain),
-        prompt('node1-protocol-pack', PACK_PROMPT, '1'),
-        prompt('remote-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
-        prompt('second-domain', r'Node 2 primary domain \([^\n]*\): ', failed_domains[0]),
-        prompt('second-reality', r'Node 2 REALITY domain \(the REALITY SNI\): ', failed_domains[1]),
-        prompt('node2-protocol-pack', PACK_PROMPT, '1'),
-        prompt('second-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
-        prompt('shared-domain', r'Do all servers share one registered domain\? \[y/N\]: ', 'n'),
-        prompt('client-routing', r'Choose 1-3 \[1\]: ', '1'),
-        prompt('cascade', r'Configure Cascade routing between nodes now\? \[y/N\]: ', 'n'),
-        prompt('apply', r'Choose an action: ', '1'),
-        prompt('ssh-fingerprint', r'Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ',
-               fingerprint, timeout_seconds=600),
-        prompt('ssh-password', r'SSH password for [^\n]*: ', password, secret=True),
-        prompt('remote-country', r'(?:Enter the two-letter code of its exit country|Press Enter to confirm, or type a two-letter country code): ',
-               'DE', timeout_seconds=180),
-        prompt('remote-name', r'Node name in the Panel and subscriptions \([^\n]*\): ', NODE1_NAME),
-        prompt('refused-fingerprint', r'Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ',
-               fingerprint, timeout_seconds=600),
-        prompt('skip-retry', r'Some nodes failed\. Select a node to retry, or skip:\s*'
-               rf'1\) {re.escape(failed_domains[0])}\s*2\) Skip retry for all failed nodes\s*Choice: ', '2'),
-    ]
-    product.outcome, steps = _run_wizard(host, delivery['entrypoint'], prompts, case_id,
-                                         expected_code=2)
-    output = product.outcome.stdout
-    status = product.outcome.returncode
-    failed_reason = f'The fingerprint does not match; refusing to authorise a key on {failed_domains[0]}.'
-    require(case_id, status == 2, f'the partial install exited {status}, expected the partial-success code 2')
-    require(case_id, failed_reason in output,
-            'the declined fingerprint did not stop authorization on the second host')
-    require(case_id, '=== Node Onboarding Summary ===' in output,
-            'the partial run did not print the per-node summary')
-    require(case_id, f'{failed_domains[0]}: failed (phase: confirm_fingerprint, reason: {failed_reason}' in output,
-            'the failed node summary did not carry its target, phase and reason')
-    require(case_id, 'Registered and verified in the Panel: 1 of 2.' in output,
-            'the batch did not disclose exactly one successful registration')
-    require(case_id, output.count('SSH password for ') == 1,
-            'password was requested for a host whose fingerprint was declined')
-    require(case_id, password not in output, 'password leaked to the terminal transcript')
-    require(case_id, 'BEGIN OPENSSH PRIVATE KEY' not in output,
-            'private key material leaked to the terminal transcript')
-    _require_revocation(podman, failed_container, case_id)
-    _require_password_access_removed(podman, failed_container, case_id)
-    _require_panel_temp_clean(podman, host, case_id)
-    view = _panel_view(podman, distribution, panel_version, host, case_id, product.outcome)
-    versions = view.require_panel_version()
-    surface, nodes = _panel_nodes(view, case_id, [NODE1_NAME], 'after partial success')
-    node_uuid = nodes['uuids'][NODE1_NAME]
-    require(case_id, nodes['connected'].get(NODE1_NAME) is True,
-            'the successful sibling is not connected in the Panel')
-    require(case_id, NODE1_NAME in output and f'{host.node_domain}: registered and verified in the Panel (uuid {node_uuid})' in output,
-            'the successful name, SSH domain or UUID did not match the Panel')
-    require(case_id, nodes['endpoints'] == [f'{host.plan.node_ip}:3002'],
-            'Panel did not retain the resolved SSH address of the successful node')
-    state = _state_document(podman, host, case_id)
-    state_nodes = [entry for entry in (state.get('nodes') or []) if isinstance(entry, dict)]
-    require(case_id, len(state_nodes) == 1
-            and state_nodes[0].get('name') == NODE1_NAME
-            and state_nodes[0].get('uuid') == node_uuid
-            and state_nodes[0].get('nodeDomain') == host.node_domain
-            and state_nodes[0].get('realityDomain') == host.node_reality_domain
-            and state_nodes[0].get('protocolPack') == 1,
-            'the deployment state did not retain the successful node, its name, pack and SSH domain')
-    require(case_id, failed_domains[0] not in nodes['names']
-            and failed_domains[0] not in [entry.get('name') for entry in state_nodes],
-            'the failed node was recorded as registered')
-    _require_revocation(podman, host.node_name, case_id)
-    _require_password_access_removed(podman, host.node_name, case_id)
-    core = _read_core(podman, host.node_name, case_id)
-    _refresh_subscriptions(view, case_id)
-    receipts = []
-    for inbound, client in matrix.tuples(view.matrix, 1):
-        fact = _matrix_transfer(view, inbound, client, node='node', deployed_core=core)
-        receipts.append({key: fact[key] for key in ('client', 'inbound', 'status', 'source_ip')})
-    return {'delivery': delivery, 'prompts': steps, 'versions': versions,
-            'exit': status, 'partial_success_exit_code': status,
-            'failed_node': failed_domains[0], 'failed_phase': 'confirm_fingerprint',
-            'failed_reason': failed_reason,
-            'summary': 'Registered and verified in the Panel: 1 of 2.',
-            'successful_sibling': NODE1_NAME, 'successful_sibling_connected': True,
-            'panel_node_names': list(nodes['names']), 'node_uuid': node_uuid,
-            'uuids_after_partial': {NODE1_NAME: node_uuid}, 'ssh_domain': host.node_domain,
-            'selective_retry_named_only_the_failed_node': True,
-            'temporary_access_revoked': True, 'no_secret_leak': True,
-            'transfers': receipts}
 
 
 def composed_wizard(context: RunContext, distribution: str, panel_version: str | None) -> dict:
@@ -706,280 +984,6 @@ def composed_wizard(context: RunContext, distribution: str, panel_version: str |
     evidence = wizard_flow(podman, host, delivery, distribution, panel_version)
     require(case_id, not isolated.run_cleanup(), 'could not clean up composed wizard stand')
     return evidence
-
-
-def _wizard_flow_body(podman, host, delivery, distribution, panel_version):
-    case_id = WIZARD_FLOW_CASE_ID
-    fingerprint1, password1 = cascade_initial.prepare_ssh(host)
-    fingerprint2, password2 = cascade_initial.prepare_ssh(host, container=host.node2_name)
-    require(case_id, fingerprint1 != fingerprint2,
-            'the two planned hosts share a host key, so their fingerprints do not tell them apart')
-    broken_password = secrets.token_urlsafe(32)
-    podman.exec_bash(
-        host.node2_name, 'chpasswd', input_text=f'root:{broken_password}\n', timeout=30,
-    )
-
-    prompt = terminal_driver.Prompt
-    country = (
-        r'(?:Enter the two-letter code of its exit country|'
-        r'Press Enter to confirm, or type a two-letter country code): '
-    )
-    prompts = [
-        prompt('language', r'Select language / Выберите язык \[en/ru\]: ', 'en'),
-        prompt('menu-install', r'Select option \[0-9/i/r/d/c/n/x\]: ', '2'),
-        prompt('deployment', r'Select deployment scheme[^\n]*\n(?:[^\n]*\n)+?> ', '3'),
-        prompt('panel', r'Panel domain \([^\n]*\): ', host.panel_domain),
-        prompt('local-reality', r'REALITY domain \(SNI;[^\n]*\): ', host.reality_domain),
-        prompt('local-protocol-pack', PACK_PROMPT, '1'),
-        prompt('cover', r'Cover domain (?:\[[^\n]*\]|\([^\n]*\)): ', topology.COVER_DOMAIN),
-        prompt('email', r"Email for Let's Encrypt notices \(not the Panel login\): ", host.admin_email),
-        prompt('local-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
-        prompt('remote-count', r'How many remote nodes should be onboarded\? ', '2'),
-        prompt('node1-domain', r'Node 1 primary domain \([^\n]*\): ', host.node_domain),
-        prompt('node1-reality', r'Node 1 REALITY domain \(the REALITY SNI\): ', host.node_reality_domain),
-        prompt('node1-protocol-pack', PACK_PROMPT, '3'),
-        prompt('node1-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
-        prompt('node2-domain', r'Node 2 primary domain \([^\n]*\): ', host.node2_domain),
-        prompt('node2-duplicate-reality', r'Node 2 REALITY domain \(the REALITY SNI\): ',
-               host.node_reality_domain),
-        prompt('node2-correct-reality',
-               rf'{re.escape(host.node_reality_domain)} is already used by [^\n]+ in this plan\.\s*'
-               r'Node 2 REALITY domain \(the REALITY SNI\): ', host.node2_reality_domain),
-        prompt('node2-protocol-pack', PACK_PROMPT, '1'),
-        prompt('node2-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
-        prompt('shared-domain', r'Do all servers share one registered domain\? \[y/N\]: ', 'n'),
-        prompt('client-routing', r'Choose 1-3 \[1\]: ', '1'),
-        prompt('cascade', r'Configure Cascade routing between nodes now\? \[y/N\]: ', 'n'),
-        prompt('apply', r'Choose an action: ', '1'),
-        prompt('local-country', country, 'NL', timeout_seconds=600),
-        prompt('local-name', r'Node name in the Panel and subscriptions \([^\n]*\): ', LOCAL_NAME),
-        prompt('node1-fingerprint', r'Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ',
-               fingerprint1, timeout_seconds=600),
-        prompt('node1-password', r'SSH password for [^\n]*: ', password1, secret=True),
-        prompt('node1-country', country, 'DE', timeout_seconds=180),
-        prompt('node1-name', r'Node name in the Panel and subscriptions \([^\n]*\): ', NODE1_NAME),
-        prompt('node2-fingerprint', r'Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ',
-               fingerprint2, timeout_seconds=600),
-        prompt('node2-password', r'SSH password for [^\n]*: ', password2, secret=True),
-        prompt('retry-offer', r'Some nodes failed\. Select a node to retry, or skip:\s*'
-               rf'1\) {re.escape(host.node2_domain)}\s*2\) Skip retry for all failed nodes\s*Choice: ',
-               '1', timeout_seconds=600),
-        prompt('retry-confirm', rf'Retry onboarding for {re.escape(host.node2_domain)} now\? \[y/N\]: ', 'y'),
-        prompt('retry-fingerprint', r'Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ',
-               fingerprint2, timeout_seconds=600),
-        prompt('retry-password', r'SSH password for [^\n]*: ', password2, secret=True),
-        prompt('retry-country', country, 'DE', timeout_seconds=180),
-        prompt('retry-name', r'Node name in the Panel and subscriptions \([^\n]*\): ', NODE2_NAME),
-        prompt('menu-return', r'Press Enter to return to the menu: ', '', timeout_seconds=1800),
-        prompt('menu-exit', r'Select option \[0-9/i/r/d/c/n/x\]: ', '0', timeout_seconds=300),
-    ]
-    observed = {}
-
-    def before_send(current, terminal):
-        if current.name == 'node1-fingerprint':
-            before_view = _panel_view(podman, distribution, panel_version, host, case_id)
-            surface_before, nodes_before = _panel_nodes(
-                before_view, case_id, [LOCAL_NAME], 'before remote onboarding',
-            )
-            local_uuid = nodes_before['uuids'][LOCAL_NAME]
-            state_before = _state_document(podman, host, case_id)
-            state_before_nodes = [
-                entry for entry in (state_before.get('nodes') or []) if isinstance(entry, dict)
-            ]
-            require(case_id, len(state_before_nodes) == 1
-                    and state_before_nodes[0].get('name') == LOCAL_NAME
-                    and state_before_nodes[0].get('uuid') == local_uuid,
-                    'the deployment state before remote onboarding does not match the Panel')
-            core_local = _read_core(podman, host.target_name, case_id)
-            _refresh_subscriptions(before_view, case_id)
-            previous_before = [_reality_transfer(before_view, 'xray', 'panel', core_local)]
-            observed.update({
-                'local_uuid': local_uuid,
-                'core_local': core_local,
-                'uuids_before': {LOCAL_NAME: local_uuid},
-                'previous_before': previous_before, 'saved_view': before_view,
-            })
-            return
-        if current.name != 'retry-offer':
-            return
-        transcript = terminal.transcript()
-        failed_reason = (
-            f'Could not install the expiry timer on {host.plan.second_node_ip}; no key was authorised.'
-        )
-        require(case_id, 'Registered and verified in the Panel: 1 of 2.' in transcript,
-                'the first pass did not disclose the partial-success tally')
-        require(case_id,
-                f'{host.node2_domain}: failed (phase: authorise, reason: {failed_reason})' in transcript,
-                'the failed node summary did not carry its target, phase and reason')
-        require(case_id, f'1) {host.node2_domain}' in transcript
-                and f'1) {host.node_domain}' not in transcript,
-                'the retry list did not contain only the failed node')
-        observed['failed_reason'] = failed_reason
-
-        local_uuid = observed['local_uuid']
-        core_local = observed['core_local']
-        partial_view = _panel_view(podman, distribution, panel_version, host, case_id)
-        surface_partial, nodes_partial = _panel_nodes(
-            partial_view, case_id, [LOCAL_NAME, NODE1_NAME], 'after partial success',
-        )
-        host.ingress_roles.add('node')
-        require(case_id, nodes_partial['uuids'][LOCAL_NAME] == local_uuid,
-                'the previously registered node changed UUID after the partial batch')
-        node1_uuid = nodes_partial['uuids'][NODE1_NAME]
-        require(case_id, host.node2_domain not in nodes_partial['names'],
-                'the failed node was already listed in the Panel after partial success')
-        state_partial = _state_document(podman, host, case_id)
-        state_partial_nodes = {
-            entry.get('name'): entry for entry in (state_partial.get('nodes') or [])
-            if isinstance(entry, dict)
-        }
-        require(case_id, set(state_partial_nodes) == {LOCAL_NAME, NODE1_NAME},
-                f'the state after partial success holds {sorted(state_partial_nodes)!r}')
-        node1_entry = state_partial_nodes[NODE1_NAME]
-        require(case_id, node1_entry.get('uuid') == node1_uuid
-                and node1_entry.get('nodeDomain') == host.node_domain
-                and node1_entry.get('realityDomain') == host.node_reality_domain,
-                'the successful new node did not keep its UUID and SSH domain in state')
-        require(case_id, state_partial_nodes[LOCAL_NAME].get('uuid') == local_uuid,
-                'the previously registered node changed UUID in state after the partial batch')
-        _require_revocation(podman, host.node_name, case_id)
-        _require_revocation(podman, host.node2_name, case_id)
-        _require_panel_temp_clean(podman, host, case_id)
-
-        core_node1 = _read_core(podman, host.node_name, case_id)
-        _refresh_subscriptions(partial_view, case_id)
-        previous_after_partial = [_reality_transfer(observed['saved_view'], 'xray', 'panel', core_local),
-                                  _reality_transfer(partial_view, 'xray', 'panel', core_local)]
-        new_after_partial = [
-            _reality_transfer(partial_view, 'xray', 'node', core_node1),
-            _reality_transfer(partial_view, 'mihomo', 'node', core_node1),
-        ]
-        observed.update({
-            'uuids_after_partial': {LOCAL_NAME: local_uuid, NODE1_NAME: node1_uuid},
-            'node1_uuid': node1_uuid,
-            'core_node1': core_node1,
-            'panel_names_after_partial': list(nodes_partial['names']),
-            'previous_after_partial': previous_after_partial,
-            'new_after_partial': new_after_partial,
-        })
-        # The external cause is fixed while the retry offer waits for its answer.
-        podman.exec_bash(
-            host.node2_name, 'chpasswd', input_text=f'root:{password2}\n', timeout=30,
-        )
-
-    outcome, steps = _run_wizard(
-        host, delivery['entrypoint'], prompts, case_id,
-        before_send=before_send, expected_code=0, arguments=(), driver_timeout=2400.0,
-    )
-    output = outcome.stdout
-    require(case_id, outcome.returncode == 0,
-            f'the composed wizard exited {outcome.returncode}, expected 0')
-    require(case_id, 'GoWave Auto NGINX Installation Complete' in output,
-            'the composed wizard did not finish with the completion banner')
-    require(case_id, f'Retry succeeded: {host.node2_domain}' in output,
-            'the retry of the failed node did not succeed')
-    require(case_id, 'Registered and verified in the Panel: 2 of 2.' in output,
-            'the final summary did not count both new nodes')
-    require(case_id, 'The action exited with status' not in output,
-            'the menu reported a failed action after the retry')
-    require(case_id, 'Select option [0-9/i/r/d/c/n/x]: ' in output
-            and 'GoWave Auto NGINX Manager' in output,
-            'the wizard did not return to the menu after the retry')
-    for question, expected in (
-        ('Select deployment scheme', 1), ('Panel domain (', 1),
-        ('REALITY domain (SNI;', 1), ('Cover domain', 1),
-        ('Node 1 primary domain (', 1), ('Node 1 REALITY domain (', 1),
-        ('Node 2 primary domain (', 1), ('Node 2 REALITY domain (', 2),
-    ):
-        require(case_id, output.count(question) == expected,
-                f'the duplicate cover-domain correction changed the count of {question!r} to '
-                f'{output.count(question)} instead of {expected}')
-    require(case_id, output.count('SSH password for ') == 3,
-            'the two new nodes did not each authenticate over SSH exactly as expected')
-    require(case_id, password1 not in output and password2 not in output
-            and 'BEGIN OPENSSH PRIVATE KEY' not in output,
-            'a secret leaked to the terminal transcript')
-    _require_revocation(podman, host.node_name, case_id)
-    _require_revocation(podman, host.node2_name, case_id)
-    _require_password_access_removed(podman, host.node_name, case_id)
-    _require_password_access_removed(podman, host.node2_name, case_id)
-    _require_panel_temp_clean(podman, host, case_id)
-
-    local_uuid = observed['local_uuid']
-    core_local = observed['core_local']
-    final_view = _panel_view(podman, distribution, panel_version, host, case_id, outcome)
-    versions = final_view.require_panel_version()
-    surface_after, nodes_after = _panel_nodes(
-        final_view, case_id, [LOCAL_NAME, NODE1_NAME, NODE2_NAME], 'after retry',
-    )
-    host.ingress_roles.add('node2')
-    require(case_id, nodes_after['uuids'][LOCAL_NAME] == local_uuid,
-            'the previously registered node changed UUID after the retry')
-    require(case_id, nodes_after['uuids'][NODE1_NAME] == observed['node1_uuid'],
-            'the successful new node changed UUID after the retry')
-    node2_uuid = nodes_after['uuids'][NODE2_NAME]
-    require(case_id, bool(node2_uuid),
-            'the retried node has no UUID in the Panel')
-    require(case_id, len(set(nodes_after['uuids'].values())) == 3,
-            'the Panel node list contains duplicate UUIDs')
-    state_after = _state_document(podman, host, case_id)
-    state_after_nodes = [entry for entry in (state_after.get('nodes') or []) if isinstance(entry, dict)]
-    state_after_by_name = {entry.get('name'): entry for entry in state_after_nodes}
-    require(case_id, len(state_after_nodes) == 3 and set(state_after_by_name) ==
-            {LOCAL_NAME, NODE1_NAME, NODE2_NAME},
-            f'the final state holds {sorted(state_after_by_name)!r}')
-    node2_entry = state_after_by_name[NODE2_NAME]
-    require(case_id, node2_entry.get('uuid') == node2_uuid
-            and node2_entry.get('nodeDomain') == host.node2_domain
-            and node2_entry.get('realityDomain') == host.node2_reality_domain,
-            'the retried node did not keep its UUID and SSH domain in state')
-    require(case_id, state_after_by_name[LOCAL_NAME].get('uuid') == local_uuid
-            and state_after_by_name[NODE1_NAME].get('uuid') == observed['node1_uuid'],
-            'an earlier node changed UUID in state after the retry')
-    require(case_id, state_after_by_name[LOCAL_NAME].get('protocolPack') == 1
-            and state_after_by_name[NODE1_NAME].get('protocolPack') == 3
-            and state_after_by_name[NODE2_NAME].get('protocolPack') == 1,
-            'the state did not keep each planned node protocol pack (1, 3, 1): '
-            + repr({name: entry.get('protocolPack') for name, entry in state_after_by_name.items()}))
-
-    core_node2 = _read_core(podman, host.node2_name, case_id)
-    _refresh_subscriptions(final_view, case_id)
-    previous_after_retry = [_reality_transfer(observed['saved_view'], 'xray', 'panel', core_local),
-                            _reality_transfer(final_view, 'xray', 'panel', core_local)]
-    node1_after_retry = [_reality_transfer(final_view, 'xray', 'node', observed['core_node1'])]
-    node2_after_retry = [
-        _reality_transfer(final_view, 'xray', 'node2', core_node2),
-        _reality_transfer(final_view, 'mihomo', 'node2', core_node2),
-    ]
-    return {
-        'delivery': delivery, 'prompts': steps, 'versions': versions, 'exit': outcome.returncode,
-        'uuids_before': observed['uuids_before'],
-        'uuids_after_partial': observed['uuids_after_partial'],
-        'uuids_after_retry': {
-            LOCAL_NAME: local_uuid, NODE1_NAME: observed['node1_uuid'], NODE2_NAME: node2_uuid,
-        },
-        'previous_node': LOCAL_NAME, 'previous_uuid_preserved': True,
-        'node1_name': NODE1_NAME, 'node1_uuid': observed['node1_uuid'],
-        'node2_name': NODE2_NAME, 'node2_uuid': node2_uuid,
-        'duplicate_cover_question_repeated': output.count('Node 2 REALITY domain ('),
-        'earlier_questions_unchanged': True,
-        'partial_summary': 'Registered and verified in the Panel: 1 of 2.',
-        'failed_phase': 'authorise', 'failed_reason': observed['failed_reason'],
-        'retry_only_failed_node': True, 'retry_succeeded': True,
-        'returned_to_menu': True,
-        'panel_names_after_partial': observed['panel_names_after_partial'],
-        'panel_names_after_retry': list(nodes_after['names']),
-        'no_duplicate_nodes': True,
-        'ssh_domains': [host.node_domain, host.node2_domain],
-        'names_with_spaces': [NODE1_NAME, NODE2_NAME],
-        'previous_traffic_before': observed['previous_before'],
-        'previous_traffic_after_partial': observed['previous_after_partial'],
-        'new_traffic_after_partial': observed['new_after_partial'],
-        'previous_traffic_after_retry': previous_after_retry,
-        'node1_traffic_after_retry': node1_after_retry,
-        'node2_traffic_after_retry': node2_after_retry,
-        'temporary_access_revoked': True, 'no_secret_leak': True,
-    }
 
 
 def _require_revocation(podman: Podman, container: str, case_id: str) -> None:
