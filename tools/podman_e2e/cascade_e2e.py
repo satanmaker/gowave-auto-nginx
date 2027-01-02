@@ -1158,6 +1158,11 @@ def _exercise_pair_routes(product: Any, host: Any) -> Dict[str, Any]:
                     else:
                         require(PO_PAIR_CASE_ID, not direct_remarks_here,
                                 f"{cascade_id} cascade-only unexpectedly carries direct right: {remarks!r}")
+                        for preset in presets:
+                            preset_remarks = _subscription_remarks(raws[preset])
+                            require(PO_PAIR_CASE_ID,
+                                    not [r for r in preset_remarks if "→" not in r and "VLESS-REALITY" in r],
+                                    f"{cascade_id} {preset} cascade-only unexpectedly carries direct right: {preset_remarks!r}")
                     for preset in presets:
                         raw = raws[preset]
                         for binary in binaries:
@@ -2066,7 +2071,8 @@ def _auto_runtime_env(host: Any, *, draft: bool = False) -> Dict[str, str]:
 def _auto_terminal_argv(
     host: Any, entrypoint: str, arguments: Sequence[str], *, draft: bool = False,
 ) -> List[str]:
-    environment = _auto_runtime_env(host, draft=draft)
+    environment = dict(host.install_environment())
+    environment.update(_auto_runtime_env(host, draft=draft))
     if getattr(host, "operator", None) is not None:
         command = shlex.join([
             "env", *(f"{key}={value}" for key, value in sorted(environment.items())),
