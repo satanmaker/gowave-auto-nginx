@@ -385,6 +385,23 @@ assert any(isinstance(o, dict) and o.get('tag') == 'foreign-live-exit'
 print('foreign_live_set')
 '''
 
+_WAIT_NODES = r'''
+(_, username, _), _ = read_note(url, root / 'note')
+admin = GoWaveClient()
+admin.login(username, read_document(root / 'password')[0])
+import time
+deadline = time.monotonic() + 120
+while time.monotonic() < deadline:
+    nodes = admin.list_nodes()
+    if nodes and all(node.get('isConnected') is True and node.get('isXrayRunning', True) is not False
+                     for node in nodes):
+        print('nodes_connected')
+        break
+    time.sleep(2)
+else:
+    raise AssertionError('nodes did not reconnect after foreign profile restore')
+'''
+
 _LIVE_FOREIGN_RESTORE = r'''
 (_, username, _), _ = read_note(url, root / 'note')
 admin = GoWaveClient()
@@ -614,7 +631,7 @@ print('legacy_vnext_verified')
                     'refused live foreign reapply mutated state.json')
             access(_LIVE_FOREIGN_RESTORE, 'restore original Entry profile after foreign refusal')
             run('bash /repo/gowave-auto.sh cascade reapply pair-cas --yes', 'reapply pair after foreign restore', 120)
-            cascade.wait_for_node_sync(product)
+            access(_WAIT_NODES, 'wait for nodes after foreign restore')
             access(_VERIFY_SNAPSHOT, 'preserved Host Mapper, ports, links and rights after refusal checks')
         finally:
             backup('restore', 'original')

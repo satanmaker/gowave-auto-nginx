@@ -1948,7 +1948,7 @@ entries:
   path: tools/podman_e2e/cascade_upgrade.py
   location: case_po_cascade_upgrade
   kind: function
-  fingerprint: ca2df8f852dcc3c4b884ba4bc0c1855e40fc7350486a0cd808b2d9aeb7b1351c
+  fingerprint: b0ecaf82290ffc4f543a1dff3cc0c8e35de86786ef1b8cab4551deac94a1a39b
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-UPGRADE: Use the previous installer to compile the grants, then exercise
     the candidate and its restore..'
