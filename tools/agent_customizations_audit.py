@@ -26,8 +26,8 @@ POLICY = {'minDiskFreeGiB': 4, 'warnPodmanFreeGiB': 8, 'minMemAvailableGiB': 2,
 COPIES = 'bash-change/scripts/payload_copies.py'
 SUMMARY = 'podman-triage/scripts/run_summary.py'
 COMPACT = {'acceptance-case', 'bash-change', 'podman-run', 'podman-triage', 'python-harness'}
-MANIFEST_SHA = '46ff61262d121e97a62468dc6dd4e8309c0d388548d349ba4269da6357d6f4a2'
-START_SHA = '70dc84f6c659139c14001e1089811bc37d66965213e1ac97d0cc6c8ba02a7fb4'
+MANIFEST_SHA = 'a05cb35f00ec3fa0e572390a660b646c9b72aece6767c5fb2b42dabecd072357'
+START_SHA = '1fe532382cd169c01ffabde1d54d023f2fda1b85288e7ebbae85978c7a02370e'
 CLEANUP = re.compile(r'^## Cleanup[ \t]*$', re.M)
 PRESCRIPTION = re.compile(
     r'^#{1,6}\s+(?:модульн\w*\s+)?(?:TDD|test-driven development|unit tests?|модульн\w+ тест\w*)\b'
@@ -455,7 +455,9 @@ def hook_journey(root, memory, tmpdir, hooks=None):
         subprocess.run([*git, 'commit', '-qm', 'base'], check=True)
     revision = subprocess.check_output([*git, 'rev-parse', 'HEAD'], text=True).strip()
     merge = f'gh pr merge 1 --squash --match-head-commit {revision}'
-    command(merge, 'allow')
+    command(merge, 'deny', 'номер рабочего PR')
+    command(merge.replace('--match-head-commit', '--delete-branch --repo example/project --match-head-commit'),
+            'deny', 'Не подтверждены')
     subprocess.run([*git, 'commit', '--allow-empty', '-qm', 'next'], check=True)
     command(merge, 'deny', 'не совпадает с HEAD')
     privacy_repo = tmpdir / 'privacy-repo'

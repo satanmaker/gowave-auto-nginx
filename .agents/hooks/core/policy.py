@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .events import Decision, Event
 from . import privacy
+from .merge_gate import working_pr
 from .resources import heavy, matrix, resource_rule
 from .secrets import here_literal, leaks, prints_literal
 from .state import session
@@ -234,6 +235,7 @@ def policy_rule(root, exe, args, workspace, opts):
                 return Decision('deny', 'Ветка проекта не соответствует методу слияния')
         if release:
             return Decision('confirm', 'Только релизный PR develop -> main, AGENTS.md §7.6')
+        return working_pr(workspace, args, branch, head)
     if exe == 'rm':
         flags = ''.join(a[1:] for a in args if re.fullmatch(r'-[a-zA-Z]+', a))
         if ('f' in flags or '--force' in args) and ('r' in flags.lower() or '--recursive' in args):
@@ -282,8 +284,8 @@ def before(event: Event, policy: dict) -> Decision:
                 if findings:
                     return Decision('deny', privacy_reason('индексе коммита', findings))
                 rule = None
-            else:
-                rule = policy_rule(directory, exe, args, event.root, opts)
+            if exe == 'gh' and args[:2] == ['pr', 'merge'] and (prefix != ['gh'] or env or len(commands) != 1):
+                return Decision('deny', 'Для слияния требуется отдельная команда gh без обёрток и переопределений')
             piped_literal = separator.startswith('|') and not separator.startswith('||') and prints_literal(exe, args)
             if exe == 'cd' and args and separator.strip() not in ('||', '|', '&'):
                 target = (directory / args[-1]).resolve()

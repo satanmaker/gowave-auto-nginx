@@ -182,7 +182,7 @@
     "skills/subagent-driven-development/SKILL.md": {
       "mode": "100644",
       "source_sha256": "f1fb1d55d7d3b98b35c6991851fbdcb8183ea9c72fa95e87513e3e643eb6d25c",
-      "target_sha256": "79f97a4fd393863bd8f0b4c6c198682b52223b139b82291a3949d4462925408b",
+      "target_sha256": "a18426751b7e9915d45745ef354c133dd9a6b50d55b3fe97b2d353bdc1f0cfce",
       "change": {
         "reason": "Привязать координацию и выдачу к открытым задачам OpenSpec, разделить журналы, запретить параллельную запись при работающем стенде и проверять диапазон ревью",
         "patch": ".agents/superpowers/subagent-driven-development.patch"

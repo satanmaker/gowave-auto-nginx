@@ -41,6 +41,17 @@ index a58a664..8d8a3ce 100644
 -- Costs a fresh context per task and per review; inline costs one context plus one final reviewer
 -- Both run in this session, share the same plan workspace and ledger, and never pause between tasks
 +**Compared with inline execution:** isolate context and writes per task. Both modes use the same OpenSpec artifacts, integration evidence and independent review requirements.
+@@ -80 +64 @@ digraph process {
+-    "Final review clean: delete this plan's workspace" [shape=box];
++    "Final review clean: preserve workspace and ledger for handoff" [shape=box];
+@@ -92 +76 @@ digraph process {
+-    "Fix loop: read references/fix-loop.md before every round" -> "Append completion to ledger, mark todo complete" [label="addressed, or parked at the cap"];
++    "Fix loop: read references/fix-loop.md before every round" -> "Spec ✅ and quality approved?" [label="after repair and independent re-review; stop if unresolved"];
+@@ -96,2 +80,2 @@ digraph process {
+-    "Final review and finish: read references/final-review.md" -> "Final review clean: delete this plan's workspace";
+-    "Final review clean: delete this plan's workspace" -> "Use superpowers:finishing-a-development-branch";
++    "Final review and finish: read references/final-review.md" -> "Final review clean: preserve workspace and ledger for handoff";
++    "Final review clean: preserve workspace and ledger for handoff" -> "Use superpowers:finishing-a-development-branch";
 @@ -103,40 +87,5 @@ digraph process {
 -Ensure the work happens in an isolated workspace: use
 -superpowers:using-git-worktrees to create one or verify the existing one.
