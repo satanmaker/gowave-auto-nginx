@@ -560,11 +560,14 @@ def run(
                                'hysteria', 'quic', 'connect', 'using', 'error', 'panic', 'fatal')
                     events = [[marker for marker in markers if marker in line] for line in lines]
                     tail = [_diagnostic_line(line) for line in lines[-8:]]
+                    failures = [_diagnostic_line(line) for line in lines if any(
+                        marker in line for marker in ('level=error', 'level=warning', 'fail', 'timeout',
+                                                      'refused', 'eof', 'error:'))]
                     error.diagnostic = {**getattr(error, 'diagnostic', {}), 'phase': phase, 'history': history,
                                         'mode': mode, 'network': label['network'], 'security': label['security'],
                                         'proxy_index': len(results), 'before_bytes': offset, 'after_bytes': len(raw),
                                         'lines': len(lines), 'truncated': len(events) > 40, 'events': events[-40:],
-                                        'tail': tail,
+                                        'tail': tail, 'failure_lines': failures[:8],
                                         'counts': {marker: sum(marker in event for event in events) for marker in markers}}
                     stop.set()
                     if threads:
