@@ -30,8 +30,12 @@ def _node_journal(operator):
         return {'error': type(error).__name__}
     lines = probe.stdout.decode(errors='replace').splitlines()
     lowered = [line.lower() for line in lines]
+    notable = [line for line, low in zip(lines, lowered)
+               if any(marker in low for marker in ('error', 'fail', 'warn', 'eof', 'panic', 'refused',
+                                                   'timeout', 'invalid', 'dial'))]
     return {'exit': probe.returncode, 'lines': len(lines),
             'counts': {marker: sum(marker in line for line in lowered) for marker in markers},
+            'notable': [_safe_log_line(line) for line in notable[-6:]],
             'tail': [_safe_log_line(line) for line in lines[-6:]]}
 
 
@@ -161,7 +165,7 @@ def execute_variant(product, cell, facts):
                     diagnostic['node_journal'] = {}
                     for node in nodes:
                         operator = host.remote if node == 'node' else host.operator
-                        expected = host.node_data_ip(node)
+                        expected = host.plan.data_echo_ip
                         name = node or 'local'
                         try:
                             lookup = operator.run(f'getent ahostsv4 {DOMAIN}', timeout=10)
