@@ -13059,18 +13059,25 @@ cases:
 - id: PO-CASCADE-PAIR
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: On a 3-server standalone Panel deployment (`panel` + `node-1` Exit + `node-2` Entry), a bare
-    `cascade add` without a recipient decision and `--squad` naming a Cascade Trunk service squad are
-    both refused with code 2 before state changes, then a single Entry -> Exit Cascade provisions pure-API
-    over all 5 transports, verifies `cascade+direct-exit`, preserves direct `TROJAN-GRPC`, proves Exit
-    IP egress and separate HY2 QUIC vs destination UDP/443 marker delivery on Xray and Mihomo, and confirms
-    combined direct+cascade quota triggers `LIMITED` without Trunk double-charge. The real Panel confirms
-    the Trunk service user holds only its service squad and is absent from the client squad whose members
-    are exactly the two client users. Receiver diagnostics record none of the blocked fresh direct/cascade
-    attempts after `LIMITED` while a direct positive control still delivers, and the open-QUIC observation
-    is confirmed by receiver markers before and after quota exhaustion with fresh HY2 blocked and recorded
-    none alongside another recorded positive control.
-  assertion_sha256: 14c486e45093d933685929222bfa1617f22eb1b6d6d1b529ba67464fa90964c1
+  assertion: 'On a 3-server standalone Panel deployment (`panel` + `node-1` Exit + `node-2` Entry), a
+    bare `cascade add` without a recipient decision and `--squad` naming a Cascade Trunk service squad
+    are both refused with code 2 before state changes. Both matrix pair directions (node-2 Entry -> node-1
+    Exit and node-1 Entry -> node-2 Exit), both `cascade+direct-exit` and `cascade-only` compositions,
+    both Xray 26.11.9 and 26.12.22 binaries, and both routing presets (`none` and `split-ru`) receive
+    the original subscription and deliver to the receiver through the designated Exit IP on every served
+    path, including the cascade path to a domain under the proxy rule; `cascade-only` never carries a
+    direct record and a forged direct attempt with the cascade-only user UUID is denied without reaching
+    the receiver. Then a single Entry -> Exit Cascade provisions pure-API over all 5 transports, verifies
+    `cascade+direct-exit`, preserves direct `TROJAN-GRPC`, proves Exit IP egress and separate HY2 QUIC
+    vs destination UDP/443 marker delivery on Xray and Mihomo, and confirms combined direct+cascade quota
+    triggers `LIMITED` without Trunk double-charge separately for Xray and for a clean-quota Mihomo run:
+    a fresh direct or cascade attempt after either `LIMITED` is blocked with the receiver recording none,
+    the user usage covers both legs while the Trunk service usage stays below it, and a second client
+    user retains direct and cascade access. The real Panel confirms the Trunk service user holds only
+    its service squad and is absent from the client squad whose members are exactly the declared client
+    users. The open-QUIC observation is confirmed by receiver markers before and after quota exhaustion
+    with fresh HY2 blocked and recorded none alongside another recorded positive control.'
+  assertion_sha256: 64f65455ee79b0b392e18dc3460365d5e1ffc41c15470bd04f99e01bffecfb0a
   runs_in:
   - podman
   state: incubating
@@ -13089,9 +13096,16 @@ cases:
       - po_fresh_both_blocked
       - po_limited_blocked_receiver_confirmed
       - po_limited_positive_control_recorded
+      - po_mihomo_fresh_both_blocked
       - po_mihomo_hy2_udp_source
+      - po_mihomo_limited_receiver_confirmed
+      - po_mihomo_second_user_access
+      - po_mihomo_trunk_used_delta_bytes
+      - po_mihomo_user_limited_observed
+      - po_mihomo_user_used_bytes
       - po_open_quic_observation
       - po_open_quic_receiver_confirmed
+      - po_pair_routes
       - po_quic_fresh_blocked_receiver_confirmed
       - po_trunk_service_user
       - po_trunk_service_user_excluded
@@ -13108,12 +13122,15 @@ cases:
   requirement: Real client data-plane verification
   live_scenario: null
   assertion: On a 3-server standalone Panel deployment, `node remove` and `node rollback` refuse on dependent
-    Cascade nodes, an Exit Trunk outage fails closed without Entry-DIRECT fallback and recovers cleanly,
-    Panel squad revocation read back from the Panel removes Cascade records from the fresh subscription
-    and `cascade reapply` blocks the cached Cascade attempt while the receiver records none of it and
-    a direct positive control is still recorded, and `cascade remove` retires routes safely while deleting
+    Cascade nodes. A saved profile of a user with a single cascade group and available quota delivers
+    through the assigned Exit before the outage; an Exit Trunk outage fails closed without Entry-DIRECT
+    fallback, and after the Trunk returns and synchronization completes a new request by the saved profile
+    is confirmed by the receiver through the Exit before any revocation. Panel squad revocation read back
+    from the Panel removes Cascade records from the fresh subscription and `cascade reapply` blocks the
+    cached Cascade attempt at the delivery stage while the receiver records none of it and a direct positive
+    control of a separate user is still recorded, and `cascade remove` retires routes safely while deleting
     the Trunk service user.
-  assertion_sha256: fe6ecb35c6b9727171eaf40c2d165ff7f0338658d82ca533e25f224ceaec5f08
+  assertion_sha256: 000a6d0df821f703bd643eed65adb25fdb02f1af26d8e20b98699d6ad2934f19
   runs_in:
   - podman
   state: incubating
@@ -13128,9 +13145,12 @@ cases:
       evidence:
       - po_node_remove_refused
       - po_node_rollback_refused
+      - po_restored_new_delivery_confirmed
       - po_retired_routes_preserved
+      - po_revocation_delivery_stage_confirmed
       - po_revocation_positive_control_recorded
       - po_revoked_receiver_confirmed
+      - po_saved_profile_available_quota
       - po_squad_revoked_reapplied
       - po_trunk_outage_fail_closed
       - po_trunk_service_user_removed
@@ -13249,9 +13269,16 @@ cases:
 - id: PO-CASCADE-UPGRADE
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: A protected installation keeps its access restrictions across update and restore, without
-    switching to shared access or falling back to subscription credentials after a management token failure.
-  assertion_sha256: 8c2f515e2cd7531781c128adafda8f6e641b7e2539ac2587e0b5271967daad86
+  assertion: A protected installation keeps its access restrictions across previous-installer preparation,
+    candidate update and Format v1 restore, without switching to shared access or falling back to subscription
+    credentials after a management token failure. The managed legacy `vnext` Trunk becomes one flat VLESS
+    Trunk on the candidate and survives restore; Host Mapper rules, Host ports and link-building fields,
+    client rights and the control user share links stay identical across update and restore and the mapped
+    share-link parameter is still rendered. Forged Format v1 archives carrying a foreign legacy `vnext`
+    outbound or manual Host mux are rejected by restore preflight before stopping the service or modifying
+    state/service/credentials, and a live foreign outbound installed in the Entry profile is refused before
+    write by `cascade reapply` with state unchanged and is then removed to restore the verified profile.
+  assertion_sha256: 007381cfd484faefe5641b17d0d79d8e0aafa087c035a18e53972a80783d0c46
   runs_in:
   - podman
   state: incubating
@@ -13264,6 +13291,9 @@ cases:
     panel-only:
       driver: cascade_upgrade:case_po_cascade_upgrade
       evidence:
+      - forged_archive_refusals
+      - host_mapper_ports_links_rights_preserved
+      - live_foreign_outbound_refused_before_write
       - management_refusal
       - previous_installer
       - previous_requests
@@ -13282,14 +13312,18 @@ cases:
     and 2 -> 1 fan-in accepts `--squad` with a real client squad, preserves the surviving link, traffic,
     and shared Exit Trunk service user when removing one of two inbound links. The real Panel and live
     Node readback confirm every Trunk service user holds only its service squad and is absent from the
-    client squads, foreign or retired `vlessRouteId` attempts are blocked with the receiver recording
-    none of them between positive local-bypass controls that the receiver records, and `geodata.outbound`/`geodata.cron`
+    client squads. Positive controls in both flat Xray JSON and legacy `vnext` JSON (Xray 26.12.22 and
+    26.11.9) deliver to the receiver; foreign or retired `vlessRouteId` attempts in both VLESS formats
+    rewrite only UUID bytes 6–7 and are blocked with the receiver recording none of them between the positive
+    local-bypass controls, the probe output discloses no UUID value, and malformed or ambiguous replacement
+    inputs (missing id, mixed flat+vnext, ambiguous vnext, unchanged label) are refused at preparation
+    before any client starts and are not counted as delivery blocks. `geodata.outbound`/`geodata.cron`
     follow the deterministic permitted trunk tags: node-2 with fan-1/fan-2 chooses `cascade-trunk-fan-1`,
     after removing fan-1 it chooses `cascade-trunk-fan-2`, node-1 with only fin-1 chooses `cascade-trunk-fin-1`,
     and after removing the last trunk it returns to `DIRECT` in the 01–03 UTC window; the UUIDs stay stable,
     the outbound graph has no cycles, and the geodata outbound is always the service trunk, never a client
     outbound.'
-  assertion_sha256: 8fe0aa2c5e92e3681de0046a1767e2e51dba39d281458e21f35d1602f973ee85
+  assertion_sha256: 8d0fe698bda12834f92382169beb951a799181e832a241c495bf9143392fc776
   runs_in:
   - podman
   state: incubating
@@ -13334,8 +13368,10 @@ cases:
   live_scenario: null
   assertion: On a 4-server standalone Panel deployment, non-bipartite `cascade add` refuses before mutating
     state and removing the last Cascade targeting an Exit deletes its Trunk service identity cleanly while
-    preserving retired route blocks on Entry nodes.
-  assertion_sha256: 5db49184e64039b2ee62eae647cbf8af3759cfb8dbc10af84e7d69380a27881f
+    preserving retired route blocks on Entry nodes; the Panel users API check uses an explicit bounded
+    window (start, page size, pages, returned rows and total) proving no truncation before asserting the
+    service user is absent.
+  assertion_sha256: f0e8e4ae427e4e326ed244ba2b214569b4ee6b54f6721b04a077c8a1ed7362ed
   runs_in:
   - podman
   state: incubating
@@ -13349,6 +13385,7 @@ cases:
       driver: cascade_e2e:case_po_cascade_fanout_neg
       evidence:
       - po_exit_service_cleaned
+      - po_exit_service_cleaned_api_window
       - po_non_bipartite_refused
   steps:
   - id: po-cascade-fanout-neg

@@ -567,7 +567,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/cascade_e2e.py
   baseline:
-    sha256: f19c0060bdafa8abc921d3aa43990b342356cd9344c7bf67acd63a433c4bf1b0
+    sha256: b64224e710f978b538f7e5c239be2265855b41270f1c105d98c22aaaa3c81ff5
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_e2e.py: User и route ID проверяются вместе; retired/unknown labels не открывают
     путь, состав и service identity корректны.  Исключения: Создание _create_user_with_squads/_create_ephemeral_user и cascade
@@ -606,7 +606,7 @@ sources:
     checks: []
 - path: tools/podman_e2e/cascade_probe.py
   baseline:
-    sha256: e858f8c5a0b5bb10f6e0cc9a51d17186a9b35dad13a5ac56382347a2be3d3b52
+    sha256: 5d6b5a12e4973dd01a4f99f496ffab7e65705c08231364a29124c317fa3015c0
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_probe.py: Выбор каскадной записи не уходит молча на прямой выход. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта.
@@ -636,7 +636,7 @@ sources:
   evidence: Результаты реальной доставки и отказов в PO-CASCADE-UPGRADE.
   replacement: pending
   baseline:
-    sha256: 37c6fa124e6d12f3317e15d5df9d9c4d970a9c105b605477f3fc1d1fc33aee9f
+    sha256: c7db5b64d6bd0bcb68e1cd592d48e7240c0eaf9f7c1a3f4b69f2e3b7b7b8397d
     checks: []
 - path: tools/podman_e2e/catalog_observations.py
   baseline:
@@ -690,7 +690,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: 6cb7b626fbeeb00ca5b35524eeed305cb51780e8549f4620def1097d5604aa4a
+    sha256: 046c9a2010fa5250456a9880ad5b14e0a91e3ae305e8ab122e29d347d462684b
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup registry полны. '
   substitution: Внутренние таблицы/fixtures не доказывают CLI отказ.

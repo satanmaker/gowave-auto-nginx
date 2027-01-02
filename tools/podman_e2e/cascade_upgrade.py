@@ -147,6 +147,253 @@ assert not admin.get_user_by_username('cas_upgrade_subject')['activeInternalSqua
 print(denied)
 '''
 
+_APPLY_MAPPER = r'''
+(_, username, password), _ = read_note(url)
+admin = GoWaveClient()
+admin.login(username, password)
+group = __GROUP_UUID__
+def allows(host, squad):
+    policy = host.get('internalSquads')
+    if isinstance(policy, dict):
+        mode = str(policy.get('mode') or '').upper()
+        ids = {str(item.get('uuid') if isinstance(item, dict) else item)
+               for item in (policy.get('squads') or [])}
+        return mode == 'ALL' or squad in ids
+    if isinstance(policy, list):
+        ids = {str(item.get('uuid') if isinstance(item, dict) else item) for item in policy}
+        return squad in ids
+    return True
+hosts = admin.list_hosts()
+candidates = [h for h in hosts if isinstance(h, dict)
+              and not h.get('vlessRouteId') and not h.get('vless_route_id')
+              and allows(h, group)]
+assert candidates, 'no direct Host visible to the cascade client group'
+target = sorted(candidates, key=lambda item: str(item.get('remark') or ''))[0]
+mapper = {'base64': [{'op': 'set', 'to': 'gwMapperPreserved', 'value': 'kept'}]}
+admin.request('PATCH', '/api/hosts', {'uuid': target['uuid'],
+                                      'mapper': json.dumps(mapper, separators=(',', ':'))})
+readback = [h for h in admin.list_hosts() if isinstance(h, dict) and h.get('uuid') == target['uuid']]
+assert len(readback) == 1 and 'gwMapperPreserved' in str(readback[0].get('mapper') or '')
+print('mapper_applied')
+'''
+
+_SNAPSHOT_COMMON = r'''
+import base64, urllib.request
+_SNAP_HOST_FIELDS = (
+    'uuid', 'remark', 'address', 'port', 'path', 'sni', 'host', 'alpn', 'fingerprint',
+    'securityLayer', 'xhttpExtraParams', 'muxParams', 'sockoptParams', 'finalMask',
+    'isDisabled', 'serverDescription', 'vlessRouteId', 'mapper', 'internalSquads',
+    'tags', 'configProfileUuid', 'configProfileInboundUuid',
+)
+def _norm(value):
+    if isinstance(value, dict):
+        return {str(k): _norm(v) for k, v in sorted(value.items(), key=lambda item: str(item[0]))}
+    if isinstance(value, list):
+        return [_norm(item) for item in value]
+    return value
+def _hosts_snapshot(admin):
+    result = {}
+    for host in admin.list_hosts():
+        if not isinstance(host, dict):
+            continue
+        uid = str(host.get('uuid') or '')
+        if not uid:
+            continue
+        dumped = _norm(host)
+        result[uid] = {key: dumped.get(key) for key in _SNAP_HOST_FIELDS}
+    return result
+def _users_snapshot(admin):
+    rows = {}
+    for user in admin.list_users():
+        if not isinstance(user, dict):
+            continue
+        name = str(user.get('username') or '')
+        if not name:
+            continue
+        squads = user.get('activeInternalSquads') or []
+        ids = sorted(str(item.get('uuid') if isinstance(item, dict) else item) for item in squads)
+        rows[name] = {'status': user.get('status'),
+                      'trafficLimitBytes': user.get('trafficLimitBytes'),
+                      'activeInternalSquads': ids}
+    return rows
+def _links(short):
+    base = 'http://127.0.0.1:3000' + (prefix.rstrip('/') if prefix else '')
+    req = urllib.request.Request(base + '/api/sub/' + short,
+                                 headers={'User-Agent': 'v2rayNG/1.8.5'})
+    with urllib.request.urlopen(req, timeout=20) as response:
+        body = response.read().decode('utf-8').strip()
+    try:
+        raw = base64.b64decode(body + '=' * (-len(body) % 4), validate=False)
+    except Exception:
+        raw = base64.urlsafe_b64decode(body + '=' * (-len(body) % 4))
+    return sorted(line.strip() for line in raw.decode('utf-8').splitlines() if line.strip())
+def _control_links(admin):
+    controls = [u for u in admin.list_users()
+                if isinstance(u, dict) and u.get('username') == 'cas_upgrade_control']
+    assert len(controls) == 1, 'control user lookup failed'
+    return _links(str(controls[0]['shortUuid']))
+'''
+
+_SAVE_SNAPSHOT = _SNAPSHOT_COMMON + r'''
+(_, username, password), _ = read_note(url)
+admin = GoWaveClient()
+admin.login(username, password)
+hosts = _hosts_snapshot(admin)
+users = _users_snapshot(admin)
+links = _control_links(admin)
+mapper_hosts = sorted(uid for uid, row in hosts.items()
+                      if 'gwMapperPreserved' in str(row.get('mapper') or ''))
+assert mapper_hosts, 'Host Mapper rule missing after previous reapply'
+assert any('gwMapperPreserved=kept' in line for line in links), 'Host Mapper rule not rendered in share links'
+snapshot = {'hosts': hosts, 'users': users, 'control_links': links, 'mapper_hosts': mapper_hosts}
+(root / 'snapshot.json').write_text(json.dumps(snapshot, sort_keys=True), encoding='utf-8')
+print(json.dumps({'hosts': len(hosts), 'users': len(users), 'links': len(links),
+                  'mapper_hosts': len(mapper_hosts)}))
+'''
+
+_VERIFY_SNAPSHOT = _SNAPSHOT_COMMON + r'''
+snapshot = json.loads((root / 'snapshot.json').read_text(encoding='utf-8'))
+(_, username, _), _ = read_note(url, root / 'note')
+admin = GoWaveClient()
+admin.login(username, read_document(root / 'password')[0])
+hosts = _hosts_snapshot(admin)
+users = _users_snapshot(admin)
+links = _control_links(admin)
+problems = []
+if hosts != snapshot['hosts']:
+    for uid in sorted(set(hosts) | set(snapshot['hosts'])):
+        if hosts.get(uid) != snapshot['hosts'].get(uid):
+            problems.append('host:' + uid[:8])
+if users != snapshot['users']:
+    for name in sorted(set(users) | set(snapshot['users'])):
+        if users.get(name) != snapshot['users'].get(name):
+            problems.append('user:' + name)
+if links != snapshot['control_links']:
+    problems.append('links')
+if not any('gwMapperPreserved=kept' in line for line in links):
+    problems.append('mapper-rule')
+assert not problems, 'preserved Host/rights/links changed: ' + ','.join(problems[:8])
+print(json.dumps({'preserved_hosts': len(hosts), 'preserved_users': len(users),
+                  'preserved_links': len(links), 'mapper': True}))
+'''
+
+_FORGE_ARCHIVE = r'''
+import hashlib, io, json, sqlite3, sys, tarfile, tempfile
+from pathlib import Path
+root, kind = Path(sys.argv[1]), sys.argv[2]
+src = root / 'protected.tar.gz'
+dst = root / (kind + '-forged.tar.gz')
+with tarfile.open(src, 'r:gz') as tar:
+    members = [(m, tar.extractfile(m).read() if m.isfile() else None) for m in tar.getmembers()]
+meta = json.loads(next(data for m, data in members if m.name == 'meta.json').decode('utf-8'))
+db_name = next(m.name for m, _ in members if m.isfile() and m.name.endswith('opt/gowave/gowave.db'))
+db_bytes = next(data for m, data in members if m.name == db_name)
+with tempfile.TemporaryDirectory(dir=str(root)) as td:
+    dbp = Path(td) / 'db.sqlite'
+    dbp.write_bytes(db_bytes)
+    conn = sqlite3.connect(str(dbp))
+    if kind == 'foreign':
+        columns = {row[1] for row in conn.execute('PRAGMA table_info(config_profiles)')}
+        assert {'uuid', 'config'} <= columns
+        changed = 0
+        for uuid, raw in conn.execute('SELECT uuid, config FROM config_profiles').fetchall():
+            try:
+                cfg = json.loads(raw) if isinstance(raw, str) else raw
+            except Exception:
+                continue
+            if not isinstance(cfg, dict) or not isinstance(cfg.get('outbounds'), list):
+                continue
+            cfg['outbounds'].append({
+                'tag': 'foreign-vnext-exit', 'protocol': 'vless',
+                'settings': {'vnext': [{'address': '198.51.100.9', 'port': 443,
+                                        'users': [{'id': '11111111-2222-4333-8444-555555555555',
+                                                   'encryption': 'none', 'flow': ''}]}]},
+                'streamSettings': {'network': 'tcp', 'security': 'tls'},
+            })
+            conn.execute('UPDATE config_profiles SET config=? WHERE uuid=?',
+                         (json.dumps(cfg, indent=2), uuid))
+            changed += 1
+            break
+        assert changed == 1, 'no config profile to forge'
+        conn.commit()
+    elif kind == 'mux':
+        columns = {row[1] for row in conn.execute('PRAGMA table_info(hosts)')}
+        column = next((c for c in ('mux_params', 'mux', 'xray_mux', 'extra') if c in columns), None)
+        assert column, f'hosts table has no mux column: {sorted(columns)}'
+        value = ('{"mux": {"enabled": true}}' if column == 'extra' else '{"enabled": true}')
+        row = conn.execute('SELECT uuid FROM hosts LIMIT 1').fetchone()
+        assert row, 'no hosts row'
+        conn.execute(f'UPDATE hosts SET {column}=? WHERE uuid=?', (value, row[0]))
+        conn.commit()
+    else:
+        raise SystemExit('unknown forge kind')
+    conn.close()
+    db_new = dbp.read_bytes()
+meta['files'] = meta.get('files') or []
+for entry in meta['files']:
+    if isinstance(entry, dict) and entry.get('path') == 'opt/gowave/gowave.db':
+        entry['sha256'] = hashlib.sha256(db_new).hexdigest()
+meta_new = json.dumps(meta).encode('utf-8')
+with tarfile.open(dst, 'w:gz') as tar:
+    for member, data in members:
+        if not member.isfile():
+            continue
+        if member.name == 'meta.json':
+            data = meta_new
+        elif member.name == db_name:
+            data = db_new
+        info = tarfile.TarInfo(member.name)
+        info.size = len(data)
+        info.mode = member.mode
+        info.uid = 0
+        info.gid = 0
+        tar.addfile(info, io.BytesIO(data))
+print(str(dst))
+'''
+
+_LIVE_FOREIGN_SET = r'''
+(_, username, _), _ = read_note(url, root / 'note')
+admin = GoWaveClient()
+admin.login(username, read_document(root / 'password')[0])
+state = json.loads((SERVICE.parent / 'state.json').read_text())
+profile_id = state['cascades']['pair-cas']['entry_node']['profile_uuid']
+profile = admin.get_config_profile(profile_id)
+raw = profile['config']
+cfg = json.loads(raw) if isinstance(raw, str) else raw
+write_document(root / 'profile-original.json', json.dumps(cfg))
+bad = json.loads(json.dumps(cfg))
+bad.setdefault('outbounds', []).append({
+    'tag': 'foreign-live-exit', 'protocol': 'vless',
+    'settings': {'vnext': [{'address': '198.51.100.9', 'port': 443,
+                            'users': [{'id': '11111111-2222-4333-8444-555555555555',
+                                       'encryption': 'none', 'flow': ''}]}]},
+    'streamSettings': {'network': 'tcp', 'security': 'tls'},
+})
+admin.request('PATCH', '/api/config-profiles/' + profile_id,
+              {'name': profile['name'], 'config': json.dumps(bad, indent=2)})
+current = admin.get_config_profile(profile_id)['config']
+current = json.loads(current) if isinstance(current, str) else current
+assert any(isinstance(o, dict) and o.get('tag') == 'foreign-live-exit'
+           for o in current.get('outbounds') or [])
+print('foreign_live_set')
+'''
+
+_LIVE_FOREIGN_RESTORE = r'''
+(_, username, _), _ = read_note(url, root / 'note')
+admin = GoWaveClient()
+admin.login(username, read_document(root / 'password')[0])
+state = json.loads((SERVICE.parent / 'state.json').read_text())
+profile_id = state['cascades']['pair-cas']['entry_node']['profile_uuid']
+profile = admin.get_config_profile(profile_id)
+wanted = json.loads((root / 'profile-original.json').read_text())
+admin.request('PATCH', '/api/config-profiles/' + profile_id,
+              {'name': profile['name'], 'config': json.dumps(wanted, indent=2)})
+current = admin.get_config_profile(profile_id)['config']
+current = json.loads(current) if isinstance(current, str) else current
+assert current == wanted, 'original Entry profile was not restored'
+print('foreign_live_restored')
+'''
+
 _CLEAN = r'''
 if not os.path.lexists(NOTE):
     write_document(NOTE, read_document(root / 'note')[0])
@@ -209,6 +456,25 @@ def case_po_cascade_upgrade(product: Any) -> dict[str, Any]:
                     f'{((result.stderr or "") + (result.stdout or ""))[-3000:]}')
         return result.stdout.strip()
 
+    def attempt(command, timeout=180):
+        return product.host_script('set -Eeuo pipefail\numask 077\n' + command, timeout=timeout)
+
+    def service_identity():
+        return run(r'''cd /repo
+python3 - <<'PY'
+import hashlib, json, subprocess
+from pathlib import Path
+from modules.panel_credentials import SERVICE
+state = Path('/var/lib/gowave-auto-nginx/state.json').read_bytes()
+pid = subprocess.check_output(['systemctl', 'show', '-p', 'MainPID', '--value', 'gowave.service'], text=True).strip()
+print(json.dumps({
+    'state': hashlib.sha256(state).hexdigest(),
+    'service': hashlib.sha256(SERVICE.read_bytes()).hexdigest(),
+    'note': Path('/root/gowave-credentials.txt').exists(),
+    'main_pid': pid,
+}))
+PY''', 'capture service identity')
+
     def access(body, label):
         return run(f"cd /repo\npython3 -B - {root} {BASELINE} <<'PY'\n{_ACCESS}\n{body}\nPY", label)
 
@@ -243,6 +509,7 @@ def case_po_cascade_upgrade(product: Any) -> dict[str, Any]:
         require(CASE_ID, row['access_mode'] == 'protected' and row['membership_sync']['in_sync']
                 and row['vless_route_id'] == pair['vless_route_id'], f'{stage}: protected state was lost')
         access(_CHECK, stage + ' split access and route ACL')
+        access(_VERIFY_SNAPSHOT, stage + ' preserved Host Mapper, ports, links and rights')
         fresh = subscription(subject)
         require(CASE_ID, '→' not in fresh and 'node-2 VLESS-REALITY' in fresh,
                 f'{stage}: unexpected fresh subscription')
@@ -259,6 +526,7 @@ def case_po_cascade_upgrade(product: Any) -> dict[str, Any]:
         backup('verify', 'original')
         try:
             group = pair['client_squad_uuid']
+            access(_APPLY_MAPPER.replace('__GROUP_UUID__', repr(group)), 'apply Host Mapper rule')
             subject = cascade._create_user_with_squads(product, 'cas_upgrade_subject', [original['squadUuid'], group])
             control = cascade._create_user_with_squads(product, 'cas_upgrade_control', [group])
             access(_LEGACY, 'simulate previous-release profile without geodata.assets')
@@ -283,6 +551,7 @@ print('legacy_vnext_verified')
             require(CASE_ID, 'access_mode' not in legacy and str(subject['id']) not in legacy['compiled_member_ids']
                     and str(control['id']) in legacy['compiled_member_ids'], 'previous installer did not revoke the route')
             _cached_attempt(product, saved, '→,VLESS-REALITY', None)
+            access(_SAVE_SNAPSHOT, 'save Host Mapper, ports, links and rights snapshot')
             access(_CHANGE, 'change administrator password and delete login note')
             backup('backup', 'protected', previous=True)
             backup('verify', 'protected')
@@ -293,6 +562,53 @@ print('legacy_vnext_verified')
             backup('restore', 'protected')
             host.podman.exec(host.context.resource_name('node2'), ['systemctl', 'restart', 'gowave-node.service'], timeout=60)
             check('restore')
+
+            refused_archives = {}
+            for kind, markers in (
+                ('foreign', ('Foreign', 'vnext', 'safely migrated')),
+                ('mux', ('manual mux',)),
+            ):
+                run(f"python3 - {root} {kind} <<'PY'\n{_FORGE_ARCHIVE}\nPY", f'forge {kind} archive')
+                run(f"bash /repo/assets/backup/gowave-backup.sh verify {root}/{kind}-forged.tar.gz",
+                    f'verify {kind} forged archive')
+                install_before = service_identity()
+                failed = attempt(f"cd /repo\nbash assets/backup/gowave-backup.sh restore {root}/{kind}-forged.tar.gz")
+                combined = (failed.stdout or '') + (failed.stderr or '')
+                require(
+                    CASE_ID,
+                    failed.returncode != 0 and any(marker in combined for marker in markers),
+                    f'{kind} archive restore was not refused for the expected reason: rc={failed.returncode} '
+                    f'out={combined[-1200:]!r}',
+                )
+                install_after = service_identity()
+                require(
+                    CASE_ID,
+                    install_before == install_after,
+                    f'{kind} refused restore mutated service or state: {install_before} -> {install_after}',
+                )
+                refused_archives[kind] = 'refused_before_write'
+
+            access(_LIVE_FOREIGN_SET, 'install foreign outbound in Entry profile')
+            state_before_foreign = run('sha256sum /var/lib/gowave-auto-nginx/state.json',
+                                       'hash state before foreign reapply')
+            failed_reapply = attempt('bash /repo/gowave-auto.sh cascade reapply pair-cas --yes', 120)
+            combined_reapply = (failed_reapply.stdout or '') + (failed_reapply.stderr or '')
+            require(
+                CASE_ID,
+                failed_reapply.returncode != 0
+                and any(marker in combined_reapply
+                        for marker in ('Unmanaged outbound', 'Foreign', 'Managed outbound')),
+                f'live foreign outbound was not refused: rc={failed_reapply.returncode} '
+                f'out={combined_reapply[-1200:]!r}',
+            )
+            state_after_foreign = run('sha256sum /var/lib/gowave-auto-nginx/state.json',
+                                      'hash state after foreign reapply refusal')
+            require(CASE_ID, state_before_foreign == state_after_foreign,
+                    'refused live foreign reapply mutated state.json')
+            access(_LIVE_FOREIGN_RESTORE, 'restore original Entry profile after foreign refusal')
+            run('bash /repo/gowave-auto.sh cascade reapply pair-cas --yes', 'reapply pair after foreign restore', 120)
+            cascade.wait_for_node_sync(product)
+            access(_VERIFY_SNAPSHOT, 'preserved Host Mapper, ports, links and rights after refusal checks')
         finally:
             backup('restore', 'original')
             access(_CLEAN, 'restore original credentials and remove temporary users')
@@ -303,4 +619,7 @@ print('legacy_vnext_verified')
         run(f"python3 -c 'import shutil; shutil.rmtree(\"{root}\")'", 'remove private case directory')
 
     return {'previous_installer': BASELINE, 'previous_requests': before, 'protected_paths': steps,
-            'management_refusal': int(denied), 'route_id': pair['vless_route_id']}
+            'management_refusal': int(denied), 'route_id': pair['vless_route_id'],
+            'host_mapper_ports_links_rights_preserved': True,
+            'forged_archive_refusals': refused_archives,
+            'live_foreign_outbound_refused_before_write': True}

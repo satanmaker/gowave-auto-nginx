@@ -33,6 +33,10 @@ if str(REPO_ROOT) not in sys.path:
 from tools.podman_e2e import client_trust, subscription_probe, traffic_probe  # noqa: E402
 
 
+class ProbePreparationError(RuntimeError):
+    """The probe configuration was refused before any client was started."""
+
+
 def wait_udp_echo(sock: socket.socket, deadline: float) -> bytes:
     """Wait for one UDP datagram reply until deadline."""
     remaining = max(0.05, deadline - time.monotonic())
@@ -100,6 +104,7 @@ def _http_via_socks5(
     timeout: float = 20.0,
     post_bytes: int = 0,
     http_host: str = "",
+    dst_host: str = "",
 ) -> dict:
     """Send HTTP GET/POST through local SOCKS5 TCP CONNECT tunnel and decode JSON echo response."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -110,15 +115,18 @@ def _http_via_socks5(
         if sock.recv(2) != b"\x05\x00":
             raise RuntimeError("SOCKS5 greeting rejected")
         req_id = uuid.uuid4().hex
-        sock.sendall(
-            b"\x05\x01\x00\x01"
-            + socket.inet_aton(dst_ip)
-            + struct.pack("!H", dst_port)
-        )
+        if dst_host:
+            name = dst_host.encode("ascii")
+            if len(name) > 255:
+                raise RuntimeError("SOCKS5 destination host is too long")
+            address = b"\x03" + bytes([len(name)]) + name
+        else:
+            address = b"\x01" + socket.inet_aton(dst_ip)
+        sock.sendall(b"\x05\x01\x00" + address + struct.pack("!H", dst_port))
         rep = sock.recv(10)
         if len(rep) < 4 or rep[1] != 0:
             raise RuntimeError(f"SOCKS5 TCP CONNECT refused: {rep!r}")
-        host_header = http_host.strip() if http_host.strip() else f"{dst_ip}:{dst_port}"
+        host_header = http_host.strip() if http_host.strip() else f"{dst_host or dst_ip}:{dst_port}"
         if post_bytes > 0:
             payload = ("A" * post_bytes).encode("ascii")
             http_req = (
@@ -262,9 +270,15 @@ def probe_xray(
     udp_marker: str = "",
     http_host: str = "",
     tamper_route_id: int | None = None,
+    binary: str = "xray",
+    keep_routing: bool = False,
+    destination_host: str = "",
 ) -> dict:
     """Run Xray client against one selected entry from `/v2ray-json` array or object."""
-    parsed = json.loads(raw_json_text)
+    try:
+        parsed = json.loads(raw_json_text)
+    except (TypeError, ValueError) as exc:
+        raise ProbePreparationError("Subscription is not JSON") from exc
     entries = parsed if isinstance(parsed, list) else [parsed]
     selected = None
     for item in entries:
@@ -281,7 +295,7 @@ def probe_xray(
         selected = copy.deepcopy(item)
         break
     if selected is None:
-        raise RuntimeError(
+        raise ProbePreparationError(
             f"No Xray subscription entry matching remarks={remarks_substr!r} exclude={exclude_substr!r} tag={tag_substr!r}"
         )
 
@@ -299,47 +313,62 @@ def probe_xray(
     ]
     outbounds = [o for o in (selected.get("outbounds") or []) if isinstance(o, dict)]
     proxy_obs = [o for o in outbounds if o.get("protocol") not in ("freedom", "blackhole", "dns")]
-    selected_ob = proxy_obs[0] if proxy_obs else outbounds[0]
+    if not proxy_obs:
+        raise ProbePreparationError("Selected Xray subscription entry has no proxy outbound")
+    selected_ob = proxy_obs[0]
+    tamper_info = None
     if tamper_route_id is not None:
+        if not (0 <= int(tamper_route_id) <= 65535):
+            raise ProbePreparationError("Negative route label is outside 0..65535")
         if selected_ob.get("protocol") != "vless":
-            raise RuntimeError(f"Selected outbound {selected_ob.get('tag')!r} is not VLESS (got {selected_ob.get('protocol')!r})")
+            raise ProbePreparationError(f"Selected outbound {selected_ob.get('tag')!r} is not VLESS (got {selected_ob.get('protocol')!r})")
         ob_settings = selected_ob.get("settings")
         if not isinstance(ob_settings, dict):
-            raise RuntimeError(f"Selected outbound {selected_ob.get('tag')!r} has missing settings to tamper")
+            raise ProbePreparationError(f"Selected outbound {selected_ob.get('tag')!r} has missing settings to tamper")
         if "vnext" in ob_settings and "id" in ob_settings:
-            raise RuntimeError(f"Selected outbound {selected_ob.get('tag')!r} mixes legacy 'vnext' and flat 'id'")
+            raise ProbePreparationError(f"Selected outbound {selected_ob.get('tag')!r} mixes legacy 'vnext' and flat 'id'")
         if "vnext" in ob_settings:
             vnext = ob_settings.get("vnext") or []
             if len(vnext) != 1 or not isinstance(vnext[0], dict):
-                raise RuntimeError(f"Selected outbound {selected_ob.get('tag')!r} has ambiguous vnext entries")
+                raise ProbePreparationError(f"Selected outbound {selected_ob.get('tag')!r} has ambiguous vnext entries")
             users = vnext[0].get("users") or []
             if len(users) != 1 or not isinstance(users[0], dict) or not users[0].get("id"):
-                raise RuntimeError(f"Selected outbound {selected_ob.get('tag')!r} has no unambiguous VLESS user id to tamper")
+                raise ProbePreparationError(f"Selected outbound {selected_ob.get('tag')!r} has no unambiguous VLESS user id to tamper")
             holder = users[0]
+            shape = "vnext"
         else:
             if not ob_settings.get("id"):
-                raise RuntimeError(f"Selected outbound {selected_ob.get('tag')!r} has no flat VLESS user id to tamper")
+                raise ProbePreparationError(f"Selected outbound {selected_ob.get('tag')!r} has no flat VLESS user id to tamper")
             holder = ob_settings
-        orig_bytes = uuid.UUID(str(holder["id"])).bytes
-        rewritten = _rewrite_vless_route_id(str(holder["id"]), tamper_route_id)
-        new_bytes = uuid.UUID(rewritten).bytes
+            shape = "flat"
+        try:
+            orig_bytes = uuid.UUID(str(holder["id"])).bytes
+            rewritten = _rewrite_vless_route_id(str(holder["id"]), tamper_route_id)
+            new_bytes = uuid.UUID(rewritten).bytes
+        except (TypeError, ValueError) as exc:
+            raise ProbePreparationError("Selected VLESS id cannot be parsed for route-label rewrite") from exc
         expected_bytes = int(tamper_route_id).to_bytes(2, "big")
         if new_bytes[6:8] != expected_bytes or new_bytes[6:8] == orig_bytes[6:8]:
-            raise RuntimeError("Negative route-label rewrite did not change UUID bytes 6..7")
+            raise ProbePreparationError("Negative route-label rewrite did not change UUID bytes 6..7")
         if new_bytes[:6] != orig_bytes[:6] or new_bytes[8:] != orig_bytes[8:]:
-            raise RuntimeError("Negative route-label rewrite modified unexpected UUID bytes")
+            raise ProbePreparationError("Negative route-label rewrite modified unexpected UUID bytes")
         holder["id"] = rewritten
-    selected["outbounds"] = [selected_ob, {"tag": "DIRECT", "protocol": "freedom"}]
-    selected["routing"] = {
-        "domainStrategy": "AsIs",
-        "rules": [{"type": "field", "inboundTag": ["socks-in"], "outboundTag": selected_ob.get("tag", "proxy")}],
-    }
+        tamper_info = {"shape": shape, "changed_positions": [6, 7], "only_route_bytes": True, "changed": True}
+    if keep_routing:
+        if not selected.get("outbounds"):
+            raise ProbePreparationError("Served profile has no outbounds to preserve")
+    else:
+        selected["outbounds"] = [selected_ob, {"tag": "DIRECT", "protocol": "freedom"}]
+        selected["routing"] = {
+            "domainStrategy": "AsIs",
+            "rules": [{"type": "field", "inboundTag": ["socks-in"], "outboundTag": selected_ob.get("tag", "proxy")}],
+        }
 
     with tempfile.TemporaryDirectory() as tmp:
         cfg_p = Path(tmp) / "xray.json"
         log_p = Path(tmp) / "xray.log"
         cfg_p.write_text(json.dumps(selected, indent=2), encoding="utf-8")
-        proc = spawn_engine_process(["xray", "run", "-c", str(cfg_p)], log_p, timeout=30.0)
+        proc = spawn_engine_process([binary, "run", "-c", str(cfg_p)], log_p, timeout=30.0)
         try:
             traffic_probe.wait_port(socks_port, 15, "xray", log_p)
             try:
@@ -349,22 +378,29 @@ def probe_xray(
                     echo_http_port,
                     post_bytes=post_bytes,
                     http_host=http_host,
+                    dst_host=destination_host,
                 )
             except (OSError, RuntimeError, http.client.HTTPException) as exc:
                 if proc.poll() is not None:
                     raise
-                return {"ok": False, "error": type(exc).__name__, "stage": "delivery",
-                        "remarks": selected.get("remarks", "")}
+                failure = {"ok": False, "error": type(exc).__name__, "stage": "delivery",
+                           "remarks": selected.get("remarks", "")}
+                if tamper_info is not None:
+                    failure["tamper"] = tamper_info
+                return failure
             udp_res = None
             if send_udp:
                 marker = udp_marker or f"xray-udp-{uuid.uuid4().hex[:10]}"
                 udp_res = _socks5_udp_send(socks_port, echo_ip, echo_udp_port, marker.encode("utf-8"))
-            return {
+            success = {
                 "ok": True,
                 "remarks": selected.get("remarks", ""),
                 "http": http_res,
                 "udp": udp_res,
             }
+            if tamper_info is not None:
+                success["tamper"] = tamper_info
+            return success
         finally:
             _terminate(proc)
 
@@ -560,6 +596,9 @@ def main(argv: list[str] | None = None) -> int:
     p_xray.add_argument("--udp-marker", default="")
     p_xray.add_argument("--http-host", default="")
     p_xray.add_argument("--tamper-route-id", type=int, default=None)
+    p_xray.add_argument("--binary", choices=("xray", "xray-old"), default="xray")
+    p_xray.add_argument("--keep-routing", action="store_true")
+    p_xray.add_argument("--destination-host", default="")
     p_xray.add_argument("--ua", default="v2rayNG/1.9.0")
 
     p_mih = sub.add_parser("mihomo")
@@ -621,6 +660,9 @@ def main(argv: list[str] | None = None) -> int:
                 udp_marker=args.udp_marker,
                 http_host=args.http_host,
                 tamper_route_id=args.tamper_route_id,
+                binary=args.binary,
+                keep_routing=args.keep_routing,
+                destination_host=args.destination_host,
             )
         elif args.cmd == "mihomo":
             out = probe_mihomo(
@@ -652,6 +694,10 @@ def main(argv: list[str] | None = None) -> int:
             )
         print(json.dumps(out))
         return 0 if out.get("ok") else 1
+    except ProbePreparationError as exc:
+        print(json.dumps({"ok": False, "error": type(exc).__name__, "stage": "prepare",
+                          "reason": str(exc)}))
+        return 1
     except Exception as exc:
         print(json.dumps({"ok": False, "error": type(exc).__name__}))
         return 1

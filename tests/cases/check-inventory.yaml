@@ -1847,7 +1847,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_fanout
   kind: function
-  fingerprint: 31f7350ff7f2b9b3d8cd116ca397c960fe1329f9be459eb56392fd91886b14f2
+  fingerprint: c26cb9bfa146a6b8292a56126c40aaf26e7c4af9ab1ed40eb260cce72525b91c
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-FANOUT: 4-server 1 -> 2 fan-out and 2 -> 1 fan-in acceptance on standalone
     Panel..'
@@ -1858,7 +1858,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_fanout_neg
   kind: function
-  fingerprint: 6dfc54812643ed88392eb23465ccc88a14ecad5c1204509c4d4a21230a20e411
+  fingerprint: ad2d159aa39fc8f6290437a0172bb6a47670596790a3455783faeae393b6bef3
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-FANOUT-NEG: Cross-Exit isolation, non-bipartite refusal, and last-link
     Exit service cleanup..'
@@ -1869,7 +1869,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_pair
   kind: function
-  fingerprint: b50482b489514878134567423c7894a0541ca596cb3b1fb9c20da247fdda04f8
+  fingerprint: 26d20f084c6f4c27d3ec2e73490b147202ce6609b3fcc0fa0612509cbe2df5fd
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-PAIR: 3-server standalone Panel Cascade acceptance: compositions, 5
     transports, UDP/443, and quota..'
@@ -1880,7 +1880,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_pair_neg
   kind: function
-  fingerprint: 2c113d0cb305d457232c55e23af92c260a96d7de6ca300296cfc94764d270fea
+  fingerprint: c9ade48ea0c4885929bc92b90867eb1bda2514adac3275b5852d0e4aabc3764e
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-PAIR-NEG: Fail-closed Trunk outage, node removal guard, squad revocation
     + reapply, and clean remove..'
@@ -1948,7 +1948,7 @@ entries:
   path: tools/podman_e2e/cascade_upgrade.py
   location: case_po_cascade_upgrade
   kind: function
-  fingerprint: 08cde4314cb1240ea90dc4175e5e397f74ddde1f965b44b8572678eec90acb89
+  fingerprint: ca2df8f852dcc3c4b884ba4bc0c1855e40fc7350486a0cd808b2d9aeb7b1351c
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-UPGRADE: Use the previous installer to compile the grants, then exercise
     the candidate and its restore..'
@@ -1959,12 +1959,21 @@ entries:
   path: tools/podman_e2e/cascade_upgrade.py
   location: case_po_cascade_upgrade.check
   kind: function
-  fingerprint: d15f5027cfc5319a364f58e305c60ccedbd3430aeea2c228b3d55fde5ab28f7d
+  fingerprint: 8004ebedcfdac45fb25630a7a041d0cebcbdb7f9e0155e424dc147b8334bea43
   category: static-audit
   behavior: Статический аудит tools/podman_e2e/cascade_upgrade.py.
   decision: keep
   rationale: Читает реальные файлы и контракты дерева; подмены поведения не выполняет.
   requirement: Real client data-plane verification
+- id: CHK-d308ec51751a
+  path: tools/podman_e2e/cascade_upgrade.py
+  location: module:_SNAPSHOT_COMMON
+  kind: embedded
+  fingerprint: d59d015132176dbb8677d984c843ec7ee4781865acd0dca889cf537f29113e4a
+  category: embedded-check
+  behavior: Общий встроенный скрипт снимка Host Mapper, портов, ссылок и прав для PO-CASCADE-UPGRADE.
+  decision: keep
+  rationale: Исполняется внутри живой Панели реального интеграционного сценария; подмен поведения не выполняет.
 - id: CHK-85b846cb6270
   path: tools/podman_e2e/catalog.py
   location: case_gate
