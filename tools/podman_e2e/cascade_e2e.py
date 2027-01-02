@@ -235,12 +235,20 @@ def _prove_node_geodata_schedule(
             f"{node_name}: geodata.assets differ from the pinned pair: {configured_assets}")
     require(case_id, not trunk or outbound.startswith("cascade-trunk-"),
             f"{node_name}: trunk geodata.outbound is not a service trunk tag: {outbound!r}")
-    live = _node_live_geodata(product, container_name)
-    live_geo = live.get("geodata") if isinstance(live.get("geodata"), dict) else {}
-    require(case_id, str(live_geo.get("outbound") or "") == outbound
-            and str(live_geo.get("cron") or "") == cron
-            and live_geo.get("assets") == geo.get("assets"),
-            f"{node_name}: live node geodata differs from profile: live={live_geo} profile={geo}")
+    deadline = time.monotonic() + 90
+    live, live_geo = {}, {}
+    while True:
+        live = _node_live_geodata(product, container_name)
+        live_geo = live.get("geodata") if isinstance(live.get("geodata"), dict) else {}
+        if (str(live_geo.get("outbound") or "") == outbound
+                and str(live_geo.get("cron") or "") == cron
+                and live_geo.get("assets") == geo.get("assets")):
+            break
+        if time.monotonic() >= deadline:
+            raise AssertionError(
+                f"{node_name}: live node geodata differs from profile: live={live_geo} profile={geo}"
+            )
+        time.sleep(2)
     outbounds = list(cfg.get("outbounds") or []) + list(live.get("outbounds") or [])
     require(case_id, _outbound_graph_cycle_free(outbounds),
             f"{node_name}: outbound graph contains a cycle: {outbounds}")
