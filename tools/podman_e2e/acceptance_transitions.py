@@ -184,6 +184,19 @@ def transitions(rows: list[dict]) -> list[dict]:
             ('panel-three/po-cascade-fanout-neg', 'panel-three/po-cascade-fanout')):
         if key in steps and prerequisite in steps and prerequisite not in steps[key]['depends_on']:
             steps[key]['depends_on'].append(prerequisite)
+    # These cases mutate one shared Panel state but do not need each other as
+    # prerequisites when run alone; order only those selected together.
+    panel_shared_cases = (
+        'panel-three/po-cascade-fanout',
+        'panel-three/po-cascade-fanout-neg',
+        'panel-three/po-cascade-direct',
+        'panel-pair/po-cascade-pair',
+        'panel-pair/po-cascade-upgrade',
+        'panel-pair/po-cascade-pair-neg',
+    )
+    for index, key in enumerate(panel_shared_cases):
+        if key in steps:
+            steps[key]['ordered_successors'] = list(panel_shared_cases[index + 1:])
     add('pilot/register', 'local', 'pilot-pair', 'node add', 'Доступ и регистрация пары на чистой установке',
         'node-management', profiles=['diagnostic'], requires=['ssh'], roles=['panel', 'remote-node-1'])
     add('pilot/remote-exit', 'pilot-pair', 'pilot-observed', 'subscribe-and-transfer',

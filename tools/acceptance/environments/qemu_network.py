@@ -302,7 +302,9 @@ def start(stack, root, cell, facts, *, panel_only=False):
     from tools.podman_e2e import matrix
     pack = cell.get('pack', 1)
     vision = topology.VISION_DOMAIN if matrix.pack_includes_vision(pack) else None
-    remote = cell.get('node_pack') or 1
+    # Panel-only stands keep the Podman compatibility node pack (3), which carries
+    # the direct TROJAN-GRPC host the Cascade pair contract preserves.
+    remote = cell.get('node_pack') or (3 if panel_only else 1)
     remote_vision = topology.NODE_VISION_DOMAIN if matrix.pack_includes_vision(remote) else None
     return services(engine, distribution=cell['distribution'], vision_domain=vision, node_vision_domain=remote_vision,
                     protocol_pack=pack, node_protocol_pack=remote).create()

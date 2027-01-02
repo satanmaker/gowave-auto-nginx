@@ -567,7 +567,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/cascade_e2e.py
   baseline:
-    sha256: 2324222f0b383e5977391e24f2874134014f9499a84053039c63dd5c10097d96
+    sha256: ddd8fca6373106dbececf011d73d37c18df9909db43bc5947c591e6ec5d4d5d2
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_e2e.py: User и route ID проверяются вместе; retired/unknown labels не открывают
     путь, состав и service identity корректны.  Исключения: Создание _create_user_with_squads/_create_ephemeral_user и cascade
@@ -606,7 +606,7 @@ sources:
     checks: []
 - path: tools/podman_e2e/cascade_probe.py
   baseline:
-    sha256: 5d6b5a12e4973dd01a4f99f496ffab7e65705c08231364a29124c317fa3015c0
+    sha256: c6ef08c5268d8e040dd75f02ee4a199b52cd54c2ea5a735d0ee68cf9e8cc9030
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_probe.py: Выбор каскадной записи не уходит молча на прямой выход. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта.
@@ -636,7 +636,7 @@ sources:
   evidence: Результаты реальной доставки и отказов в PO-CASCADE-UPGRADE.
   replacement: pending
   baseline:
-    sha256: 0d9c83405312b08c0005f836e1fd5592b9e59a8f1b2b2b1456d3851aa6422964
+    sha256: f0d29e3cf94be0630383aef6e4f0b04f5f40cac676237af01401b07ad4a81117
     checks: []
 - path: tools/podman_e2e/catalog_observations.py
   baseline:
@@ -660,7 +660,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/acceptance_transitions.py
   baseline:
-    sha256: c51849c2748a27f1d7e68b4c91a25506e0d45db3438396db10000e25c37fae8b
+    sha256: 5b1f26738f9f5c891c2c5987485278daef369287b8699ca66be4a6965d33ab9b
     checks: []
   promise: Строить переходы по исходным наблюдениям.
   substitution: Граф зависимостей не подменяет результат установки.
@@ -690,7 +690,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: 046c9a2010fa5250456a9880ad5b14e0a91e3ae305e8ab122e29d347d462684b
+    sha256: 129f9f08021f56746e7f83a325343b7a77e0d444a341314fa83b460fa833ea3b
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup registry полны. '
   substitution: Внутренние таблицы/fixtures не доказывают CLI отказ.

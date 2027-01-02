@@ -491,10 +491,11 @@ from pathlib import Path
 from modules.panel_credentials import SERVICE
 state = Path('/var/lib/gowave-auto-nginx/state.json').read_bytes()
 pid = subprocess.check_output(['systemctl', 'show', '-p', 'MainPID', '--value', 'gowave.service'], text=True).strip()
+note = Path('/root/gowave-credentials.txt')
 print(json.dumps({
     'state': hashlib.sha256(state).hexdigest(),
     'service': hashlib.sha256(SERVICE.read_bytes()).hexdigest(),
-    'note': Path('/root/gowave-credentials.txt').exists(),
+    'note': hashlib.sha256(note.read_bytes()).hexdigest() if note.exists() else None,
     'main_pid': pid,
 }))
 PY''', 'capture service identity')

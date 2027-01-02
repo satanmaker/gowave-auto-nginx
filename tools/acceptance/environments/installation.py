@@ -290,7 +290,7 @@ def observe(host, cell, archive, observed, fetch=None):
         observed[key]['status'] = 'PASS'
         return
     if key in ('installation/po-cascade-auto', 'installation/po-cascade-shared'):
-        from tools.podman_e2e import cascade_e2e, distribution_cases, panel_only
+        from tools.podman_e2e import cascade_e2e, distribution_cases
         require_clean(host.operator)
         facts['phase'] = 'bootstrap'
         delivery = distribution_cases.deliver_candidate(host)

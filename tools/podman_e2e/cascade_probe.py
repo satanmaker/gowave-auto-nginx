@@ -353,7 +353,15 @@ def probe_xray(
         if new_bytes[:6] != orig_bytes[:6] or new_bytes[8:] != orig_bytes[8:]:
             raise ProbePreparationError("Negative route-label rewrite modified unexpected UUID bytes")
         holder["id"] = rewritten
-        tamper_info = {"shape": shape, "changed_positions": [6, 7], "only_route_bytes": True, "changed": True}
+        changed_positions = [
+            index for index in range(len(orig_bytes)) if orig_bytes[index] != new_bytes[index]
+        ]
+        tamper_info = {
+            "shape": shape,
+            "changed_positions": changed_positions,
+            "only_route_bytes": changed_positions == [6, 7],
+            "changed": bool(changed_positions),
+        }
     if keep_routing:
         if not selected.get("outbounds"):
             raise ProbePreparationError("Served profile has no outbounds to preserve")

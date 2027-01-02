@@ -104,7 +104,15 @@ def build_plan(load_registry, args):
         for key in required:
             if key.startswith('protocols/'):
                 steps[key]['protocol_catalog'] = catalog
-    graph = {key: step['depends_on'] for key, step in steps.items() if key in required}
+    order_predecessors = {key: set() for key in required}
+    for key in required:
+        for successor in steps[key].get('ordered_successors', ()):
+            if successor in required:
+                order_predecessors[successor].add(key)
+    graph = {
+        key: set(steps[key]['depends_on']) | order_predecessors[key]
+        for key in required
+    }
     ordered = [steps[key] for key in TopologicalSorter(graph).static_order()]
     return {
         'schema': 'acceptance-plan/v1', 'profile': profile, 'environment': environment,
