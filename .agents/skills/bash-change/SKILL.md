@@ -1,58 +1,38 @@
 ---
 name: bash-change
-description: Change Bash code here in the order that catches breakage cheapest first — locate the code and payload-heredoc copies, edit atomically, then run bash -n, ShellCheck (or report it not run) and the standalone static audits. Use when the user asks for a правка bash-модуля, to change gowave-auto.sh, gowave-node-auto.sh, assets/backup/gowave-backup.sh, a modules/*.sh submodule or a tests/*.sh case, or says "edit shell script", "fix the installer script", "правка скрипта".
+description: 'Проводит правку Bash и копий heredoc в установщике, modules, assets и tests. Запросы: правка скрипта, edit shell script, fix gowave-auto.sh, gowave-node-auto.sh.'
 ---
 
-Apply one shell change and report only the checks that actually ran. The old
-unittest suites are removed; static checks are standalone commands. Do not add
-unit-style checks in any language or form, including inside shell heredocs,
-self-checks or CI steps; behaviour is proved by a real process on real files or
-by an acceptance journey.
+## До правки
 
-## Procedure
-
-1. **Locate the code, including heredoc copies.** In `gowave-node-auto.sh` most
-   of the file is payload text inside heredocs streamed over SSH and the same
-   function bodies appear in several copies. For a mechanical rewrite count
-   matches first (`grep -c '^func_name()' gowave-node-auto.sh`) and require
-   exactly the expected number; re-anchor instead of widening a pattern.
-2. **Keep failure paths intact.** Every script and SSH payload starts with
-   `set -Eeuo pipefail`. Register `mktemp -d` via `track_temp_dir`
-   (`modules/tempdir.sh`); never rely on a `RETURN` trap. Resolve `rm -rf`
-   paths with `realpath -m` under an owned directory (`require_tree_under`).
-   Quote expansions and redirect `< /dev/null` in loops or streamed commands.
-3. **Syntax check** every edited script with `bash -n`.
-4. **ShellCheck** exactly as CI does; if absent, report "ShellCheck not run on
-   this host" and never present it as passing. `.shellcheckrc` carries the
-   source paths; run from the repository root.
-5. **Standalone static audits** after shell edits:
-   `tools.source_syntax --self-check`, `tools.terminology_guard --self-check`,
-   `tools.readme_audit --self-check` when docs changed,
-   `tools.runtime_inventory --self-check` when files shipped in the runtime
-   change, `tools.verification_migration check` after changing an accounted
-   file (update its baseline and evidence), and `tools.mock_audit` after adding
-   or changing any check (update the affected fingerprints in
-   `tests/cases/check-inventory.yaml`; never add a new baseline violation).
-
-## Commands
+Из корня проекта найди определения и места вызова, включая текст, который `gowave-node-auto.sh` передаёт по SSH. Для функций продукта используй [поиск копий](scripts/payload_copies.py):
 
 ```bash
-# from the repository root
-grep -c '^func_name()' gowave-node-auto.sh
-bash -n <file>
-command -v shellcheck
+python3 .agents/skills/bash-change/scripts/payload_copies.py "$name" --root "$PWD"
+```
+
+Прочти каждый диапазон, отдели намеренные варианты от дубликатов. До массовой замены задай ожидаемое число определений по области задачи и отдельно проверь число совпадений самого заменяемого фрагмента по AGENTS.md §3.7. Для `tests/` ищи вручную: помощник проверяет только продукт.
+
+```bash
+python3 .agents/skills/bash-change/scripts/payload_copies.py "$name" --root "$PWD" --expect "$count" --require-identical
+```
+
+При расхождении остановись. Если тела обязаны различаться, опиши причину и используй только `--expect`. После правки повтори сверку. Проверь пути отказа, отката и передачи секретов по AGENTS.md §§3–4.
+
+## Проверки из корня проекта
+
+Для каждого изменённого файла выполни `bash -n "$file"`. Синтаксис внешнего скрипта не подтверждает исполнимость передаваемого текста. Затем выполни:
+
+```bash
 shellcheck --severity=error gowave-auto.sh gowave-node-auto.sh gowave-cleanup.sh \
   install.sh assets/backup/gowave-backup.sh modules/*.sh \
-  tests/systemd/*.sh tests/systemd/guest/*.sh
+  tests/systemd/cold_boot.sh tests/systemd/guest/*.sh
 python3 -m tools.source_syntax --self-check
 python3 -m tools.terminology_guard --self-check
 python3 -m tools.mock_audit
 python3 -m tools.verification_migration check
 ```
 
-## Reporting
+Для поставляемых файлов добавь `python3 -m tools.runtime_inventory --self-check`, для документации — `python3 -m tools.readme_audit --self-check`. Проверь также изменённые скрипты вне списка ShellCheck. Если утилита недоступна, назови пропуск.
 
-State which commands ran and which did not, with the reason. A green `bash -n`
-proves parsing, not behaviour; name what remains unverified (node payload on a
-remote host, live ports, generated config). Name the file and function changed,
-and the match count required for any bulk rewrite.
+В отчёте свяжи файл, функцию и число копий с реальным наблюдением до и после правки, например состоянием удалённой ноды после выполнения переданного скрипта.
