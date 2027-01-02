@@ -95,6 +95,65 @@ def manage(product, key, facts):
                 inventory(host.management, ['local-node', topology.NODE_NODE_NAME])
 
 
+def add_cascade_node(product, key, facts):
+    """Регистрирует вторую или третью удалённую ноду на том же Panel-only хосте."""
+    from tools.podman_e2e import cascade_e2e, topology
+    host = product.require_installed()
+    second = key == 'panel/second'
+    container = host.node2_name if second else host.node3_name
+    address = str(host.plan.second_node_ip if second else host.plan.third_node_ip)
+    data_address = str(host.plan.data_second_node_ip if second else host.plan.data_third_node_ip)
+    domains = ([topology.NODE2_DOMAIN, topology.NODE2_REALITY_DOMAIN, topology.NODE2_VISION_DOMAIN]
+               if second else [topology.NODE3_DOMAIN, topology.NODE3_REALITY_DOMAIN, topology.NODE3_VISION_DOMAIN])
+    facts['phase'] = 'host'
+    if getattr(host, 'qemu_state', None) is None:
+        host.start_cascade_node(container, address, data_address, domains)
+    else:
+        # В QEMU все четыре гостя уже подняты; остаётся привязать ключ Панели и хост-ключ.
+        host.pin_secondary_trust(container, address)
+    facts['address'] = address
+    facts['name'] = f'node-{2 if second else 3}'
+    facts['phase'] = 'registration'
+    outcome = host.node_add(
+        facts['name'], address=address, node_domain=domains[0], reality_domain=domains[1],
+        vision_domain=domains[2], protocol_pack=4, observe=False,
+        evidence_prefix=('panel-node2-add' if second else 'panel-node3-add'))
+    facts['exit'] = outcome.returncode
+    if not outcome.ok:
+        raise AssertionError(f"Панель не добавила {facts['name']}: {outcome.tail(2000)}")
+    facts['phase'] = 'connected'
+    state = cascade_e2e._panel_state(product)
+    matches = [row for row in state.get('nodes') or []
+               if isinstance(row, dict) and row.get('name') == facts['name']]
+    if len(matches) != 1 or str(matches[0].get('address')) != address:
+        raise AssertionError('Состояние Панели не подтверждает ноду')
+    import time
+    deadline = time.monotonic() + 120
+    confirmed = None
+    while time.monotonic() < deadline:
+        status, body = cascade_e2e._panel_api(product, 'GET', '/api/nodes')
+        items = ((body.get('response') or {}).get('nodes') if isinstance(body.get('response'), dict)
+                 else body.get('response'))
+        rows = [row for row in (items or []) if isinstance(row, dict) and row.get('name') == facts['name']]
+        # Panel 1.5.1 не публикует isXrayRunning; живого rw-core проверяем на самой ноде.
+        if (status == 200 and len(rows) == 1 and rows[0].get('isConnected') is True
+                and rows[0].get('isXrayRunning', True) is not False):
+            probe = host.podman.exec_bash(
+                container, 'systemctl is-active --quiet gowave-node && ss -Hlnpt | grep -F rw-core',
+                check=False, timeout=30)
+            if probe.returncode == 0:
+                confirmed = rows[0]
+                break
+        time.sleep(2)
+    if confirmed is None:
+        raise AssertionError('API Панели и нода не подтверждают подключённый Xray')
+    facts['nodes'] = len(state.get('nodes') or [])
+    facts['connected'] = sum(1 for row in state.get('nodes') or []
+                             if isinstance(row, dict) and row.get('connected'))
+    facts['xray_uptime'] = confirmed.get('xrayUptime')
+    facts['phase'] = 'verified'
+
+
 def transition(product, key, facts):
     host = product.require_installed()
     if key in ('node-management/add-first', 'panel/first'):
@@ -113,7 +172,9 @@ def transition(product, key, facts):
         facts['admin'] = {'uid': 0, 'mode': '0600', 'status': login['status'], 'authenticated': login['token_present']}
         if login['status'] != 200 or not login['token_present']:
             raise AssertionError('Не подтверждён вход по памятке администратора')
-    if key in ('node-management/add-first', 'node-management/add-second'):
+    if key in ('panel/second', 'panel/third'):
+        add_cascade_node(product, key, facts)
+    elif key in ('node-management/add-first', 'node-management/add-second'):
         from .expansion import expand
         expand(product, key, facts)
     elif key in ('node-two/outage', 'node-two/remove-and-return'):
@@ -173,6 +234,9 @@ def transition(product, key, facts):
     elif key == 'empty-panel/po-unreachable':
         from .unreachable import skip
         skip(product, facts)
+    elif key.startswith(('panel-pair/po-cascade-', 'panel-three/po-cascade-')):
+        from .cascades import transition as cascade_transition
+        cascade_transition(product, key, facts)
     elif key == 'panel/first':
         facts['phase'] = 'registration'
         host.observe_registration = True

@@ -21,6 +21,39 @@ class PanelPair(Pair):
     echo_allow_sources = topology.PanelOnlyTopology.echo_allow_sources
     install_script = topology.PanelOnlyTopology.install_script
 
+    def __post_init__(self):
+        super().__post_init__()
+        self.node2_name = self.context.resource_name('node2')
+        self.node3_name = self.context.resource_name('node3')
+
+    def node_names(self, node=''):
+        if node == 'node2':
+            return {'dial': topology.NODE2_DOMAIN, 'reality': topology.NODE2_REALITY_DOMAIN,
+                    'vision': topology.NODE2_VISION_DOMAIN}
+        if node == 'node3':
+            return {'dial': topology.NODE3_DOMAIN, 'reality': topology.NODE3_REALITY_DOMAIN,
+                    'vision': topology.NODE3_VISION_DOMAIN}
+        return super().node_names(node)
+
+    def node_data_ip(self, node=''):
+        if node == 'node2':
+            return str(self.plan.data_second_node_ip)
+        if node == 'node3':
+            return str(self.plan.data_third_node_ip)
+        return super().node_data_ip(node)
+
+    def zone(self):
+        data = super().zone()
+        for domain, address in (
+                (topology.NODE2_DOMAIN, self.plan.second_node_ip),
+                (topology.NODE2_REALITY_DOMAIN, self.plan.second_node_ip),
+                (topology.NODE2_VISION_DOMAIN, self.plan.second_node_ip),
+                (topology.NODE3_DOMAIN, self.plan.third_node_ip),
+                (topology.NODE3_REALITY_DOMAIN, self.plan.third_node_ip),
+                (topology.NODE3_VISION_DOMAIN, self.plan.third_node_ip)):
+            data['records'][domain] = {'A': [address]}
+        return data
+
     def install(self):
         return self.dispatch(self.install_script(), topology.INSTALL_TIMEOUT_SECONDS, 'panel-only-install')
 
@@ -254,6 +287,26 @@ def observe(host, cell, archive, observed, fetch=None):
             raise AssertionError('Состояние установки и Панели не подтверждает параметры ноды')
         facts.update(phase='registered', node_count=nodes['count'], hosts=surface['hosts']['count'],
                      connected=nodes['connected'][name], domains_match=True, uuid_matches=True, access=host.logins())
+        observed[key]['status'] = 'PASS'
+        return
+    if key in ('installation/po-cascade-auto', 'installation/po-cascade-shared'):
+        from tools.podman_e2e import cascade_e2e, distribution_cases
+        require_clean(host.operator)
+        facts['phase'] = 'bootstrap'
+        delivery = distribution_cases.deliver_candidate(host)
+        facts['archive_sha256'] = delivery['archive_sha256']
+        product = panel_only.PanelOnlyProduct(host.podman, cell['distribution'])
+        product.host = host
+        facts['phase'] = 'wizard'
+        if key.endswith('po-cascade-auto'):
+            result = cascade_e2e.case_po_cascade_auto(
+                product, fresh_host=True, entrypoint=delivery['entrypoint'])
+        else:
+            result = cascade_e2e.case_po_cascade_shared(
+                product, fresh_host=True, entrypoint=delivery['entrypoint'])
+        for field, value in result.items():
+            facts[field] = value
+        facts['phase'] = 'installed'
         observed[key]['status'] = 'PASS'
         return
     if key.startswith('installation/'):
@@ -554,6 +607,8 @@ def qemu_target(path, cell, archive, observed, state):
             host.remote2 = operators['remote-node-2']
             if key == 'installation/mn-partial-success':
                 host.node2_name = host.context.resource_name('node-refused')
+        if 'remote-node-3' in operators:
+            host.remote3 = operators['remote-node-3']
         host.fetch_subscription = fetch_subscription
         host.qemu_state = facts
         host.operators = operators

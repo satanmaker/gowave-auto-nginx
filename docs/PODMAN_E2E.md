@@ -619,7 +619,7 @@ above the declared budget, exit `2` before any container is created.
 
 `panel-only` drives the operator's own command — `gowave-auto.sh install
 --panel-only <panel> <cover> <email>`, with no fourth positional argument
-— and declares seventeen cases: the positional install (`PO-INSTALL`), the independent
+— and declares the Panel-only cases: the positional install (`PO-INSTALL`), the independent
 bootstrap and terminal install (`PO-INSTALL-WIZARD`), runtime
 distribution checks (`DIST-RUNTIME`, `DIST-RUNTIME-REFUSED`), the shape of the
 host it leaves (`PO-HOST`), unreachable Panel refusal (`PO-UNREACHABLE`),
@@ -627,10 +627,13 @@ firewall state (`PO-FIREWALL`), the Panel's read surface and `state.json`
 (`PO-API`), the squad the first registration creates (`PO-SQUAD`), the Panel's
 answer to a null squad entry (`PO-SQUAD-REFUSED`), the wizard's refusal to add a
 node to an unverifiable Panel (`MN-ADD-NODE-REFUSED`, which the topology runs
-beside the Multi-Node suite), and the Cascade pair, direct-probe and fanout suites
-(`PO-CASCADE-PAIR`, `PO-CASCADE-PAIR-NEG`, `PO-CASCADE-FANOUT`,
-`PO-CASCADE-FANOUT-NEG`, `PO-CASCADE-DIRECT`, `PO-CASCADE-AUTO`). The registration and Cascade checks run through the
-operator's own `node add` / `cascade` flows against clean remote hosts.
+beside the Multi-Node suite), and the Cascade pair, upgrade, direct-probe and
+fanout suites (`PO-CASCADE-PAIR`, `PO-CASCADE-UPGRADE`, `PO-CASCADE-PAIR-NEG`,
+`PO-CASCADE-FANOUT`, `PO-CASCADE-FANOUT-NEG`, `PO-CASCADE-DIRECT`,
+`PO-CASCADE-AUTO`, `PO-CASCADE-SHARED`). The registration and Cascade checks run through the
+operator's own `node add` / `cascade` flows against clean remote hosts;
+`PO-CASCADE-AUTO` and `PO-CASCADE-SHARED` run on their own fresh clean-panel
+targets through the delivery entrypoint instead of reusing the shared Panel.
 
 Каскадные истории Panel-only подтверждают права настоящей Панелью и
 получателем. На Debian 13 выборочный прогон

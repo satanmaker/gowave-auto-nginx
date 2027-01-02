@@ -256,6 +256,8 @@ cascade:
   positions:
     - "local-entry -> remote-exit"
     - "remote-entry -> local-exit"
+  binaries: ["xray", "xray-old"]
+  presets: ["none", "split-ru"]
   compositions:
     cascade-only:
       direct_entry: false

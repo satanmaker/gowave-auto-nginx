@@ -6,6 +6,7 @@ from pathlib import Path
 import shlex
 import subprocess
 from tempfile import NamedTemporaryFile
+import tempfile
 import time
 from uuid import UUID
 
@@ -24,6 +25,8 @@ class Transport:
             self.targets[host.node_name] = host.remote
         if hasattr(host, 'remote2'):
             self.targets[host.node2_name] = host.remote2
+        if hasattr(host, 'remote3'):
+            self.targets[host.node3_name] = host.remote3
 
     def __getattr__(self, name):
         return getattr(self.engine, name)
@@ -42,7 +45,21 @@ class Transport:
         name, _, path = destination.partition(':')
         if name not in self.targets:
             return self.engine.copy(source, destination, timeout=timeout)
-        result = self.targets[name].upload(path, Path(source).read_bytes())
+        container, separator, _ = source.partition(':')
+        if separator and container and not Path(source).exists():
+            handle, local = tempfile.mkstemp(prefix='gowave-copy-')
+            os.close(handle)
+            try:
+                self.engine.copy(source, local, timeout=timeout)
+                data = Path(local).read_bytes()
+            finally:
+                try:
+                    os.unlink(local)
+                except FileNotFoundError:
+                    pass
+        else:
+            data = Path(source).read_bytes()
+        result = self.targets[name].upload(path, data)
         result.check_returncode()
         return result
 

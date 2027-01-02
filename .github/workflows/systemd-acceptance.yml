@@ -33,6 +33,11 @@ on:
         type: choice
         options: ['none', 'aio', '1-x', '2-x', '3-x', '4-x']
         default: 'none'
+      cascades:
+        description: Наборы каскадов, отказов и обновления
+        type: choice
+        options: ['none', 'pair', 'fanout', 'auto']
+        default: 'none'
       capacity:
         description: Измерить вместимость четырёх ВМ вместо одиночного запуска
         type: boolean
@@ -72,7 +77,7 @@ jobs:
         set -Eeuo pipefail
         echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils libarchive-tools python3-yaml podman netavark aardvark-dns nftables
+        sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils libarchive-tools python3-yaml podman netavark aardvark-dns nftables nodejs
         python3 -m pip install --disable-pip-version-check "$(grep -E '^PyYAML==' tools/requirements-live-vps.txt)"
     - name: Build the runtime candidate for install and restore
       run: |
@@ -151,6 +156,12 @@ jobs:
           selection=MTLS-01,MTLS-02,MTLS-03,MTLS-04,MTLS-05,MTLS-06,MTLS-07,MTLS-08
           selection+=,node-two/mn-sshkey,node-two/mn-dup-add,node-two/mn-add-node-refused
           selection+=,node-two/outage,node-two/remove-and-return
+        elif [[ '${{ inputs.cascades }}' == pair ]]; then
+          selection=PO-CASCADE-PAIR,PO-CASCADE-UPGRADE,PO-CASCADE-PAIR-NEG
+        elif [[ '${{ inputs.cascades }}' == fanout ]]; then
+          selection=PO-CASCADE-FANOUT,PO-CASCADE-FANOUT-NEG,PO-CASCADE-DIRECT
+        elif [[ '${{ inputs.cascades }}' == auto ]]; then
+          selection=PO-CASCADE-AUTO,PO-CASCADE-SHARED
         elif [[ "$WIZARD" != none ]]; then
           selection="$WIZARD"
         elif [[ '${{ inputs.installation }}' == true ]]; then

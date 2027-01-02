@@ -421,7 +421,7 @@ entries:
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:QEMU remote exit
   kind: ci-step
-  fingerprint: 396ed5dbb943ae42953de41911ed07ccc4f2119b81d7bb99e52e501b1e745018
+  fingerprint: f24c80e6cf76ab949ac411f8ed9beedb2a75eeeccbd78aabec7368dba0c27f7a
   category: ci-step
   behavior: Проверка выходов до и после перезагрузки, установок, управления нодами, подписок и клиентских протоколов.
   decision: keep
@@ -430,7 +430,7 @@ entries:
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:Install QEMU dependencies
   kind: ci-step
-  fingerprint: 2c1cca89083ab68fcf99b95620873e8b55e6cf4405fe22ae4de17453c32b4c6f
+  fingerprint: 7c769d9bc92ddbbd251475de80492dab347cb56e152488b97b2f30bc034baffe
   category: ci-step
   behavior: 'Шаг CI jobs.qemu-cold-boot:Install QEMU dependencies в .github/workflows/systemd-acceptance.yml:
     исполняемая команда shell/heredoc.'
@@ -1821,11 +1821,20 @@ entries:
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Real client data-plane verification
+- id: CHK-550e3fcfe147
+  path: tools/podman_e2e/cascade_e2e.py
+  location: _node_live_geodata:script
+  kind: embedded
+  fingerprint: 44d49e5804918343912809997c2d0d166c29ae8b56e0d2a890482ac6701a48be
+  category: embedded-check
+  behavior: Чтение живого geodata и dialerProxy ноды через внутренний unix-сокет ноды для сверки профиля.
+  decision: keep
+  rationale: Исполняется внутри реального каскадного сценария на живой ноде; подмен поведения не выполняет.
 - id: CHK-416fb2e6d14d
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_auto
   kind: function
-  fingerprint: 671ce657ad880fe7d5771e35b31836f5fa35e954f7c15f4f0962369f74ea932e
+  fingerprint: decf319f33a3838f7b736e37610d6338774fdb2c11c5ca99f127503cbfe949ba
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-AUTO: Fresh wizard plan with a Cascade and interactive menu add in automatic
     probe mode..'
@@ -1836,7 +1845,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_direct_probe
   kind: function
-  fingerprint: f86c28bca46a38f62ac90e64622921579bffc4f84a4ba5eb664a35b89a51af8e
+  fingerprint: 42cdd3000007abf5dbd430b0a9a9ad5506e4a46ab24328d10e0412cbbfa97824
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-DIRECT: Fresh direct-Entry/direct-Exit Cascade must pass the real mandatory
     probe..'
@@ -1847,7 +1856,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_fanout
   kind: function
-  fingerprint: 4b18f2e6284098aa2139a077c82f9f390e8697f2d4798320272125adeeafcca8
+  fingerprint: 12550ea269c8d68321039aac2248f6ac2046675f19af839ccd3fe3c3812349d2
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-FANOUT: 4-server 1 -> 2 fan-out and 2 -> 1 fan-in acceptance on standalone
     Panel..'
@@ -1858,7 +1867,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_fanout_neg
   kind: function
-  fingerprint: 6dfc54812643ed88392eb23465ccc88a14ecad5c1204509c4d4a21230a20e411
+  fingerprint: 39c3d9ca5c3be32d65d2740f63f0f6cfe0dc32cc1240a4db36a5e3aac66a5fca
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-FANOUT-NEG: Cross-Exit isolation, non-bipartite refusal, and last-link
     Exit service cleanup..'
@@ -1869,7 +1878,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_pair
   kind: function
-  fingerprint: d0d388bebf64e8cdd7e813bee4d147c70639f365537403dfe429527052469345
+  fingerprint: c592f3370d616bbdcff37e62d41965cb1ab2d46f8c107476e516ee35cba80d5d
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-PAIR: 3-server standalone Panel Cascade acceptance: compositions, 5
     transports, UDP/443, and quota..'
@@ -1880,7 +1889,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_pair_neg
   kind: function
-  fingerprint: 2c113d0cb305d457232c55e23af92c260a96d7de6ca300296cfc94764d270fea
+  fingerprint: ea94d512402fb7832c5cdc17c27b45657a18d1d86cedf66ecbf777e14964f87b
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-PAIR-NEG: Fail-closed Trunk outage, node removal guard, squad revocation
     + reapply, and clean remove..'
@@ -1891,7 +1900,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_shared
   kind: function
-  fingerprint: 4013d65fdb20dd44a58b98e0785d40a5f95afbddf6adb27b5dcafd15cc2145bd
+  fingerprint: 178e6b24fe2a31afe9fca4fa793ec9cc07ed941e40eb2c9099dbcc9d020b1a81
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-SHARED: Fresh shared Entry, two Exits, browser-only grants, user lifecycle
     and retired routes..'
@@ -1908,15 +1917,24 @@ entries:
   decision: keep
   rationale: Интеграционный сценарий с реальными процессами, контейнерами и файлами; ссылки на требование и сценарий в tests/cases/catalog.yaml.
   requirement: Real client data-plane verification
-- id: CHK-91ae248c5ada
+- id: CHK-562c4c498e03
   path: tools/podman_e2e/cascade_shared.py
-  location: _isolation:inline@369
+  location: _isolation:inline@387
   kind: embedded
   fingerprint: 145df3653e9fcc65ae1d3f627f2a4d9276edccbefaf401b8f5ed849e3e055040
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт _isolation:inline@369 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт _isolation:inline@387 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
+- id: CHK-4f26535ae602
+  path: tools/podman_e2e/cascade_shared.py
+  location: _lifecycle:inline@346
+  kind: embedded
+  fingerprint: 2254b508b69f68931d022668604d3f9b17202cefe17f30de92ab0e24081decec
+  category: embedded-check
+  behavior: Ожидание порта 3000 Панели после перезапуска из QEMU-стенда.
+  decision: keep
+  rationale: Входит в реальный интеграционный сценарий; проверяет доступность живой Панели, исполняется реальным процессом.
 - id: CHK-c8beae3de6bd
   path: tools/podman_e2e/cascade_shared.py
   location: _lifecycle.check_off
@@ -1926,29 +1944,29 @@ entries:
   behavior: Вспомогательная проверка режима внутри реального сценария cascade_shared.
   decision: keep
   rationale: Часть реального каскадного сценария; отдельных изолированных утверждений не добавляет.
-- id: CHK-2cdc73c18191
+- id: CHK-b0a1f48f1410
   path: tools/podman_e2e/cascade_shared.py
-  location: _ui_grants.snapshot:inline@463
+  location: _ui_grants.snapshot:inline@482
   kind: embedded
   fingerprint: de042333c0a6be4eeaabd158f1314bcf94abe164895d2f9eab75a3d3a8492794
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт _ui_grants.snapshot:inline@463 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт _ui_grants.snapshot:inline@482 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
-- id: CHK-ab61841363ab
+- id: CHK-3fd38584ab8b
   path: tools/podman_e2e/cascade_shared.py
-  location: _ui_grants:inline@451
+  location: _ui_grants:inline@469
   kind: embedded
-  fingerprint: 78c2528420f3a46006cb6228f75de227247db98b7ff83d0dc13cb5f3eda3798c
+  fingerprint: de5e40376ea01630fe44d920c02f9966fe539e78349c2ce79a01b4df95df74f4
   category: embedded-check
-  behavior: Встроенный исполняемый скрипт _ui_grants:inline@451 разобран статически (Python heredoc/shell).
+  behavior: Встроенный исполняемый скрипт _ui_grants:inline@469 разобран статически (Python heredoc/shell).
   decision: keep
   rationale: Входит в реальный интеграционный сценарий или аудит; исполняется реальным процессом.
 - id: CHK-b74bca2b9e9d
   path: tools/podman_e2e/cascade_upgrade.py
   location: case_po_cascade_upgrade
   kind: function
-  fingerprint: 08cde4314cb1240ea90dc4175e5e397f74ddde1f965b44b8572678eec90acb89
+  fingerprint: 74c04aea6e1c63d5710d11c780ed4cc2eb5b6b16816a26649259ba7d79c226f6
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-UPGRADE: Use the previous installer to compile the grants, then exercise
     the candidate and its restore..'
@@ -1959,12 +1977,21 @@ entries:
   path: tools/podman_e2e/cascade_upgrade.py
   location: case_po_cascade_upgrade.check
   kind: function
-  fingerprint: d15f5027cfc5319a364f58e305c60ccedbd3430aeea2c228b3d55fde5ab28f7d
+  fingerprint: 8004ebedcfdac45fb25630a7a041d0cebcbdb7f9e0155e424dc147b8334bea43
   category: static-audit
   behavior: Статический аудит tools/podman_e2e/cascade_upgrade.py.
   decision: keep
   rationale: Читает реальные файлы и контракты дерева; подмены поведения не выполняет.
   requirement: Real client data-plane verification
+- id: CHK-d308ec51751a
+  path: tools/podman_e2e/cascade_upgrade.py
+  location: module:_SNAPSHOT_COMMON
+  kind: embedded
+  fingerprint: 16ee651b15546fe6427f276046d3eed9695c068553620b8c5a400c0e9bdbe8a0
+  category: embedded-check
+  behavior: Общий встроенный скрипт снимка Host Mapper, портов, ссылок и прав для PO-CASCADE-UPGRADE.
+  decision: keep
+  rationale: Исполняется внутри живой Панели реального интеграционного сценария; подмен поведения не выполняет.
 - id: CHK-85b846cb6270
   path: tools/podman_e2e/catalog.py
   location: case_gate

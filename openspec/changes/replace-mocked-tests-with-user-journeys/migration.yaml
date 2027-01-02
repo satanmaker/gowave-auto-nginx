@@ -567,7 +567,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/cascade_e2e.py
   baseline:
-    sha256: 02a6162674016ed2f743ae80c5eb9a5fab873e3fbdd92b661dfdce811e5836fb
+    sha256: 10b24ac023d460561c05c01a6c446b318654d6b034448dac7a74db160a30d1bd
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_e2e.py: User и route ID проверяются вместе; retired/unknown labels не открывают
     путь, состав и service identity корректны.  Исключения: Создание _create_user_with_squads/_create_ephemeral_user и cascade
@@ -606,7 +606,7 @@ sources:
     checks: []
 - path: tools/podman_e2e/cascade_probe.py
   baseline:
-    sha256: e858f8c5a0b5bb10f6e0cc9a51d17186a9b35dad13a5ac56382347a2be3d3b52
+    sha256: 9cc4223335375fa11444ae682bb2b21a1d2abcc76ec104288ed58b1c8679a5e2
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_probe.py: Выбор каскадной записи не уходит молча на прямой выход. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие продукта.
@@ -626,7 +626,7 @@ sources:
   evidence: Доставка по 28 записям каждого формата и проверка жизненного цикла в PO-CASCADE-SHARED.
   replacement: pending
   baseline:
-    sha256: ee9510fb6b28ab578c0fd485a160bd7b20ec15b8579650b1ff2982c9671d259d
+    sha256: 3677efa03b95df89f099c47418e108f03f8bbd3f9d68ea4c1bcd521843e6efb0
     checks: []
 - path: tools/podman_e2e/cascade_upgrade.py
   promise: Защищённый каскад сохраняет ограничения после обновления и восстановления.
@@ -636,11 +636,11 @@ sources:
   evidence: Результаты реальной доставки и отказов в PO-CASCADE-UPGRADE.
   replacement: pending
   baseline:
-    sha256: 0649ae0ab583e40016f29048417f63e5d98679e9d4ce05cc38ec0b1861a3ef98
+    sha256: f0d29e3cf94be0630383aef6e4f0b04f5f40cac676237af01401b07ad4a81117
     checks: []
 - path: tools/podman_e2e/catalog_observations.py
   baseline:
-    sha256: 351874abc180e68468387c84a43c57ae61f532e72ef9e701996e66e04b0eb6ad
+    sha256: 6d795e75679e448f9f4dda5417eef58c851433234537ac139f52f2c67728b2da
     checks: []
   promise: Связать обещания трёх топологий и статических проверок с исходными строками.
   substitution: Учитывается структура реальных файлов, не исполнение.
@@ -660,7 +660,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/acceptance_transitions.py
   baseline:
-    sha256: fbeb8df8a7971b43f3f6a234f788376600838cee3b00e3958687da9dc22d10fd
+    sha256: 5b1f26738f9f5c891c2c5987485278daef369287b8699ca66be4a6965d33ab9b
     checks: []
   promise: Строить переходы по исходным наблюдениям.
   substitution: Граф зависимостей не подменяет результат установки.
@@ -690,7 +690,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: 6cb7b626fbeeb00ca5b35524eeed305cb51780e8549f4620def1097d5604aa4a
+    sha256: 129f9f08021f56746e7f83a325343b7a77e0d444a341314fa83b460fa833ea3b
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup registry полны. '
   substitution: Внутренние таблицы/fixtures не доказывают CLI отказ.
