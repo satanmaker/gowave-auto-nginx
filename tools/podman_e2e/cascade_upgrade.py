@@ -170,10 +170,9 @@ candidates = [h for h in hosts if isinstance(h, dict)
 assert candidates, 'no direct Host visible to the cascade client group'
 target = sorted(candidates, key=lambda item: str(item.get('remark') or ''))[0]
 mapper = {'base64': [{'op': 'set', 'to': 'gwMapperPreserved', 'value': 'kept'}]}
-admin.request('PATCH', '/api/hosts', {'uuid': target['uuid'],
-                                      'mapper': json.dumps(mapper, separators=(',', ':'))})
+admin.request('PATCH', '/api/hosts', {'uuid': target['uuid'], 'mapper': mapper})
 readback = [h for h in admin.list_hosts() if isinstance(h, dict) and h.get('uuid') == target['uuid']]
-assert len(readback) == 1 and 'gwMapperPreserved' in str(readback[0].get('mapper') or '')
+assert len(readback) == 1 and 'gwMapperPreserved' in json.dumps(readback[0].get('mapper')), readback
 print('mapper_applied')
 '''
 
@@ -185,11 +184,14 @@ _SNAP_HOST_FIELDS = (
     'isDisabled', 'serverDescription', 'vlessRouteId', 'mapper', 'internalSquads',
     'tags', 'configProfileUuid', 'configProfileInboundUuid',
 )
-def _norm(value):
+def _norm(value, key=''):
     if isinstance(value, dict):
-        return {str(k): _norm(v) for k, v in sorted(value.items(), key=lambda item: str(item[0]))}
+        return {str(k): _norm(v, str(k)) for k, v in sorted(value.items(), key=lambda item: str(item[0]))}
     if isinstance(value, list):
-        return [_norm(item) for item in value]
+        items = [_norm(item, key) for item in value]
+        if key in ('tags', 'squads') or all(isinstance(item, str) for item in items):
+            return sorted(items)
+        return items
     return value
 def _hosts_snapshot(admin):
     result = {}
@@ -217,8 +219,7 @@ def _users_snapshot(admin):
                       'activeInternalSquads': ids}
     return rows
 def _links(short):
-    base = 'http://127.0.0.1:3000' + (prefix.rstrip('/') if prefix else '')
-    req = urllib.request.Request(base + '/api/sub/' + short,
+    req = urllib.request.Request('http://127.0.0.1:3000/api/sub/' + short,
                                  headers={'User-Agent': 'v2rayNG/1.8.5'})
     with urllib.request.urlopen(req, timeout=20) as response:
         body = response.read().decode('utf-8').strip()
@@ -327,6 +328,11 @@ with tempfile.TemporaryDirectory(dir=str(root)) as td:
         conn.commit()
     else:
         raise SystemExit('unknown forge kind')
+    conn.commit()
+    try:
+        conn.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    except sqlite3.Error:
+        pass
     conn.close()
     db_new = dbp.read_bytes()
 meta['files'] = meta.get('files') or []
@@ -337,6 +343,7 @@ meta_new = json.dumps(meta).encode('utf-8')
 with tarfile.open(dst, 'w:gz') as tar:
     for member, data in members:
         if not member.isfile():
+            tar.addfile(member)
             continue
         if member.name == 'meta.json':
             data = meta_new

@@ -567,7 +567,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/cascade_e2e.py
   baseline:
-    sha256: 6fb4246d20c01d10b3ab1bdca950547e441ab8914c0bcbc854c2ebb6de6a280b
+    sha256: b16e082b36acaaf8f0944894115dae68ed508b554b871fe5a768900e94a11f75
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_e2e.py: User и route ID проверяются вместе; retired/unknown labels не открывают
     путь, состав и service identity корректны.  Исключения: Создание _create_user_with_squads/_create_ephemeral_user и cascade
@@ -636,7 +636,7 @@ sources:
   evidence: Результаты реальной доставки и отказов в PO-CASCADE-UPGRADE.
   replacement: pending
   baseline:
-    sha256: c7db5b64d6bd0bcb68e1cd592d48e7240c0eaf9f7c1a3f4b69f2e3b7b7b8397d
+    sha256: b12abf578a3c862b97bea4b739b3c11d27db43c9b34e688fd7a9d059be3c55f3
     checks: []
 - path: tools/podman_e2e/catalog_observations.py
   baseline:

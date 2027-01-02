@@ -1869,7 +1869,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_pair
   kind: function
-  fingerprint: 26d20f084c6f4c27d3ec2e73490b147202ce6609b3fcc0fa0612509cbe2df5fd
+  fingerprint: 942204950e5501dc9887d5ad53c7799485ce7bad849bb3dd3bff86c6faa208d6
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-PAIR: 3-server standalone Panel Cascade acceptance: compositions, 5
     transports, UDP/443, and quota..'
@@ -1969,7 +1969,7 @@ entries:
   path: tools/podman_e2e/cascade_upgrade.py
   location: module:_SNAPSHOT_COMMON
   kind: embedded
-  fingerprint: d59d015132176dbb8677d984c843ec7ee4781865acd0dca889cf537f29113e4a
+  fingerprint: 16ee651b15546fe6427f276046d3eed9695c068553620b8c5a400c0e9bdbe8a0
   category: embedded-check
   behavior: Общий встроенный скрипт снимка Host Mapper, портов, ссылок и прав для PO-CASCADE-UPGRADE.
   decision: keep

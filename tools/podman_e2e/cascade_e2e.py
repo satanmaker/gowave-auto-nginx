@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from modules import cascade_live_probe as live_probe
 from modules.api_client import GEODATA_ASSETS, geodata_cron_for_node
-from . import terminal_driver, topology
+from . import matrix, terminal_driver, topology
 from .runner import require
 
 PO_PAIR_CASE_ID = "PO-CASCADE-PAIR"
@@ -816,6 +816,7 @@ def _probe_with_saved_config(
     exclude_substr: str = "",
     keep_routing: bool = False,
     destination_host: str = "",
+    http_host: str = "",
     timeout_s: int = 20,
 ) -> dict:
     deadline = time.monotonic() + timeout_s
@@ -825,6 +826,7 @@ def _probe_with_saved_config(
             product, engine="xray", sub_url=raw, target_substr=target_substr,
             exclude_substr=exclude_substr, saved_config=True, binary=binary,
             keep_routing=keep_routing, destination_host=destination_host,
+            http_host=http_host,
         )
         if last.get("ok"):
             return last
@@ -905,18 +907,22 @@ def _exercise_label_probe_formats(
     require(PO_FANOUT_CASE_ID, flat_uuid.bytes[6:8] == legacy_uuid.bytes[6:8],
             "flat and vnext profiles disagree on route bytes")
 
-    positive_legacy = _probe_with_saved_config(
-        product, raw=legacy_raw, binary="xray-old", target_substr=target_required, timeout_s=30,
-    )
-    legacy_http = positive_legacy.get("http") or {}
-    require(
-        PO_FANOUT_CASE_ID,
-        positive_legacy.get("ok")
-        and legacy_http.get("source_ip") == str(host.plan.data_second_node_ip)
-        and _receiver_matches(product, str(legacy_http.get("request_id") or ""),
-                              str(host.plan.data_second_node_ip)) >= 1,
-        f"vnext positive control failed: {positive_legacy!r}",
-    )
+    positives = {}
+    for fmt, raw, binary in (("flat", flat_raw, "xray"), ("vnext", legacy_raw, "xray-old")):
+        positive = _probe_with_saved_config(
+            product, raw=raw, binary=binary, target_substr=target_required,
+            http_host="local-bypass.ru", timeout_s=30,
+        )
+        positive_http = positive.get("http") or {}
+        require(
+            PO_FANOUT_CASE_ID,
+            positive.get("ok")
+            and positive_http.get("source_ip") == str(host.plan.data_second_node_ip)
+            and _receiver_matches(product, str(positive_http.get("request_id") or ""),
+                                  str(host.plan.data_second_node_ip)) >= 1,
+            f"{fmt} positive control failed: {positive!r}",
+        )
+        positives[fmt] = positive_http.get("request_id")
 
     blocked: Dict[str, Any] = {}
     for label, bad_mark in bad_marks:
@@ -1004,6 +1010,7 @@ def _exercise_label_probe_formats(
     return {
         "positive_flat": True,
         "positive_vnext": True,
+        "positive_requests": positives,
         "blocked": blocked,
         "preparation_refusals_not_counted_as_block": refused_prepare,
     }
@@ -1023,11 +1030,20 @@ def _exercise_pair_routes(product: Any, host: Any) -> Dict[str, Any]:
         host, containers,
         f"{host.plan.data_echo_ip} {PAIR_ROUTE_DOMAIN}",
     )
-    directions = (
-        ("node-2", "node-1", str(host.plan.data_node_ip)),
-        ("node-1", "node-2", str(host.plan.data_second_node_ip)),
-    )
-    compositions = ("cascade+direct-exit", "cascade-only")
+    matrix_cascade = (matrix.load().get("cascade") or {})
+    declared_positions = list(matrix_cascade.get("positions") or [])
+    position_map = {
+        "local-entry -> remote-exit": ("node-1", "node-2", str(host.plan.data_second_node_ip)),
+        "remote-entry -> local-exit": ("node-2", "node-1", str(host.plan.data_node_ip)),
+    }
+    require(PO_PAIR_CASE_ID, sorted(declared_positions) == sorted(position_map),
+            f"matrix.yaml cascade positions changed: {declared_positions!r}")
+    directions = tuple(position_map[label] for label in declared_positions)
+    declared_compositions = list((matrix_cascade.get("compositions") or {}).keys())
+    compositions = tuple(name for name in declared_compositions
+                         if name in ("cascade+direct-exit", "cascade-only"))
+    require(PO_PAIR_CASE_ID, set(compositions) == {"cascade+direct-exit", "cascade-only"},
+            f"matrix.yaml cascade compositions changed: {declared_compositions!r}")
     binaries = ("xray", "xray-old")
     presets = ("none", "split-ru")
     evidence: Dict[str, Any] = {
@@ -1346,6 +1362,28 @@ def case_po_cascade_pair(product: Any) -> Dict[str, Any]:
     trunk_after = _user_record(product, trunk_uname)
     trunk_used_after = int((trunk_after.get("userTraffic") or {}).get("usedTrafficBytes") or trunk_after.get("usedTrafficBytes") or 0)
     user_used = int((limited.get("userTraffic") or {}).get("usedTrafficBytes") or limited.get("usedTrafficBytes") or 0)
+    xray_trunk_delta = max(0, trunk_used_after - trunk_used_before)
+    require(PO_PAIR_CASE_ID, user_used >= 150_000,
+            f"Panel usage does not reflect combined Xray direct+cascade transfer: {user_used}")
+    require(PO_PAIR_CASE_ID, xray_trunk_delta >= 75_000 and user_used >= xray_trunk_delta + 70_000,
+            f"Xray Trunk service usage {xray_trunk_delta} is double charged or absent against user usage {user_used}")
+    qctrl_after_limit_dir = wait_for_probe_ok(
+        product, engine="xray", sub_url=qctrl_xray_url,
+        target_substr="node-1,VLESS-REALITY", exclude_substr="→",
+    )
+    qctrl_after_limit_cas = wait_for_probe_ok(
+        product, engine="xray", sub_url=qctrl_xray_url, target_substr="→,VLESS-REALITY",
+    )
+    for label, sample in (("direct", qctrl_after_limit_dir), ("cascade", qctrl_after_limit_cas)):
+        sample_http = sample.get("http") or {}
+        require(
+            PO_PAIR_CASE_ID,
+            sample.get("ok")
+            and sample_http.get("source_ip") == str(host.plan.data_node_ip)
+            and _receiver_matches(product, str(sample_http.get("request_id") or ""),
+                                  str(host.plan.data_node_ip)) == 1,
+            f"Second Xray user lost {label} access after LIMIT: {sample!r}",
+        )
 
     # Separate open-QUIC observation over an already-established Hysteria2 connection when quota exhausts
     quic_marker_before = f"quic-before-{uuid.uuid4().hex[:6]}"
@@ -1489,7 +1527,8 @@ def case_po_cascade_pair(product: Any) -> Dict[str, Any]:
     evidence["po_control_has_trojan"] = "trojan" in ctrl_raw.lower()
     evidence["po_user_limited_observed"] = limited.get("status") == "LIMITED"
     evidence["po_user_used_bytes"] = user_used
-    evidence["po_trunk_used_delta_bytes"] = max(0, trunk_used_after - trunk_used_before)
+    evidence["po_trunk_used_delta_bytes"] = xray_trunk_delta
+    evidence["po_xray_second_user_access"] = True
     evidence["po_fresh_both_blocked"] = (not after_limited_dir.get("ok")) and (not after_limited_x.get("ok"))
     evidence["po_open_quic_observation"] = {**open_quic_result, "fresh_blocked_after": quic_fresh_blocked}
     evidence["po_trunk_service_user"] = trunk_uname
