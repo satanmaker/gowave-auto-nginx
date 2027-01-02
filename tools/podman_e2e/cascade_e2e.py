@@ -259,7 +259,15 @@ def _prove_node_geodata_schedule(
     deadline = time.monotonic() + 90
     live, live_geo = {}, {}
     while True:
-        live = _node_live_geodata(product, container_name)
+        try:
+            live = _node_live_geodata(product, container_name)
+        except AssertionError as exc:
+            if time.monotonic() >= deadline:
+                raise AssertionError(
+                    f"{node_name}: live node readback did not become available: {exc}"
+                ) from exc
+            time.sleep(2)
+            continue
         live_geo = live.get("geodata") if isinstance(live.get("geodata"), dict) else {}
         if (str(live_geo.get("outbound") or "") == outbound
                 and str(live_geo.get("cron") or "") == cron

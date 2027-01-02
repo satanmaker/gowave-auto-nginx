@@ -567,7 +567,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/cascade_e2e.py
   baseline:
-    sha256: ddd8fca6373106dbececf011d73d37c18df9909db43bc5947c591e6ec5d4d5d2
+    sha256: e8bfa926c5143c5aaebf78c55d34aa9181c96f1e25d04d81709cac88898eda25
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_e2e.py: User и route ID проверяются вместе; retired/unknown labels не открывают
     путь, состав и service identity корректны.  Исключения: Создание _create_user_with_squads/_create_ephemeral_user и cascade
