@@ -1,0 +1,333 @@
+diff --git a/skills/finishing-a-development-branch/SKILL.md b/skills/finishing-a-development-branch/SKILL.md
+index 88794d2..0f03841 100644
+--- a/skills/finishing-a-development-branch/SKILL.md
++++ b/skills/finishing-a-development-branch/SKILL.md
+@@ -10 +10 @@ description: Use when implementation is complete, all tests pass, and you need t
+-**Core principle:** Verify tests → Detect environment → Present options → Execute choice → Clean up.
++**Core principle:** Verify tests → Detect environment → Confirm target → Follow the PR route in AGENTS.md §7 → Prove acceptance before local cleanup. The option headings below describe upstream paths, not a menu.
+@@ -16,3 +16,3 @@ description: Use when implementation is complete, all tests pass, and you need t
+-A file in a worktree that was never committed (anything `git status
+---porcelain` lists) exists nowhere else: not on any branch, not in git
+-history, not recoverable. Do not delete it yourself, by any route: no
++A file in a worktree that was never committed may exist nowhere else: not
++on any branch, not in git history, not recoverable. This includes ignored
++files that normal status omits. Do not delete it yourself, by any route: no
+@@ -22 +22 @@ history, not recoverable. Do not delete it yourself, by any route: no
+-answer about these specific files does.
++answer about these specific files can determine their disposition.
+@@ -26,2 +26,2 @@ non-interactive, or they don't reply), the answer is **keep them**: leave
+-the files and their worktree in place, finish the rest of the work, and
+-end your turn with the file list and the question.
++the files and their worktree in place, finish only safe independent work,
++and end your turn with a sanitized file list and the question.
+@@ -31 +31 @@ end your turn with the file list and the question.
+-Run the project's full test suite (`npm test` / `cargo test` / `pytest` / `go test ./...`).
++Apply `verification-before-completion` before claiming success, committing or opening a PR. Record the exact revision and tree. Run the full local CI sequence from `.github/workflows/lint-and-nonroot.yml` including self-checks, ShellCheck and inventory audits, and the applicable real acceptance journeys. Observe AGENTS.md §5 resource tracking, cleanup and evidence rules even on failure. No new unit tests or substitutes. Report real process exits, receiver observations, coverage, limits and cleanup; reading an earlier report is not a new run.
+@@ -33 +33 @@ Run the project's full test suite (`npm test` / `cargo test` / `pytest` / `go te
+-**If tests fail**, report the failures and stop — the menu comes after a green suite:
++**If tests fail**, report the failures and stop integration:
+@@ -38 +38 @@ Tests failing (<N> failures). Must fix before completing:
+-[Show failures]
++[Sanitized failures, revision, sample, missing evidence and cleanup]
+@@ -41 +41,3 @@ Tests failing (<N> failures). Must fix before completing:
+-**If tests pass:** continue to Step 2.
++Use `systematic-debugging` before fixing. If the same cause recurs after one repair, stop and show both observations. Never rerun until green.
++
++**If tests pass:** continue to Step 2. A changed HEAD or tree invalidates readiness; re-establish the required evidence on the final SHA.
+@@ -46,4 +48,2 @@ Tests failing (<N> failures). Must fix before completing:
+-GIT_DIR=$(cd "$(git rev-parse --git-dir)" 2>/dev/null && pwd -P)
+-GIT_COMMON=$(cd "$(git rev-parse --git-common-dir)" 2>/dev/null && pwd -P)
+-# Capture now, while still inside the workspace — Step 5 changes directory
+-# before cleanup (Step 6) needs this value
++GIT_DIR=$(git rev-parse --absolute-git-dir)
++GIT_COMMON=$(git rev-parse --path-format=absolute --git-common-dir)
+@@ -50,0 +51,3 @@ WORKTREE_PATH=$(git rev-parse --show-toplevel)
++git worktree list --porcelain
++git status --short --branch
++HEAD_SHA=$(git rev-parse --verify HEAD)
+@@ -53 +56 @@ WORKTREE_PATH=$(git rev-parse --show-toplevel)
+-If `GIT_DIR != GIT_COMMON`, list files that exist only in this worktree:
++Capture the source repository, owner, branch, expected tip and worktree before any directory change. Keep local paths private. For **every** source and target checkout involved, inspect both ordinary and ignored files from its root:
+@@ -56 +59,2 @@ If `GIT_DIR != GIT_COMMON`, list files that exist only in this worktree:
+-git status --porcelain -uall
++git -C "$WORKTREE_PATH" status --porcelain -uall
++git -C "$WORKTREE_PATH" status --porcelain -uall --ignored
+@@ -59,12 +63 @@ git status --porcelain -uall
+-If it prints anything, the worktree cannot be cleaned up until your human
+-partner decides what happens to those files (see Step 6). Tests and the
+-chosen integration can still go ahead.
+-
+-Superpowers' own plan workspaces and persisted brainstorm sessions ignore
+-themselves, so `git status` omits them and Step 6's `git worktree remove`
+-deletes them without refusing. From the top of the worktree, check for
+-surviving directories there too:
+-
+-```bash
+-find .superpowers/sdd .superpowers/brainstorm -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true
+-```
++Inspect both `superpowers-sdd/` and `merge-gate/` under `$(git -C "$WORKTREE_PATH" rev-parse --absolute-git-dir)` for every task and change. Git status cannot see these journals and reports; removing a linked checkout removes its private Git directory. Stop until the coordinator has preserved and verified all records outside the checkout and its Git directory. Explicitly inspect `.superpowers/sdd` and `.superpowers/brainstorm` if present, including unfinished or sibling plan workspaces, persisted sessions and empty directories. Check for nested repositories, submodules and other local-only data too. Ignored content may be removed silently by worktree removal. A failed inspection is unknown, not empty. Any unresolved local changes, untracked or ignored data, unknown ownership or active user block cleanup. Never switch or update an occupied checkout. Reconcile pending work before treating a SHA as the reviewed tree.
+@@ -72,12 +65,5 @@ find .superpowers/sdd .superpowers/brainstorm -mindepth 1 -maxdepth 1 -type d 2>
+-Each printed directory (an unfinished or sibling plan workspace, or a
+-persisted `--project-dir` brainstorm session) counts alongside the
+-`git status` listing above and stops cleanup until your human partner
+-decides (see Step 6).
+-
+-This determines which menu to show and how cleanup works:
+-
+-| State | Menu | Cleanup |
+-|-------|------|---------|
+-| `GIT_DIR == GIT_COMMON` (normal repo) | Standard 3 options | No worktree to clean up |
+-| `GIT_DIR != GIT_COMMON`, named branch | Standard 3 options | Provenance-based (see Step 6) |
+-| `GIT_DIR != GIT_COMMON`, detached HEAD | Reduced 2 options (no merge) | Externally managed — leave in place |
++| State | Route | Cleanup |
++|-------|-------|---------|
++| `GIT_DIR == GIT_COMMON` (normal repo) | Verified named branch only | Never remove the main checkout |
++| `GIT_DIR != GIT_COMMON`, named branch | Verified PR route | Provenance-based (see Step 6) |
++| Detached HEAD or uncertain ownership | Stop and establish ownership and source | Leave in place |
+@@ -87,8 +73 @@ This determines which menu to show and how cleanup works:
+-The base branch is whatever this work forked from — usually named in the
+-plan, the conversation, or the branch's upstream. If it is not already
+-known, ask: "This branch split from <your best guess> - is that correct?"
+-Confirm before merging: merging into the wrong base is expensive to undo.
+-
+-## Step 4: Present Options
+-
+-**Normal repo and named-branch worktree — present exactly these 3 options:**
++Confirm the actual destination, not a guess from the upstream tracking branch. Compare the approved OpenSpec plan, dependency gates, checked-out branch, remote tips and, for an existing PR:
+@@ -95,0 +75,2 @@ Confirm before merging: merging into the wrong base is expensive to undo.
++```bash
++gh pr view <N> --json state,baseRefName,baseRefOid,headRefName,headRefOid,headRepository,headRepositoryOwner
+@@ -97 +77,0 @@ Confirm before merging: merging into the wrong base is expensive to undo.
+-Implementation complete. What would you like to do?
+@@ -99,3 +79 @@ Implementation complete. What would you like to do?
+-1. Merge back to <base-branch> locally
+-2. Push and create a Pull Request
+-3. Keep the branch as-is (I'll handle it later)
++Require the expected repository and source, current destination and exact reviewed `HEAD_SHA`. Resolve stale refs or unexpected differences before proceeding. Inspect the entire diff from the unique merge base with the current destination, not just the tip commit.
+@@ -103,2 +81,3 @@ Implementation complete. What would you like to do?
+-Which option?
+-```
++- Independent work: `feature/<topic>` from current `develop` → `develop`.
++- Dependent stage: `feature/<stage>` from current `feature/<topic>` → that topic. Require predecessor PR acceptance and checkpoint conditions first. Only one final topic PR → `develop` after all stages pass.
++- Release only: `develop` → `main`, merge commit and tag on that commit. Preserve both branches.
+@@ -106,4 +85 @@ Which option?
+-**Detached HEAD — present exactly these 2 options:**
+-
+-```
+-Implementation complete. You're on a detached HEAD (externally managed workspace).
++## Step 4: Present Options
+@@ -111,2 +87 @@ Implementation complete. You're on a detached HEAD (externally managed workspace
+-1. Push as new branch and create a Pull Request
+-2. Keep as-is (I'll handle it later)
++Present the **one applicable route** with source, target, reviewed SHA, required evidence and blockers. Do not offer local integration, direct pushes to `develop` or `main`, or discard. Stay within the authorized scope: a readiness check never authorizes a trial merge, push or deletion.
+@@ -114,2 +89 @@ Implementation complete. You're on a detached HEAD (externally managed workspace
+-Which option?
+-```
++Before publication or integration:
+@@ -117,5 +91,3 @@ Which option?
+-Present the menu exactly as written — concise, with every option coming
+-from the list above. Discarding the work happens only in response to your
+-human partner explicitly asking for it (see "If your human partner asks to
+-discard the work" below). Wait for their answer; the integration decision
+-is theirs.
++1. Use `openspec list --json` and compare the actual change with remaining stages, all dependency gates and related active changes. Name affected requirements, decisions and tasks in the PR or justify no impact. Resolve discrepancies before dependent work. Run `openspec validate --all --strict`. Repeat impact analysis after updating from `develop`.
++2. Require `requesting-code-review` on the whole change: independent OpenSpec review, then a different quality reviewer after corrections. Require observations or justified N/A for secrets through emergency exits, heredoc copies, real evidence and inventory, and OpenSpec impact. Resolve every finding, including Minor, with fixes or evidence-based rejection. Recheck affected paths and repeat affected independent reviews after changes.
++3. Verify current evidence, permissions and protection mechanisms. Missing independent review, unavailable required confirmation or unknown state means stop, not approval.
+@@ -127,9 +99 @@ is theirs.
+-```bash
+-# Get main repo root for CWD safety
+-MAIN_ROOT=$(git -C "$(git rev-parse --git-common-dir)/.." rev-parse --show-toplevel)
+-cd "$MAIN_ROOT"
+-
+-# Merge first — verify success before removing anything
+-git checkout <base-branch>
+-git pull
+-git merge <feature-branch>
++**Not permitted.** Neither a local merge nor a test merge establishes PR readiness. A fast-forward of the target after confirmed server acceptance in Step 6 is synchronization, not integration. Never reset, rebase or force-push shared history.
+@@ -137,7 +101 @@ git merge <feature-branch>
+-# Verify tests on merged result
+-<test command>
+-```
+-
+-If tests fail on the merged result: stop, leave the worktree and branch in
+-place, and investigate — nothing has been pushed, so the merge is local
+-and recoverable.
++### Option 2: Push and Create PR
+@@ -145,2 +103 @@ and recoverable.
+-Once the merged result is green: clean up the worktree (Step 6), then
+-delete the branch:
++For an authorized working branch only, after validating its name and tip:
+@@ -149 +106,2 @@ delete the branch:
+-git branch -d <feature-branch>
++git push -u origin "$SOURCE"
++gh pr create --base "$TARGET" --head "$SOURCE" --body-file "$PR_BODY"
+@@ -152 +110 @@ git branch -d <feature-branch>
+-### Option 2: Push and Create PR
++Reuse an existing matching PR rather than duplicating it. Follow the project template, report the URL, and attach sanitized review decisions, impact analysis, commands and evidence tied to the exact SHA. Never publish credentials, personal paths or raw logs. Preserve the checkout during feedback.
+@@ -154,5 +112,6 @@ git branch -d <feature-branch>
+-```bash
+-git push -u origin <feature-branch>
+-# From a detached HEAD, name the new branch on the remote:
+-# git push origin HEAD:refs/heads/<new-branch>
+-```
++**Evaluate checks against the actual target:**
++
++- Obtain the effective required checks, expected providers and other merge requirements for the destination from applicable GitHub rulesets and branch protection. Unknown, incomplete or inaccessible requirements block merging. An empty checks display does not establish an empty required set.
++- Compare `gh pr checks <N>` and the actual check runs and commit statuses for `headRefOid` with that list. Require success for every required context on the current SHA; missing, stale, pending, skipped, cancelled or failed required checks block. Verify reviews, mergeability and all other applicable rules too. Never bypass or retry a red check until green. Diagnose and fix on the PR branch with a new commit, then refresh evidence and reviews.
++- The PR trigger of `.github/workflows/lint-and-nonroot.yml` targets `develop`. **Every child PR** needs attached successful results of the **full local CI workflow** and separate stage acceptance on the exact current SHA. If the verified required automatic set is empty, these two proofs pass this checks gate without a trial merge. They never replace required server statuses. Unknown is not empty.
++- Immediately re-read PR identity, state (`OPEN`), source and target tips, checks and review coverage. If either tip changed, stop and reassess the full range, impact, checks and acceptance on the new revision. For assessment only, report the gate decision and stop here.
+@@ -160,4 +119 @@ git push -u origin <feature-branch>
+-Then create the pull/merge request against <base-branch> with the forge's
+-tooling — its CLI if one is available, or the creation URL most forges
+-print when you push — following the repo's PR template and conventions if
+-present, and report the URL to your human partner.
++For authorized **working PRs** only, require the exact reviewed source tip and use the §7 squash route. Run the merge from **outside any Git checkout** with the explicit verified repository so the CLI cannot switch branches, pull or delete a local branch before Step 6. Confirm remote deletion is safe for that exact source and that local refs remain untouched; if this separation cannot be guaranteed, stop.
+@@ -165,4 +121,5 @@ present, and report the URL to your human partner.
+-If a plan executor's final message listed deferred minors or parked
+-findings, copy those lines into the PR description under
+-"Deferred items": that is where your human partner reviews, and it
+-outlives the session.
++Replace every placeholder in this template **before** submitting the command to the client. Use the verified PR number, repository and literal 40-character lowercase hexadecimal reviewed SHA. The project hook sees the command before shell expansion, so a shell variable or command substitution is not proof of the revision.
++
++```text
++gh pr merge <N> --squash --delete-branch --repo <OWNER/REPO> --match-head-commit <REVIEWED_SHA>
++```
+@@ -170 +127 @@ outlives the session.
+-Keep the worktree — your human partner iterates on PR feedback there.
++No admin override, rebase or merge commit for working PRs. For an authorized **release PR** only, use the repository's merge-commit release process without branch deletion; tag and verify the accepted merge commit after confirming it in `main`. Never apply working-branch cleanup to `develop`.
+@@ -174 +131 @@ Keep the worktree — your human partner iterates on PR feedback there.
+-Report: "Keeping branch <name>. Worktree preserved at <path>."
++When blocked, not authorized or asked only to assess, preserve the branch and worktree. Report the exact outstanding requirement, SHA and safe next step. A queued PR or successful CLI exit is not acceptance.
+@@ -178,2 +135 @@ Report: "Keeping branch <name>. Worktree preserved at <path>."
+-This path exists only as a response to an explicit request to throw the
+-work away. Confirm first:
++Discard is not a completion route. Preserve the work and explain the boundary. Never delete an unaccepted branch, force removal or treat a generic cleanup request as consent to destroy files.
+@@ -181,8 +137 @@ work away. Confirm first:
+-```
+-This will permanently delete:
+-- Branch <name>
+-- All commits: <commit-list>
+-- Worktree at <path>
+-
+-Type 'discard' to confirm.
+-```
++## Step 6: Cleanup Workspace
+@@ -190 +139 @@ Type 'discard' to confirm.
+-Wait for that exact confirmation. When it arrives:
++**Only after actual acceptance.** For an already accepted PR, verify its recorded source identity, reviewed SHA and destination without repeating the merge. First read:
+@@ -193,2 +142 @@ Wait for that exact confirmation. When it arrives:
+-MAIN_ROOT=$(git -C "$(git rev-parse --git-common-dir)/.." rev-parse --show-toplevel)
+-cd "$MAIN_ROOT"
++gh pr view <N> --repo "$REPO" --json state,mergeCommit,baseRefName,headRefName,headRefOid,headRepository,headRepositoryOwner
+@@ -197 +145,3 @@ cd "$MAIN_ROOT"
+-Then clean up the worktree (Step 6) and force-delete the branch:
++Require `MERGED`, a nonempty `mergeCommit.oid` and the exact expected PR, repository, source tip and target. Record that OID as `MERGE_SHA`. Verify `origin` points at the expected repository and pruning is confined to its remote-tracking refs. Only then run `git fetch --prune`. Never infer the squash commit from the old source SHA.
++
++Use a separate verified clean, idle target checkout (`TARGET_PATH`) on the actual named target. Repeat Step 2 there. Stop on any failure, local-only work, diverged history or local commits ahead of the fetched target. Check each result before continuing:
+@@ -200 +150,5 @@ Then clean up the worktree (Step 6) and force-delete the branch:
+-git branch -D <feature-branch>
++git -C "$TARGET_PATH" symbolic-ref --short HEAD
++git -C "$TARGET_PATH" merge-base --is-ancestor HEAD "origin/$TARGET"
++git -C "$TARGET_PATH" merge --ff-only "origin/$TARGET"
++git -C "$TARGET_PATH" rev-parse HEAD "origin/$TARGET"
++git -C "$TARGET_PATH" merge-base --is-ancestor "$MERGE_SHA" HEAD
+@@ -203,7 +157 @@ git branch -D <feature-branch>
+-## Step 6: Cleanup Workspace
+-
+-**Runs for Option 1 and confirmed discards.** Options 2 and 3 always
+-preserve the worktree. Both callers have already changed directory to the
+-main repo root — worktree removal must run from outside the worktree —
+-and use the `GIT_DIR`/`GIT_COMMON`/`WORKTREE_PATH` values captured in
+-Step 2, from before that directory change.
++Require equal local and fetched tips, successful ancestry and a clean target after synchronization. On divergence stop without rewriting history or removing anything. For a release, verify the release tag resolves to `MERGE_SHA` and stop before source cleanup. For a verification-only exercise use only an authorized clean temporary target and report the candidate source without deleting any real branch or checkout.
+@@ -211 +159 @@ Step 2, from before that directory change.
+-**If `GIT_DIR == GIT_COMMON`:** Normal repo, no worktree to clean up. Done.
++**If `GIT_DIR == GIT_COMMON`:** Never remove the main checkout. Do not delete a checked-out branch.
+@@ -213,8 +161 @@ Step 2, from before that directory change.
+-**If `WORKTREE_PATH` is under `.worktrees/` or `worktrees/`, or under the worktree directory your instructions declare:** Superpowers
+-created this worktree — we own cleanup:
+-
+-Run the block below only when both Step 2 checks, re-run against
+-`"$WORKTREE_PATH"` (`git -C "$WORKTREE_PATH" status --porcelain -uall` and
+-`find "$WORKTREE_PATH/.superpowers/sdd" "$WORKTREE_PATH/.superpowers/brainstorm" -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true`),
+-print nothing (`git worktree remove` deletes `.superpowers/` without
+-refusing):
++**If a linked worktree belongs to this task:** Require recorded creation and ownership, not merely a location under `.worktrees/` or `worktrees/`. Recheck every Step 2 protection against the original `WORKTREE_PATH` immediately before removal. Verify the source still points exactly to the accepted `headRefOid`, with no new commits, other users or outstanding work. Only from outside that worktree, for an authorized clean disposable checkout:
+@@ -224 +164,0 @@ git worktree remove "$WORKTREE_PATH"
+-git worktree prune  # Self-healing: clean up any stale registrations
+@@ -227,4 +167 @@ git worktree prune  # Self-healing: clean up any stale registrations
+-**If removal is refused** (`contains modified or untracked files`), or
+-Step 2 listed files: the worktree holds files that exist nowhere else —
+-uncommitted plans, notes, or scratch work. Stop cleanup here. Leave the
+-worktree, its files, and its branch exactly as they are, and ask:
++**If removal is refused** or either inspection finds files, stop cleanup and leave the worktree, files and branch intact. Ask about those specific files using a sanitized list:
+@@ -233,5 +170,2 @@ worktree, its files, and its branch exactly as they are, and ask:
+-Merged and tested. I stopped before removing the worktree, because these
+-files in <path> were never committed and exist nowhere else (not in git
+-history):
+-
+-<file list>
++The PR was accepted. I stopped before removing the worktree because these
++local files may exist nowhere else:
+@@ -239,4 +173 @@ history):
+-a. Commit them to <branch>, then I remove the worktree
+-b. Move them into <main repo root>, then I remove the worktree
+-c. Delete them permanently
+-d. Leave the worktree as it is
++<sanitized file list>
+@@ -244 +175 @@ d. Leave the worktree as it is
+-Which?
++Should we preserve these separately or leave the worktree in place?
+@@ -247,3 +178 @@ Which?
+-Act only on the choice they pick. No answer means (d), leave the
+-worktree. Never pick (c), delete, for them, and never describe deleted
+-files as recoverable.
++No answer means leave the worktree. Never force-add ignored `.superpowers/` sessions or scratch files, and never describe never-committed files as recoverable.
+@@ -251,4 +180 @@ files as recoverable.
+-Directories under `.superpowers/` are local scratch and mockups, not
+-branch commits — move them into `<main repo root>`, delete them, or leave
+-the worktree as it is; never commit or force-add (`git add -f`) them.
+-Once both Step 2 checks print nothing, remove the worktree.
++**Otherwise:** The host environment owns this workspace — leave it in place.
+@@ -256,2 +182 @@ Once both Step 2 checks print nothing, remove the worktree.
+-**Otherwise:** The host environment owns this workspace — leave it in
+-place. If your platform provides a workspace-exit tool, use it.
++**Branch cleanup:** Check local and remote refs and all worktree registrations again. Only the accepted, no-longer-checked-out working source at the recorded PR head may be removed locally. Never delete the target, a recreated or advanced ref, an unrelated branch or a branch with unsaved work. Use safe branch deletion only; if Git refuses after squash, preserve it and report the refusal rather than forcing. Verify which refs disappeared and report retained resources and reasons. Never reuse the accepted source. Start the next stage from the updated topic only after its checkpoint passes.
+@@ -261,6 +186,6 @@ place. If your platform provides a workspace-exit tool, use it.
+-| Option | Merge | Push | Keep Worktree | Cleanup Branch |
+-|--------|-------|------|---------------|----------------|
+-| 1. Merge locally | yes | - | - | yes |
+-| 2. Create PR | - | yes | yes | - |
+-| 3. Keep as-is | - | - | yes | - |
+-| Discard (explicit request only) | - | - | - | yes (force) |
++| Route | Merge | Evidence | Cleanup |
++|-------|-------|----------|---------|
++| Stage → topic | PR squash | Local CI + stage acceptance + target requirements | Accepted source only |
++| Topic → develop | PR squash | Full change, dependencies and target requirements | Accepted source only |
++| develop → main | PR merge commit | Release gates and tag verification | Keep both branches |
++| Unknown, blocked or assessment only | None | Report gaps | Preserve work |
+@@ -272,4 +197,4 @@ place. If your platform provides a workspace-exit tool, use it.
+-| "Tests passed earlier this session" | Run the suite on the tree you are about to integrate. A green run only proves the tree it ran on. |
+-| "They obviously want it merged" | Integration is your human partner's decision. Present the menu and wait. |
+-| "They seem done with this feature — I'll offer to discard it" | The menu is complete as written. Discard happens only when your human partner asks for it in so many words. |
+-| "'Yeah, get rid of it' counts as confirmation" | Only the typed word `discard` authorizes deletion. |
++| "Tests passed earlier this session" | A green run only proves the tree it ran on. Verify the actual SHA. |
++| "They obviously want it merged" | Follow authorized scope and the one applicable route. No trial merge. |
++| "No checks are listed" | Establish target requirements independently. An unknown set blocks. |
++| "They seem done with this feature — I'll offer to discard it" | Never discard an unaccepted branch. |
+@@ -277,4 +202,4 @@ place. If your platform provides a workspace-exit tool, use it.
+-| "This other worktree looks stale — I'll clean it too" | Clean up only worktrees under `.worktrees/` or `worktrees/`, or under the worktree directory your instructions declare. Everything else belongs to the host. |
+-| "Removal refused — `--force` is just finishing the cleanup" | The refusal means files exist only in that worktree. `--force` destroys them permanently. Show your human partner and ask. |
+-| "I'll delete the untracked files first, so removal works without `--force`" | Same loss as `--force`. `rm`, `git clean`, and `git stash` are all deletion here. Show the list and ask. |
+-| "They said clean up, so that covers these files" | They asked to clean up a worktree. They have not seen these files. Ask about the files. |
++| "This other worktree looks stale — I'll clean it too" | Only remove your own verified, clean, disposable worktree. |
++| "Removal refused — `--force` is just finishing the cleanup" | The refusal may protect unique files. Stop and ask. |
++| "I'll delete the untracked files first, so removal works without `--force`" | Same loss as `--force`. `rm`, `git clean`, and `git stash` are all deletion here. Show the sanitized list and ask. |
++| "They said clean up, so that covers these files" | They have not seen these files. Ask about the files. |
+@@ -284,3 +209,3 @@ place. If your platform provides a workspace-exit tool, use it.
+-| "The merged-result failure is probably flaky" | A failing merged result stops everything. Branch and worktree stay put while you investigate. |
+-| "The base branch is obviously main" | Confirm the fork point or ask. Merging into the wrong base is expensive to undo. |
+-| "The push was rejected — force-push will fix it" | A rejected push means the remote moved. Investigate; force-push only on your human partner's explicit request. |
++| "The merged-result failure is probably flaky" | Stop cleanup and investigate. Do not rewrite the target. |
++| "The base branch is obviously main" | Verify the actual destination and dependency chain. |
++| "The push was rejected — force-push will fix it" | Investigate why the remote differs. Never rewrite shared history. |
