@@ -2,6 +2,7 @@
 
 import argparse
 import ast
+import hashlib
 import json
 from pathlib import Path
 import os
@@ -15,6 +16,9 @@ from uuid import uuid4
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / '.agents' / 'hooks'))
+from core import privacy  # noqa: E402
+
 SETTINGS = '.qwen/settings.json'
 EVENTS = {
     'SessionStart': (None, 5), 'PreToolUse': ('^run_shell_command$', 10),
@@ -24,9 +28,9 @@ POLICY = {'minDiskFreeGiB': 4, 'warnPodmanFreeGiB': 8, 'minMemAvailableGiB': 2,
           'warnSwapFreeMiB': 512, 'maxPodmanRootRunners': 4}
 COPIES = 'bash-change/scripts/payload_copies.py'
 SUMMARY = 'podman-triage/scripts/run_summary.py'
-SKILLS = {'acceptance-case', 'bash-change', 'podman-run', 'podman-triage', 'python-harness',
-          'run-workflow', 'systematic-debugging', 'verification-before-completion',
-          'code-review', 'branch-finish'}
+COMPACT = {'acceptance-case', 'bash-change', 'podman-run', 'podman-triage', 'python-harness'}
+MANIFEST_SHA = 'f16ea23ecca9765329b20f1d4ad135dc8f353e81cec202b889a33e5a60f908dd'
+START_SHA = 'aefb8ad2398b8eae8e3283882a0a24686a1661eb9784b4e53fcb9fe8d996707d'
 CLEANUP = re.compile(r'^## Cleanup[ \t]*$', re.M)
 PRESCRIPTION = re.compile(
     r'^#{1,6}\s+(?:модульн\w*\s+)?(?:TDD|test-driven development|unit tests?|модульн\w+ тест\w*)\b'
@@ -98,7 +102,11 @@ def hooks_contract(agents):
     version = config.get('$version', 4)
     require(type(version) is int and version == 4, f'{SETTINGS}: нужна $version 4')
     hooks = config['hooks']
-    require(isinstance(hooks, dict) and hooks.keys() == EVENTS.keys(), f'{SETTINGS}: неверные события')
+    start = agents / 'hooks/adapters/start.py'
+    require(start.is_file() and not start.is_symlink(), 'нет обработчика доставки start.py')
+    require(hashlib.sha256(start.read_bytes()).hexdigest() == START_SHA, 'start.py: неверная контрольная сумма')
+    expected = set(EVENTS) | {'SubagentStart'}
+    require(isinstance(hooks, dict) and hooks.keys() == expected, f'{SETTINGS}: неверные события')
     for event, (matcher, timeout) in EVENTS.items():
         label = f'{SETTINGS}: hooks.{event}'
         handler = {'type': 'command', 'command': 'python3',
@@ -106,9 +114,16 @@ def hooks_contract(agents):
         if event == 'PreToolUse':
             handler['onFailure'] = 'block'
         group = {'hooks': [handler]}
+        if event == 'SessionStart':
+            extra = {**handler, 'args': ['${QWEN_PROJECT_DIR}/.agents/hooks/adapters/start.py']}
+            group['hooks'].append(extra)
+            require(hooks['SubagentStart'] == [{'hooks': [extra]}], 'SubagentStart: неверная регистрация')
         if matcher:
             group['matcher'] = matcher
-        require(hooks[event] == [group], f'{label}: неверный matcher, command, args, timeout или onFailure')
+        groups = [group]
+        if event == 'PostToolUse':
+            groups.append({'matcher': '^run_shell_command$', 'hooks': hooks['SubagentStart'][0]['hooks']})
+        require(hooks[event] == groups, f'{label}: неверный matcher, command, args, timeout или onFailure')
         require(type(hooks[event][0]['hooks'][0]['timeout']) is int, f'{label}: timeout')
     require((agents.parent / ADAPTER).is_file(), f'нет {ADAPTER}')
     core_contract(agents.parent / CORE)
@@ -117,7 +132,7 @@ def hooks_contract(agents):
             'policy.json: нужны только числовые пороги проекта и целый предел числа запусков')
 
 
-def skill_contract(directory):
+def skill_contract(directory, vendor=False):
     name = directory.name
     text = (directory / 'SKILL.md').read_text(encoding='utf-8')
     lines = text.splitlines()
@@ -130,11 +145,22 @@ def skill_contract(directory):
     require(isinstance(header, dict) and header.get('name') == name, f'{name}: поле name')
     desc = header.get('description')
     require(isinstance(desc, str) and desc.strip(), f'{name}: поле description')
-    if name.startswith('openspec'):
+    for document in directory.rglob('*.md'):
+        prose = re.sub(r'^(`{3,}|~{3,})[^\n]*\n.*?^\1[ \t]*$', '', document.read_text(encoding='utf-8'), flags=re.M | re.S)
+        for target in re.findall(r'\]\(<?([^\s)>]+)', prose):
+            if not target.startswith(('https://', 'http://', '#')):
+                path = (document.parent / target.split('#')[0]).resolve()
+                require(path.is_relative_to(directory.parent.resolve()) and path.is_file(),
+                        f'{document.relative_to(directory.parent)}: битая ссылка {target}')
+    if name == 'openspec' or name.startswith('openspec-'):
         meta = header.get('metadata')
         require(isinstance(meta, dict) and meta.get('author') == 'openspec', f'{name}: metadata.author')
         return
+    if vendor:
+        return
     require(len(desc.strip()) <= 200, f'{name}: description длиннее 200 символов')
+    if name in COMPACT:
+        require(re.search('[А-Яа-яЁё]', desc) and re.search('[A-Za-z]', desc), f'{name}: description RU/EN')
     body = lines[end + 1:]
     require(len(body) <= 110, f'{name}: тело длиннее 110 строк')
     if name == 'podman-run':
@@ -157,20 +183,49 @@ def audit(root):
     agents = root / '.agents'
     hooks_contract(agents)
     skills = agents / 'skills'
-    names = {path.name for path in skills.iterdir() if path.is_dir() and path.name != '.openspec-target'}
-    require(SKILLS <= names, f'нет навыков: {sorted(SKILLS - names)}')
-    require(any(name.startswith('openspec') for name in names), 'нет навыков OpenSpec')
-    for relative in (COPIES, SUMMARY, 'run-workflow/references/primitives.md'):
+    alternate = root / '.qwen' / 'skills'
+    require(not alternate.is_symlink() and (not alternate.exists() or
+            (alternate.is_dir() and not any(alternate.iterdir()))),
+            '.qwen/skills: второй каталог проектных навыков')
+    manifest_path = agents / 'superpowers-manifest.json'
+    require(not agents.is_symlink() and not skills.is_symlink() and not manifest_path.is_symlink(),
+            'недопустимая ссылка в каталоге поставки')
+    require(hashlib.sha256(manifest_path.read_bytes()).hexdigest() == MANIFEST_SHA,
+            'superpowers-manifest.json: неверная контрольная сумма')
+    manifest = read_json(manifest_path)
+    accounts = privacy.accounts()
+    for path in skills.rglob('*'):
+        require(not privacy.markers(str(path.relative_to(agents)), accounts), 'личные данные в имени файла навыка')
+        require(not path.is_symlink(), 'символьная ссылка в каталоге навыков')
+        if path.is_file():
+            require(not privacy.markers(path.read_text(encoding='utf-8'), accounts),
+                    'личные данные в содержимом каталога навыков')
+    names = {path.name for path in skills.iterdir() if path.is_dir()}
+    openspec = {name for name in names if name == 'openspec' or name.startswith('openspec-')}
+    require('openspec' in openspec, 'нет навыка openspec')
+    vendor = set(manifest['immutable'] + manifest['adaptable'])
+    require(manifest['stage'] == 'active', 'поставка не активирована')
+    expected = COMPACT | openspec | vendor
+    require(names == expected, f'состав каталога: {sorted(names ^ expected)}')
+    for relative in (COPIES, SUMMARY):
         require((skills / relative).is_file(), f'нет {relative}')
     for name in sorted(names):
-        skill_contract(skills / name)
-    workflow = skills / 'run-workflow'
-    guide = (workflow / 'SKILL.md').read_text(encoding='utf-8')
-    details = (workflow / 'references/primitives.md').read_text(encoding='utf-8')
-    require('references/primitives.md' in guide and not re.search(r'Qwen|agent-delegation|`agent`', guide, re.I),
-            'run-workflow: инструкции клиента нужны только в справочнике')
-    require(all(token in details for token in ('Qwen', '0.35.0', 'agent-delegation', '`agent`')),
-            'run-workflow: неполный справочник Qwen Code')
+        skill_contract(skills / name, name in vendor)
+    files = {str(path.relative_to(agents)) for name in vendor
+             for path in (skills / name).rglob('*') if not path.is_dir()}
+    entries = manifest['files']
+    require(files == set(entries), f'состав поставки: {sorted(files ^ set(entries))}')
+    for relative, entry in entries.items():
+        path = agents / relative
+        require(path.is_file() and path.stat().st_mode & 0o7777 == int(entry['mode'], 8) & 0o7777,
+                f'{relative}: права')
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        require(digest == entry['target_sha256'], f'{relative}: SHA-256 текста или description')
+        if Path(relative).parts[1] in manifest['immutable']:
+            require(digest == entry['source_sha256'], f'{relative}: изменён оригинал')
+    details = (skills / 'using-superpowers/references/qwen-code-tools.md').read_text(encoding='utf-8')
+    require(all(token in details for token in ('Qwen', 'agent-delegation', '`agent`', 'send_message')),
+            'using-superpowers: неполный справочник Qwen Code')
 
 
 def cli(*args, cwd=ROOT, failure=False):
@@ -226,6 +281,23 @@ def defective_trees(root):
         path.write_text(replacement, encoding='utf-8')
         require(diagnostic in cli(*command, failure=True), f'{path}: ожидалась диагностика {diagnostic}')
         path.write_bytes(original)
+    vendor = root / '.agents/skills/using-superpowers'
+    if vendor.is_dir():
+        guide = vendor / 'SKILL.md'
+        original = guide.read_text(encoding='utf-8')
+        guide.write_text(original.replace('description:', 'description: Changed ', 1), encoding='utf-8')
+        require('using-superpowers/SKILL.md: SHA-256' in cli(*command, failure=True), 'пропущена правка описания')
+        guide.write_text(original, encoding='utf-8')
+        reference = vendor / 'references/qwen-code-tools.md'
+        moved = reference.rename(root / 'saved-guide.md')
+        require('qwen-code-tools.md' in cli(*command, failure=True), 'пропущена потеря справочника')
+        moved.rename(reference)
+        duplicate = vendor.parent / 'duplicate-skill'
+        duplicate.mkdir()
+        (duplicate / 'SKILL.md').write_text(original, encoding='utf-8')
+        require('duplicate-skill' in cli(*command, failure=True), 'пропущен дубликат')
+        shutil.rmtree(duplicate)
+        cli(*command)
     entry = root / CORE / '__main__.py'
     original = entry.read_text(encoding='utf-8')
     for violation, diagnostic in (
@@ -282,6 +354,15 @@ def adapter_event(root, env, session, hooks, name, **fields):
     output = execute(handler['command'], *args, cwd=root, stdin=json.dumps(data),
                      timeout=handler['timeout'], env={**env, 'QWEN_PROJECT_DIR': str(root)})
     reply = json.loads(output, object_pairs_hook=unique_object)
+    if name == 'SessionStart' and len(group['hooks']) == 2:
+        delivery = group['hooks'][1]
+        path = delivery['args'][0].replace('${QWEN_PROJECT_DIR}', str(root))
+        context = execute(delivery['command'], path, cwd=root, stdin=json.dumps(data),
+                          timeout=delivery['timeout'], env={**env, 'QWEN_PROJECT_DIR': str(root)})
+        guide = (root / '.agents/skills/using-superpowers/SKILL.md').read_text(encoding='utf-8')
+        require(json.loads(context, object_pairs_hook=unique_object) == {
+            'hookSpecificOutput': {'hookEventName': name, 'additionalContext': guide}},
+            'SessionStart: не получена полная инструкция выбора')
     if reply == {}:
         return 'pass', ''
     label = f'{name}: схема ответа адаптера'
@@ -327,7 +408,7 @@ def hook_journey(root, memory, tmpdir, hooks=None):
         else:
             action, reason = core_event(root, env, session, 'before_finish',
                                         busy=bool(fields['background_tasks']), retry=fields['stop_hook_active'])
-        require(action == expected, f'{name} №{len(observations)}: ожидалось {expected}')
+        require(action == expected, f'{name} №{len(observations)}: ожидалось {expected}, получено {action}')
         require(isinstance(reason, str) and (action == 'pass' or reason.strip())
                 and re.search(pattern, reason, re.I), f'{name}: диагностика {pattern}')
         # Измерения и имена каталогов индивидуальны, текст причины и эффекты должны совпадать.
@@ -373,11 +454,26 @@ def hook_journey(root, memory, tmpdir, hooks=None):
                  'gh pr merge 1', 'SECRET_KEY=real_secret env',
                  'curl --token real_secret', 'curl -H "Authorization: Bearer real_secret"'):
         command(line, 'deny')
-    for line in ('gh pr merge 1 --merge', 'git push --force-with-lease origin feature/x', 'rm -rf "$TARGET"'):
+    command('gh pr merge 1 --merge', 'deny', 'match-head-commit')
+    for line in ('git push --force-with-lease origin feature/x', 'rm -rf "$TARGET"'):
         command(line, 'ask')
     for line in ('git commit -m "block SECRET_KEY= and gh pr merge --merge"',
-                 'gh pr create --body "git push --force"', 'rg SECRET_KEY=', 'gh pr merge 1 --squash'):
+                 'gh pr create --body "git push --force"', 'rg SECRET_KEY='):
         command(line, 'allow')
+    command('gh pr merge 1 --squash', 'deny', 'match-head-commit')
+    command('gh pr --repo example/project merge 5 --squash', 'deny', 'после gh pr merge')
+    git = ['git', '-C', root, '-c', 'user.name=sample', '-c', 'user.email=sample@users.noreply.github.com']
+    if hooks is None:
+        subprocess.run([*git, 'init', '-q', '-b', 'feature/revision'], check=True)
+        subprocess.run([*git, 'add', 'gowave-cleanup.sh'], check=True)
+        subprocess.run([*git, 'commit', '-qm', 'base'], check=True)
+    revision = subprocess.check_output([*git, 'rev-parse', 'HEAD'], text=True).strip()
+    merge = f'gh pr merge 1 --squash --match-head-commit {revision}'
+    command(merge, 'deny', 'номер рабочего PR')
+    command(merge.replace('--match-head-commit', '--delete-branch --repo example/project --match-head-commit'),
+            'deny', 'Не подтверждены')
+    subprocess.run([*git, 'commit', '--allow-empty', '-qm', 'next'], check=True)
+    command(merge, 'deny', 'не совпадает с HEAD')
     privacy_repo = tmpdir / 'privacy-repo'
     subprocess.run(['git', 'init', '-q', '-b', 'feature/local', privacy_repo], check=True)
     subprocess.run(['git', '-C', str(privacy_repo), 'config', 'user.name', 'sample'], check=True)
@@ -416,7 +512,7 @@ def hook_journey(root, memory, tmpdir, hooks=None):
     if hooks is None:
         core_event(root, env, session, 'before_command', version=2, command='curl --token real_secret',
                    can_confirm=True)
-        action, reason = core_event(root, env, session, 'before_command', command='gh pr merge 1 --merge',
+        action, reason = core_event(root, env, session, 'before_command', command='rm -rf "$TARGET"',
                                     can_confirm=False)
         require(action == 'deny' and isinstance(reason, str) and reason.strip(),
                 'before_command: пропущено обязательное подтверждение')
@@ -429,6 +525,9 @@ def hook_journey(root, memory, tmpdir, hooks=None):
             'deny', 'tmpfs')
     command(f'TMPDIR={memory} bash tests/systemd/cold_boot.sh debian-13', 'deny', 'tmpfs')
     command(f'qemu-system-x86_64 -hda {memory}/disk.qcow2', 'deny', 'tmpfs')
+    capacity = 'gsudo python3 -m tools.acceptance.environments.qemu_capacity'
+    command(f'{capacity} --output {memory}/capacity', 'deny', 'tmpfs')
+    command(f'{capacity} --output={memory}/capacity --help', 'allow')
     heavy = 'python3 -m tools.run_acceptance --profile development'
     # Верхние границы берём из реальной ёмкости, а не из меняющегося остатка.
     fs = os.statvfs(root)
