@@ -636,7 +636,7 @@ sources:
   evidence: Результаты реальной доставки и отказов в PO-CASCADE-UPGRADE.
   replacement: pending
   baseline:
-    sha256: 0649ae0ab583e40016f29048417f63e5d98679e9d4ce05cc38ec0b1861a3ef98
+    sha256: 37c6fa124e6d12f3317e15d5df9d9c4d970a9c105b605477f3fc1d1fc33aee9f
     checks: []
 - path: tools/podman_e2e/catalog_observations.py
   baseline:
@@ -660,7 +660,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/acceptance_transitions.py
   baseline:
-    sha256: 43e5b6c0c124c1349a22f4e1962335bd58773cdadee86e757b32291de6c93af9
+    sha256: abfe766f53e9f6930676f6f39a8b101e542966e5ea6d192eed5ff632b8d600f7
     checks: []
   promise: Строить переходы по исходным наблюдениям.
   substitution: Граф зависимостей не подменяет результат установки.

@@ -11,7 +11,9 @@ from .runner import require
 
 CASE_ID = "PO-CASCADE-UPGRADE"
 TIMEOUT_SECONDS = 1200
-BASELINE = "d9b23dea83f4cc4851b0bae611ea5ddf8abac8f0"
+# d9b23dea is no longer published on GitHub; 5a97600f carries the same pinned
+# installer contents and yields digest 7c2c1ffa5c407938c89b2def3906be160c0745c3167e471b9cd9502498753e4f.
+BASELINE = "5a97600fb6cfe4595edbeef8043f028ad844e569"
 
 # Pin the selected file contents, not GitHub's non-reproducible gzip metadata.
 _STAGE = r'''

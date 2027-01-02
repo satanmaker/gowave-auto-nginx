@@ -176,7 +176,7 @@ def transitions(rows: list[dict]) -> list[dict]:
             roles=['operator', 'panel', 'local-node', 'client', 'receiver'])
     cascade_order = (
         'panel-pair/po-cascade-pair', 'panel-pair/po-cascade-upgrade', 'panel-pair/po-cascade-pair-neg',
-        'panel/third', 'panel-three/po-cascade-fanout', 'panel-three/po-cascade-fanout-neg',
+        'panel-three/po-cascade-fanout', 'panel-three/po-cascade-fanout-neg',
         'panel-three/po-cascade-direct', 'panel-three/po-cascade-auto', 'panel-three/po-cascade-shared',
     )
     previous = None
