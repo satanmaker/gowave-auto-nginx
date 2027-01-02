@@ -180,6 +180,10 @@ def audit(root):
     agents = root / '.agents'
     hooks_contract(agents)
     skills = agents / 'skills'
+    alternate = root / '.qwen' / 'skills'
+    require(not alternate.is_symlink() and (not alternate.exists() or
+            (alternate.is_dir() and not any(alternate.iterdir()))),
+            '.qwen/skills: второй каталог проектных навыков')
     manifest_path = agents / 'superpowers-manifest.json'
     require(not agents.is_symlink() and not skills.is_symlink() and not manifest_path.is_symlink(),
             'недопустимая ссылка в каталоге поставки')
@@ -442,7 +446,8 @@ def hook_journey(root, memory, tmpdir, hooks=None):
                  'gh pr merge 1', 'SECRET_KEY=real_secret env',
                  'curl --token real_secret', 'curl -H "Authorization: Bearer real_secret"'):
         command(line, 'deny')
-    for line in ('gh pr merge 1 --merge', 'git push --force-with-lease origin feature/x', 'rm -rf "$TARGET"'):
+    command('gh pr merge 1 --merge', 'deny', 'match-head-commit')
+    for line in ('git push --force-with-lease origin feature/x', 'rm -rf "$TARGET"'):
         command(line, 'ask')
     for line in ('git commit -m "block SECRET_KEY= and gh pr merge --merge"',
                  'gh pr create --body "git push --force"', 'rg SECRET_KEY='):
@@ -499,7 +504,7 @@ def hook_journey(root, memory, tmpdir, hooks=None):
     if hooks is None:
         core_event(root, env, session, 'before_command', version=2, command='curl --token real_secret',
                    can_confirm=True)
-        action, reason = core_event(root, env, session, 'before_command', command='gh pr merge 1 --merge',
+        action, reason = core_event(root, env, session, 'before_command', command='rm -rf "$TARGET"',
                                     can_confirm=False)
         require(action == 'deny' and isinstance(reason, str) and reason.strip(),
                 'before_command: пропущено обязательное подтверждение')

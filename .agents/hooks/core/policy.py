@@ -221,20 +221,17 @@ def policy_rule(root, exe, args, workspace, opts):
         release = bool(flags & {'--merge', '-m'})
         if release and flags & {'--squash', '-s'}:
             return Decision('deny', 'Укажите один метод слияния')
-        if not release or revisions:
-            if len(revisions) != 1 or not re.fullmatch('[0-9a-f]{40}', revisions[0]):
-                return Decision('deny', 'Требуется одна полная ревизия --match-head-commit')
-            try:
-                head = git_read(workspace, [], 'rev-parse', '--verify', 'HEAD').strip()
-                branch = git_read(workspace, [], 'symbolic-ref', '--short', 'HEAD').strip()
-            except subprocess.CalledProcessError:
-                return Decision('deny', 'Не подтверждены ветка и ревизия проекта')
-            if head != revisions[0]:
-                return Decision('deny', 'Проверенная ревизия не совпадает с HEAD проекта')
-            if not (branch == 'develop' if release else branch.startswith('feature/')):
-                return Decision('deny', 'Ветка проекта не соответствует методу слияния')
-        if release:
-            return Decision('confirm', 'Только релизный PR develop -> main, AGENTS.md §7.6')
+        if len(revisions) != 1 or not re.fullmatch('[0-9a-f]{40}', revisions[0]):
+            return Decision('deny', 'Требуется одна полная ревизия --match-head-commit')
+        try:
+            head = git_read(workspace, [], 'rev-parse', '--verify', 'HEAD').strip()
+            branch = git_read(workspace, [], 'symbolic-ref', '--short', 'HEAD').strip()
+        except subprocess.CalledProcessError:
+            return Decision('deny', 'Не подтверждены ветка и ревизия проекта')
+        if head != revisions[0]:
+            return Decision('deny', 'Проверенная ревизия не совпадает с HEAD проекта')
+        if not (branch == 'develop' if release else branch.startswith('feature/')):
+            return Decision('deny', 'Ветка проекта не соответствует методу слияния')
         return working_pr(workspace, args, branch, head)
     if exe == 'rm':
         flags = ''.join(a[1:] for a in args if re.fullmatch(r'-[a-zA-Z]+', a))

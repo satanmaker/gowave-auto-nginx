@@ -12,6 +12,13 @@ from urllib.parse import quote
 from .events import Decision
 
 
+def unique_object(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError
+    return obj
+
+
 def verify_reports(run, repo, number, branch, head, target, base):
     git_dir = Path(run('git', 'rev-parse', '--absolute-git-dir').decode().rstrip('\n')).resolve(strict=True)
     directory = git_dir / 'merge-gate' / number / head / base
@@ -22,7 +29,7 @@ def verify_reports(run, repo, number, branch, head, target, base):
         if path.resolve(strict=True) != path or not path.is_file() or path.stat().st_size > 65536:
             raise ValueError
         raw = path.read_bytes()
-        report = json.loads(raw)
+        report = json.loads(raw, object_pairs_hook=unique_object)
         if (report['pr'] != [repo, number, branch, head, target, base] or report['role'] != role
                 or not isinstance(report['evidence'], str) or not report['evidence'].strip()):
             raise ValueError
@@ -50,12 +57,16 @@ def working_pr(workspace, args, branch, head):
     def deny(reason):
         return Decision('deny', reason)
 
-    if (len(args) != 9 or not re.fullmatch('[1-9][0-9]*', args[2]) or
-            args[3:6] != ['--squash', '--delete-branch', '--repo'] or
-            not re.fullmatch(r'[a-zA-Z0-9_-]+/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*', args[6]) or
-            args[7:] != ['--match-head-commit', head]):
+    release = branch == 'develop'
+    method = ['--merge'] if release else ['--squash', '--delete-branch']
+    if (len(args) != 7 + len(method) or not re.fullmatch('[1-9][0-9]*', args[2]) or
+            args[3:-3] != [*method, '--repo'] or
+            not re.fullmatch(r'[a-zA-Z0-9_-]+/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*', args[-3]) or
+            args[-2:] != ['--match-head-commit', head]):
+        if release:
+            return deny('Требуются номер релизного PR, --merge --repo и --match-head-commit')
         return deny('Требуются номер рабочего PR, --squash --delete-branch --repo и --match-head-commit')
-    number, repo = args[2], args[6]
+    number, repo = args[2], args[-3]
     try:
         origin = run('git', 'remote', 'get-url', 'origin').decode().strip().removesuffix('.git')
         if origin not in (f'https://github.com/{repo}', f'git@github.com:{repo}', f'ssh://git@github.com/{repo}'):
@@ -67,9 +78,11 @@ def working_pr(workspace, args, branch, head):
         target, base = pr['baseRefName'], pr['baseRefOid']
         if (pr['state'] != 'OPEN' or pr['isDraft'] is not False or pr['isCrossRepository'] is not False
                 or pr['headRefName'] != branch or pr['headRefOid'] != head or target == branch
-                or not (target == 'develop' or target.startswith('feature/'))
+                or not (target == 'main' if release else target == 'develop' or target.startswith('feature/'))
                 or not re.fullmatch('[0-9a-f]{40}', base) or pr['mergeStateStatus'] != 'CLEAN'):
             return deny('PR не готов: проверьте состояние, источник, цель и ревизии')
+        if release:
+            return Decision('confirm', 'Только релизный PR develop -> main, AGENTS.md §7.6')
         run('git', 'merge-base', '--is-ancestor', base, head)
         ref = quote(target, safe='')
         rules = json.loads(run('gh', 'api', '--paginate', '--slurp', f'repos/{repo}/rules/branches/{ref}'))

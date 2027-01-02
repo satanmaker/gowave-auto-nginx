@@ -4475,7 +4475,7 @@ entries:
   path: tools/agent_customizations_audit.py
   location: audit
   kind: function
-  fingerprint: 38deb1ff73a38f18b6aad097ed1230e833eb9047d466bf4954ddd6b464d05124
+  fingerprint: f4e06ccd0264ebb5ea48b530d45ecd3505fab3adda59c4c2ff9d925e3d28325a
   category: static-audit
   behavior: Проверка независимости ядра, заголовков, бюджетов и ссылок навыков, конфигурации событий и порогов.
   decision: keep
