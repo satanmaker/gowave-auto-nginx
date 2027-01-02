@@ -215,6 +215,35 @@ class PanelServices(Services):
     echo_allow_sources = topology.PanelOnlyTopology.echo_allow_sources
     install_script = topology.PanelOnlyTopology.install_script
 
+    def __post_init__(self):
+        super().__post_init__()
+        self.node2_name = self.context.resource_name('node2')
+        self.node3_name = self.context.resource_name('node3')
+        self._cascade_engine_hosts = {
+            topology.NODE2_DOMAIN: str(self.plan.second_node_ip),
+            topology.NODE2_REALITY_DOMAIN: str(self.plan.second_node_ip),
+            topology.NODE2_VISION_DOMAIN: str(self.plan.second_node_ip),
+            topology.NODE3_DOMAIN: str(self.plan.third_node_ip),
+            topology.NODE3_REALITY_DOMAIN: str(self.plan.third_node_ip),
+            topology.NODE3_VISION_DOMAIN: str(self.plan.third_node_ip),
+        }
+
+    def node_names(self, node=''):
+        if node == 'node2':
+            return {'dial': topology.NODE2_DOMAIN, 'reality': topology.NODE2_REALITY_DOMAIN,
+                    'vision': topology.NODE2_VISION_DOMAIN}
+        if node == 'node3':
+            return {'dial': topology.NODE3_DOMAIN, 'reality': topology.NODE3_REALITY_DOMAIN,
+                    'vision': topology.NODE3_VISION_DOMAIN}
+        return super().node_names(node)
+
+    def node_data_ip(self, node=''):
+        if node == 'node2':
+            return str(self.plan.data_second_node_ip)
+        if node == 'node3':
+            return str(self.plan.data_third_node_ip)
+        return super().node_data_ip(node)
+
     def devices(self, stack, role, facts):
         args, fds = super().devices(stack, role, facts)
         # Дескрипторы TAP принадлежат ExitStack и переживают смену процесса QEMU.
@@ -227,12 +256,6 @@ class PanelServices(Services):
 
     def zone(self):
         data = super().zone()
-        self._cascade_engine_hosts = {
-            topology.NODE2_DOMAIN: self.plan.second_node_ip,
-            topology.NODE2_REALITY_DOMAIN: self.plan.second_node_ip,
-            topology.NODE3_DOMAIN: self.plan.third_node_ip,
-            topology.NODE3_REALITY_DOMAIN: self.plan.third_node_ip,
-        }
         for domain, address in self._cascade_engine_hosts.items():
             data['records'][domain] = {'A': [address]}
         return data

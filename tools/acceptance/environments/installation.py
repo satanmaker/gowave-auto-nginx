@@ -21,6 +21,39 @@ class PanelPair(Pair):
     echo_allow_sources = topology.PanelOnlyTopology.echo_allow_sources
     install_script = topology.PanelOnlyTopology.install_script
 
+    def __post_init__(self):
+        super().__post_init__()
+        self.node2_name = self.context.resource_name('node2')
+        self.node3_name = self.context.resource_name('node3')
+
+    def node_names(self, node=''):
+        if node == 'node2':
+            return {'dial': topology.NODE2_DOMAIN, 'reality': topology.NODE2_REALITY_DOMAIN,
+                    'vision': topology.NODE2_VISION_DOMAIN}
+        if node == 'node3':
+            return {'dial': topology.NODE3_DOMAIN, 'reality': topology.NODE3_REALITY_DOMAIN,
+                    'vision': topology.NODE3_VISION_DOMAIN}
+        return super().node_names(node)
+
+    def node_data_ip(self, node=''):
+        if node == 'node2':
+            return str(self.plan.data_second_node_ip)
+        if node == 'node3':
+            return str(self.plan.data_third_node_ip)
+        return super().node_data_ip(node)
+
+    def zone(self):
+        data = super().zone()
+        for domain, address in (
+                (topology.NODE2_DOMAIN, self.plan.second_node_ip),
+                (topology.NODE2_REALITY_DOMAIN, self.plan.second_node_ip),
+                (topology.NODE2_VISION_DOMAIN, self.plan.second_node_ip),
+                (topology.NODE3_DOMAIN, self.plan.third_node_ip),
+                (topology.NODE3_REALITY_DOMAIN, self.plan.third_node_ip),
+                (topology.NODE3_VISION_DOMAIN, self.plan.third_node_ip)):
+            data['records'][domain] = {'A': [address]}
+        return data
+
     def install(self):
         return self.dispatch(self.install_script(), topology.INSTALL_TIMEOUT_SECONDS, 'panel-only-install')
 
@@ -554,6 +587,8 @@ def qemu_target(path, cell, archive, observed, state):
             host.remote2 = operators['remote-node-2']
             if key == 'installation/mn-partial-success':
                 host.node2_name = host.context.resource_name('node-refused')
+        if 'remote-node-3' in operators:
+            host.remote3 = operators['remote-node-3']
         host.fetch_subscription = fetch_subscription
         host.qemu_state = facts
         host.operators = operators

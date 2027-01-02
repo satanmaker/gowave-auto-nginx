@@ -629,6 +629,9 @@ def preflight(cell, owner, journey=None):
     if any('remote-node-2' in step['roles'] for step in steps):
         supported.add('remote-node-2')
         roles += ('remote-node-2',)
+    if any('remote-node-3' in step['roles'] for step in steps):
+        supported.add('remote-node-3')
+        roles += ('remote-node-3',)
     inspect_cli = any('product-cli' in step['capabilities'] for step in steps)
     if inspect_cli and 'verified_archive' in cell:
         supported.add('operator')

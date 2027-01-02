@@ -9,7 +9,8 @@ def actions(environment, keys):
                       'local-proven/sub-served', 'local-proven/sub-b64', 'node-one/sub-served', 'node-one/sub-b64'})
     supported.update({'local/traffic', 'local-proven/sub-ua-absent', 'local-proven/sub-ua-blank',
                       'local-proven/sub-edge', 'local-proven/sub-edge-bad', 'empty-panel/mn-add-node-refused'})
-    supported.update({'empty-panel/po-unreachable', 'panel/first', 'panel-one/po-squad', 'panel-one/po-squad-refused',
+    supported.update({'empty-panel/po-unreachable', 'panel/first', 'panel/second', 'panel/third',
+                      'panel-one/po-squad', 'panel-one/po-squad-refused',
                       'node-management/add-first', 'node-management/add-second',
                       'node-two/mn-dup-add', 'node-two/mn-add-node-refused', 'node-two/mn-sshkey',
                       'node-two/outage', 'node-two/remove-and-return'})
