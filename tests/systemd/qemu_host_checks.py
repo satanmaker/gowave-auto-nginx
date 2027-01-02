@@ -129,7 +129,12 @@ def traffic_command(args: argparse.Namespace) -> int:
             report["stage"] = "endpoint_diagnostics"
             diagnostics = traffic_probe.echo_diagnostics(args.destination)
             report['control_attempts'] = len(controls)
-            if sum(item['delivered'] for item in controls) != len(transfers):
+            delivered_controls = [item for item in controls if item.get('delivered') is True]
+            expected_labels = sorted((item.get('server'), item.get('network'), item.get('security'))
+                                     for item in transfers)
+            control_labels = sorted((item.get('server'), item.get('network'), item.get('security'))
+                                    for item in delivered_controls)
+            if len(delivered_controls) != len(transfers) or control_labels != expected_labels:
                 raise AssertionError('Нет подтверждения готовности каждого пути')
             used = set()
             for item in [*controls, *transfers]:

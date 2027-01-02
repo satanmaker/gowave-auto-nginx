@@ -43,6 +43,10 @@ def _combinations(matrix: dict, topology: dict, packs: dict, steps: dict):
 def protocol_combinations(matrix, topology, packs, key):
     vision = next(item['packs'] for item in matrix['inbounds'] if item['id'] == 'VISION')
     engines = [entry for entry in matrix['clients'] if entry.get('data_plane', True)]
+    legacy = matrix['compatibility_xray']
+    pins = {entry['id']: {'version': matrix['product'][entry['version_key']],
+                          'sha256': entry['artifact']['sha256']} for entry in engines}
+    pins[legacy['id']] = {'version': legacy['version'], 'sha256': legacy['artifact']['sha256']}
     for node, pack in packs.items():
         for inbound in matrix['inbounds']:
             if pack not in inbound['packs']:
@@ -55,9 +59,9 @@ def protocol_combinations(matrix, topology, packs, key):
                     formats.append((name, 'base64', ('tcp',)))
                     if inbound['protocol'] in ('vless', 'trojan'):
                         formats.append((name, 'json', ('tcp',)))
-                        legacy = matrix['compatibility_xray']
                         formats.extend((legacy['id'], fmt, ('tcp',)) for fmt in legacy['consumes'])
                 for engine, fmt, exchanges in formats:
+                    pin = pins[engine]
                     for preset in ('create', 'split'):
                         if preset == 'split' and fmt == 'base64':
                             continue
@@ -67,7 +71,9 @@ def protocol_combinations(matrix, topology, packs, key):
                                        'panel_vision': packs.get('panel', packs.get('local')) in vision,
                                        'node_vision': packs.get('node') in vision, 'inbound': inbound['id'],
                                        'network': inbound['transport'], 'security': inbound['security'],
-                                       'engine': engine, 'format': fmt, 'step': preset, 'user': user, 'exchange': exchange}
+                                       'engine': engine, 'format': fmt, 'step': preset, 'user': user,
+                                       'exchange': exchange, 'client_version': pin['version'],
+                                       'client_sha256': pin['sha256']}
 
 
 def _installations(cell: dict, matrix: dict, full: bool):

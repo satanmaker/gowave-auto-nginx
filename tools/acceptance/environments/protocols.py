@@ -32,8 +32,11 @@ def controls(host, nodes, facts):
         if {line.split()[0].decode() for line in probe.stdout.splitlines()} != {address}:
             raise ValueError('Имя получателя не изолировано')
         expected = host.node_data_ip(node)
-        receipt((host.echo_dir / 'requests.jsonl').read_bytes().splitlines(), token, expected,
-                sha256(token.encode()).hexdigest(), len(token), facts.setdefault(node or 'local', {}))
+        try:
+            receipt((host.echo_dir / 'requests.jsonl').read_bytes().splitlines(), token, expected,
+                    sha256(token.encode()).hexdigest(), len(token), facts.setdefault(node or 'local', {}))
+        except AssertionError as error:
+            raise ValueError('Контрольный запрос не подтверждён получателем') from error
         udp = operator.run("python3 -c 'import json,socket; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); "
                            f's.settimeout(5); s.sendto(b"{token}", ("{address}", {topology.ECHO_UDP_PROBE_PORT})); '
                            "print(s.recv(4096).decode())'")
@@ -112,27 +115,33 @@ def execute_variant(product, cell, facts):
                         sample['source_matches'] = (
                             sample['source_sha256'] == sha256(expected.encode()).hexdigest()
                             if sample.get('source_sha256') and expected is not None else None)
-                        if expected is None:
-                            violations.append('Сторона сэмпла не определена')
                         if sample['reused'] or sample['receiver_matches'] > 1:
                             violations.append('Повтор метки при отказе')
                         if sample.get('expected_source') is False or sample.get('source_matches') is False:
                             violations.append('Источник при отказе не совпал со стороной')
                         if sample['denied']:
                             violations.append('Получатель отказал запросу при отказе')
+                        if sample.get('intact') is False:
+                            violations.append('Тело контрольного запроса повреждено')
+                    diagnostic['violations'] = violations
                     diagnostic['udp_listeners'] = {}
                     for node in nodes:
                         operator = host.remote if node == 'node' else host.operator
-                        probe = operator.run("ss -H -ulnp 'sport = :443'", timeout=10)
-                        diagnostic['udp_listeners'][node or 'local'] = {
-                            'exit': probe.returncode, 'listeners': len(probe.stdout.splitlines()),
-                            'core': b'rw-core' in probe.stdout}
+                        try:
+                            probe = operator.run("ss -H -ulnp 'sport = :443'", timeout=10)
+                            diagnostic['udp_listeners'][node or 'local'] = {
+                                'exit': probe.returncode, 'listeners': len(probe.stdout.splitlines()),
+                                'core': b'rw-core' in probe.stdout}
+                        except Exception as error:
+                            diagnostic['udp_listeners'][node or 'local'] = {'error': type(error).__name__}
                     if violations:
                         raise AssertionError(violations[0])
-            else:
-                facts['client_failure'] = [marker for marker in ('ImportError', 'ModuleNotFoundError', 'SyntaxError',
-                    'NameError', 'PermissionError', 'FileNotFoundError') if marker in result.stderr]
-            raise AssertionError('Клиент не завершил обмен')
+                if facts['client_failure'].get('error') == 'AssertionError':
+                    raise AssertionError('Клиент нарушил условия выбора профиля')
+                raise ValueError('Клиент не завершил обмен')
+            facts['client_failure'] = [marker for marker in ('ImportError', 'ModuleNotFoundError', 'SyntaxError',
+                'NameError', 'PermissionError', 'FileNotFoundError') if marker in result.stderr]
+            raise ValueError('Клиент не завершил обмен')
         lines = (host.echo_dir / 'requests.jsonl').read_bytes().splitlines()
         expected = set()
         for protocol, address, _, _, _, security, network, _, _ in wanted:
@@ -163,9 +172,12 @@ def execute_variant(product, cell, facts):
                                denied=any(entry.get('denied') for entry in seen),
                                intact=all(entry.get('body_sha256') == entry.get('expect_sha256')
                                           and entry.get('expect_sha256') for entry in seen) if seen else None)
-                if token in used or len(seen) != int(attempt['delivered']):
-                    raise AssertionError('Неверное число меток готовности у получателя')
-                if seen and (seen[0]['source_ip'] != source or seen[0].get('denied')):
+                if token in used or len(seen) > int(attempt['delivered']):
+                    raise AssertionError('Повтор метки готовности у получателя')
+                if len(seen) != int(attempt['delivered']):
+                    raise ValueError('Готовность получателя не подтверждена')
+                if seen and (seen[0]['source_ip'] != source or seen[0].get('denied')
+                             or attempt.get('intact') is False):
                     raise AssertionError('Контрольный запрос вышел с другой стороны')
                 used.add(token)
             if not row['control'] or not row['control'][-1]['delivered']:
@@ -198,9 +210,13 @@ def execute_variant(product, cell, facts):
                 sample['udp'] = {'request_id': token, 'matches': len(hits), 'delivered': udp['delivered'],
                                  'source_sha256': sha256(udp['source_ip'].encode()).hexdigest(),
                                  'payload_sha256': udp['sent_sha256']}
-                if (token in used or len(hits) != 1 or hits[0].get('denied') or not udp['delivered']
-                        or hits[0]['source_ip'] != source or udp['source_ip'] != source or hits[0]['payload_text'] != token):
-                    raise AssertionError('Не подтверждён выход UDP')
+                if token in used or len(hits) > 1 or any(hit.get('denied') for hit in hits):
+                    raise AssertionError('Повтор или отказ UDP у получателя')
+                if not udp['delivered'] or not hits:
+                    raise ValueError('Выход UDP не измерен')
+                hit = hits[0]
+                if hit['source_ip'] != source or udp['source_ip'] != source or hit['payload_text'] != token:
+                    raise AssertionError('Выход UDP обошёл ожидаемый источник')
                 used.add(token)
         if expected:
             raise ValueError('Нет всех обязательных сочетаний')

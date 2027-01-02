@@ -119,7 +119,7 @@ sources:
   replacement: proven
 - path: tests/systemd/qemu_host_checks.py
   baseline:
-    sha256: 900774e4e5fda1768a2e9f119bc2f6dcd099191371c7d83f3136d75e8348d29e
+    sha256: d8629a97f8da9211e605d5de682601f09f0d70d56b5508a7bad5fdc2e1c28297
     checks: []
   promise: 'Внешний клиент на хосте: вход в Панель через проброшенный loopback, получение всех пяти представлений подписки
     через edge с фикстурным CA, дайджесты без секретов и реальная передача Xray через ранее полученную подписку.'
@@ -1437,7 +1437,7 @@ sources:
     checks: []
 - path: tools/podman_e2e/protocol_client.py
   baseline:
-    sha256: f148f918d798bf740f0b06a3a90543849cb0312c9f08006ea3fd2d3adc37173f
+    sha256: e66f3f757dc026993aa3dae9156b9f1e8d4d82f5e1afdd5c21115dff5f02f350
     checks: []
   promise: Передача двумя поколениями Xray через выданные выходы.
   substitution: Новая проверка реальными процессами.
@@ -1804,7 +1804,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/traffic_probe.py
   baseline:
-    sha256: 81399b31a03569e8e3181cf39a05b95baf61fa72af189dbe321979155bcb0283
+    sha256: 0b8fc876f95f2b0d13c37ab68b0b701d10835cbf688a1743fa223a6548d444ba
     checks: []
   promise: 'Реализация tools/podman_e2e/traffic_probe.py: Настоящий Xray/Mihomo обменивается данными с receiver по выбранной
     записи. '

@@ -60,14 +60,20 @@ def xray(folder, ca, destination, work, udp, preset, bulk, result):
                     result['current']['phase'] = 'control'
                     sample['control'] = traffic.ready_path(port, destination, label, binary, work / 'engine.log',
                                                            use_socks=protocol != 'http')
+
+                    def measured(**options):
+                        try:
+                            return traffic.measured_transfer(
+                                port, destination, label, binary, work / 'engine.log', **options)
+                        except traffic.TransferFailure as error:
+                            cause = error.__context__
+                            error.diagnostic.update(
+                                history=sample['control'], engine_alive=traffic.process_alive(engine.process),
+                                exception=type(cause).__name__ if cause is not None else None)
+                            raise
+
                     result['current']['phase'] = 'tcp'
-                    try:
-                        sample['tcp'] = traffic.measured_transfer(port, destination, label, binary, work / 'engine.log',
-                                                         use_socks=protocol != 'http')
-                    except traffic.TransferFailure as error:
-                        error.diagnostic.update(history=sample['control'], engine_alive=traffic.process_alive(engine.process),
-                                                exception=type(error.__context__).__name__)
-                        raise
+                    sample['tcp'] = measured(use_socks=protocol != 'http')
                     if binary == 'xray' and representation == 'xray-json':
                         result['current']['phase'] = 'udp'
                         sample['udp'] = exchange(socks, udp)
@@ -76,9 +82,8 @@ def xray(folder, ca, destination, work, udp, preset, bulk, result):
                             sample['bulk'] = []
                             for size in (524288, 2097152, 16777216):
                                 result['current']['bytes'] = size
-                                sample['bulk'].append(traffic.measured_transfer(
-                                    port, destination, label, binary, work / 'engine.log', timeout=120,
-                                    body_bytes=size, use_socks=protocol != 'http', bidirectional=True))
+                                sample['bulk'].append(measured(timeout=120, body_bytes=size,
+                                                               use_socks=protocol != 'http', bidirectional=True))
                     result['rows'].append(sample)
             path.unlink()
 

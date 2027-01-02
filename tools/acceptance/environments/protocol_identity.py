@@ -9,16 +9,29 @@ import zipfile
 import gzip
 
 from tools.podman_e2e import aio, client_image, matrix, multi_node, preparation, topology
+from tools.live_vps.versions import output_matches_expected_version, version_token
 
 
 def prepare_controller():
+    environment = {'HOME': '', 'PATH': '/usr/local/bin:/usr/bin:/bin'}
     with TemporaryDirectory() as home:
+        environment['HOME'] = home
         result = subprocess.run(
             [sys.executable, '-s', '-m', 'tools.podman_e2e.preparation', '--cache', str(preparation.default_cache_dir())],
-            env={'HOME': home, 'PATH': '/usr/local/bin:/usr/bin:/bin'}, cwd=client_image.MATRIX_PATH.parents[2],
+            env=environment, cwd=client_image.MATRIX_PATH.parents[2],
             capture_output=True, check=True, timeout=300)
+        dependency = subprocess.run(
+            [sys.executable, '-s', '-c',
+             'import importlib.metadata as m, json, yaml; '
+             'print(json.dumps({"PyYAML": m.version("PyYAML"), "import": yaml.__version__}))'],
+            env=environment, cwd=client_image.MATRIX_PATH.parents[2],
+            capture_output=True, check=True, timeout=60)
+    versions = json.loads(dependency.stdout)
+    if not versions.get('PyYAML') or versions.get('PyYAML') != versions.get('import'):
+        raise AssertionError('Зависимость контроллера PyYAML не подтверждена в чистом окружении')
     report = json.loads(result.stdout)
-    return {entry['id']: entry['sha256'] for entry in [*report['facts'], report['compatibility']]}
+    return {**{entry['id']: entry['sha256'] for entry in [*report['facts'], report['compatibility']]},
+            '_dependencies': {'PyYAML': versions['PyYAML']}}
 
 
 def verify(product, facts, expected_matrix, controller):
@@ -51,6 +64,19 @@ def verify(product, facts, expected_matrix, controller):
     targets = [(host.operator, host.protocol_pack, topology.VISION_DOMAIN)]
     if getattr(host, 'remote', None):
         targets.append((host.remote, host.node_protocol_pack, topology.NODE_VISION_DOMAIN))
+    panel_probe = host.operator.run(aio.INSTALLED_VERSION_SCRIPT, timeout=180)
+    panel_probe.check_returncode()
+    panel_report = json.loads(panel_probe.stdout.decode() or '{}').get('panel') or {}
+    panel_output = f"{panel_report.get('stdout') or ''}\n{panel_report.get('stderr') or ''}"
+    panel_proc = host.operator.run(
+        'set -Eeuo pipefail; pid=$(systemctl show gowave -p MainPID --value); '
+        '[[ "$pid" =~ ^[0-9]+$ ]] || exit 41; test /proc/"$pid"/exe -ef /opt/gowave/gowave-server || exit 42; '
+        'sha256sum /opt/gowave/gowave-server')
+    if panel_proc.returncode or not panel_report.get('returncode') or not output_matches_expected_version(
+            panel_output, data['product']['panel_version']):
+        raise AssertionError('Версия или файл Панели не подтверждены')
+    facts['panel_service'] = {'sha256': panel_proc.stdout.decode().split()[0],
+                              'version': version_token(panel_output)}
     for operator, pack, domain in targets:
         sample = facts[operator.role] = {'pack': pack, 'vision': matrix.pack_includes_vision(pack)}
         node = operator.run('set -Eeuo pipefail; pid=$(systemctl show gowave-node -p MainPID --value); '
@@ -88,6 +114,8 @@ def verify(product, facts, expected_matrix, controller):
         aio.vision_route_contract('NGX-04', operator.role, domain, enabled, execute, host.client_http)
         sample['route_verified'] = True
     if len(targets) == 2:
+        if facts[targets[0][0].role]['node_sha256'] != facts[targets[1][0].role]['node_sha256']:
+            raise AssertionError('Бинарники GoWave Node на сторонах различаются')
         multi_node.case_vision_independence(host.management)
     else:
         aio.case_vision_route(product)

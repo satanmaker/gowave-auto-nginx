@@ -303,13 +303,19 @@ class Engine:
             raise
         return self
 
-    def __exit__(self, *_exc: Any) -> None:
+    def __exit__(self, exc_type: Any, *_exc: Any) -> bool:
         if self.process is None:
-            return
+            return False
         try:
-            wait_engine_exit(self.process, SHUTDOWN_SECONDS, self.label, self.log_path)
+            try:
+                wait_engine_exit(self.process, SHUTDOWN_SECONDS, self.label, self.log_path)
+            except SystemExit:
+                if exc_type is None:
+                    raise
+                stop_engine(self.process)
         finally:
             self.pid_path.unlink(missing_ok=True)
+        return False
 
 
 def xray_proxy(config: Dict[str, Any]) -> Tuple[str, int]:
@@ -1177,7 +1183,7 @@ def ready_path(port, destination, label, engine, log_path, *, use_socks=False, c
         response = transfer(port, destination, label, engine, log_path, use_socks=use_socks,
                             expect_refusal=True, timeout=8, connected=connected)
         attempt = {key: response.get(key) for key in ('request_id', 'status', 'delivered')}
-        attempt['server'] = response.get('server')
+        attempt.update({key: response.get(key) for key in ('server', 'network', 'security')})
         source = str(response.get('source_ip') or '')
         attempt['source_sha256'] = hashlib.sha256(source.encode('utf-8')).hexdigest() if source else None
         attempts.append(attempt)
