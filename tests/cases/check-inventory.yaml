@@ -421,16 +421,16 @@ entries:
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:QEMU remote exit
   kind: ci-step
-  fingerprint: 636e4c83fe6c9e4c87d6f40a31a4db58c47c59c1da965cf7fca2ab239180cc5c
+  fingerprint: 396ed5dbb943ae42953de41911ed07ccc4f2119b81d7bb99e52e501b1e745018
   category: ci-step
-  behavior: Проверка выходов до и после перезагрузки, установок, управления нодами либо защиты HTTP-входа подписок.
+  behavior: Проверка выходов до и после перезагрузки, установок, управления нодами, подписок и клиентских протоколов.
   decision: keep
   rationale: Запускается общая команда с фактической передачей до независимого получателя.
 - id: CHK-17afd294c6b0
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:Install QEMU dependencies
   kind: ci-step
-  fingerprint: 336848b46ddbf96c34449ac2e08c4adf5eba110ac9df89909365610bdf7190c4
+  fingerprint: 2c1cca89083ab68fcf99b95620873e8b55e6cf4405fe22ae4de17453c32b4c6f
   category: ci-step
   behavior: 'Шаг CI jobs.qemu-cold-boot:Install QEMU dependencies в .github/workflows/systemd-acceptance.yml:
     исполняемая команда shell/heredoc.'
@@ -440,7 +440,7 @@ entries:
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:Install, cold boot and restore on the same disk
   kind: ci-step
-  fingerprint: 1fb4164d97243c99bf6d0f739c190bb999b576bbe85f6b4c562356d910ba881d
+  fingerprint: 7b61dccc32a1e6d95628ade3851670c0febc3e0cf87b9c35809b140c3c035250
   category: ci-step
   behavior: 'Шаг CI jobs.qemu-cold-boot:Install, cold boot and restore on the same disk в .github/workflows/systemd-acceptance.yml:
     исполняемая команда shell/heredoc.'
@@ -513,7 +513,7 @@ entries:
   path: tests/Containerfile.client
   location: file
   kind: review
-  fingerprint: f5b1936ceab27737345dd432c0f21c297f9543e0f3ccab29108ef1b2f9b8c2c7
+  fingerprint: 2a09430ba8e8a1860260cf3c1b70054f7d59907a4c9fa1ff037e3f4f89ac1d9d
   category: reviewed-unparsed
   behavior: Формат tests/Containerfile.client не разбирается статически и явно направлен на проверку.
   decision: keep
@@ -549,7 +549,7 @@ entries:
   path: tests/fixtures/echo_server.py
   location: file
   kind: file
-  fingerprint: fce93d1cf8c5d79e17cc430a3d5af9b08a3af87a6a6480561dd4f52dca64da19
+  fingerprint: 0f6a2fe797f54b1763a07cd958ce789fff5552a5926b9b2b36e58442f9366aa5
   category: journey
   behavior: Исполняемый компонент/скрипт стенда tests/fixtures/echo_server.py.
   decision: keep
@@ -594,9 +594,9 @@ entries:
   path: tests/systemd/qemu_host_checks.py
   location: file
   kind: file
-  fingerprint: 3cba8fe0db4ff7b6ea6d7736e12a264ba67f0f5a68c12496916708b7147e5e73
+  fingerprint: 1ebf76bd1f6c29d05d8e1c086fb20de67927218bc8ff65c818caccc01a49c9be
   category: journey
-  behavior: Исполняемый компонент/скрипт стенда tests/systemd/qemu_host_checks.py.
+  behavior: Получение подписок и отдельная сверка готовности и однократной передачи Xray Hysteria2 по журналу получателя в QEMU.
   decision: keep
   rationale: Участвует в реальных интеграционных историях (Podman/QEMU/live); модульных тестов не содержит.
 - id: CHK-72b4df9988f9

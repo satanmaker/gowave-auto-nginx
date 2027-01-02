@@ -8,6 +8,12 @@ import sys
 
 from tools.podman_e2e import panel_surface as surface
 
+PROTOCOLS_FLAG = '--protocols'
+PROTOCOL_REPRESENTATIONS = (
+    ('json', '/api/sub/{short_uuid}/json', surface.XRAY_USER_AGENT),
+    ('json-old', '/api/sub/{short_uuid}/json-old', 'Xray/26.11.9'),
+)
+
 
 class LoginFailure(RuntimeError):
     label = 'login'
@@ -22,7 +28,9 @@ def describe(error):
 
 
 def main():
-    step, root, edge, ca, *names = sys.argv[1:]
+    step, root, edge, ca, *rest = sys.argv[1:]
+    protocols = bool(rest) and rest[0] == PROTOCOLS_FLAG
+    names = rest[1:] if protocols else rest
     path = Path(root)
     journal = path / 'state.json'
     panel = surface.Panel()
@@ -53,7 +61,9 @@ def main():
         if path.is_symlink() or not re.fullmatch(r'/run/sub-[0-9a-f]{10}', str(path)):
             raise ValueError('path')
         files = {'state.json', 'state.json.tmp'}
-        files.update(role + '-' + name for role in ('subject', 'control') for name, _, _ in surface.REPRESENTATIONS)
+        for role in ('subject', 'control'):
+            files.update(role + '-' + name for name, _, _ in surface.REPRESENTATIONS)
+            files.update(role + '-' + name for name, _, _ in PROTOCOL_REPRESENTATIONS)
         for name in files:
             (path / name).unlink(missing_ok=True)
         path.rmdir()
@@ -279,7 +289,10 @@ def main():
                 if groups != [state[user['group']]] or user['short'] != current['shortUuid']:
                     raise AssertionError('membership')
                 sample = facts[role] = {}
-                for name, template, agent in surface.REPRESENTATIONS:
+                entries = surface.REPRESENTATIONS
+                if protocols:
+                    entries = entries + PROTOCOL_REPRESENTATIONS
+                for name, template, agent in entries:
                     url = template.format(short_uuid=user['short'])
                     local = surface.fetch(panel.base_url, url, agent)
                     public = surface.fetch(edge, url, agent, ca_file=ca)

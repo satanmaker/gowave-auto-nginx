@@ -121,18 +121,52 @@ def traffic_command(args: argparse.Namespace) -> int:
         workdir = Path(directory)
         workdir.chmod(0o700)
         try:
+            controls = []
             transfers = traffic_probe.xray_transfers(
-                args.payload_dir, args.ca, args.destination, workdir, timeout=90,
+                args.payload_dir, args.ca, args.destination, workdir, timeout=90, controls=controls,
                 match=lambda label: label.get("network") == "hysteria",
             )
             report["stage"] = "endpoint_diagnostics"
             diagnostics = traffic_probe.echo_diagnostics(args.destination)
+            report['control_attempts'] = len(controls)
+            delivered_controls = [item for item in controls if item.get('delivered') is True]
+            expected_labels = sorted((item.get('server'), item.get('network'), item.get('security'))
+                                     for item in transfers)
+            control_labels = sorted((item.get('server'), item.get('network'), item.get('security'))
+                                    for item in delivered_controls)
+            if len(delivered_controls) != len(transfers) or control_labels != expected_labels:
+                raise AssertionError('Нет подтверждения готовности каждого пути')
+            expected_source = args.destination.rsplit(':', 1)[0]
+            expected_source_sha256 = hashlib.sha256(expected_source.encode()).hexdigest()
+            for item in transfers:
+                if item.get('source_ip') != expected_source:
+                    raise AssertionError('Выход трафика не с ожидаемого адреса ноды')
+            for item in controls:
+                if item.get('delivered') and item.get('source_sha256') != expected_source_sha256:
+                    raise AssertionError('Контроль вышел не с ожидаемого адреса ноды')
+            used = set()
+            for item in [*controls, *transfers]:
+                token = item['request_id']
+                seen = [event for event in diagnostics['requests'] if event.get('request_id') == token]
+                hits = len(seen)
+                denied = any(event.get('request_id') == token for event in diagnostics['denied'])
+                if token in used or denied or hits != int(item['delivered']):
+                    raise AssertionError('Несогласованные записи получателя')
+                if any(event.get('source_ip') != expected_source for event in seen):
+                    raise AssertionError('Запись получателя пришла не с ожидаемого адреса ноды')
+                used.add(token)
         except (SystemExit, Exception) as exc:
             report["elapsed_ms"] = round((time.monotonic() - started) * 1000)
             if isinstance(exc, traffic_probe.TransferFailure):
                 report.update(stage="transfer", http_status=exc.status,
                               closed_pipe="read/write on closed pipe" in str(exc),
                               request_sha256=hashlib.sha256(exc.request_id.encode()).hexdigest())
+                transfer_observation = getattr(exc, "diagnostic", {}).get("transfer") or {}
+                report["response"] = {
+                    key: transfer_observation[key] for key in (
+                        "response_bytes", "response_sha256", "content_type", "http_server", "body_markers")
+                    if key in transfer_observation
+                }
                 try:
                     observed = traffic_probe.echo_diagnostics(args.destination, timeout=3)
                     for log in ("requests", "denied"):
@@ -143,6 +177,18 @@ def traffic_command(args: argparse.Namespace) -> int:
                         report["endpoint"] = "not_recorded"
                 except (SystemExit, Exception):
                     report["endpoint"] = "unavailable"
+            else:
+                attempts = getattr(exc, "diagnostic", {}).get("attempts") or []
+                if attempts:
+                    report.update(stage="readiness", attempts=len(attempts),
+                                  attempt_statuses={str(code): sum(item.get("status") == code for item in attempts)
+                                                    for code in sorted({item.get("status") for item in attempts},
+                                                                       key=str)},
+                                  attempt_bytes=sorted({item["response_bytes"] for item in attempts
+                                                        if isinstance(item.get("response_bytes"), int)})[:8],
+                                  http_status=attempts[-1].get("status"),
+                                  attempt_bodies=sorted({marker for item in attempts
+                                                         for marker in (item.get("body_markers") or [])})[:12])
             _save_failure(args, report)
             raise
     recorded = {
@@ -159,6 +205,7 @@ def traffic_command(args: argparse.Namespace) -> int:
     ]
     missing = sorted(item.get("request_id") for item in transfers if item.get("request_id") not in recorded)
     result = {
+        "control_attempts": len(controls),
         "profile_count": len(transfers),
         "delivered_count": len(delivered),
         "missing_request_ids": len(missing),

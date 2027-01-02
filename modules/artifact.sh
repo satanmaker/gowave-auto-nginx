@@ -35,9 +35,11 @@ fetch_verified_artifact() {
     local url actual
     for url in "${urls[@]}"; do
         rm -f -- "$tmp"
-        if ! curl -fsSL --retry 2 --connect-timeout 15 --max-time 120 "$url" -o "$tmp" 2>/dev/null ||
-            [[ ! -s "$tmp" ]]; then
-            echo "Warning: $name was not delivered by $url." >&2
+        local rc=0
+        curl -fsSL --retry 2 --retry-all-errors --retry-max-time 120 --connect-timeout 15 --max-time 120 \
+            "$url" -o "$tmp" 2>/dev/null || rc=$?
+        if (( rc != 0 )) || [[ ! -s "$tmp" ]]; then
+            echo "Warning: $name was not delivered by $url (curl exit $rc)." >&2
             continue
         fi
         actual=$(sha256sum -- "$tmp" | awk '{print $1}')
@@ -57,7 +59,10 @@ fetch_verified_artifact() {
             echo "Error: could not install the verified download of $name at $dest." >&2
             return 1
         fi
-        sync "$(dirname -- "$dest")" 2>/dev/null || true
+        if ! sync "$(dirname -- "$dest")" 2>/dev/null; then
+            echo "Error: could not flush the destination directory for $name." >&2
+            return 1
+        fi
         return 0
     done
     rm -f -- "$tmp"

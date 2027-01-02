@@ -18,7 +18,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Mapping
+from typing import Any, Dict, List, Optional, Mapping, Tuple
 from urllib.parse import urlparse
 
 from tools.podman_e2e import client_image, result_v2
@@ -126,13 +126,47 @@ def _cache_artifact(client: Mapping[str, Any], cache_root: Path, installer) -> P
     return path
 
 
+def _verify_artifact(
+    entry: Mapping[str, Any], cache_root: Path, installer
+) -> Tuple[Path, Dict[str, Any]]:
+    """Cache, verify and probe one pinned artifact, refusing a wrong build."""
+    engine_id = str(entry["id"])
+    artifact = entry["artifact"]
+    check = entry["version_check"]
+    archive_path = _cache_artifact(entry, cache_root, installer)
+    with tempfile.TemporaryDirectory(prefix=f"gowave-client-check-{engine_id}-") as tmp:
+        destination = Path(tmp) / str(entry.get("binary") or engine_id)
+        try:
+            installed = installer.install_archive(
+                archive_path,
+                str(artifact["sha256"]),
+                str(artifact["archive"]),
+                str(artifact.get("member") or ""),
+                destination,
+                str(check["contains"]),
+                str(check.get("argument") or "version"),
+            )
+        except (SystemExit, OSError, ValueError, subprocess.SubprocessError) as error:
+            raise PreparationError(
+                f"{engine_id}: cached/downloaded artifact {archive_path} was refused: {error}"
+            ) from error
+    return archive_path, installed
+
+
 def prepare_clients(
     cache_dir: Optional[Path] = None,
     *,
     matrix_path: Optional[Path] = None,
     matrix_data: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Download or re-verify every pinned client and prove its version."""
+    """Download or re-verify every pinned client and prove its version.
+
+    The compatibility Xray build pinned under ``compatibility_xray`` is verified
+    the same way and materialized into the same build context as
+    ``client-artifacts/<id>.artifact``, so the image cannot carry an unverified
+    legacy binary; it stays outside the mandatory client pins because it adds no
+    tuple and no case count.
+    """
     resolved_matrix = Path(matrix_path) if matrix_path is not None else MATRIX_PATH
     data = _validate_matrix(resolved_matrix, matrix_data)
     installer = _installer_module()
@@ -143,25 +177,7 @@ def prepare_clients(
     artifacts: Dict[str, Path] = {}
     for client in sorted(data.get("clients") or [], key=lambda item: str(item.get("id"))):
         client_id = str(client["id"])
-        artifact = client["artifact"]
-        check = client["version_check"]
-        archive_path = _cache_artifact(client, cache_root, installer)
-        with tempfile.TemporaryDirectory(prefix=f"gowave-client-check-{client_id}-") as tmp:
-            destination = Path(tmp) / str(client.get("binary") or client_id)
-            try:
-                installed = installer.install_archive(
-                    archive_path,
-                    str(artifact["sha256"]),
-                    str(artifact["archive"]),
-                    str(artifact.get("member") or ""),
-                    destination,
-                    str(check["contains"]),
-                    str(check.get("argument") or "version"),
-                )
-            except (SystemExit, OSError, ValueError, subprocess.SubprocessError) as error:
-                raise PreparationError(
-                    f"{client_id}: cached/downloaded artifact {archive_path} was refused: {error}"
-                ) from error
+        archive_path, installed = _verify_artifact(client, cache_root, installer)
         pin = pins_by_id.get(client_id)
         if pin is None:
             raise PreparationError(f"{client_id}: prepared artifact has no identity pin")
@@ -179,7 +195,33 @@ def prepare_clients(
         })
     if {fact["id"] for fact in facts} != {pin["id"] for pin in pins}:
         raise PreparationError("prepared clients do not cover every mandatory matrix client")
-    return {"pins": pins, "facts": facts, "artifacts": artifacts}
+    legacy = client_image.compatibility(data)
+    legacy_path, legacy_installed = _verify_artifact(legacy, cache_root, installer)
+    legacy_sha = str(legacy["artifact"]["sha256"])
+    if str(legacy_installed.get("sha256")) != legacy_sha:
+        raise PreparationError(
+            f"{legacy['id']}: prepared SHA-256 {legacy_installed.get('sha256')} does not match pin {legacy_sha}"
+        )
+    if str(legacy["id"]) in artifacts:
+        raise PreparationError(
+            f"{legacy['id']}: compatibility build collides with a mandatory client artifact"
+        )
+    artifacts[str(legacy["id"])] = legacy_path
+    compatibility = {
+        "id": str(legacy["id"]),
+        "binary": str(legacy["binary"]),
+        "destination": str(legacy["destination"]),
+        "version": str(legacy["version"]),
+        "sha256": legacy_sha,
+        "reported_version": str(legacy_installed.get("version") or ""),
+        "path": str(legacy_path),
+    }
+    return {
+        "pins": pins,
+        "facts": facts,
+        "artifacts": artifacts,
+        "compatibility": compatibility,
+    }
 
 
 def materialize_context(prepared: Mapping[str, Any], destination: Path) -> Path:
@@ -236,6 +278,8 @@ def prepare_cell(
         raise PreparationError("tools identity names no mandatory clients")
     if tools["clients"] != prepared["pins"]:
         raise PreparationError("prepared client artifacts do not match the matrix identity")
+    if not prepared.get("compatibility"):
+        raise PreparationError("prepared client artifacts name no compatibility Xray build")
     if podman is not None:
         for alias in required_aliases(
             getattr(context, "topology", None), getattr(context, "distribution", None)
@@ -268,6 +312,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     print(json.dumps({
         "pins": prepared["pins"],
         "facts": prepared["facts"],
+        "compatibility": prepared["compatibility"],
     }, sort_keys=True, indent=2))
     return 0
 

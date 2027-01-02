@@ -303,13 +303,19 @@ class Engine:
             raise
         return self
 
-    def __exit__(self, *_exc: Any) -> None:
+    def __exit__(self, exc_type: Any, *_exc: Any) -> bool:
         if self.process is None:
-            return
+            return False
         try:
-            wait_engine_exit(self.process, SHUTDOWN_SECONDS, self.label, self.log_path)
+            try:
+                wait_engine_exit(self.process, SHUTDOWN_SECONDS, self.label, self.log_path)
+            except SystemExit:
+                if exc_type is None:
+                    raise
+                stop_engine(self.process)
         finally:
             self.pid_path.unlink(missing_ok=True)
+        return False
 
 
 def xray_proxy(config: Dict[str, Any]) -> Tuple[str, int]:
@@ -441,10 +447,31 @@ def dial(host: str, port: int, timeout: int = REQUEST_TIMEOUT_SECONDS) -> http.c
 
 
 class TransferFailure(SystemExit):
-    def __init__(self, message: str, request_id: str, status: Optional[int]):
+    def __init__(self, message: str, request_id: str, status: Optional[int],
+                 label: Optional[Dict[str, str]] = None, source_ip: str = ''):
         super().__init__(message)
         self.request_id = request_id
         self.status = status
+        self.diagnostic = {'transfer': {'request_id': request_id, 'status': status}}
+        if label is not None:
+            self.diagnostic['transfer']['server'] = label.get('server')
+        if source_ip:
+            self.diagnostic['transfer']['source_sha256'] = hashlib.sha256(source_ip.encode('utf-8')).hexdigest()
+
+
+def response_observation(response: http.client.HTTPResponse, raw: bytes) -> Dict[str, Any]:
+    """What a non-report response looked like: length, hash and safe header/body marks."""
+    body_text = raw.decode('utf-8', errors='replace').lower()
+    return {
+        'response_bytes': len(raw),
+        'response_sha256': hashlib.sha256(raw).hexdigest(),
+        'content_type': sanitize(str(response.getheader('Content-Type') or ''), 80),
+        'http_server': sanitize(str(response.getheader('Server') or ''), 80),
+        'body_markers': [marker for marker in (
+            'service unavailable', 'bad gateway', 'gateway', 'nginx', 'xray', 'mihomo', 'eof',
+            'denied', 'blocked', 'error', 'forbidden', 'unavailable', 'source-not-allowed')
+            if marker in body_text],
+    }
 
 
 def transfer(
@@ -457,6 +484,8 @@ def transfer(
     timeout: int = REQUEST_TIMEOUT_SECONDS,
     body_bytes: int = 0,
     use_socks: bool = False,
+    connected: Optional[Callable[[int, str], None]] = None,
+    bidirectional: bool = False,
 ) -> Dict[str, Any]:
     """POST one unique body through a local proxy, or directly when none is given.
 
@@ -496,6 +525,8 @@ def transfer(
         # The handshake is part of what a refusal is observed on: an endpoint
         # that refuses the connection is a result here, not a crash.
         connection = dial(dial_host, dial_port, timeout)
+        if connected:
+            connected(connection.sock.getsockname()[1], request_id)
         if use_socks:
             try:
                 connect_socks(connection.sock, host, int(port or ECHO_HTTP_PORT))
@@ -510,6 +541,7 @@ def transfer(
                 "Host": destination,
                 "X-Request-Id": request_id,
                 "X-Expect-SHA256": digest,
+                **({'X-Echo-Bytes': str(body_bytes)} if bidirectional else {}),
                 "Content-Type": "text/plain",
                 "Connection": "close",
             },
@@ -526,7 +558,7 @@ def transfer(
         raise TransferFailure(
             f"the {engine} transfer through {label['network']} did not reach the endpoint: "
             f"{type(exc).__name__}: {sanitize(str(exc), 300)}{engine_detail(log_path)}",
-            request_id, None,
+            request_id, None, label=label,
         )
     finally:
         if connection is not None:
@@ -538,14 +570,17 @@ def transfer(
         if expect_refusal:
             return refusal(
                 engine, label, request_id, status=status,
-                reason=f"HTTP {status} without an endpoint report", extra=budgets,
+                reason=f"HTTP {status} without an endpoint report",
+                extra={**budgets, **response_observation(response, raw)},
             )
-        raise TransferFailure(
+        failure = TransferFailure(
             f"the {engine} transfer through {label['network']} returned HTTP {status} without an "
             f"endpoint report: {sanitize(raw.decode('utf-8', errors='replace'), 300)}"
             f"{engine_detail(log_path)}",
-            request_id, status,
+            request_id, status, label=label,
         )
+        failure.diagnostic['transfer'].update(response_observation(response, raw))
+        raise failure
     echo_value = recorded.get("echo")
     download_bytes = None
     download_sha256 = None
@@ -562,7 +597,7 @@ def transfer(
             engine, label, request_id, status=status,
             reason=f"HTTP {status} {recorded.get('error') or ''}".strip(),
             source_ip=str(recorded.get("source_ip") or ""),
-            extra=budgets,
+            extra={**budgets, **response_observation(response, raw)},
         )
     if expect_refusal:
         # A delivered payload is a fact for the case to judge, not a crash: the
@@ -708,6 +743,7 @@ def xray_transfers(
     limit: Optional[int] = None,
     match: Optional[Callable[[Dict[str, str]], bool]] = None,
     body_bytes: int = 0,
+    controls: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """Run every served Xray profile and send a payload through each.
 
@@ -744,6 +780,9 @@ def xray_transfers(
                 proxy_port,
                 f"xray profile {index}",
             ):
+                if controls is not None:
+                    controls.extend(ready_path(proxy_port, destination, label, 'xray',
+                                               workdir / f'traffic-xray-{index}.log', use_socks=protocol != 'http'))
                 transfers.append(transfer(
                     proxy_port, destination, label, "xray",
                     workdir / f"traffic-xray-{index}.log",
@@ -1143,6 +1182,43 @@ REVOCATION_TIMEOUT_SECONDS = 10
 def wait_revocation_propagation(seconds: int = REVOCATION_ROUND_PAUSE_SECONDS) -> None:
     """Pause between rounds: the Panel pushes a revocation and the node applies it asynchronously."""
     time.sleep(seconds)
+
+
+def measured_transfer(port, destination, label, engine, log_path, **options):
+    reply = transfer(port, destination, label, engine, log_path, **options)
+    if not reply['delivered'] or not reply['body_match'] or not reply['request_id_match']:
+        error = TransferFailure('Не подтверждён ответ получателя', reply['request_id'], reply['status'],
+                                label=label, source_ip=str(reply.get('source_ip') or ''))
+        error.diagnostic['transfer'].update({key: reply.get(key) for key in ('delivered', 'body_match', 'request_id_match')})
+        raise error
+    return reply
+
+
+def ready_path(port, destination, label, engine, log_path, *, use_socks=False, connected=None):
+    attempts = []
+    deadline = time.monotonic() + 30
+    while True:
+        response = transfer(port, destination, label, engine, log_path, use_socks=use_socks,
+                            expect_refusal=True, timeout=8, connected=connected)
+        attempt = {key: response.get(key) for key in (
+            'request_id', 'status', 'delivered', 'reason', 'response_bytes', 'response_sha256',
+            'content_type', 'http_server', 'body_markers')}
+        attempt.update({key: response.get(key) for key in ('server', 'network', 'security')})
+        source = str(response.get('source_ip') or '')
+        attempt['source_sha256'] = hashlib.sha256(source.encode('utf-8')).hexdigest() if source else None
+        attempts.append(attempt)
+        if response['delivered']:
+            if not response['body_match'] or not response['request_id_match']:
+                attempts[-1].update(body_match=response['body_match'], request_id_match=response['request_id_match'])
+                error = RuntimeError('Ошибка контрольного ответа')
+                error.diagnostic = {'attempts': attempts}
+                raise error
+            return attempts
+        if response.get('status') not in (None, 502, 503) or time.monotonic() >= deadline:
+            error = RuntimeError('Не подтверждена готовность пути')
+            error.diagnostic = {'attempts': attempts}
+            raise error
+        time.sleep(1)
 
 
 def warmup(payload_dir: str, ca_file: str, destination: str, workdir: Path) -> Dict[str, Any]:

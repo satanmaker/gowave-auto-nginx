@@ -158,6 +158,16 @@ def transitions(rows: list[dict]) -> list[dict]:
         'subscriptions', requires=['ssh', 'distinct-egress'],
         roles=['panel', 'local-node', 'remote-node-1', 'client', 'receiver'])
     steps['node-one/mn-revoke']['diagnostic_journey'] = 'MN-REVOKE'
+    from .matrix import load
+    topologies = load()['topologies']
+    variants = [*map(str, topologies['aio']['protocol_packs']), *topologies['multi-node']['protocol_pack_pairs']]
+    for variant in variants:
+        roles = ['operator', 'panel', 'local-node', 'client', 'receiver']
+        if '-' in variant:
+            roles.append('remote-node-1')
+        add('protocols/' + variant, CLEAN['aio'], 'protocols-' + variant, 'install',
+            'Передача через наборы ' + variant, 'protocols', profiles=['diagnostic', 'development', 'release'],
+            requires=['fresh-target', 'product-cli', 'ssh', 'distinct-egress'], roles=roles)
     for pack in (2, 3, 4):
         add(f'subscriptions/pack-{pack}', CLEAN['aio'], f'subscriptions-{pack}', 'install',
             f'Подписки двух пользователей для набора {pack}', 'subscriptions', profiles=['diagnostic'],

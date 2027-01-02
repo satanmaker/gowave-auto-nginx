@@ -76,7 +76,7 @@ def main() -> int:
                         execution = json.loads((path / 'pair-state.json').read_bytes())
                         resources = execution['facts'].get('resource_observations', ())
                         last = observed.get(keys[-1])
-                        if last and last['status'] == 'PASS' and (not resources or execution['missing']):
+                        if last and last['status'] == 'PASS' and (not resources or keys[-1] in execution['missing']):
                             last.update(status='INCOMPLETE', reason='Не завершён сбор показаний QEMU')
                 elif ready and plan['profile'] == 'diagnostic' and len(keys) == 1 and keys[0] in handlers:
                     facts = handlers[keys[0]](path, cell, archive)

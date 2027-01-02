@@ -176,7 +176,7 @@ def same_body(family: str, left: bytes, right: bytes) -> bool:
     """
     if left == right:
         return True
-    if family in ("xray-json", "singbox"):
+    if family in ("xray-json", "json", "json-old", "singbox"):
         try:
             return json.loads(left.decode("utf-8")) == json.loads(right.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):

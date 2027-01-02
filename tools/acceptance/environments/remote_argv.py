@@ -33,11 +33,22 @@ printf '{"samples":%d,"processes":%d,"shells":%d,"secret_found":%s}\n' "$samples
 '''
 
 
+def _observer_state(process, errors):
+    text = errors.decode('utf-8', errors='replace')
+    markers = ('Permission denied', 'Host key verification failed', 'Connection refused',
+               'Connection reset', 'Connection closed', 'timed out', 'No route to host',
+               'kex_exchange_identification', 'Could not resolve hostname')
+    return {'exit': process.returncode, 'stderr_bytes': len(errors),
+            'markers': [marker for marker in markers if marker in text]}
+
+
 @contextmanager
 def observe(remote, secret, facts):
     value = secret.encode()
+    facts['observer'] = {}
     with subprocess.Popen([*remote.command(), 'bash -c ' + shlex.quote(_OBSERVER)],
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+        errors = b''
         try:
             process.stdin.write(value + b'\n')
             process.stdin.flush()
@@ -46,7 +57,8 @@ def observe(remote, secret, facts):
                 if not selector.select(15) or process.stdout.readline() != b'ready\n':
                     raise RuntimeError('Не начато наблюдение на ноде')
             yield
-            output, _ = process.communicate(b'stop\n', timeout=15)
+            output, errors = process.communicate(b'stop\n', timeout=15)
+            facts['observer'] = _observer_state(process, errors)
             if process.returncode:
                 raise RuntimeError('Прервано наблюдение на ноде')
             facts.update(json.loads(output))
@@ -57,4 +69,9 @@ def observe(remote, secret, facts):
         finally:
             if process.poll() is None:
                 process.kill()
-                process.wait()
+            try:
+                _, remaining = process.communicate(timeout=5)
+            except Exception:
+                remaining = b''
+            if not facts.get('observer'):
+                facts['observer'] = _observer_state(process, errors or remaining)

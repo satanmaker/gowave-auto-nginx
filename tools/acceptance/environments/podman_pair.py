@@ -14,6 +14,31 @@ from ..preparation import write_record
 from .podman import _cleanup, operator_access
 
 
+def _scan_error_codes(errors):
+    codes = []
+    for text in errors or []:
+        text = str(text)
+        if text.startswith('the trace ends inside '):
+            codes.append('trace_ends_inside:' + text[len('the trace ends inside '):].split(' ', 1)[0])
+        elif text.startswith('a resumed exec record names a process'):
+            codes.append('resumed_without_unfinished')
+        elif text.startswith('a resumed exec record holds no exec call'):
+            codes.append('resumed_without_exec')
+        elif text.startswith('an exec record holds no argv vector'):
+            codes.append('exec_without_argv')
+        elif text.startswith('no SECRET_KEY'):
+            codes.append('no_secret')
+        elif text.startswith('the client the deployment'):
+            codes.append('no_client')
+        elif text.startswith('the trace file is absent'):
+            codes.append('trace_absent')
+        elif text.startswith('the scanner printed no JSON'):
+            codes.append('scanner_no_json')
+        else:
+            codes.append('other')
+    return codes[:8]
+
+
 class PairEngine(Podman):
     def build(self, tag, base_alias, containerfile, context_dir, build_args=None):
         owned = 'localhost/' + self.context.run_id + '-' + tag.replace(':', '-')
@@ -91,6 +116,10 @@ class Pair(topology.MultiNodeTopology):
             self.dispatch_observation = {key: verdict[key] for key in (
                 'status', 'exec_count', 'ssh_execs', 'secret_found', 'truncated', 'abbreviated', 'trace_removed')}
             self.dispatch_observation['remote'] = remote_facts
+            self.dispatch_observation['trace_bytes'] = verdict['trace_bytes']
+            self.dispatch_observation['scan_errors'] = len(verdict['errors'])
+            self.dispatch_observation['scan_error_codes'] = _scan_error_codes(verdict['errors'])
+            write_record(self.context.artifact_dir / (prefix + '-argv.json'), self.dispatch_observation)
             if verdict['secret_found']:
                 raise AssertionError('Секрет в аргументах процесса Панели')
             if verdict['status'] != 'PASS' or not verdict['ssh_execs'] or not verdict['trace_removed']:

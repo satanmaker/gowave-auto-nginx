@@ -270,7 +270,7 @@ def start(stack, root, cell, facts, *, panel_only=False):
     engine = PairEngine(context)
     stack.callback(_cleanup, engine, facts)
     services = PanelServices if panel_only else Services
-    if key == 'installation/mn-wizard-flow' or any(
+    if key == 'installation/mn-wizard-flow' or cell.get('node_pack') or any(
             isinstance(step, dict) and step['step_id'] == 'node-management/add-first' for step in cell['steps']):
         services = WizardServices
     elif cell.get('single_target'):
@@ -278,5 +278,7 @@ def start(stack, root, cell, facts, *, panel_only=False):
     from tools.podman_e2e import matrix
     pack = cell.get('pack', 1)
     vision = topology.VISION_DOMAIN if matrix.pack_includes_vision(pack) else None
-    return services(engine, distribution=cell['distribution'], vision_domain=vision, node_vision_domain=None,
-                    protocol_pack=pack, node_protocol_pack=1).create()
+    remote = cell.get('node_pack') or 1
+    remote_vision = topology.NODE_VISION_DOMAIN if matrix.pack_includes_vision(remote) else None
+    return services(engine, distribution=cell['distribution'], vision_domain=vision, node_vision_domain=remote_vision,
+                    protocol_pack=pack, node_protocol_pack=remote).create()
