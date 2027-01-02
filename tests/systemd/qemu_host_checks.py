@@ -161,6 +161,12 @@ def traffic_command(args: argparse.Namespace) -> int:
                 report.update(stage="transfer", http_status=exc.status,
                               closed_pipe="read/write on closed pipe" in str(exc),
                               request_sha256=hashlib.sha256(exc.request_id.encode()).hexdigest())
+                transfer_observation = getattr(exc, "diagnostic", {}).get("transfer") or {}
+                report["response"] = {
+                    key: transfer_observation[key] for key in (
+                        "response_bytes", "response_sha256", "content_type", "http_server", "body_markers")
+                    if key in transfer_observation
+                }
                 try:
                     observed = traffic_probe.echo_diagnostics(args.destination, timeout=3)
                     for log in ("requests", "denied"):
@@ -171,6 +177,18 @@ def traffic_command(args: argparse.Namespace) -> int:
                         report["endpoint"] = "not_recorded"
                 except (SystemExit, Exception):
                     report["endpoint"] = "unavailable"
+            else:
+                attempts = getattr(exc, "diagnostic", {}).get("attempts") or []
+                if attempts:
+                    report.update(stage="readiness", attempts=len(attempts),
+                                  attempt_statuses={str(code): sum(item.get("status") == code for item in attempts)
+                                                    for code in sorted({item.get("status") for item in attempts},
+                                                                       key=str)},
+                                  attempt_bytes=sorted({item["response_bytes"] for item in attempts
+                                                        if "response_bytes" in item})[:8],
+                                  http_status=attempts[-1].get("status"),
+                                  attempt_bodies=sorted({marker for item in attempts
+                                                         for marker in (item.get("body_markers") or [])})[:12])
             _save_failure(args, report)
             raise
     recorded = {

@@ -116,76 +116,83 @@ def execute_variant(product, cell, facts):
             step, 'no' if pair else 'yes'], check=False, timeout=1200)
         if result.returncode:
             facts['client_exit'] = result.returncode
+            failure = None
             if result.stdout.startswith('{'):
-                facts['client_failure'] = json.loads(result.stdout)
-                diagnostic = facts['client_failure'].get('diagnostic', {})
-                samples = [*diagnostic.get('attempts', []), *diagnostic.get('history', [])]
-                samples.extend(diagnostic[key] for key in ('transfer', 'controller') if key in diagnostic)
-                if samples:
-                    events = [json.loads(line) for line in (host.echo_dir / 'requests.jsonl').read_bytes().splitlines()]
-                    violations = []
-                    for sample in samples:
-                        token = sample.get('request_id')
-                        seen = [event for event in events if token and event.get('request_id') == token]
-                        expected = server_sources.get(sample.get('server'))
-                        sample['receiver_lines'] = len(events)
-                        sample['receiver_matches'] = len(seen)
-                        sample['reused'] = bool(token and token in used)
-                        sample['expected_source'] = (all(event.get('source_ip') == expected for event in seen)
-                                                     if seen and expected is not None else None)
-                        sample['denied'] = any(event.get('denied') for event in seen)
-                        sample['intact'] = (all(event.get('body_sha256') == event.get('expect_sha256')
-                                                and event.get('expect_sha256') for event in seen)
-                                            if seen else None)
-                        sample['source_matches'] = (
-                            sample['source_sha256'] == sha256(expected.encode()).hexdigest()
-                            if sample.get('source_sha256') and expected is not None else None)
-                        if sample['reused'] or sample['receiver_matches'] > 1:
-                            violations.append('Повтор метки при отказе')
-                        if sample.get('expected_source') is False or sample.get('source_matches') is False:
-                            violations.append('Источник при отказе не совпал со стороной')
-                        if sample['denied']:
-                            violations.append('Получатель отказал запросу при отказе')
-                        if sample.get('intact') is False:
-                            violations.append('Тело контрольного запроса повреждено')
-                    diagnostic['violations'] = violations
-                    diagnostic['udp_listeners'] = {}
-                    for node in nodes:
-                        operator = host.remote if node == 'node' else host.operator
-                        try:
-                            probe = operator.run("ss -H -ulnp 'sport = :443'", timeout=10)
-                            diagnostic['udp_listeners'][node or 'local'] = {
-                                'exit': probe.returncode, 'listeners': len(probe.stdout.splitlines()),
-                                'core': b'rw-core' in probe.stdout}
-                        except Exception as error:
-                            diagnostic['udp_listeners'][node or 'local'] = {'error': type(error).__name__}
-                    if violations:
-                        raise AssertionError(violations[0])
-                    diagnostic['node_resolution'] = {}
-                    diagnostic['node_journal'] = {}
-                    for node in nodes:
-                        operator = host.remote if node == 'node' else host.operator
-                        expected = host.plan.data_echo_ip
-                        name = node or 'local'
-                        try:
-                            lookup = operator.run(f'getent ahostsv4 {DOMAIN}', timeout=10)
-                            addresses = {line.split()[0] for line in lookup.stdout.splitlines() if line.split()}
-                            probe = operator.run(
-                                f'curl -sS -m 8 -o /dev/null -w "%{{http_code}}" '
-                                f'http://{DOMAIN}:{topology.ECHO_HTTP_PORT}/measure', timeout=15)
-                            diagnostic['node_resolution'][name] = {
-                                'exit': lookup.returncode, 'addresses': len(addresses),
-                                'expected': addresses == {expected.encode()},
-                                'curl_exit': probe.returncode,
-                                'curl_status': probe.stdout.decode(errors='replace').strip()[:3]}
-                        except Exception as error:
-                            diagnostic['node_resolution'][name] = {'error': type(error).__name__}
-                        diagnostic['node_journal'][name] = _node_journal(operator)
-                if facts['client_failure'].get('error') == 'AssertionError':
-                    raise AssertionError('Клиент нарушил условия выбора профиля')
+                try:
+                    failure = json.loads(result.stdout)
+                except json.JSONDecodeError:
+                    facts['client_failure'] = {'error': 'JSONDecodeError', 'diagnostic': {}}
+            if failure is None:
+                facts['client_failure'] = [marker for marker in (
+                    'ImportError', 'ModuleNotFoundError', 'SyntaxError', 'NameError', 'PermissionError',
+                    'FileNotFoundError', 'JSONDecodeError', 'Traceback') if marker in result.stderr]
                 raise ValueError('Клиент не завершил обмен')
-            facts['client_failure'] = [marker for marker in ('ImportError', 'ModuleNotFoundError', 'SyntaxError',
-                'NameError', 'PermissionError', 'FileNotFoundError') if marker in result.stderr]
+            facts['client_failure'] = failure
+            diagnostic = failure.get('diagnostic', {})
+            samples = [*diagnostic.get('attempts', []), *diagnostic.get('history', [])]
+            samples.extend(diagnostic[key] for key in ('transfer', 'controller') if key in diagnostic)
+            violations = []
+            if samples:
+                events = [json.loads(line) for line in (host.echo_dir / 'requests.jsonl').read_bytes().splitlines()]
+                for sample in samples:
+                    token = sample.get('request_id')
+                    seen = [event for event in events if token and event.get('request_id') == token]
+                    expected = server_sources.get(sample.get('server'))
+                    sample['receiver_lines'] = len(events)
+                    sample['receiver_matches'] = len(seen)
+                    sample['reused'] = bool(token and token in used)
+                    sample['expected_source'] = (all(event.get('source_ip') == expected for event in seen)
+                                                 if seen and expected is not None else None)
+                    sample['denied'] = any(event.get('denied') for event in seen)
+                    sample['intact'] = (all(event.get('body_sha256') == event.get('expect_sha256')
+                                            and event.get('expect_sha256') for event in seen)
+                                        if seen else None)
+                    sample['source_matches'] = (
+                        sample['source_sha256'] == sha256(expected.encode()).hexdigest()
+                        if sample.get('source_sha256') and expected is not None else None)
+                    if sample['reused'] or sample['receiver_matches'] > 1:
+                        violations.append('Повтор метки при отказе')
+                    if sample.get('expected_source') is False or sample.get('source_matches') is False:
+                        violations.append('Источник при отказе не совпал со стороной')
+                    if sample['denied']:
+                        violations.append('Получатель отказал запросу при отказе')
+                    if sample.get('intact') is False:
+                        violations.append('Тело контрольного запроса повреждено')
+            diagnostic['violations'] = violations
+            diagnostic['udp_listeners'] = {}
+            for node in nodes:
+                operator = host.remote if node == 'node' else host.operator
+                try:
+                    probe = operator.run("ss -H -ulnp 'sport = :443'", timeout=10)
+                    diagnostic['udp_listeners'][node or 'local'] = {
+                        'exit': probe.returncode, 'listeners': len(probe.stdout.splitlines()),
+                        'core': b'rw-core' in probe.stdout}
+                except Exception as error:
+                    diagnostic['udp_listeners'][node or 'local'] = {'error': type(error).__name__}
+            diagnostic['node_resolution'] = {}
+            diagnostic['node_journal'] = {}
+            for node in nodes:
+                operator = host.remote if node == 'node' else host.operator
+                expected = host.plan.data_echo_ip
+                name = node or 'local'
+                try:
+                    lookup = operator.run(f'getent ahostsv4 {DOMAIN}', timeout=10)
+                    addresses = {line.split()[0] for line in lookup.stdout.splitlines() if line.split()}
+                    probe = operator.run(
+                        f'curl -sS -m 8 -o /dev/null -w "%{{http_code}}" '
+                        f'http://{DOMAIN}:{topology.ECHO_HTTP_PORT}/measure', timeout=15)
+                    diagnostic['node_resolution'][name] = {
+                        'exit': lookup.returncode, 'addresses': len(addresses),
+                        'expected': addresses == {expected.encode()},
+                        'curl_exit': probe.returncode,
+                        'curl_status': probe.stdout.decode(errors='replace').strip()[:3]}
+                except Exception as error:
+                    diagnostic['node_resolution'][name] = {'error': type(error).__name__}
+                diagnostic['node_journal'][name] = _node_journal(operator)
+            if violations:
+                raise AssertionError(violations[0])
+            if failure.get('error') == 'AssertionError':
+                raise AssertionError('Клиент нарушил условия выбора профиля')
             raise ValueError('Клиент не завершил обмен')
         lines = (host.echo_dir / 'requests.jsonl').read_bytes().splitlines()
         expected = set()
