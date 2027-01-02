@@ -1858,7 +1858,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_fanout_neg
   kind: function
-  fingerprint: ad2d159aa39fc8f6290437a0172bb6a47670596790a3455783faeae393b6bef3
+  fingerprint: 229b1d3602070b8c4533cee9354650e7310a50222ef9770de7e2a11dc1b3c446
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-FANOUT-NEG: Cross-Exit isolation, non-bipartite refusal, and last-link
     Exit service cleanup..'

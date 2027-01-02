@@ -13388,6 +13388,7 @@ cases:
       - po_exit_service_cleaned
       - po_exit_service_cleaned_api_window
       - po_non_bipartite_refused
+      - po_retired_route_preserved
   steps:
   - id: po-cascade-fanout-neg
     depends_on: []

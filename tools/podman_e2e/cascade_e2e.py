@@ -3125,17 +3125,28 @@ def case_po_cascade_fanout_neg(product: Any) -> Dict[str, Any]:
 
     # Remove last Cascade targeting node-3 and confirm Exit service user is cleaned up
     st_before = _panel_state(product)
-    svc_name = str(st_before["cascades"]["fan-2"]["trunk"]["service_user_name"])
+    fan2 = st_before["cascades"]["fan-2"]
+    svc_name = str(fan2["trunk"]["service_user_name"])
     require(PO_FANOUT_NEG_CASE_ID, bool(svc_name), "fan-2 lacks trunk service user name")
+    entry_uuid = str((fan2.get("entry_node") or {}).get("uuid") or "")
+    route_id = int(fan2.get("vless_route_id") or 0)
+    require(PO_FANOUT_NEG_CASE_ID, bool(entry_uuid) and route_id > 0,
+            f"fan-2 lacks Entry route identity: {fan2!r}")
     require(PO_FANOUT_NEG_CASE_ID, _run_gowave_cli(product, "cascade remove fan-2 --yes")[0] == 0, "fan-2 remove failed")
     post_state = _panel_state(product)
     require(
         PO_FANOUT_NEG_CASE_ID,
         "fan-2" not in (post_state.get("cascades") or {})
-        and "fan-1" in (post_state.get("cascades") or {})
+        and not (post_state.get("cascades") or {})
         and any(isinstance(node, dict) and node.get("name") == "node-3"
                 for node in (post_state.get("nodes") or [])),
-        "fan-2 removal left wrong Cascade graph or removed node-3",
+        f"fan-2 removal left wrong Cascade graph or removed node-3: {post_state.get('cascades')!r}",
+    )
+    retired = [int(x) for x in ((post_state.get("cascadeRetiredRoutes") or {}).get(entry_uuid) or [])]
+    require(
+        PO_FANOUT_NEG_CASE_ID,
+        route_id in retired,
+        f"fan-2 removal did not retire route {route_id} on {entry_uuid}: {retired!r}",
     )
 
     users, window = _panel_users_bounded(product)
@@ -3149,6 +3160,7 @@ def case_po_cascade_fanout_neg(product: Any) -> Dict[str, Any]:
     evidence["po_non_bipartite_refused"] = rc_bip != 0
     evidence["po_exit_service_cleaned"] = svc_name not in remaining_names
     evidence["po_exit_service_cleaned_api_window"] = window
+    evidence["po_retired_route_preserved"] = route_id in retired
     return evidence
 
 
