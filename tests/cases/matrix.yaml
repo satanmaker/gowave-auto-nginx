@@ -170,7 +170,7 @@ clients:
   - id: xray
     binary: xray
     version_key: xray_client_version
-    consumes: [base64, xray-json]
+    consumes: [base64, json, xray-json]
     trust: tlsSettings.certificates usage=verify
     artifact:
       url: https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-linux-64.zip
@@ -235,6 +235,8 @@ compatibility_xray:
 
 representations:
   base64: "/api/sub/{shortUuid}"
+  json: "/api/sub/{shortUuid}/json"
+  json-old: "/api/sub/{shortUuid}/json-old"
   xray-json: "/api/sub/{shortUuid}/v2ray-json"
   mihomo: "/api/sub/{shortUuid}/mihomo"
   clash: "/api/sub/{shortUuid}/clash"

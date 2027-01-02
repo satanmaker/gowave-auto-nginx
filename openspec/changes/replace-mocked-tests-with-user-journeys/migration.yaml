@@ -1443,8 +1443,12 @@ sources:
   substitution: Новая проверка реальными процессами.
   decision: journey
   successor: Этап H единой приёмки.
-  evidence: Ожидается сверка TCP и UDP по записям получателя.
-  replacement: pending
+  evidence: 'Этап H (2827254): Podman Debian 13, профиль diagnostic — h-2827254-aio (protocols/1–4, 254 обмена),
+    h-2827254-pairs12 (1-1, 1-2, 2-1, 2-2, 404 обмена), h-2827254-pairs34b (3-3, 3-4, 4-3, 4-4, 612 обменов);
+    QEMU/KVM GitHub Actions на Debian 12/13 и Ubuntu 24.04/26.04 (headSha 282725466e37): aio 53267689976, 1-x
+    53267696078, 2-x 53267702098, 3-x 53273934241, 4-x 53267713606 — success. Сверены TCP и UDP по записям
+    получателя для Xray 26.12.22 и 26.11.9 (плоские json/xray-json, /json-old, base64), включая bulk 16 МиБ.'
+  replacement: proven
 - path: tools/podman_e2e/protocol_mihomo.py
   baseline:
     sha256: 62b920e71c0b7872b0d79372f75b83e724adbba5b350b13b0dab420277d3f39e
@@ -1453,8 +1457,11 @@ sources:
   substitution: Новый запуск реального клиента.
   decision: journey
   successor: Этап H единой приёмки.
-  evidence: Ожидается сверка групп, выхода и меток.
-  replacement: pending
+  evidence: 'Этап H (2827254): Podman Debian 13 — h-2827254-aio (protocols/1–4, 254 обмена), h-2827254-pairs12
+    (1-1, 1-2, 2-1, 2-2, 404 обмена), h-2827254-pairs34b (3-3, 3-4, 4-3, 4-4, 612 обменов); QEMU/KVM GitHub
+    Actions на четырёх ОС (headSha 282725466e37): 53267689976, 53267696078, 53267702098, 53273934241,
+    53267713606 — success. Сверены группы proxy-groups, правила, ожидаемый выход и метки запросов получателя.'
+  replacement: proven
 - path: tools/podman_e2e/protocol_udp.py
   baseline:
     sha256: 529702436c802c5d74a44500b138d011526927aa959ea600996999739ed5f2b4
@@ -1463,8 +1470,11 @@ sources:
   substitution: Реальный обмен с получателем.
   decision: journey
   successor: Этап H единой приёмки.
-  evidence: Ожидается сверка меток и источников UDP.
-  replacement: pending
+  evidence: 'Этап H (2827254): Podman Debian 13 — h-2827254-aio (254 обмена), h-2827254-pairs12 (пары 1-1…2-2,
+    404 обмена), h-2827254-pairs34b (пары 3-3…4-4, 612 обменов); QEMU/KVM GitHub Actions на Debian 12/13 и
+    Ubuntu 24.04/26.04 (headSha 282725466e37): 53267689976, 53267696078, 53267702098, 53273934241, 53267713606 —
+    success. Сверены метки UDP, отказ при повторе и источник на стороне получателя.'
+  replacement: proven
 - path: tools/podman_e2e/privilege_scope.py
   baseline:
     sha256: 2afe6993b8055afb072f0d73dcd323fef21f514026cc811a5a88593f2848e491
