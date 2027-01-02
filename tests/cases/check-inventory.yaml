@@ -1825,7 +1825,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: _node_live_geodata:script
   kind: embedded
-  fingerprint: a9a25f12430ac50f1268c58cc548ae845e7a42eae9aebaedb26e3b74d84710a3
+  fingerprint: 44d49e5804918343912809997c2d0d166c29ae8b56e0d2a890482ac6701a48be
   category: embedded-check
   behavior: Чтение живого geodata и dialerProxy ноды через внутренний unix-сокет ноды для сверки профиля.
   decision: keep

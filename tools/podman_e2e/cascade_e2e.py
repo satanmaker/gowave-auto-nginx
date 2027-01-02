@@ -167,11 +167,16 @@ import http.client, json, socket, urllib.parse
 from pathlib import Path
 
 class UnixHTTPConnection(http.client.HTTPConnection):
-    def __init__(self, sock, timeout=15):
+    def __init__(self, address, timeout=15):
         super().__init__("localhost", timeout=timeout)
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.settimeout(timeout)
-        self.sock.connect(sock)
+        self._address = address
+
+    def connect(self):
+        target = self._address if self._address.startswith("/") else "\\0" + self._address
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(self.timeout)
+        sock.connect(target.encode("utf-8"))
+        self.sock = sock
 
 discovery = json.loads(Path("/run/gowave-node/connection.json").read_text(encoding="utf-8"))
 sock_addr = str(discovery.get("socket") or "")
@@ -184,6 +189,8 @@ try:
     resp = conn.getresponse()
     body = resp.read()
     status = resp.status
+except (OSError, http.client.HTTPException) as exc:
+    raise SystemExit(f"node internal config query failed: {type(exc).__name__}: {exc}")
 finally:
     conn.close()
 if status != 200:
