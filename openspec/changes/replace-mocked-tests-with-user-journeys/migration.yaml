@@ -567,7 +567,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/cascade_e2e.py
   baseline:
-    sha256: 65f8be0cc3028c3b9fc2a40602f72eb64d6790f90b1ce2b8b118c4ecd926772d
+    sha256: 2324222f0b383e5977391e24f2874134014f9499a84053039c63dd5c10097d96
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_e2e.py: User и route ID проверяются вместе; retired/unknown labels не открывают
     путь, состав и service identity корректны.  Исключения: Создание _create_user_with_squads/_create_ephemeral_user и cascade
@@ -626,7 +626,7 @@ sources:
   evidence: Доставка по 28 записям каждого формата и проверка жизненного цикла в PO-CASCADE-SHARED.
   replacement: pending
   baseline:
-    sha256: ee9510fb6b28ab578c0fd485a160bd7b20ec15b8579650b1ff2982c9671d259d
+    sha256: 3677efa03b95df89f099c47418e108f03f8bbd3f9d68ea4c1bcd521843e6efb0
     checks: []
 - path: tools/podman_e2e/cascade_upgrade.py
   promise: Защищённый каскад сохраняет ограничения после обновления и восстановления.
@@ -640,7 +640,7 @@ sources:
     checks: []
 - path: tools/podman_e2e/catalog_observations.py
   baseline:
-    sha256: ae89935b7bee194c69328562f6ff37f4595b80bb7f2572e25921c7e4c454c3b2
+    sha256: 6d795e75679e448f9f4dda5417eef58c851433234537ac139f52f2c67728b2da
     checks: []
   promise: Связать обещания трёх топологий и статических проверок с исходными строками.
   substitution: Учитывается структура реальных файлов, не исполнение.
@@ -660,7 +660,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/acceptance_transitions.py
   baseline:
-    sha256: abfe766f53e9f6930676f6f39a8b101e542966e5ea6d192eed5ff632b8d600f7
+    sha256: c51849c2748a27f1d7e68b4c91a25506e0d45db3438396db10000e25c37fae8b
     checks: []
   promise: Строить переходы по исходным наблюдениям.
   substitution: Граф зависимостей не подменяет результат установки.
