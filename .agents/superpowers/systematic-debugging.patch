@@ -1,0 +1,199 @@
+diff --git a/skills/systematic-debugging/SKILL.md b/skills/systematic-debugging/SKILL.md
+index 49ac00f..744a5ca 100644
+--- a/skills/systematic-debugging/SKILL.md
++++ b/skills/systematic-debugging/SKILL.md
+@@ -21,0 +22,4 @@ If you haven't completed Phase 1, you cannot propose fixes.
++**One repair attempt per established cause.** Check prior attempts first, including work before a handoff. If the same cause recurs after the repair, STOP and report both observations. A new hypothesis, session or wording of the error does not reset this limit. Return to Phase 1 only before repair or for evidence of a distinct cause.
++
++Use real processes and real files. Supporting examples illustrate techniques, not permission to run imported scripts, create isolated tests or substitute components. Keep credentials and personal data out of arguments, logs and reports; collect only sanitized diagnostics. Follow project resource tracking and cleanup rules on success, failure or interruption.
++
+@@ -153,2 +157,2 @@ You MUST complete each phase before proceeding to the next.
+-   - Make the SMALLEST possible change to test hypothesis
+-   - One variable at a time
++   - Check the smallest distinguishing observation on the real path
++   - Compare one variable at a time without trial repairs
+@@ -173,5 +177,5 @@ You MUST complete each phase before proceeding to the next.
+-   - Simplest possible reproduction
+-   - Automated test if possible
+-   - One-off test script if no framework
+-   - MUST have before fixing
+-   - Use the `superpowers:test-driven-development` skill for writing proper failing tests
++   - Capture the simplest failing real journey BEFORE fixing
++   - Run the public command as a separate process on real files, or observe a real Podman, QEMU or live-VPS journey
++   - Record revision, conditions, sanitized diagnostics, exit status and the visible effect at the receiving end
++   - If the failure or cause is unconfirmed, stop and report the gap
++   - No new unit tests, isolated calls, mocks, shadow binaries or fabricated measurements
+@@ -186,4 +190,4 @@ You MUST complete each phase before proceeding to the next.
+-   - Test passes now?
+-   - No other tests broken?
+-   - Issue actually resolved?
+-   - Use the `superpowers:verification-before-completion` skill before claiming success
++   - Repeat the same real journey under comparable conditions after the single repair
++   - Compare exit status, sanitized diagnostics and actual receiver-visible behavior, not just command acceptance
++   - Check for regressions and record coverage, limits and cleanup
++   - Use `verification-before-completion` before claiming success
+@@ -192,5 +196,4 @@ You MUST complete each phase before proceeding to the next.
+-   - STOP
+-   - Count: How many fixes have you tried?
+-   - If < 3: Return to Phase 1, re-analyze with new information
+-   - **If ≥ 3: STOP and question the architecture (step 5 below)**
+-   - DON'T attempt Fix #4 without architectural discussion
++   - STOP and compare the original and repeated observations side by side
++   - Report the established cause, single change, both outcomes and remaining uncertainty
++   - Same cause or insufficient evidence to distinguish it? No more repairs or retries; never substitute a narrower check
++   - Only a demonstrably different cause warrants a separate Phase 1 investigation
+@@ -198 +201 @@ You MUST complete each phase before proceeding to the next.
+-5. **If 3+ Fixes Failed: Question Architecture**
++5. **Question Architecture**
+@@ -210 +213 @@ You MUST complete each phase before proceeding to the next.
+-   **Discuss with your human partner before attempting more fixes**
++   **Discuss the evidence with your human partner; this is not permission for another attempt.**
+@@ -212 +215 @@ You MUST complete each phase before proceeding to the next.
+-   This is NOT a failed hypothesis - this is a wrong architecture.
++   Distinguish evidence of a structural problem from a failed hypothesis.
+@@ -226 +229 @@ If you catch yourself thinking:
+-- **"One more fix attempt" (when already tried 2+)**
++- **"One more fix attempt" (after one repair for this cause)**
+@@ -229 +232 @@ If you catch yourself thinking:
+-**ALL of these mean: STOP. Return to Phase 1.**
++**ALL of these mean: STOP. Before repair, return to Phase 1. After repair, report both observations.**
+@@ -231 +234 @@ If you catch yourself thinking:
+-**If 3+ fixes failed:** Question the architecture (see Phase 4, step 5)
++**If evidence suggests coupling:** Question the architecture (see Phase 4, step 5)
+@@ -242 +245 @@ If you catch yourself thinking:
+-**When you see these:** STOP. Return to Phase 1.
++**When you see these:** STOP. Before repair, return to Phase 1; after repair, follow Phase 4, step 4.
+@@ -251 +254 @@ If you catch yourself thinking:
+-| "I'll write test after confirming fix works" | Untested fixes don't stick. Test first proves it. |
++| "I'll reproduce it after confirming the fix works" | Observe the real failure first. A later success alone cannot establish what changed. |
+@@ -255 +258 @@ If you catch yourself thinking:
+-| "One more fix attempt" (after 2+ failures) | 3+ failures = architectural problem. Question pattern, don't fix again. |
++| "One more fix attempt" (same cause after one repair) | Stop. Report both real observations; don't fix again. |
+@@ -264 +267 @@ If you catch yourself thinking:
+-| **4. Implementation** | Create test, fix, verify | Bug resolved, tests pass |
++| **4. Implementation** | Observe real failure, repair once, repeat journey | Confirm actual effect or stop and report both observations |
+@@ -272,2 +275,2 @@ If systematic investigation reveals issue is truly environmental, timing-depende
+-3. Implement appropriate handling (retry, timeout, error message)
+-4. Add monitoring/logging for future investigation
++3. Only for a proven external cause, choose appropriate handling (timeout or error message) within the one-repair limit; otherwise report uncertainty without changing behavior
++4. Use sanitized monitoring for future investigation, not repeated repair attempts
+diff --git a/skills/systematic-debugging/find-polluter.sh b/skills/systematic-debugging/find-polluter.sh
+index 985f5d0..df8c8cb 100755
+--- a/skills/systematic-debugging/find-polluter.sh
++++ b/skills/systematic-debugging/find-polluter.sh
+@@ -2,3 +2 @@
+-# Bisection script to find which test creates unwanted files/state
+-# Usage: ./find-polluter.sh <file_or_dir_to_check> <test_pattern>
+-# Example: ./find-polluter.sh '.git' 'src/**/*.test.ts'
++set -Eeuo pipefail
+@@ -6,40 +4,4 @@
+-set -e
+-
+-if [ $# -ne 2 ]; then
+-  echo "Usage: $0 <file_to_check> <test_pattern>"
+-  echo "Example: $0 '.git' 'src/**/*.test.ts'"
+-  exit 1
+-fi
+-
+-POLLUTION_CHECK="$1"
+-TEST_PATTERN="$2"
+-
+-echo "🔍 Searching for test that creates: $POLLUTION_CHECK"
+-echo "Test pattern: $TEST_PATTERN"
+-echo ""
+-
+-# Get list of test files (find . emits ./-prefixed paths, so accept the
+-# pattern written with or without a leading ./)
+-TEST_PATTERN="${TEST_PATTERN#./}"
+-# find -path can't match '**/' against zero directory levels, so a pattern
+-# like src/**/*.test.ts would skip src/top.test.ts; also try the pattern
+-# with '**/' collapsed to cover files directly under the base directory.
+-TEST_FILES=$(find . \( -path "./$TEST_PATTERN" -o -path "./${TEST_PATTERN//\*\*\//}" \) | sort -u)
+-if [ -z "$TEST_FILES" ]; then
+-  TOTAL=0
+-else
+-  TOTAL=$(printf '%s\n' "$TEST_FILES" | wc -l | tr -d ' ')
+-fi
+-
+-echo "Found $TOTAL test files"
+-echo ""
+-
+-COUNT=0
+-for TEST_FILE in $TEST_FILES; do
+-  COUNT=$((COUNT + 1))
+-
+-  # Skip if pollution already exists
+-  if [ -e "$POLLUTION_CHECK" ]; then
+-    echo "⚠️  Pollution already exists before test $COUNT/$TOTAL"
+-    echo "   Skipping: $TEST_FILE"
+-    continue
++main() {
++  if (( $# < 2 )); then
++    printf 'usage: find-polluter.sh PATH AUDIT_MODULE...\n' >&2
++    return 2
+@@ -47,20 +9,5 @@ for TEST_FILE in $TEST_FILES; do
+-
+-  echo "[$COUNT/$TOTAL] Testing: $TEST_FILE"
+-
+-  # Run the test
+-  npm test "$TEST_FILE" > /dev/null 2>&1 || true
+-
+-  # Check if pollution appeared
+-  if [ -e "$POLLUTION_CHECK" ]; then
+-    echo ""
+-    echo "🎯 FOUND POLLUTER!"
+-    echo "   Test: $TEST_FILE"
+-    echo "   Created: $POLLUTION_CHECK"
+-    echo ""
+-    echo "Pollution details:"
+-    ls -la "$POLLUTION_CHECK"
+-    echo ""
+-    echo "To investigate:"
+-    echo "  npm test $TEST_FILE    # Run just this test"
+-    echo "  cat $TEST_FILE         # Review test code"
+-    exit 1
++  local watched="$1" module status
++  shift
++  if [[ -e "$watched" || -L "$watched" ]]; then
++    printf 'Path already exists; cannot attribute its creation.\n' >&2
++    return 2
+@@ -68,5 +15,21 @@ for TEST_FILE in $TEST_FILES; do
+-done
+-
+-echo ""
+-echo "✅ No polluter found - all tests clean!"
+-exit 0
++  for module in "$@"; do
++    case "$module" in
++      tools.source_syntax|tools.terminology_guard|tools.mock_audit|tools.readme_audit|tools.privacy_guard|tools.agent_customizations_audit) ;;
++      *) printf 'Expected a supported public project audit.\n' >&2; return 2 ;;
++    esac
++  done
++  for module in "$@"; do
++    status=0
++    python3 -m "$module" </dev/null || status=$?
++    if [[ -e "$watched" || -L "$watched" ]]; then
++      printf 'Path appeared during %s (exit %d).\n' "$module" "$status" >&2
++      return 1
++    fi
++    if (( status != 0 )); then
++      printf '%s failed (exit %d); investigation incomplete.\n' "$module" "$status" >&2
++      return "$status"
++    fi
++  done
++  printf 'Path absent after %d completed audits.\n' "$#"
++}
++main "$@"
+diff --git a/skills/systematic-debugging/root-cause-tracing.md b/skills/systematic-debugging/root-cause-tracing.md
+index 0e72e8f..3fbe9e7 100644
+--- a/skills/systematic-debugging/root-cause-tracing.md
++++ b/skills/systematic-debugging/root-cause-tracing.md
+@@ -101 +101 @@ If something appears during tests but you don't know which test:
+-Use the bisection script `find-polluter.sh` in this directory:
++In an isolated project copy with no concurrent writers, run the public audits one at a time from the repository root:
+@@ -104 +104 @@ Use the bisection script `find-polluter.sh` in this directory:
+-bash ./find-polluter.sh '.git' 'src/**/*.test.ts'
++bash .agents/skills/systematic-debugging/find-polluter.sh unexpected-output tools.source_syntax tools.terminology_guard
+@@ -107 +107 @@ bash ./find-polluter.sh '.git' 'src/**/*.test.ts'
+-Runs tests one-by-one, stops at first polluter. See script for usage.
++Start with an absent path. Stop on the first appearance or command failure. Presence after an audit is an observation, not proof of causality. Never run an arbitrary test pattern or treat an empty selection as success.
