@@ -136,13 +136,24 @@ def traffic_command(args: argparse.Namespace) -> int:
                                     for item in delivered_controls)
             if len(delivered_controls) != len(transfers) or control_labels != expected_labels:
                 raise AssertionError('Нет подтверждения готовности каждого пути')
+            expected_source = args.destination.rsplit(':', 1)[0]
+            expected_source_sha256 = hashlib.sha256(expected_source.encode()).hexdigest()
+            for item in transfers:
+                if item.get('source_ip') != expected_source:
+                    raise AssertionError('Выход трафика не с ожидаемого адреса ноды')
+            for item in controls:
+                if item.get('delivered') and item.get('source_sha256') != expected_source_sha256:
+                    raise AssertionError('Контроль вышел не с ожидаемого адреса ноды')
             used = set()
             for item in [*controls, *transfers]:
                 token = item['request_id']
-                hits = sum(event.get('request_id') == token for event in diagnostics['requests'])
+                seen = [event for event in diagnostics['requests'] if event.get('request_id') == token]
+                hits = len(seen)
                 denied = any(event.get('request_id') == token for event in diagnostics['denied'])
                 if token in used or denied or hits != int(item['delivered']):
                     raise AssertionError('Несогласованные записи получателя')
+                if any(event.get('source_ip') != expected_source for event in seen):
+                    raise AssertionError('Запись получателя пришла не с ожидаемого адреса ноды')
                 used.add(token)
         except (SystemExit, Exception) as exc:
             report["elapsed_ms"] = round((time.monotonic() - started) * 1000)

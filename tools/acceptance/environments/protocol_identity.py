@@ -27,7 +27,12 @@ def prepare_controller():
             env=environment, cwd=client_image.MATRIX_PATH.parents[2],
             capture_output=True, check=True, timeout=60)
     versions = json.loads(dependency.stdout)
-    if not versions.get('PyYAML') or versions.get('PyYAML') != versions.get('import'):
+    requirements = client_image.MATRIX_PATH.parents[2] / 'tools' / 'requirements-live-vps.txt'
+    pinned = ''
+    for line in requirements.read_text().splitlines():
+        if line.strip().startswith('PyYAML=='):
+            pinned = line.split('==', 1)[1].strip()
+    if not pinned or versions.get('PyYAML') != pinned or versions.get('import') != pinned:
         raise AssertionError('Зависимость контроллера PyYAML не подтверждена в чистом окружении')
     report = json.loads(result.stdout)
     return {**{entry['id']: entry['sha256'] for entry in [*report['facts'], report['compatibility']]},
@@ -72,7 +77,7 @@ def verify(product, facts, expected_matrix, controller):
         'set -Eeuo pipefail; pid=$(systemctl show gowave -p MainPID --value); '
         '[[ "$pid" =~ ^[0-9]+$ ]] || exit 41; test /proc/"$pid"/exe -ef /opt/gowave/gowave-server || exit 42; '
         'sha256sum /opt/gowave/gowave-server')
-    if panel_proc.returncode or not panel_report.get('returncode') or not output_matches_expected_version(
+    if panel_proc.returncode or panel_report.get('returncode') != 0 or not output_matches_expected_version(
             panel_output, data['product']['panel_version']):
         raise AssertionError('Версия или файл Панели не подтверждены')
     facts['panel_service'] = {'sha256': panel_proc.stdout.decode().split()[0],

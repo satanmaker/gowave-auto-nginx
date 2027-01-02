@@ -540,7 +540,7 @@ entries:
   path: tests/systemd/qemu_host_checks.py
   location: file
   kind: file
-  fingerprint: 6d73da8fda3c41755257c6dc821dab4b59bf057893543e40cfd16098a67befa3
+  fingerprint: 21f998015faa116e2727478025769620aed4a1ad56cae0957b850939e0327df2
   category: journey
   behavior: Получение подписок и отдельная сверка готовности и однократной передачи Xray Hysteria2 по журналу получателя в QEMU.
   decision: keep
