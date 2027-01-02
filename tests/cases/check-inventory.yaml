@@ -367,7 +367,7 @@ entries:
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:QEMU remote exit
   kind: ci-step
-  fingerprint: 6c1a71412c29c8c223207cf486c2efa79e76dcabb5bfb54e9f4369696febd54b
+  fingerprint: 396ed5dbb943ae42953de41911ed07ccc4f2119b81d7bb99e52e501b1e745018
   category: ci-step
   behavior: Проверка выходов до и после перезагрузки, установок, управления нодами, подписок и клиентских протоколов.
   decision: keep
@@ -376,7 +376,7 @@ entries:
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:Install QEMU dependencies
   kind: ci-step
-  fingerprint: 336848b46ddbf96c34449ac2e08c4adf5eba110ac9df89909365610bdf7190c4
+  fingerprint: 2c1cca89083ab68fcf99b95620873e8b55e6cf4405fe22ae4de17453c32b4c6f
   category: ci-step
   behavior: 'Шаг CI jobs.qemu-cold-boot:Install QEMU dependencies в .github/workflows/systemd-acceptance.yml:
     исполняемая команда shell/heredoc.'
@@ -386,7 +386,7 @@ entries:
   path: .github/workflows/systemd-acceptance.yml
   location: jobs.qemu-cold-boot:Install, cold boot and restore on the same disk
   kind: ci-step
-  fingerprint: 1fb4164d97243c99bf6d0f739c190bb999b576bbe85f6b4c562356d910ba881d
+  fingerprint: 7b61dccc32a1e6d95628ade3851670c0febc3e0cf87b9c35809b140c3c035250
   category: ci-step
   behavior: 'Шаг CI jobs.qemu-cold-boot:Install, cold boot and restore on the same disk в .github/workflows/systemd-acceptance.yml:
     исполняемая команда shell/heredoc.'

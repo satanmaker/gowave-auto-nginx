@@ -73,6 +73,7 @@ jobs:
         echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils libarchive-tools python3-yaml podman netavark aardvark-dns nftables
+        python3 -m pip install --disable-pip-version-check "$(grep -E '^PyYAML==' tools/requirements-live-vps.txt)"
     - name: Build the runtime candidate for install and restore
       run: |
         set -Eeuo pipefail
@@ -89,9 +90,9 @@ jobs:
         free -h
         df -h /tmp "$RUNNER_TEMP"
         sha256sum "$GOWAVE_RUNTIME_ARCHIVE"
-        /usr/bin/python3 -m tools.acceptance.environments.cold "$GOWAVE_RUNTIME_ARCHIVE" "$DISTRO" "$RUNNER_TEMP/preparation.json" --prepare-github
+        "$pythonLocation/bin/python3" -m tools.acceptance.environments.cold "$GOWAVE_RUNTIME_ARCHIVE" "$DISTRO" "$RUNNER_TEMP/preparation.json" --prepare-github
         rc=0
-        GOWAVE_QEMU_ACCEL=tcg /usr/bin/python3 -m tools.run_acceptance --profile release --identity-source github \
+        GOWAVE_QEMU_ACCEL=tcg "$pythonLocation/bin/python3" -m tools.run_acceptance --profile release --identity-source github \
           --environment qemu --preflight --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE" \
           --preparation "$RUNNER_TEMP/preparation.json" --output-dir "$RUNNER_TEMP/rejected" || rc=$?
         test "$rc" = 1
@@ -170,7 +171,7 @@ jobs:
           GITHUB_ACTIONS=true GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
           GOWAVE_E2E_CAMPAIGN_ID="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
           GOWAVE_QEMU_RESOURCES="${{ inputs.resources || '1/1' }}" \
-          /usr/bin/python3 -m tools.run_acceptance --identity-source github --profile diagnostic \
+          "$pythonLocation/bin/python3" -m tools.run_acceptance --identity-source github --profile diagnostic \
           --only "$selection" --environment qemu --distribution "$DISTRO" --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE" \
           --preparation "$RUNNER_TEMP/preparation.json" --output-dir "$out"
         sudo jq -e '.status == "PASS" and (.resource_observations | length > 0)' "$out/$DISTRO/result.json"
