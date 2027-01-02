@@ -448,6 +448,7 @@ def hook_journey(root, memory, tmpdir, hooks=None):
                  'gh pr create --body "git push --force"', 'rg SECRET_KEY='):
         command(line, 'allow')
     command('gh pr merge 1 --squash', 'deny', 'match-head-commit')
+    command('gh pr --repo example/project merge 5 --squash', 'deny', 'после gh pr merge')
     git = ['git', '-C', root, '-c', 'user.name=sample', '-c', 'user.email=sample@users.noreply.github.com']
     if hooks is None:
         subprocess.run([*git, 'init', '-q', '-b', 'feature/revision'], check=True)

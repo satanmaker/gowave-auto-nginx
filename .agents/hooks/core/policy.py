@@ -268,6 +268,9 @@ def before(event: Event, policy: dict) -> Decision:
                     option = args.pop(0)
                     if option in ('-R', '--repo', '--hostname') and args:
                         args.pop(0)
+                if args[:1] == ['pr'] and len(args) > 1 and args[1].startswith('-'):
+                    if 'merge' in args[2:]:
+                        return Decision('deny', 'Укажите параметры слияния после gh pr merge')
             elif exe == 'git':
                 opts, args = git_args(args)
             prefix = words[:len(words) - len(args)]
