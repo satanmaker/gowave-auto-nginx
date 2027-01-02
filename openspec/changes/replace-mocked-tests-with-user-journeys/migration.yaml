@@ -1804,7 +1804,7 @@ sources:
   replacement: proven
 - path: tools/podman_e2e/traffic_probe.py
   baseline:
-    sha256: 0b8fc876f95f2b0d13c37ab68b0b701d10835cbf688a1743fa223a6548d444ba
+    sha256: fc0433030207031ab5e6973ad05b15f82cb2768c81a192b3e939719e75a8f332
     checks: []
   promise: 'Реализация tools/podman_e2e/traffic_probe.py: Настоящий Xray/Mihomo обменивается данными с receiver по выбранной
     записи. '

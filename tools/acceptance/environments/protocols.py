@@ -172,12 +172,13 @@ def execute_variant(product, cell, facts):
                                denied=any(entry.get('denied') for entry in seen),
                                intact=all(entry.get('body_sha256') == entry.get('expect_sha256')
                                           and entry.get('expect_sha256') for entry in seen) if seen else None)
-                if token in used or len(seen) > int(attempt['delivered']):
+                if token in used or len(seen) > 1:
                     raise AssertionError('Повтор метки готовности у получателя')
-                if len(seen) != int(attempt['delivered']):
+                if attempt['delivered'] and len(seen) != 1:
                     raise ValueError('Готовность получателя не подтверждена')
-                if seen and (seen[0]['source_ip'] != source or seen[0].get('denied')
-                             or attempt.get('intact') is False):
+                if any(entry.get('source_ip') != source or entry.get('denied')
+                       or entry.get('body_sha256') != entry.get('expect_sha256')
+                       or not entry.get('expect_sha256') for entry in seen):
                     raise AssertionError('Контрольный запрос вышел с другой стороны')
                 used.add(token)
             if not row['control'] or not row['control'][-1]['delivered']:

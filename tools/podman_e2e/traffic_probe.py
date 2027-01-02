@@ -557,12 +557,22 @@ def transfer(
                 engine, label, request_id, status=status,
                 reason=f"HTTP {status} without an endpoint report", extra=budgets,
             )
-        raise TransferFailure(
+        failure = TransferFailure(
             f"the {engine} transfer through {label['network']} returned HTTP {status} without an "
             f"endpoint report: {sanitize(raw.decode('utf-8', errors='replace'), 300)}"
             f"{engine_detail(log_path)}",
             request_id, status, label=label,
         )
+        body_text = raw.decode('utf-8', errors='replace').lower()
+        failure.diagnostic['transfer'].update(
+            response_bytes=len(raw), response_sha256=hashlib.sha256(raw).hexdigest(),
+            content_type=sanitize(str(response.getheader('Content-Type') or ''), 80),
+            server=sanitize(str(response.getheader('Server') or ''), 80),
+            body_markers=[marker for marker in (
+                'service unavailable', 'bad gateway', 'gateway', 'nginx', 'xray', 'mihomo', 'eof',
+                'denied', 'blocked', 'error', 'forbidden', 'unavailable') if marker in body_text],
+        )
+        raise failure
     echo_value = recorded.get("echo")
     download_bytes = None
     download_sha256 = None
