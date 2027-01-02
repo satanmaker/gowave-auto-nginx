@@ -847,11 +847,16 @@ UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{
 
 def _find_profile_entry(raw: str, required: str, exclude: str = "") -> Dict[str, Any]:
     entries = _subscription_entries(raw)
+    req = [part.strip() for part in required.split(",") if part.strip()]
+    exc = [part.strip() for part in exclude.split(",") if part.strip()] if exclude else []
     for item in entries:
         remark = str(item.get("remarks") or "")
-        if required in remark and (not exclude or exclude not in remark):
+        if all(part in remark for part in req) and not any(part in remark for part in exc):
             return item
-    raise AssertionError(f"subscription has no profile matching {required!r} exclude={exclude!r}")
+    remarks = [str(item.get("remarks") or "") for item in entries]
+    raise AssertionError(
+        f"subscription has no profile matching {required!r} exclude={exclude!r}; remarks={remarks!r}"
+    )
 
 
 def _profile_vless_outbound(entry: Dict[str, Any]) -> Dict[str, Any]:
