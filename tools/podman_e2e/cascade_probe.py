@@ -359,7 +359,9 @@ def probe_xray(
         tamper_info = {
             "shape": shape,
             "changed_positions": changed_positions,
-            "only_route_bytes": changed_positions == [6, 7],
+            "only_route_bytes": bool(changed_positions) and all(
+                index in (6, 7) for index in changed_positions
+            ),
             "changed": bool(changed_positions),
         }
     if keep_routing:

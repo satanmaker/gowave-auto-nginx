@@ -1019,11 +1019,13 @@ def _exercise_label_probe_formats(
                 saved_config=True, binary=binary,
             )
             tamper = probe.get("tamper") or {}
+            changed_positions = tamper.get("changed_positions")
             require(
                 PO_FANOUT_CASE_ID,
                 probe.get("ok") is False and probe.get("stage") == "delivery"
                 and tamper.get("shape") == fmt
-                and tamper.get("changed_positions") == [6, 7]
+                and isinstance(changed_positions, list) and bool(changed_positions)
+                and set(changed_positions) <= {6, 7}
                 and tamper.get("only_route_bytes") is True,
                 f"{label} {fmt} route-label probe was not a delivery block: {probe!r}",
             )

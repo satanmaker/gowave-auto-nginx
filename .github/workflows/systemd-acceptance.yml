@@ -36,7 +36,7 @@ on:
       cascades:
         description: Наборы каскадов, отказов и обновления
         type: choice
-        options: ['none', 'pair', 'fanout', 'auto', 'all']
+        options: ['none', 'pair', 'fanout', 'auto']
         default: 'none'
       capacity:
         description: Измерить вместимость четырёх ВМ вместо одиночного запуска
@@ -162,10 +162,6 @@ jobs:
           selection=PO-CASCADE-FANOUT,PO-CASCADE-FANOUT-NEG,PO-CASCADE-DIRECT
         elif [[ '${{ inputs.cascades }}' == auto ]]; then
           selection=PO-CASCADE-AUTO,PO-CASCADE-SHARED
-        elif [[ '${{ inputs.cascades }}' == all ]]; then
-          selection=PO-CASCADE-PAIR,PO-CASCADE-UPGRADE,PO-CASCADE-PAIR-NEG
-          selection+=,PO-CASCADE-FANOUT,PO-CASCADE-FANOUT-NEG
-          selection+=,PO-CASCADE-DIRECT,PO-CASCADE-AUTO,PO-CASCADE-SHARED
         elif [[ "$WIZARD" != none ]]; then
           selection="$WIZARD"
         elif [[ '${{ inputs.installation }}' == true ]]; then
