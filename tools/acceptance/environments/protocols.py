@@ -14,6 +14,27 @@ from . import expansion, protocol_identity, rights
 DOMAIN = 'api.ip.sb'
 
 
+def _safe_log_line(line):
+    import re
+    cleaned = re.sub(r"[A-Za-z0-9+/=_.:-]{14,}", "<x>", line)
+    cleaned = re.sub(r"\d+", "<n>", cleaned)
+    return cleaned[:200]
+
+
+def _node_journal(operator):
+    markers = ('api.ip.sb', 'hysteria', 'quic', 'dial', 'failed', 'error', 'timeout', 'refused',
+               'lookup', 'resolve', 'dns', 'eof', 'stream', 'panic', 'invalid', 'blocked', 'udp')
+    try:
+        probe = operator.run('journalctl -q -u gowave-node -u xray -n 150 --no-pager -o cat 2>&1', timeout=15)
+    except Exception as error:
+        return {'error': type(error).__name__}
+    lines = probe.stdout.decode(errors='replace').splitlines()
+    lowered = [line.lower() for line in lines]
+    return {'exit': probe.returncode, 'lines': len(lines),
+            'counts': {marker: sum(marker in line for line in lowered) for marker in markers},
+            'tail': [_safe_log_line(line) for line in lines[-6:]]}
+
+
 def controls(host, nodes, facts):
     address = host.plan.data_echo_ip
     host.add_dns_records({name: {'A': [address]} for name in (DOMAIN, 'receiver.gstatic.com')})
@@ -136,6 +157,26 @@ def execute_variant(product, cell, facts):
                             diagnostic['udp_listeners'][node or 'local'] = {'error': type(error).__name__}
                     if violations:
                         raise AssertionError(violations[0])
+                    diagnostic['node_resolution'] = {}
+                    diagnostic['node_journal'] = {}
+                    for node in nodes:
+                        operator = host.remote if node == 'node' else host.operator
+                        expected = host.node_data_ip(node)
+                        name = node or 'local'
+                        try:
+                            lookup = operator.run(f'getent ahostsv4 {DOMAIN}', timeout=10)
+                            addresses = {line.split()[0] for line in lookup.stdout.splitlines() if line.split()}
+                            probe = operator.run(
+                                f'curl -sS -m 8 -o /dev/null -w "%{{http_code}}" '
+                                f'http://{DOMAIN}:{topology.ECHO_HTTP_PORT}/measure', timeout=15)
+                            diagnostic['node_resolution'][name] = {
+                                'exit': lookup.returncode, 'addresses': len(addresses),
+                                'expected': addresses == {expected.encode()},
+                                'curl_exit': probe.returncode,
+                                'curl_status': probe.stdout.decode(errors='replace').strip()[:3]}
+                        except Exception as error:
+                            diagnostic['node_resolution'][name] = {'error': type(error).__name__}
+                        diagnostic['node_journal'][name] = _node_journal(operator)
                 if facts['client_failure'].get('error') == 'AssertionError':
                     raise AssertionError('Клиент нарушил условия выбора профиля')
                 raise ValueError('Клиент не завершил обмен')
