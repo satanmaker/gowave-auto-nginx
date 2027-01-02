@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+main() {
+  local here dir base head target
+  here=$(cd -- "$(dirname -- "$0")" && pwd -P)
+  if [[ ${1:-} == -C ]]; then
+    cd -- "$2"
+    shift 2
+  fi
+  [[ $# == 4 ]] || { echo 'usage: review-package [-C DIR] PLAN_FILE TASK_ID BASE HEAD' >&2; return 2; }
+  dir=$(bash "$here/sdd-workspace" "$1" "$2")
+  base=$(git rev-parse --verify --end-of-options "$3^{commit}")
+  head=$(git rev-parse --verify --end-of-options "$4^{commit}")
+  [[ $head == "$(git rev-parse HEAD)" && $base != "$head" ]] || return 3
+  git merge-base --is-ancestor "$base" "$head" || return 3
+  target="$dir/review-$base..$head.diff"
+  umask 077
+  tmp=''
+  trap 'if [[ -n ${tmp:-} ]]; then rm -f -- "$tmp"; fi' EXIT
+  tmp=$(mktemp "$dir/.review.XXXXXXXX")
+  {
+    printf '# Review package: %s..%s\n' "$base" "$head"
+    git log --format='%H %s' "$base..$head"
+    git diff --stat "$base..$head"
+    git diff --no-ext-diff --no-textconv -U10 "$base..$head"
+  } > "$tmp"
+  sync "$tmp"
+  mv -T -- "$tmp" "$target"
+  trap - EXIT
+  sync "$dir"
+  printf '%s\n' "$target"
+}
+main "$@"
