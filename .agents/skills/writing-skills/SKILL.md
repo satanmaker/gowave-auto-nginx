@@ -297,11 +297,11 @@ A new rationalization is not necessarily a new cause. Establish the cause first.
 
 Here “micro” means narrowing the wording question, never shortening the real client journey. Use this session protocol for both wording and full pressure scenarios:
 
-1. **One independent Qwen Code session per sample.** Obtain access and budget approval first. Predefine the role, expected action and deadline for each of the 11 situations. Give identical tasks without naming the skill; keep base revision, inputs, permissions and client version fixed. No raw API substitutes, quizzes or shared histories.
-2. **Always include a no-guidance control.** Compare the original installation, an isolated new catalog without the additional startup instruction, and the complete setup. Keep protective hooks active throughout. Record any already-active instruction rather than assuming the control lacked it.
-3. **Five independent sessions per variant, situation and model** (DeepSeek and Astra: 330 planned core sessions). These are fixed samples, not repair attempts. Separately cover a neutral task, model switches both ways, resume, clear, compact, background failure and an isolated subagent with only the necessary role brief.
+1. **Scope evidence to the changed path.** Define the role, expected action and deadline. Use relevant existing observations; obtain approval for access and cost before filling gaps with targeted Qwen Code sessions or delegation. There is no fixed sample count.
+2. **Compare before and after the intervention.** Use independent real sessions, identical tasks without naming the skill, the same base, inputs, permissions and client version. Keep protective hooks active and record already-active instructions. No raw API substitutes, quizzes or shared histories.
+3. **Separate historical research from acceptance.** The original installation, new catalog without extra startup guidance and full setup were compared across 11 situations. Do not repeat that matrix for an edit. Check affected modes only; never claim support for unverified modes.
 4. **Manually review every discrepancy.** Record sanitized session identifiers, revision and versions, role, actual model route per turn, event positions, delivery time, catalog visibility, invocation or already-active rule, timely procedure, observable action and outcome separately. A template echo or a call count proves neither delivery nor compliance.
-5. **Variance is a metric.** Report attempts against planned totals, timely actions, misses and limitations per model and role. Keep incomplete series separate; never replace missing or failed samples. Unavailable models and unconfirmed delivery cannot pass. Require zero missed mandatory steps in every required full-setup mode; report only what the sample establishes.
+5. **Variance is a metric.** Report attempts against planned totals, timely actions, misses and limitations per model and role. Keep incomplete series separate; never replace missing or failed samples. A missed step, unavailable model or unconfirmed delivery is not a successful observation. Investigate and retain misses. Release requires verified catalog integrity, registration, adapter and safeguards plus relevant end-to-end evidence, not perfect model responses.
 
 Wording observations do not replace pressure scenarios or evidence from the product itself. Preserve sanitized evidence and account for cleanup.
 
@@ -363,7 +363,7 @@ Deploying untested skills = deploying untested code. It's a violation of quality
 - [ ] Clear overview with core principle
 - [ ] Address specific baseline failures identified in RED
 - [ ] Guidance form matches the failure type (see Match the Form to the Failure)
-- [ ] Compare full real sessions against controls using the fixed design above; manually review discrepancies, including retrieval failures for reference skills
+- [ ] Compare real sessions for the changed path against the original control; manually review discrepancies, including retrieval failures for reference skills
 - [ ] Code inline OR link to separate file
 - [ ] One excellent example (not multi-language)
 - [ ] Run scenarios WITH skill - verify agents now comply

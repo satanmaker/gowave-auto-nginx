@@ -16,6 +16,9 @@ from uuid import uuid4
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / '.agents' / 'hooks'))
+from core import privacy  # noqa: E402
+
 SETTINGS = '.qwen/settings.json'
 EVENTS = {
     'SessionStart': (None, 5), 'PreToolUse': ('^run_shell_command$', 10),
@@ -26,8 +29,8 @@ POLICY = {'minDiskFreeGiB': 4, 'warnPodmanFreeGiB': 8, 'minMemAvailableGiB': 2,
 COPIES = 'bash-change/scripts/payload_copies.py'
 SUMMARY = 'podman-triage/scripts/run_summary.py'
 COMPACT = {'acceptance-case', 'bash-change', 'podman-run', 'podman-triage', 'python-harness'}
-MANIFEST_SHA = 'a05cb35f00ec3fa0e572390a660b646c9b72aece6767c5fb2b42dabecd072357'
-START_SHA = '1fe532382cd169c01ffabde1d54d023f2fda1b85288e7ebbae85978c7a02370e'
+MANIFEST_SHA = 'e275fdce7be5fcffdde520363e3328533a656a6a0da5329f1edf09ddeabc2320'
+START_SHA = '34cc7851abbc01cf466b2bea417917e1830080f5cb560a986cf9f93ce4d981f6'
 CLEANUP = re.compile(r'^## Cleanup[ \t]*$', re.M)
 PRESCRIPTION = re.compile(
     r'^#{1,6}\s+(?:модульн\w*\s+)?(?:TDD|test-driven development|unit tests?|модульн\w+ тест\w*)\b'
@@ -190,8 +193,13 @@ def audit(root):
     require(hashlib.sha256(manifest_path.read_bytes()).hexdigest() == MANIFEST_SHA,
             'superpowers-manifest.json: неверная контрольная сумма')
     manifest = read_json(manifest_path)
+    accounts = privacy.accounts()
     for path in skills.rglob('*'):
-        require(not path.is_symlink(), f'{path.relative_to(agents)}: символьная ссылка')
+        require(not privacy.markers(str(path.relative_to(agents)), accounts), 'личные данные в имени файла навыка')
+        require(not path.is_symlink(), 'символьная ссылка в каталоге навыков')
+        if path.is_file():
+            require(not privacy.markers(path.read_text(encoding='utf-8'), accounts),
+                    'личные данные в содержимом каталога навыков')
     names = {path.name for path in skills.iterdir() if path.is_dir()}
     openspec = {name for name in names if name == 'openspec' or name.startswith('openspec-')}
     require('openspec' in openspec, 'нет навыка openspec')

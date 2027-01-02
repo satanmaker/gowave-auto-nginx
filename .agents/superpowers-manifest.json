@@ -437,7 +437,7 @@
     "skills/writing-skills/SKILL.md": {
       "mode": "100644",
       "source_sha256": "cbcc3623470fe1a73b81c5f67fd61856e7fe9318129661949355976872bab233",
-      "target_sha256": "8c1943db51caef28668ce4556cf49e007bfdeb5010f052e35cad7b9b3e0306a1",
+      "target_sha256": "007057e4ca01e60a4a76df79ab07c26e44f989f78f2e360d6f7faff7640b7e6a",
       "change": {
         "reason": "Сравнивать реальные сеансы по вариантам без модульных тестов и подмен",
         "patch": ".agents/superpowers/writing-skills.patch"
