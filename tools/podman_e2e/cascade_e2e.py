@@ -44,6 +44,49 @@ def _host(product: Any) -> Any:
     return getattr(product, "topology", None) or product.host
 
 
+def _ensure_cascade_node(
+    product: Any,
+    case_id: str,
+    container_key: str,
+    name: str,
+    address: Any,
+    data_address: Any,
+    domains: Sequence[str],
+    evidence_prefix: str,
+) -> bool:
+    """Register one remote Cascade node on a host that may already hold it.
+
+    The unified acceptance reaches each Cascade step after the Panel has already
+    onboarded node-2 and node-3, while the legacy suite provisions them inside
+    the Cascade case. A registered node is read from state.json and reused; a
+    missing one goes through the same operator node add as before.
+    """
+    host = _host(product)
+    state = _panel_state(product)
+    if _node_by_uuid_or_name(state, name):
+        return False
+    container = host.context.resource_name(container_key) if container_key else name
+    if getattr(host, "qemu_state", None) is not None:
+        host.pin_secondary_trust(container, address)
+    elif host.podman._run(["container", "exists", container], check=False).returncode == 0:
+        host.pin_secondary_trust(container, address)
+    else:
+        host.start_cascade_node(container, address, data_address, list(domains))
+    added = host.node_add(
+        name,
+        address=address,
+        node_domain=domains[0],
+        reality_domain=domains[1],
+        vision_domain=domains[2],
+        protocol_pack=4,
+        observe=False,
+        evidence_prefix=evidence_prefix,
+    )
+    require(case_id, added.ok, f"{name} onboarding failed: {added.tail(2000)}")
+    wait_for_node_sync(product)
+    return True
+
+
 def _panel_api(product: Any, method: str, path: str, body: Any = None) -> tuple[int, Any]:
     host = _host(product)
     payload_arg = json.dumps(body) if body is not None else ""
@@ -546,24 +589,12 @@ def _node_by_uuid_or_name(state: dict, sel: str) -> dict:
 def case_po_cascade_pair(product: Any) -> Dict[str, Any]:
     """3-server standalone Panel Cascade acceptance: compositions, 5 transports, UDP/443, and quota."""
     host = _host(product)
-    host.start_cascade_node(
-        host.context.resource_name("node2"),
-        host.plan.second_node_ip,
-        host.plan.data_second_node_ip,
+    _ensure_cascade_node(
+        product, PO_PAIR_CASE_ID, "node2", "node-2",
+        host.plan.second_node_ip, host.plan.data_second_node_ip,
         [topology.NODE2_DOMAIN, topology.NODE2_REALITY_DOMAIN, topology.NODE2_VISION_DOMAIN],
+        "po-cascade-node2-add",
     )
-    add2 = host.node_add(
-        "node-2",
-        address=host.plan.second_node_ip,
-        node_domain=topology.NODE2_DOMAIN,
-        reality_domain=topology.NODE2_REALITY_DOMAIN,
-        vision_domain=topology.NODE2_VISION_DOMAIN,
-        protocol_pack=4,
-        observe=False,
-        evidence_prefix="po-cascade-node2-add",
-    )
-    require(PO_PAIR_CASE_ID, add2.ok, f"node-2 onboarding failed: {add2.tail(2000)}")
-    wait_for_node_sync(product)
 
     refusal_state_before = _panel_state(product)
     rc_bare, out_bare, err_bare = _run_gowave_cli(
@@ -995,27 +1026,9 @@ def case_po_cascade_direct_probe(product: Any) -> Dict[str, Any]:
             "po-cascade-direct-node3-add",
         ),
     ):
-        state = _panel_state(product)
-        if _node_by_uuid_or_name(state, name):
-            continue
-        host.start_cascade_node(
-            host.context.resource_name(container_key),
-            address,
-            data_address,
-            domains,
+        _ensure_cascade_node(
+            product, PO_DIRECT_PROBE_CASE_ID, container_key, name, address, data_address, domains, prefix,
         )
-        added = host.node_add(
-            name,
-            address=address,
-            node_domain=domains[0],
-            reality_domain=domains[1],
-            vision_domain=domains[2],
-            protocol_pack=4,
-            observe=False,
-            evidence_prefix=prefix,
-        )
-        require(PO_DIRECT_PROBE_CASE_ID, added.ok, f"{name} onboarding failed: {added.tail(2000)}")
-        wait_for_node_sync(product)
 
     state = _panel_state(product)
     entry_node = _node_by_uuid_or_name(state, "node-2")
@@ -1898,25 +1911,12 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
 def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
     """4-server 1 -> 2 fan-out and 2 -> 1 fan-in acceptance on standalone Panel."""
     host = _host(product)
-    n3_name = host.context.resource_name("node3")
-    host.start_cascade_node(
-        n3_name,
-        host.plan.third_node_ip,
-        host.plan.data_third_node_ip,
+    _ensure_cascade_node(
+        product, PO_FANOUT_CASE_ID, "node3", "node-3",
+        host.plan.third_node_ip, host.plan.data_third_node_ip,
         [topology.NODE3_DOMAIN, topology.NODE3_REALITY_DOMAIN, topology.NODE3_VISION_DOMAIN],
+        "po-cascade-node3-add",
     )
-    add3 = host.node_add(
-        "node-3",
-        address=host.plan.third_node_ip,
-        node_domain=topology.NODE3_DOMAIN,
-        reality_domain=topology.NODE3_REALITY_DOMAIN,
-        vision_domain=topology.NODE3_VISION_DOMAIN,
-        protocol_pack=4,
-        observe=False,
-        evidence_prefix="po-cascade-node3-add",
-    )
-    require(PO_FANOUT_CASE_ID, add3.ok, f"node-3 onboarding failed: {add3.tail(2000)}")
-    wait_for_node_sync(product)
 
     # 1 -> 2: node-2 -> node-1 (fan-1) and node-2 -> node-3 (fan-2)
     rc_f1, out_f1, err_f1 = _run_gowave_cli(product, "cascade add --entry node-2 --exit node-1 --id fan-1 --no-recipients --yes")

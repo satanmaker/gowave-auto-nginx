@@ -234,6 +234,9 @@ def transition(product, key, facts):
     elif key == 'empty-panel/po-unreachable':
         from .unreachable import skip
         skip(product, facts)
+    elif key.startswith(('panel-pair/po-cascade-', 'panel-three/po-cascade-')):
+        from .cascades import transition as cascade_transition
+        cascade_transition(product, key, facts)
     elif key == 'panel/first':
         facts['phase'] = 'registration'
         host.observe_registration = True

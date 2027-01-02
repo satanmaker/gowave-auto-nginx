@@ -98,7 +98,8 @@ def transitions(rows: list[dict]) -> list[dict]:
             if journey in ('SUB-SERVED', 'SUB-B64'):
                 state = 'node-one'
         elif journey.startswith('PO-CASCADE'):
-            state = 'panel-three' if 'FANOUT' in journey or 'SHARED' in journey else 'panel-pair'
+            state = ('panel-three' if 'FANOUT' in journey or 'SHARED' in journey
+                     or journey in ('PO-CASCADE-DIRECT', 'PO-CASCADE-AUTO') else 'panel-pair')
         elif journey.startswith('PO-SQUAD'):
             state = 'panel-one'
         else:
@@ -173,6 +174,17 @@ def transitions(rows: list[dict]) -> list[dict]:
             f'Подписки двух пользователей для набора {pack}', 'subscriptions', profiles=['diagnostic'],
             requires=['fresh-target', 'product-cli', 'distinct-egress'],
             roles=['operator', 'panel', 'local-node', 'client', 'receiver'])
+    cascade_order = (
+        'panel-pair/po-cascade-pair', 'panel-pair/po-cascade-upgrade', 'panel-pair/po-cascade-pair-neg',
+        'panel/third', 'panel-three/po-cascade-fanout', 'panel-three/po-cascade-fanout-neg',
+        'panel-three/po-cascade-direct', 'panel-three/po-cascade-auto', 'panel-three/po-cascade-shared',
+    )
+    previous = None
+    for key in cascade_order:
+        if key in steps:
+            if previous is not None:
+                steps[key]['depends_on'].append(previous)
+            previous = key
     add('pilot/register', 'local', 'pilot-pair', 'node add', 'Доступ и регистрация пары на чистой установке',
         'node-management', profiles=['diagnostic'], requires=['ssh'], roles=['panel', 'remote-node-1'])
     add('pilot/remote-exit', 'pilot-pair', 'pilot-observed', 'subscribe-and-transfer',
