@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .events import Decision, Event
 from . import privacy
+from .merge_gate import working_pr
 from .resources import heavy, matrix, resource_rule
 from .secrets import here_literal, leaks, prints_literal
 from .state import session, session_callers
@@ -212,8 +213,26 @@ def policy_rule(root, exe, args, workspace, opts):
         flags = {a.partition('=')[0] for a in args}
         if flags & {'--admin', '--rebase', '-r'} or not flags & {'--merge', '--squash', '-m', '-s'}:
             return Decision('deny', 'Требуется явный метод слияния без --rebase и --admin')
-        if flags & {'--merge', '-m'}:
-            return Decision('confirm', 'Только релизный PR develop -> main, AGENTS.md §7.6')
+        revisions = []
+        for index, arg in enumerate(args):
+            flag, equal, value = arg.partition('=')
+            if flag == '--match-head-commit':
+                revisions.append(args[index + 1] if not equal and index + 1 < len(args) else value)
+        release = bool(flags & {'--merge', '-m'})
+        if release and flags & {'--squash', '-s'}:
+            return Decision('deny', 'Укажите один метод слияния')
+        if len(revisions) != 1 or not re.fullmatch('[0-9a-f]{40}', revisions[0]):
+            return Decision('deny', 'Требуется одна полная ревизия --match-head-commit')
+        try:
+            head = git_read(workspace, [], 'rev-parse', '--verify', 'HEAD').strip()
+            branch = git_read(workspace, [], 'symbolic-ref', '--short', 'HEAD').strip()
+        except subprocess.CalledProcessError:
+            return Decision('deny', 'Не подтверждены ветка и ревизия проекта')
+        if head != revisions[0]:
+            return Decision('deny', 'Проверенная ревизия не совпадает с HEAD проекта')
+        if not (branch == 'develop' if release else branch.startswith('feature/')):
+            return Decision('deny', 'Ветка проекта не соответствует методу слияния')
+        return working_pr(workspace, args, branch, head)
     if exe == 'rm':
         flags = ''.join(a[1:] for a in args if re.fullmatch(r'-[a-zA-Z]+', a))
         if ('f' in flags or '--force' in args) and ('r' in flags.lower() or '--recursive' in args):
@@ -246,6 +265,9 @@ def before(event: Event, policy: dict) -> Decision:
                     option = args.pop(0)
                     if option in ('-R', '--repo', '--hostname') and args:
                         args.pop(0)
+                if args[:1] == ['pr'] and len(args) > 1 and args[1].startswith('-'):
+                    if 'merge' in args[2:]:
+                        return Decision('deny', 'Укажите параметры слияния после gh pr merge')
             elif exe == 'git':
                 opts, args = git_args(args)
             prefix = words[:len(words) - len(args)]
@@ -262,8 +284,8 @@ def before(event: Event, policy: dict) -> Decision:
                 if findings:
                     return Decision('deny', privacy_reason('индексе коммита', findings))
                 rule = None
-            else:
-                rule = policy_rule(directory, exe, args, event.root, opts)
+            if exe == 'gh' and args[:2] == ['pr', 'merge'] and (prefix != ['gh'] or env or len(commands) != 1):
+                return Decision('deny', 'Для слияния требуется отдельная команда gh без обёрток и переопределений')
             piped_literal = separator.startswith('|') and not separator.startswith('||') and prints_literal(exe, args)
             if exe == 'cd' and args and separator.strip() not in ('||', '|', '&'):
                 target = (directory / args[-1]).resolve()

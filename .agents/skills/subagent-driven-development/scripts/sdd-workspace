@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+main() {
+  local root plan relative task base dir part
+  if [[ ${1:-} == -C ]]; then
+    cd -- "$2"
+    shift 2
+  fi
+  [[ $# == 2 && $2 =~ ^[0-9]+(\.[0-9]+)+$ ]] || { echo 'usage: sdd-workspace [-C DIR] PLAN_FILE TASK_ID' >&2; return 2; }
+  task=$2
+  root=$(git rev-parse --show-toplevel)
+  plan=$(realpath -e -- "$1")
+  relative=${plan#"$root/"}
+  [[ -f $plan && $relative =~ ^openspec/changes/([a-z0-9-]+)/tasks\.md$ ]] || { echo 'Expected tasks.md in this worktree' >&2; return 2; }
+  base=${BASH_REMATCH[1]}
+  git -C "$root" ls-files --error-unmatch -- "$relative" >/dev/null
+  dir=$(git rev-parse --absolute-git-dir)
+  umask 077
+  for part in superpowers-sdd "$base" "$task"; do
+    dir="$dir/$part"
+    [[ ! -L $dir ]] || return 2
+    if [[ ! -d $dir ]]; then mkdir -- "$dir"; fi
+    [[ -O $dir && -w $dir ]] || return 2
+  done
+  printf '%s\n' "$dir"
+}
+main "$@"
