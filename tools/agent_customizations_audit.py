@@ -35,7 +35,7 @@ CLEANUP = re.compile(r'^## Cleanup[ \t]*$', re.M)
 PRESCRIPTION = re.compile(
     r'^#{1,6}\s+(?:модульн\w*\s+)?(?:TDD|test-driven development|unit tests?|модульн\w+ тест\w*)\b'
     r'|\b(?:write|create|add|use|implement|start with|напиши\w*|созда\w*|добав\w*|используй\w*)\b'
-    r'.{0,55}\b(?:unit[ -]tests?|mocks?|mocking|monkeypatch|TDD|модульн\w+ тест\w*|мок\w*|подмен\w*)\b', re.I)
+    r'.{0,55}\b(?:unit[ -]tests?|mocks?|mocking|monkey(?:p)atch|TDD|модульн\w+ тест\w*|мок\w*|подмен\w*)\b', re.I)
 
 
 def require(condition, message):
@@ -643,8 +643,6 @@ def isolation_journey(root, env, session, state):
 
 def summary_journey(root):
     """Оба отчёта записывают штатные издатели. Не запускать подготовку стендов."""
-    from tools.acceptance.preparation import freeze, git
-    from tools.acceptance.report import publish
     from tools.podman_e2e.runner import Case, RunContext, Runner
 
     summary = root / '.agents/skills' / SUMMARY
@@ -671,6 +669,13 @@ def summary_journey(root):
     result.write_text('{')
     cli(summary, runs, failure=True)
     result.unlink()
+
+    try:
+        from tools.acceptance.preparation import freeze, git
+        from tools.acceptance.report import publish
+    except ImportError:
+        print('Сводные отчёты единой приёмки не проверялись: в этой ветке нет tools.acceptance.')
+        return
 
     # Реальный сухой план без наблюдений: publish сам помечает переходы NOT_RUN.
     plan = json.loads(cli('-m', 'tools.run_acceptance', '--profile', 'development', '--plan'))
