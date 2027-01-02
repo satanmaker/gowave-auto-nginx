@@ -13341,6 +13341,7 @@ cases:
       - joint_fault_rollback_restored
       - joint_foreign_and_retired_blocked
       - joint_foreign_retired_receiver_blocked
+      - joint_label_probe_formats
       - joint_local_outage_no_failover
       - joint_nonlocal_selected_exits
       - joint_ru_local_bypass_zero_trunk

@@ -289,6 +289,26 @@ def observe(host, cell, archive, observed, fetch=None):
                      connected=nodes['connected'][name], domains_match=True, uuid_matches=True, access=host.logins())
         observed[key]['status'] = 'PASS'
         return
+    if key in ('installation/po-cascade-auto', 'installation/po-cascade-shared'):
+        from tools.podman_e2e import cascade_e2e, distribution_cases, panel_only
+        require_clean(host.operator)
+        facts['phase'] = 'bootstrap'
+        delivery = distribution_cases.deliver_candidate(host)
+        facts['archive_sha256'] = delivery['archive_sha256']
+        product = panel_only.PanelOnlyProduct(host.podman, cell['distribution'])
+        product.host = host
+        facts['phase'] = 'wizard'
+        if key.endswith('po-cascade-auto'):
+            result = cascade_e2e.case_po_cascade_auto(
+                product, fresh_host=True, entrypoint=delivery['entrypoint'])
+        else:
+            result = cascade_e2e.case_po_cascade_shared(
+                product, fresh_host=True, entrypoint=delivery['entrypoint'])
+        for field, value in result.items():
+            facts[field] = value
+        facts['phase'] = 'installed'
+        observed[key]['status'] = 'PASS'
+        return
     if key.startswith('installation/'):
         from tools.podman_e2e import distribution_cases, fresh_install
         facts['phase'] = 'bootstrap'

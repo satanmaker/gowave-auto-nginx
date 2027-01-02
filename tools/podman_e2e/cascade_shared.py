@@ -92,7 +92,7 @@ def _deploy(product, entrypoint):
     ):
         password = secrets.token_urlsafe(32)
         register_secret(password)
-        cas._prepare_auto_wizard_node(host, node, address, data, domains, password)
+        cas._prepare_auto_wizard_node(host, node, address, data, domains, password, case_id=CASE)
         credentials.extend([cas._ssh_host_fingerprint(podman, node), password])
     wizard = cas._drive_auto_terminal(
         host, CASE, cas._auto_terminal_argv(host, entrypoint, ['install'], draft=True),
@@ -341,7 +341,25 @@ def _lifecycle(product, layout, links, default, entry):
         _positive(product, new, layout, 'cascade-1')
     finally:
         host.podman.exec(host.target_name, ['systemctl', 'start', 'gowave'], timeout=60)
-    host.podman.wait_tcp(host.target_name, '127.0.0.1', 3000, timeout_seconds=60)
+    if getattr(host, 'qemu_state', None) is not None:
+        wait = host.operator.run(
+            "python3 - <<'PY'\n"
+            "import socket, time\n"
+            "end = time.monotonic() + 60\n"
+            "while time.monotonic() < end:\n"
+            "    try:\n"
+            "        sock = socket.create_connection(('127.0.0.1', 3000), 2); sock.close()\n"
+            "        print('open'); break\n"
+            "    except OSError:\n"
+            "        time.sleep(1)\n"
+            "else:\n"
+            "    raise SystemExit(1)\n"
+            "PY",
+            timeout=75,
+        )
+        require(CASE, wait.returncode == 0, 'Panel did not reopen port 3000 after restart')
+    else:
+        host.podman.wait_tcp(host.target_name, '127.0.0.1', 3000, timeout_seconds=60)
     host.podman.exec(entry, ['systemctl', 'restart', 'gowave-node'], timeout=90)
     cas.wait_for_node_sync(product)
     _wait_positive(product, new, layout, 'menu-cas')
@@ -451,6 +469,7 @@ def _ui_grants(product, layout, links, settings, entry, node3):
         host.podman.exec_bash(node, '''set -Eeuo pipefail
 cd /
 if mountpoint -q /repo; then umount /repo; fi
+rm -f -- /repo/gowave-auto.sh
 test ! -e /repo/gowave-auto.sh
 rm -rf -- /opt/gowave-auto-nginx-dist /opt/gowave-auto-nginx-probe
 rm -f -- /usr/local/sbin/gowave-auto.sh

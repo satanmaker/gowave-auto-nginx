@@ -10,6 +10,7 @@ def actions(environment, keys):
     supported.update({'local/traffic', 'local-proven/sub-ua-absent', 'local-proven/sub-ua-blank',
                       'local-proven/sub-edge', 'local-proven/sub-edge-bad', 'empty-panel/mn-add-node-refused'})
     supported.update({'empty-panel/po-unreachable', 'panel/first', 'panel/second', 'panel/third',
+                      'installation/po-cascade-auto', 'installation/po-cascade-shared',
                       'panel-one/po-squad', 'panel-one/po-squad-refused',
                       'node-management/add-first', 'node-management/add-second',
                       'node-two/mn-dup-add', 'node-two/mn-add-node-refused', 'node-two/mn-sshkey',

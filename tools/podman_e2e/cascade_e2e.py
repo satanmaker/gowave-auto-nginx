@@ -162,12 +162,33 @@ def _panel_profile_config(product: Any, node_name: str) -> tuple[dict, dict]:
 
 def _node_live_geodata(product: Any, container_name: str) -> dict:
     host = _host(product)
-    script = """PYTHONPATH=/repo python3 - <<'PY'
-import json
+    script = """python3 - <<'PY'
+import http.client, json, socket, urllib.parse
 from pathlib import Path
-from modules.geodata_refresh import DEFAULT_RUNTIME_DIR, read_node_internal_config
 
-live = read_node_internal_config(Path(DEFAULT_RUNTIME_DIR))
+class UnixHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, sock, timeout=15):
+        super().__init__("localhost", timeout=timeout)
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(timeout)
+        self.sock.connect(sock)
+
+discovery = json.loads(Path("/run/gowave-node/connection.json").read_text(encoding="utf-8"))
+sock_addr = str(discovery.get("socket") or "")
+token = str(discovery.get("token") or "")
+if not sock_addr or not token:
+    raise SystemExit("node discovery has no socket or token")
+conn = UnixHTTPConnection(sock_addr, timeout=15)
+try:
+    conn.request("GET", "/internal/get-config?" + urllib.parse.urlencode({"token": token}))
+    resp = conn.getresponse()
+    body = resp.read()
+    status = resp.status
+finally:
+    conn.close()
+if status != 200:
+    raise SystemExit(f"node internal config returned HTTP {status}")
+live = json.loads(body.decode("utf-8"))
 geo = live.get("geodata") if isinstance(live.get("geodata"), dict) else {}
 outbounds = [
     {"tag": str(ob.get("tag") or ""),
@@ -478,39 +499,49 @@ def _probe_open_quic(
 def _panel_users_bounded(product: Any, page_size: int = 100) -> tuple[List[dict], Dict[str, Any]]:
     rows: List[dict] = []
     pages: List[Dict[str, int]] = []
+    seen_ids: set[str] = set()
     total: Optional[int] = None
     start = 0
     for _ in range(100):
         st, body = _panel_api(product, "GET", f"/api/users?size={page_size}&start={start}")
-        require("cascade-users", st == 200, f"GET /api/users window start={start} failed: {st}")
+        require(PO_FANOUT_NEG_CASE_ID, st == 200, f"GET /api/users window start={start} failed: {st}")
         response = body.get("response") if isinstance(body, dict) else body
+        page_total = None
         if isinstance(response, dict):
             page = response.get("users") or []
             for key in ("total", "totalCount", "count"):
                 if isinstance(response.get(key), int):
-                    total = response[key]
+                    page_total = response[key]
                     break
         elif isinstance(response, list):
             page = response
         else:
             page = []
+        require(PO_FANOUT_NEG_CASE_ID, page_total is not None,
+                f"GET /api/users window start={start} did not declare a total")
+        total = page_total if total is None else total
+        require(PO_FANOUT_NEG_CASE_ID, total == page_total,
+                f"GET /api/users total changed across pages: {total} vs {page_total}")
+        require(PO_FANOUT_NEG_CASE_ID, len(page) <= page_size, "GET /api/users exceeded requested page size")
         page = [item for item in page if isinstance(item, dict)]
+        require(PO_FANOUT_NEG_CASE_ID, len(page) == len(response.get("users") if isinstance(response, dict) else response),
+                "GET /api/users window returned non-object rows")
+        for item in page:
+            identity = str(item.get("id") or item.get("uuid") or item.get("username") or "")
+            require(PO_FANOUT_NEG_CASE_ID, bool(identity) and identity not in seen_ids,
+                    f"GET /api/users window returned duplicate/missing id at start={start}")
+            seen_ids.add(identity)
         pages.append({"start": start, "size": page_size, "returned": len(page)})
         rows.extend(page)
         start += len(page)
-        if total is not None and len(rows) >= total:
+        if len(rows) == total:
             break
-        if not page:
-            break
-        if total is None and len(page) < page_size:
-            break
-    if total is not None and len(rows) != total:
-        raise AssertionError(f"bounded user enumeration returned {len(rows)} of total {total}")
-    if total is None and pages and pages[-1]["returned"] == page_size:
-        raise AssertionError("bounded user enumeration reached page size without proving completeness")
+        require(PO_FANOUT_NEG_CASE_ID, bool(page),
+                f"GET /api/users window stopped at {len(rows)} of total {total}")
+    require(PO_FANOUT_NEG_CASE_ID, total is not None and len(rows) == total,
+            f"bounded user enumeration returned {len(rows)} of total {total}")
     window = {"start": 0, "page_size": page_size, "pages": pages,
-              "returned": len(rows), "total": total if total is not None else len(rows),
-              "complete": True}
+              "returned": len(rows), "total": total, "complete": True}
     return rows, window
 
 
@@ -677,12 +708,14 @@ from modules import subscription_presets
 from tools.podman_e2e import template_compat
 payload = json.load(sys.stdin)
 client = GoWaveClient.management("/var/lib/gowave-auto-nginx/state.json")
-if payload["mode"] == "apply":
+if payload["mode"] == "snapshot":
+    snapshot = template_compat.snapshot_rows(client.get_subscription_templates())
+    print(json.dumps({"snapshot": snapshot}))
+elif payload["mode"] == "apply":
     records = [{**{k: v for k, v in row.items() if k != "body"},
                 "body": base64.b64decode(row["body"])} for row in payload["records"]]
-    snapshot = template_compat.snapshot_rows(client.get_subscription_templates())
     applied = subscription_presets.apply_preset(client, records)
-    print(json.dumps({"snapshot": snapshot, "applied": len(applied)}))
+    print(json.dumps({"applied": len(applied)}))
 else:
     restored, failed = [], {}
     for template_type, entry in payload["snapshot"].items():
@@ -718,20 +751,24 @@ def _panel_json_python(product: Any, code: str, payload: Any, timeout: int = 120
 @contextmanager
 def _with_split_preset(product: Any):
     records = _split_preset_records()
-    applied = _panel_json_python(product, _SPLIT_PANEL_CODE, {"mode": "apply", "records": records})
-    if applied.get("applied") != 4:
-        raise AssertionError(f"split-ru preset applied {applied.get('applied')} templates, expected 4")
+    snapshotted = _panel_json_python(product, _SPLIT_PANEL_CODE, {"mode": "snapshot"})
+    snapshot = snapshotted.get("snapshot") or {}
+    if not snapshot:
+        raise AssertionError("split-ru snapshot returned no subscription templates")
     try:
+        applied = _panel_json_python(product, _SPLIT_PANEL_CODE, {"mode": "apply", "records": records})
+        if applied.get("applied") != 4:
+            raise AssertionError(f"split-ru preset applied {applied.get('applied')} templates, expected 4")
         yield
     finally:
         restored = _panel_json_python(
             product, _SPLIT_PANEL_CODE,
-            {"mode": "restore", "snapshot": applied["snapshot"]},
+            {"mode": "restore", "snapshot": snapshot},
         )
-        if set(restored.get("restored") or []) != set(applied.get("snapshot") or {}):
+        if set(restored.get("restored") or []) != set(snapshot):
             raise AssertionError(
                 f"split-ru preset restored {restored.get('restored')!r}, expected all "
-                f"{sorted(applied.get('snapshot') or {})}: failed={restored.get('failed')!r}"
+                f"{sorted(snapshot)}: failed={restored.get('failed')!r}"
             )
 
 
@@ -1053,12 +1090,19 @@ def _exercise_pair_routes(product: Any, host: Any) -> Dict[str, Any]:
             f"matrix.yaml cascade positions changed: {declared_positions!r}")
     directions = tuple(position_map[label] for label in declared_positions)
     declared_compositions = list((matrix_cascade.get("compositions") or {}).keys())
-    compositions = tuple(name for name in declared_compositions
-                         if name in ("cascade+direct-exit", "cascade-only"))
-    require(PO_PAIR_CASE_ID, set(compositions) == {"cascade+direct-exit", "cascade-only"},
+    require(PO_PAIR_CASE_ID, set(declared_compositions) == {"cascade+direct-exit", "cascade-only"},
             f"matrix.yaml cascade compositions changed: {declared_compositions!r}")
-    binaries = ("xray", "xray-old")
-    presets = ("none", "split-ru")
+    # The direct template must be captured from the direct-exit composition before
+    # the cascade-only composition forges it with the cascade-only user id.
+    compositions = ("cascade+direct-exit", "cascade-only")
+    declared_binaries = list(matrix_cascade.get("binaries") or [])
+    require(PO_PAIR_CASE_ID, set(declared_binaries) == {"xray", "xray-old"},
+            f"matrix.yaml cascade binaries changed: {declared_binaries!r}")
+    binaries = tuple(declared_binaries)
+    declared_presets = list(matrix_cascade.get("presets") or [])
+    require(PO_PAIR_CASE_ID, set(declared_presets) == {"none", "split-ru"},
+            f"matrix.yaml cascade presets changed: {declared_presets!r}")
+    presets = tuple(declared_presets)
     evidence: Dict[str, Any] = {
         "directions": [f"{entry} -> {exit_node}" for entry, exit_node, _ in directions],
         "compositions": list(compositions),
@@ -1175,6 +1219,12 @@ def _exercise_pair_routes(product: Any, host: Any) -> Dict[str, Any]:
                     wait_for_node_sync(product)
     finally:
         _restore_hosts_files(host, originals)
+    expected_denied = {f"{entry}->{exit_node}/{preset}"
+                       for entry, exit_node, _ in directions for preset in presets}
+    require(PO_PAIR_CASE_ID,
+            expected_denied and set(evidence["direct_right_absent_denied"]) == expected_denied,
+            f"cascade-only forged direct denial was not proven for every direction/preset: "
+            f"{sorted(evidence['direct_right_absent_denied'])} vs {sorted(expected_denied)}")
     return evidence
 
 
@@ -1903,6 +1953,30 @@ def case_po_cascade_direct_probe(product: Any) -> Dict[str, Any]:
 
 
 
+def _is_qemu_host(host: Any) -> bool:
+    return getattr(host, "qemu_state", None) is not None
+
+
+def _wait_qemu_tcp(host: Any, address: str, port: int, case_id: str, timeout: int = 60) -> None:
+    script = (
+        "python3 - <<'PY'\n"
+        "import socket, time\n"
+        f"address, port, end = {address!r}, {port}, time.monotonic() + {timeout}\n"
+        "while time.monotonic() < end:\n"
+        "    try:\n"
+        "        sock = socket.create_connection((address, port), 2); sock.close()\n"
+        "        print('open'); break\n"
+        "    except OSError:\n"
+        "        time.sleep(1)\n"
+        "else:\n"
+        "    raise SystemExit(1)\n"
+        "PY"
+    )
+    result = host.operator.run(script, timeout=timeout + 15)
+    require(case_id, result.returncode == 0,
+            f"TCP {address}:{port} was not reachable from Panel within {timeout}s")
+
+
 def _prepare_auto_wizard_node(
     host: Any,
     container: str,
@@ -1910,13 +1984,16 @@ def _prepare_auto_wizard_node(
     data_address: str,
     domains: Sequence[str],
     password: str,
+    *,
+    case_id: str = PO_AUTO_CASE_ID,
 ) -> None:
-    """Start a fresh password-SSH node container on both subnets for wizard onboarding."""
+    """Prepare a password-SSH node on both subnets for wizard onboarding."""
     podman = host.podman
-    if container in host.started:
-        host.started = [name for name in host.started if name != container]
-    podman.remove(container)
-    host.start_cascade_node(container, address, data_address, domains)
+    if not _is_qemu_host(host):
+        if container in host.started:
+            host.started = [name for name in host.started if name != container]
+        podman.remove(container)
+        host.start_cascade_node(container, address, data_address, domains)
     podman.exec(container, ["bash", "-c", "chpasswd"], input_text=f"root:{password}\n", check=True, timeout=30)
     podman.exec_bash(
         container,
@@ -1930,7 +2007,10 @@ def _prepare_auto_wizard_node(
         check=True,
         timeout=60,
     )
-    podman.wait_tcp(container, "127.0.0.1", 22, timeout_seconds=60)
+    if _is_qemu_host(host):
+        _wait_qemu_tcp(host, address, 22, case_id, timeout=60)
+    else:
+        podman.wait_tcp(container, "127.0.0.1", 22, timeout_seconds=60)
     podman.exec_bash(
         container,
         f"grep -q ' echo.testbed.internal' /etc/hosts || "
@@ -1986,8 +2066,15 @@ def _auto_runtime_env(host: Any, *, draft: bool = False) -> Dict[str, str]:
 def _auto_terminal_argv(
     host: Any, entrypoint: str, arguments: Sequence[str], *, draft: bool = False,
 ) -> List[str]:
+    environment = _auto_runtime_env(host, draft=draft)
+    if getattr(host, "operator", None) is not None:
+        command = shlex.join([
+            "env", *(f"{key}={value}" for key, value in sorted(environment.items())),
+            "bash", entrypoint, *arguments,
+        ])
+        return [*host.operator.command(terminal=True), command]
     argv = [host.podman.binary, "exec", "-it"]
-    for key, value in sorted(_auto_runtime_env(host, draft=draft).items()):
+    for key, value in sorted(environment.items()):
         argv += ["--env", f"{key}={value}"]
     argv += [host.target_name, "bash", entrypoint, *arguments]
     return host.podman.container_argv(argv)
@@ -2223,17 +2310,24 @@ def _subscription_remarks_for_cascade(product: Any, case_id: str, cascade_id: st
     return expected, sub_url
 
 
-def case_po_cascade_shared(product: Any) -> Dict[str, Any]:
+def case_po_cascade_shared(
+    product: Any, *, fresh_host: bool = False, entrypoint: Optional[str] = None,
+) -> Dict[str, Any]:
     """Fresh shared Entry, two Exits, browser-only grants, user lifecycle and retired routes."""
-    from . import cascade_shared, fresh_install
+    from . import cascade_shared
 
-    isolated, _, host, isolated_product, delivery = fresh_install._panel_only_stand(
-        product.context, product.distribution, product.panel_version, "shared-cascade",
-    )
-    try:
-        observed = cascade_shared.verify_shared_entry(isolated_product, delivery["entrypoint"])
-    finally:
-        require(PO_SHARED_CASE_ID, not isolated.run_cleanup(), "shared Cascade stand cleanup failed")
+    if fresh_host:
+        require(PO_SHARED_CASE_ID, bool(entrypoint), "shared cascade needs delivered entrypoint")
+        observed = cascade_shared.verify_shared_entry(product, entrypoint)
+    else:
+        from . import fresh_install
+        isolated, _, host, isolated_product, delivery = fresh_install._panel_only_stand(
+            product.context, product.distribution, product.panel_version, "shared-cascade",
+        )
+        try:
+            observed = cascade_shared.verify_shared_entry(isolated_product, delivery["entrypoint"])
+        finally:
+            require(PO_SHARED_CASE_ID, not isolated.run_cleanup(), "shared Cascade stand cleanup failed")
     return {
         "po_shared_transfers": observed["transfers"],
         "po_shared_ui_grants": observed["ui_grants"],
@@ -2242,12 +2336,15 @@ def case_po_cascade_shared(product: Any) -> Dict[str, Any]:
     }
 
 
-def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
+def case_po_cascade_auto(
+    product: Any, *, fresh_host: bool = False, entrypoint: Optional[str] = None,
+) -> Dict[str, Any]:
     """Fresh wizard plan with a Cascade and interactive menu add in automatic probe mode."""
     host = _host(product)
     case_id = PO_AUTO_CASE_ID
     podman = host.podman
     panel = host.target_name
+    wizard_entrypoint = entrypoint or f"{topology.REPO_IN_CONTAINER}/gowave-auto.sh"
     node2_password = "PoAutoNodeTwo-2026"
     node3_password = "PoAutoNodeThree-2026"
     node2 = host.context.resource_name("node2")
@@ -2256,19 +2353,20 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
     hosts_restored = False
     evidence: Dict[str, Any] = {}
     try:
-        cleanup = podman.exec_bash(
-            panel,
-            f"printf 'YES\\n' | bash {topology.REPO_IN_CONTAINER}/gowave-cleanup.sh",
-            check=False,
-            timeout=900,
-        )
-        require(case_id, cleanup.returncode == 0, f"Panel cleanup failed: {cleanup.stderr[-1500:]}")
-        podman.exec_bash(
-            panel,
-            "rm -rf /opt/gowave-auto-nginx-probe /usr/local/bin/rw-core /root/.ssh/po-auto-node.pass /root/.po-auto-wizard-draft.json /etc/letsencrypt/renewal-hooks/deploy/gowave-nginx.sh",
-            check=True,
-            timeout=60,
-        )
+        if not fresh_host:
+            cleanup = podman.exec_bash(
+                panel,
+                f"printf 'YES\\n' | bash {topology.REPO_IN_CONTAINER}/gowave-cleanup.sh",
+                check=False,
+                timeout=900,
+            )
+            require(case_id, cleanup.returncode == 0, f"Panel cleanup failed: {cleanup.stderr[-1500:]}")
+            podman.exec_bash(
+                panel,
+                "rm -rf /opt/gowave-auto-nginx-probe /usr/local/bin/rw-core /root/.ssh/po-auto-node.pass /root/.po-auto-wizard-draft.json /etc/letsencrypt/renewal-hooks/deploy/gowave-nginx.sh",
+                check=True,
+                timeout=60,
+            )
         absent = podman.exec_bash(panel, "test ! -e /opt/gowave-auto-nginx-probe && echo ABSENT", check=False, timeout=30)
         require(case_id, "ABSENT" in (absent.stdout or ""), "probe binary directory existed before fresh install")
         podman.exec_bash(
@@ -2302,16 +2400,18 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
         # A stale neighbour entry for the old container makes the first scan from
         # the Panel fail; a successful TCP attempt proves the path is usable and
         # refreshes it before the wizard scans either host.
-        podman.wait_tcp(panel, str(host.plan.second_node_ip), 22, timeout_seconds=60)
-        podman.wait_tcp(panel, str(host.plan.third_node_ip), 22, timeout_seconds=60)
+        if _is_qemu_host(host):
+            _wait_qemu_tcp(host, str(host.plan.second_node_ip), 22, case_id, timeout=60)
+            _wait_qemu_tcp(host, str(host.plan.third_node_ip), 22, case_id, timeout=60)
+        else:
+            podman.wait_tcp(panel, str(host.plan.second_node_ip), 22, timeout_seconds=60)
+            podman.wait_tcp(panel, str(host.plan.third_node_ip), 22, timeout_seconds=60)
         stun_before = len(_stun_events(product, host.plan.data_third_node_ip))
 
         install_transcript = _drive_auto_terminal(
             host,
             case_id,
-            _auto_terminal_argv(
-                host, f"{topology.REPO_IN_CONTAINER}/gowave-auto.sh", ["install"], draft=True,
-            ),
+            _auto_terminal_argv(host, wizard_entrypoint, ["install"], draft=True),
             _auto_wizard_prompts(
                 host, node2_fingerprint, node2_password, node3_fingerprint, node3_password,
             ),
@@ -2399,7 +2499,7 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
         menu_transcript = _drive_auto_terminal(
             host,
             case_id,
-            _auto_terminal_argv(host, f"{topology.REPO_IN_CONTAINER}/gowave-auto.sh", []),
+            _auto_terminal_argv(host, wizard_entrypoint, []),
             _auto_menu_prompts(str(node2_rec.get("uuid")), str(node3_rec.get("uuid"))),
             evidence_name="po-cascade-auto-menu",
             completion="Applying Cascade",
@@ -2458,17 +2558,23 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
         # default-user access through it. It is a fresh host, because the shared
         # node container already carries the Node installed by earlier cases.
         node_one_name = "node-one"
-        node4_network = ipaddress.ip_network(str(host.plan.subnet), strict=False)
-        node4_data_network = ipaddress.ip_network(str(host.plan.data_subnet), strict=False)
-        node4_address = str(node4_network.network_address + 14)
-        node4_data_address = str(node4_data_network.network_address + 14)
-        node4_domain = "node4.testbed.internal"
-        node4_reality_domain = "node4-reality.testbed.internal"
-        node4_container = host.context.resource_name("node4")
-        host.start_cascade_node(
-            node4_container, node4_address, node4_data_address,
-            [node4_domain, node4_reality_domain],
-        )
+        if fresh_host:
+            node4_address = str(host.plan.node_ip)
+            node4_domain = host.node_domain
+            node4_reality_domain = host.node_reality_domain
+            host.pin_node_trust()
+        else:
+            node4_network = ipaddress.ip_network(str(host.plan.subnet), strict=False)
+            node4_data_network = ipaddress.ip_network(str(host.plan.data_subnet), strict=False)
+            node4_address = str(node4_network.network_address + 14)
+            node4_data_address = str(node4_data_network.network_address + 14)
+            node4_domain = "node4.testbed.internal"
+            node4_reality_domain = "node4-reality.testbed.internal"
+            node4_container = host.context.resource_name("node4")
+            host.start_cascade_node(
+                node4_container, node4_address, node4_data_address,
+                [node4_domain, node4_reality_domain],
+            )
         node_one_add = host.node_add(
             node_one_name,
             address=node4_address,
@@ -2513,7 +2619,7 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
         menu_squad_transcript = _drive_auto_terminal(
             host,
             case_id,
-            _auto_terminal_argv(host, f"{topology.REPO_IN_CONTAINER}/gowave-auto.sh", []),
+            _auto_terminal_argv(host, wizard_entrypoint, []),
             _auto_menu_squad_prompts(
                 str(node_one_rec["uuid"]), str(node3_rec["uuid"]),
                 "menu-cas-2", squad_choice, len(menu_squad_names),
@@ -2577,7 +2683,7 @@ def case_po_cascade_auto(product: Any) -> Dict[str, Any]:
             failure_transcript = _drive_auto_terminal(
                 host,
                 case_id,
-                _auto_terminal_argv(host, f"{topology.REPO_IN_CONTAINER}/gowave-auto.sh", []),
+                _auto_terminal_argv(host, wizard_entrypoint, []),
                 _auto_menu_failure_prompts(
                     str(node2_rec.get("uuid")), str(node3_rec.get("uuid")), "ambig-cas",
                 ),
@@ -3100,6 +3206,7 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
     evidence["joint_exit_block_isolated"] = joint_evidence["joint_exit_block_isolated"]
     evidence["joint_fault_rollback_restored"] = joint_evidence["joint_fault_rollback_restored"]
     evidence["joint_foreign_retired_receiver_blocked"] = joint_evidence["joint_foreign_retired_receiver_blocked"]
+    evidence["joint_label_probe_formats"] = joint_evidence["joint_label_probe_formats"]
     evidence["po_fanout_trunk_service_users_excluded"] = True
     evidence["po_fanout_access_baseline"] = baseline
     evidence["po_fanout_exit1_ip"] = p_exit1["http"].get("source_ip")

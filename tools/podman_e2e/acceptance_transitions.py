@@ -74,6 +74,8 @@ def transitions(rows: list[dict]) -> list[dict]:
         'MN-PARTIAL-SUCCESS': ('panel', ['remote-node-1', 'remote-node-2']),
         'MN-WIZARD-FLOW': ('aio', ['local-node', 'remote-node-1', 'remote-node-2']),
         'MN-ENV-CONTRACT': ('aio', ['local-node', 'remote-node-1']),
+        'PO-CASCADE-AUTO': ('panel', ['remote-node-1', 'remote-node-2', 'remote-node-3']),
+        'PO-CASCADE-SHARED': ('panel', ['remote-node-1', 'remote-node-2', 'remote-node-3']),
     }
     previous_disk_step = []
     disk = 'guest-disk'
@@ -174,17 +176,14 @@ def transitions(rows: list[dict]) -> list[dict]:
             f'Подписки двух пользователей для набора {pack}', 'subscriptions', profiles=['diagnostic'],
             requires=['fresh-target', 'product-cli', 'distinct-egress'],
             roles=['operator', 'panel', 'local-node', 'client', 'receiver'])
-    cascade_order = (
-        'panel-pair/po-cascade-pair', 'panel-pair/po-cascade-upgrade', 'panel-pair/po-cascade-pair-neg',
-        'panel-three/po-cascade-fanout', 'panel-three/po-cascade-fanout-neg',
-        'panel-three/po-cascade-direct', 'panel-three/po-cascade-auto', 'panel-three/po-cascade-shared',
-    )
-    previous = None
-    for key in cascade_order:
-        if key in steps:
-            if previous is not None:
-                steps[key]['depends_on'].append(previous)
-            previous = key
+    # Only real data dependencies inside a reused Panel state; destructive Wizard
+    # histories (AUTO, SHARED) are separate clean installations above.
+    for key, prerequisite in (
+            ('panel-pair/po-cascade-upgrade', 'panel-pair/po-cascade-pair'),
+            ('panel-pair/po-cascade-pair-neg', 'panel-pair/po-cascade-upgrade'),
+            ('panel-three/po-cascade-fanout-neg', 'panel-three/po-cascade-fanout')):
+        if key in steps and prerequisite in steps and prerequisite not in steps[key]['depends_on']:
+            steps[key]['depends_on'].append(prerequisite)
     add('pilot/register', 'local', 'pilot-pair', 'node add', 'Доступ и регистрация пары на чистой установке',
         'node-management', profiles=['diagnostic'], requires=['ssh'], roles=['panel', 'remote-node-1'])
     add('pilot/remote-exit', 'pilot-pair', 'pilot-observed', 'subscribe-and-transfer',

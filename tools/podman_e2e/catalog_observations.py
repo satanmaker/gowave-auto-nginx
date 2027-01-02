@@ -92,7 +92,7 @@ def _roles(topology: str, case_id: str, area: str) -> list[str]:
         roles.append('remote-node-1')
     if case_id.startswith('PO-CASCADE'):
         roles.append('remote-node-2')
-        if 'FANOUT' in case_id or case_id in ('PO-CASCADE-DIRECT', 'PO-CASCADE-AUTO'):
+        if 'FANOUT' in case_id or case_id in ('PO-CASCADE-DIRECT', 'PO-CASCADE-AUTO', 'PO-CASCADE-SHARED'):
             roles.append('remote-node-3')
     if area in ('data-plane', 'subscription-representations', 'cover', 'network-policy'):
         roles.append('client')
