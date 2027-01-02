@@ -1,0 +1,61 @@
+{
+  "hooks": {
+    "SessionStart": [{
+      "hooks": [{
+        "type": "command",
+        "command": "python3",
+        "args": ["${QWEN_PROJECT_DIR}/.agents/hooks/adapters/qwen.py"],
+        "timeout": 5
+      }, {
+        "type": "command",
+        "command": "python3",
+        "args": ["${QWEN_PROJECT_DIR}/.agents/hooks/adapters/start.py"],
+        "timeout": 5
+      }]
+    }],
+    "SubagentStart": [{
+      "hooks": [{
+        "type": "command",
+        "command": "python3",
+        "args": ["${QWEN_PROJECT_DIR}/.agents/hooks/adapters/start.py"],
+        "timeout": 5
+      }]
+    }],
+    "PreToolUse": [{
+      "matcher": "^run_shell_command$",
+      "hooks": [{
+        "type": "command",
+        "command": "python3",
+        "args": ["${QWEN_PROJECT_DIR}/.agents/hooks/adapters/qwen.py"],
+        "timeout": 10,
+        "onFailure": "block"
+      }]
+    }],
+    "PostToolUse": [{
+      "matcher": "^(edit|write_file)$",
+      "hooks": [{
+        "type": "command",
+        "command": "python3",
+        "args": ["${QWEN_PROJECT_DIR}/.agents/hooks/adapters/qwen.py"],
+        "timeout": 10
+      }]
+    }, {
+      "matcher": "^run_shell_command$",
+      "hooks": [{
+        "type": "command",
+        "command": "python3",
+        "args": ["${QWEN_PROJECT_DIR}/.agents/hooks/adapters/start.py"],
+        "timeout": 5
+      }]
+    }],
+    "Stop": [{
+      "hooks": [{
+        "type": "command",
+        "command": "python3",
+        "args": ["${QWEN_PROJECT_DIR}/.agents/hooks/adapters/qwen.py"],
+        "timeout": 45
+      }]
+    }]
+  },
+  "$version": 4
+}
