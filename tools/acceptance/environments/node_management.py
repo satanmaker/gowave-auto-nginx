@@ -122,21 +122,35 @@ def add_cascade_node(product, key, facts):
     if not outcome.ok:
         raise AssertionError(f"Панель не добавила {facts['name']}: {outcome.tail(2000)}")
     facts['phase'] = 'connected'
-    cascade_e2e.wait_for_node_sync(product)
     state = cascade_e2e._panel_state(product)
     matches = [row for row in state.get('nodes') or []
                if isinstance(row, dict) and row.get('name') == facts['name']]
     if len(matches) != 1 or str(matches[0].get('address')) != address:
         raise AssertionError('Состояние Панели не подтверждает ноду')
-    status, body = cascade_e2e._panel_api(product, 'GET', '/api/nodes')
-    items = ((body.get('response') or {}).get('nodes') if isinstance(body.get('response'), dict)
-             else body.get('response'))
-    rows = [row for row in (items or []) if isinstance(row, dict) and row.get('name') == facts['name']]
-    if status != 200 or len(rows) != 1 or rows[0].get('isConnected') is not True or rows[0].get('isXrayRunning') is not True:
-        raise AssertionError('API Панели не подтверждает подключённую ноду')
+    import time
+    deadline = time.monotonic() + 120
+    confirmed = None
+    while time.monotonic() < deadline:
+        status, body = cascade_e2e._panel_api(product, 'GET', '/api/nodes')
+        items = ((body.get('response') or {}).get('nodes') if isinstance(body.get('response'), dict)
+                 else body.get('response'))
+        rows = [row for row in (items or []) if isinstance(row, dict) and row.get('name') == facts['name']]
+        # Panel 1.5.1 не публикует isXrayRunning; живого rw-core проверяем на самой ноде.
+        if (status == 200 and len(rows) == 1 and rows[0].get('isConnected') is True
+                and rows[0].get('isXrayRunning', True) is not False):
+            probe = host.podman.exec_bash(
+                container, 'systemctl is-active --quiet gowave-node && ss -Hlnpt | grep -F rw-core',
+                check=False, timeout=30)
+            if probe.returncode == 0:
+                confirmed = rows[0]
+                break
+        time.sleep(2)
+    if confirmed is None:
+        raise AssertionError('API Панели и нода не подтверждают подключённый Xray')
     facts['nodes'] = len(state.get('nodes') or [])
     facts['connected'] = sum(1 for row in state.get('nodes') or []
                              if isinstance(row, dict) and row.get('connected'))
+    facts['xray_uptime'] = confirmed.get('xrayUptime')
     facts['phase'] = 'verified'
 
 
