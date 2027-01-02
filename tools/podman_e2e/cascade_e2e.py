@@ -720,10 +720,10 @@ def _with_split_preset(product: Any):
             product, _SPLIT_PANEL_CODE,
             {"mode": "restore", "snapshot": applied["snapshot"]},
         )
-        if len(restored.get("restored") or []) != 4:
+        if set(restored.get("restored") or []) != set(applied.get("snapshot") or {}):
             raise AssertionError(
-                f"split-ru preset restored {restored.get('restored')!r}, expected 4 templates: "
-                f"failed={restored.get('failed')!r} types={restored.get('snapshot_types')!r}"
+                f"split-ru preset restored {restored.get('restored')!r}, expected all "
+                f"{sorted(applied.get('snapshot') or {})}: failed={restored.get('failed')!r}"
             )
 
 
