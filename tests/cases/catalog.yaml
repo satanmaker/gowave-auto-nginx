@@ -13113,6 +13113,7 @@ cases:
       - po_user_limited_observed
       - po_user_used_bytes
       - po_xray_hy2_udp_source
+      - po_xray_second_user_access
   steps:
   - id: po-cascade-pair
     depends_on: []
