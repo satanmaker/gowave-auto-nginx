@@ -83,6 +83,18 @@ index d924a84..10a1ef4 100644
 +- ✅ Good: `**REQUIRED BACKGROUND:** You MUST understand systematic-debugging`
 +- ❌ Bad: `See skills/systematic-debugging` (unclear if required)
 +- ❌ Bad: `@skills/systematic-debugging/SKILL.md` (force-loads, burns context)
+diff --git a/skills/writing-skills/references/flowcharts.md b/skills/writing-skills/references/flowcharts.md
+index 63f9bfa..81ab01c 100644
+--- a/skills/writing-skills/references/flowcharts.md
++++ b/skills/writing-skills/references/flowcharts.md
+@@ -33 +33 @@ See `graphviz-conventions.dot` in this directory for graphviz style rules.
+-**Visualizing for your human partner:** Use `render-graphs.js` in the writing-skills directory to render a skill's flowcharts to SVG, run from there:
++**Visualizing for your human partner:** From the writing-skills directory, use a fresh temporary copy of the target skill outside the checkout. Set `SKILL_COPY` to that copy's absolute path. The renderer writes `diagrams/` there. Keep requested output outside the managed catalog and release the temporary copy after handoff, including on failure.
+@@ -35,2 +35,2 @@ See `graphviz-conventions.dot` in this directory for graphviz style rules.
+-node ./render-graphs.js ../some-skill           # Each diagram separately
+-node ./render-graphs.js ../some-skill --combine # All diagrams in one SVG
++node ./render-graphs.js "${SKILL_COPY:?}"           # Each diagram separately
++node ./render-graphs.js "${SKILL_COPY:?}" --combine # All diagrams in one SVG
 diff --git a/skills/writing-skills/references/testing-skills-with-subagents.md b/skills/writing-skills/references/testing-skills-with-subagents.md
 index b13812e..7fee2a0 100644
 --- a/skills/writing-skills/references/testing-skills-with-subagents.md

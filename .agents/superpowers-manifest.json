@@ -149,7 +149,7 @@
     "skills/finishing-a-development-branch/SKILL.md": {
       "mode": "100644",
       "source_sha256": "7824c297fbe22e14d21d7622c7ebdc24c23aac3e2887762586ab2de860a8f9b9",
-      "target_sha256": "0b4240a89a1f7ea38dea4bf9f64f72f7c1f4e35d73e6bb4b1ecee3f7f424b527",
+      "target_sha256": "e768405237027fdb31e970db9cd7c09e2150624e2d6a0e28d7df8e9e8608dffd",
       "change": {
         "reason": "Проверять статусы цели, передавать проверенный SHA до раскрытия переменных, подтвердить принятие и сохранить журналы перед уборкой.",
         "patch": ".agents/superpowers/finishing-a-development-branch.patch"
@@ -371,7 +371,7 @@
     "skills/using-git-worktrees/SKILL.md": {
       "mode": "100644",
       "source_sha256": "6bbbcfc3efe0babb016239d0a9faa487a5dc4714e4a20f45994c19950a3ecdd0",
-      "target_sha256": "9160fc2c9bd5ac6d8876e4ebfe6dd548a98d7ecb073f4f9ee91458c9079e1b34",
+      "target_sha256": "b51e1cbd11b7cdca57b485199f5d1eba39ad456cc71b0827f71fe965d2908f42",
       "change": {
         "reason": "Проверять владельца, цель, основу и сохранность служебных журналов, исключить запись после отказа изоляции",
         "patch": ".agents/superpowers/using-git-worktrees.patch"
@@ -476,8 +476,11 @@
     "skills/writing-skills/references/flowcharts.md": {
       "mode": "100644",
       "source_sha256": "8b1f542391f274f0d33f3457ac099a3d317d6877eaa3b8d3b1ebef151b55fda7",
-      "target_sha256": "8b1f542391f274f0d33f3457ac099a3d317d6877eaa3b8d3b1ebef151b55fda7",
-      "change": null
+      "target_sha256": "f8a8482fcc0d6bfe01556549d5832fd1ed656fd3561a6950bbf2e25397ecd8f9",
+      "change": {
+        "reason": "Создавать схемы на временной копии вне проверяемой поставки.",
+        "patch": ".agents/superpowers/writing-skills.patch"
+      }
     },
     "skills/writing-skills/references/graphviz-conventions.dot": {
       "mode": "100644",

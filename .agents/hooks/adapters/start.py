@@ -11,7 +11,7 @@ from core.events import Event
 from core.state import session
 
 
-MANIFEST_SHA = 'e275fdce7be5fcffdde520363e3328533a656a6a0da5329f1edf09ddeabc2320'
+MANIFEST_SHA = 'f16ea23ecca9765329b20f1d4ad135dc8f353e81cec202b889a33e5a60f908dd'
 GUIDE = 'skills/using-superpowers/SKILL.md'
 
 

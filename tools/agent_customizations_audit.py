@@ -29,8 +29,8 @@ POLICY = {'minDiskFreeGiB': 4, 'warnPodmanFreeGiB': 8, 'minMemAvailableGiB': 2,
 COPIES = 'bash-change/scripts/payload_copies.py'
 SUMMARY = 'podman-triage/scripts/run_summary.py'
 COMPACT = {'acceptance-case', 'bash-change', 'podman-run', 'podman-triage', 'python-harness'}
-MANIFEST_SHA = 'e275fdce7be5fcffdde520363e3328533a656a6a0da5329f1edf09ddeabc2320'
-START_SHA = '34cc7851abbc01cf466b2bea417917e1830080f5cb560a986cf9f93ce4d981f6'
+MANIFEST_SHA = 'f16ea23ecca9765329b20f1d4ad135dc8f353e81cec202b889a33e5a60f908dd'
+START_SHA = 'aefb8ad2398b8eae8e3283882a0a24686a1661eb9784b4e53fcb9fe8d996707d'
 CLEANUP = re.compile(r'^## Cleanup[ \t]*$', re.M)
 PRESCRIPTION = re.compile(
     r'^#{1,6}\s+(?:модульн\w*\s+)?(?:TDD|test-driven development|unit tests?|модульн\w+ тест\w*)\b'

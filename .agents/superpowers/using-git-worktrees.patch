@@ -1,5 +1,5 @@
 diff --git a/skills/using-git-worktrees/SKILL.md b/skills/using-git-worktrees/SKILL.md
-index 6c58217..bbd2007 100644
+index 6c58217..9d47d21 100644
 --- a/skills/using-git-worktrees/SKILL.md
 +++ b/skills/using-git-worktrees/SKILL.md
 @@ -12 +12 @@ Ensure work happens in an isolated workspace. Prefer your platform's native work
@@ -101,7 +101,7 @@ index 6c58217..bbd2007 100644
 +Worktree <id>, task <id>, owner <role>, branch <name>, target <ref>, base <sha>, HEAD <sha>
 +Baseline <commands and observations>; not run <limitations>
 @@ -163,0 +169,2 @@ Ready to implement <feature-name>
-+On success, failure or interruption, account for resources created. Before releasing a temporary worktree, verify ownership, registration, revision, no active users and no unsaved changes (including untracked and ignored files). Inspect `$(git -C "$WORKTREE_PATH" rev-parse --absolute-git-dir)/superpowers-sdd/` separately: status cannot see private journals or reports. Stop on inspection failure or until the coordinator has preserved and verified all records outside both the checkout and its Git directory. Use the owning mechanism without force; retain and report anything uncertain. Never prune unrelated registrations or delete a working branch here. Follow `finishing-a-development-branch` for acceptance and branch cleanup.
++On success, failure or interruption, account for resources created. Before releasing a temporary worktree, verify ownership, registration, revision, no active users and no unsaved changes (including untracked and ignored files). Inspect both `superpowers-sdd/` and `merge-gate/` under `$(git -C "$WORKTREE_PATH" rev-parse --absolute-git-dir)` separately: status cannot see private journals or reports. Stop on inspection failure or until the coordinator has preserved and verified all records outside both the checkout and its Git directory. Use the owning mechanism without force; retain and report anything uncertain. Never prune unrelated registrations or delete a working branch here. Follow `finishing-a-development-branch` for acceptance and branch cleanup.
 +
 @@ -168,2 +175,2 @@ Ready to implement <feature-name>
 -| Already in linked worktree | Skip creation (Step 0) |

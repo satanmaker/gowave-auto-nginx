@@ -166,7 +166,7 @@ Baseline <commands and observations>; not run <limitations>
 Ready to implement <feature-name>
 ```
 
-On success, failure or interruption, account for resources created. Before releasing a temporary worktree, verify ownership, registration, revision, no active users and no unsaved changes (including untracked and ignored files). Inspect `$(git -C "$WORKTREE_PATH" rev-parse --absolute-git-dir)/superpowers-sdd/` separately: status cannot see private journals or reports. Stop on inspection failure or until the coordinator has preserved and verified all records outside both the checkout and its Git directory. Use the owning mechanism without force; retain and report anything uncertain. Never prune unrelated registrations or delete a working branch here. Follow `finishing-a-development-branch` for acceptance and branch cleanup.
+On success, failure or interruption, account for resources created. Before releasing a temporary worktree, verify ownership, registration, revision, no active users and no unsaved changes (including untracked and ignored files). Inspect both `superpowers-sdd/` and `merge-gate/` under `$(git -C "$WORKTREE_PATH" rev-parse --absolute-git-dir)` separately: status cannot see private journals or reports. Stop on inspection failure or until the coordinator has preserved and verified all records outside both the checkout and its Git directory. Use the owning mechanism without force; retain and report anything uncertain. Never prune unrelated registrations or delete a working branch here. Follow `finishing-a-development-branch` for acceptance and branch cleanup.
 
 ## Quick Reference
 
