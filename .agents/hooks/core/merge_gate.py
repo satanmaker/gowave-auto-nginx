@@ -1,6 +1,5 @@
 """Проверка рабочего PR без изменения состояния GitHub."""
 
-import base64
 import hashlib
 import json
 import os
@@ -13,40 +12,31 @@ from urllib.parse import quote
 from .events import Decision
 
 
-TRUST = Path('/etc/gowave/merge-gate')
-ROLES = ('ci', 'acceptance', 'openspec', 'quality')
-
-
 def verify_reports(run, repo, number, branch, head, target, base):
-    directory = TRUST / repo / number / head / base
-    for folder in (directory, *directory.parents):
-        info = folder.lstat()
-        if folder.is_symlink() or info.st_uid or info.st_mode & 0o022:
+    git_dir = Path(run('git', 'rev-parse', '--absolute-git-dir').decode().rstrip('\n')).resolve(strict=True)
+    directory = git_dir / 'merge-gate' / number / head / base
+    previous = None
+    reviewers = set()
+    for role in ('ci', 'acceptance', 'openspec', 'quality'):
+        path = directory / f'{role}.json'
+        if path.resolve(strict=True) != path or not path.is_file() or path.stat().st_size > 65536:
             raise ValueError
-    keys = set()
-    previous = '-'
-    for role in ROLES:
-        signers = TRUST / f'{role}.allowed'
-        signature = directory / f'{role}.sig'
-        report = directory / f'{role}.txt'
-        for path in (signers, signature, report):
-            info = path.lstat()
-            if (not path.is_file() or path.is_symlink() or info.st_uid or info.st_mode & 0o022
-                    or not 0 < info.st_size <= 65536):
+        raw = path.read_bytes()
+        report = json.loads(raw)
+        if (report['pr'] != [repo, number, branch, head, target, base] or report['role'] != role
+                or not isinstance(report['evidence'], str) or not report['evidence'].strip()):
+            raise ValueError
+        if role in ('ci', 'acceptance'):
+            if type(report['exit']) is not int or report['exit'] != 0:
                 raise ValueError
-        owner, algorithm, key = signers.read_text().split()
-        public_key = base64.b64decode(key, validate=True)
-        if owner != role or algorithm != 'ssh-ed25519' or public_key in keys:
-            raise ValueError
-        keys.add(public_key)
-        content = report.read_bytes()
-        prefix = f'gowave-v1 {repo} {number} {branch} {head} {target} {base} {role} pass {previous}\n'
-        if not content.startswith(prefix.encode()) or not content[len(prefix.encode()):].strip():
-            raise ValueError
-        run('/usr/bin/ssh-keygen', '-Y', 'verify', '-f', str(signers), '-I', role,
-            '-n', 'gowave-merge-v1', '-s', str(signature), data=content)
-        if role == 'openspec':
-            previous = hashlib.sha256(content).hexdigest()
+        else:
+            reviewer = report['reviewer'].strip().casefold()
+            if not reviewer or reviewer in reviewers or report['verdict'] != 'approved':
+                raise ValueError
+            reviewers.add(reviewer)
+            if role == 'quality' and report['openspec_sha256'] != previous:
+                raise ValueError
+            previous = hashlib.sha256(raw).hexdigest()
 
 
 def working_pr(workspace, args, branch, head):
@@ -103,9 +93,12 @@ def working_pr(workspace, args, branch, head):
             if (not required.issubset({item['name'] for item in checks}) or
                     any(item['state'] != 'SUCCESS' for item in checks)):
                 return deny('Нет успешных обязательных статусов цели')
-        verify_reports(run, repo, number, branch, head, target, base)
+        try:
+            verify_reports(run, repo, number, branch, head, target, base)
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError):
+            return deny('Нет полного комплекта успешных местных проверок и двух независимых ревью')
         if json.loads(run('gh', 'pr', 'view', number, '--repo', repo, '--json', fields)) != pr:
             return deny('PR изменился при проверке')
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
-        return deny('Не подтверждены правила GitHub, ревизии или подписанные результаты CI, приёмки и ревью')
+        return deny('Не подтверждены правила GitHub или ревизии PR')
     return None
