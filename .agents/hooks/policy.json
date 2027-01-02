@@ -1,0 +1,7 @@
+{
+  "minDiskFreeGiB": 4.0,
+  "warnPodmanFreeGiB": 8.0,
+  "minMemAvailableGiB": 2.0,
+  "warnSwapFreeMiB": 512.0,
+  "maxPodmanRootRunners": 4
+}
