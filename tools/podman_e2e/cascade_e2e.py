@@ -2650,6 +2650,7 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
         [topology.NODE3_DOMAIN, topology.NODE3_REALITY_DOMAIN, topology.NODE3_VISION_DOMAIN],
         "po-cascade-node3-add",
     )
+    n3_name = host.context.resource_name("node3")
 
     # 1 -> 2: node-2 -> node-1 (fan-1) and node-2 -> node-3 (fan-2)
     rc_f1, out_f1, err_f1 = _run_gowave_cli(product, "cascade add --entry node-2 --exit node-1 --id fan-1 --no-recipients --yes")

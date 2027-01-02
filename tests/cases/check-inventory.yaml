@@ -1847,7 +1847,7 @@ entries:
   path: tools/podman_e2e/cascade_e2e.py
   location: case_po_cascade_fanout
   kind: function
-  fingerprint: c26cb9bfa146a6b8292a56126c40aaf26e7c4af9ab1ed40eb260cce72525b91c
+  fingerprint: 38f7c6f1aaddc58c56ad1a03dffd2b1746c5bb758d7e29ce89fc5c72e3105d8e
   category: journey
   behavior: 'Драйвер сценария(ев) каталога PO-CASCADE-FANOUT: 4-server 1 -> 2 fan-out and 2 -> 1 fan-in acceptance on standalone
     Panel..'
