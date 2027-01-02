@@ -121,7 +121,8 @@ def execute_variant(product, cell, facts):
                 try:
                     failure = json.loads(result.stdout)
                 except json.JSONDecodeError:
-                    facts['client_failure'] = {'error': 'JSONDecodeError', 'diagnostic': {}}
+                    failure = {'error': 'JSONDecodeError', 'diagnostic': {},
+                               'frames': [], 'completed': None, 'current': {}}
             if failure is None:
                 facts['client_failure'] = [marker for marker in (
                     'ImportError', 'ModuleNotFoundError', 'SyntaxError', 'NameError', 'PermissionError',

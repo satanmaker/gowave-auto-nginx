@@ -119,7 +119,7 @@ sources:
   replacement: proven
 - path: tests/systemd/qemu_host_checks.py
   baseline:
-    sha256: 94db439f5f0e68837cc56d4ab6e2e1e7bef187a2298f9fdacbef750aee6476e3
+    sha256: 77bd3808898cba0acca4d337d16817e0e3e907d0a398b4e0c82e449a70e537b0
     checks: []
   promise: 'Внешний клиент на хосте: вход в Панель через проброшенный loopback, получение всех пяти представлений подписки
     через edge с фикстурным CA, дайджесты без секретов и реальная передача Xray через ранее полученную подписку.'
@@ -1447,7 +1447,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/protocol_mihomo.py
   baseline:
-    sha256: c6ae105c7e6959c6a979a72c38097fa6b5f4a887c3c4fd7454f1fa06f47aa429
+    sha256: 62b920e71c0b7872b0d79372f75b83e724adbba5b350b13b0dab420277d3f39e
     checks: []
   promise: Передача через исходные правила Mihomo.
   substitution: Новый запуск реального клиента.

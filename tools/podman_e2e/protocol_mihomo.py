@@ -561,7 +561,7 @@ def run(
                     events = [[marker for marker in markers if marker in line] for line in lines]
                     tail = [_diagnostic_line(line) for line in lines[-8:]]
                     failures = [_diagnostic_line(line) for line, marks in zip(lines, events) if any(
-                        marker in marks for marker in ('error', 'proxy', '853', 'timeout', 'refused',
+                        marker in marks for marker in ('error', 'proxy', '853', 'timeout', 'connection refused',
                                                        'reset', 'eof', 'failed', 'blocked', 'panic', 'fatal'))]
                     error.diagnostic = {**getattr(error, 'diagnostic', {}), 'phase': phase, 'history': history,
                                         'mode': mode, 'network': label['network'], 'security': label['security'],

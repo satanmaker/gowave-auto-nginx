@@ -185,7 +185,7 @@ def traffic_command(args: argparse.Namespace) -> int:
                                                     for code in sorted({item.get("status") for item in attempts},
                                                                        key=str)},
                                   attempt_bytes=sorted({item["response_bytes"] for item in attempts
-                                                        if "response_bytes" in item})[:8],
+                                                        if isinstance(item.get("response_bytes"), int)})[:8],
                                   http_status=attempts[-1].get("status"),
                                   attempt_bodies=sorted({marker for item in attempts
                                                          for marker in (item.get("body_markers") or [])})[:12])
